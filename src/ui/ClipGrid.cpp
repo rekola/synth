@@ -1525,7 +1525,11 @@ ClipGrid::renderMasterColumn(const StyleProvider & styles, int x, int rows, bool
       auto name_width = kColWidth - 3 - Utf8::displayWidth(tempo_text);
       // The cursor above the clips' shadows, as on a track's slots.
       if (is_cursor_cell) body_plane.setLift(styles.theme.elevation.card, false, false);
-      body_plane.putstr(y, x, Utf8::padToWidth(" ▸ " + Utf8::padToWidth(Utf8::truncateToWidth(song.getSceneName(physical_row), name_width), name_width) + tempo_text, kColWidth));
+      // The name in the display's proportional face, cut to its box; the tempo and signature follow it.
+      body_plane.putstr(y, x, Utf8::padToWidth(" ▸ " + string(static_cast<size_t>(std::max(0, name_width)), ' ') + tempo_text, kColWidth));
+      auto scene_name = song.getSceneName(physical_row);
+      if (!scene_name.empty() && name_width > 0 && x + 3 >= 0)
+        body_plane.putText(y, x + 3, name_width, scene_name, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS, cellui::TextFace{500}});
       auto state = scene_state(physical_row);
       if (state == ClipHighlight::PLAYING || state == ClipHighlight::QUEUED || state == ClipHighlight::PAUSED) {
         body_plane.setFgColor(state == ClipHighlight::PAUSED ? styles.clip_paused_color : styles.clip_playing_color);
