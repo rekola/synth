@@ -270,6 +270,8 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
                         {"Outline", "", "outline-view"},
                         {"Toggle Outline", "", "toggle-outline"},
                         {"Toggle Scopes", "", "toggle-scopes"},
+                        {nullptr, nullptr, nullptr},
+                        {"Fullscreen", "F11", "toggle-fullscreen"},
                     }},
       // Machine-wide, not per song - the choice is remembered across runs.
       {"Devices", 'd', {
@@ -507,6 +509,9 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   app_.setKeymapOrder(cellui::Application::KeymapOrder::PROGRAM);
   // M-x and its desktop shortcut cancel a widget's half-typed edit first.
   app_.commands().define("command-palette", [this] { showCommandPalette(); });
+  commands_.define("toggle-fullscreen", [this]() {
+    if (!backend_.setFullscreen(!backend_.fullscreen())) setStatus("Fullscreen needs the window (--ui window)");
+  });
   display_connections_.push_back(app_.message.connect([this](const std::string & text) { setStatus(text); }));
   display_connections_.push_back(app_.resized.connect([this](int rows, int cols) {
     resize(rows, cols);
@@ -1146,6 +1151,7 @@ InteractiveUI::initializeWidgets() {
   // the rest on the desktop one only, where the terminal keymap has no obvious
   // counterpart. Duplicate and Capture MIDI are reserved, not built yet.
   app_.keymap().bind("F9", "toggle-record-arm");
+  app_.keymap().bind("F11", "toggle-fullscreen");
   app_.keymap().bind("F10", "back-to-arrangement");
   app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+A", "mark-whole-buffer");
   app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+D", "duplicate");

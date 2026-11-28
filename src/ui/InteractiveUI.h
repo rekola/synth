@@ -62,6 +62,8 @@ class InteractiveUI : public UI {
   void setKeymapProfile(cellui::KeymapProfile profile) { app_.setKeymapProfile(profile); }
   // The link class is this whatever is measured; empty to measure it (--link-class).
   void setLinkPin(std::optional<cellui::LinkClass> pin);
+  // Fullscreen on a display with a window of its own; false on one without.
+  bool setFullscreen(bool on) { return backend_.setFullscreen(on); }
   void render() override;
 
   bool offerInput(const cellui::Input & input);

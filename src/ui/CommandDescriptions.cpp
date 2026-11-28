@@ -90,6 +90,7 @@ commandDescription(std::string_view name) {
       {"toggle-playing", "Start or stop the transport"},
       {"toggle-record-arm", "Arm or disarm recording notes into the arrangement"},
       {"toggle-record-quantize", "Snap recorded notes to rows, or keep their raw timing"},
+      {"toggle-fullscreen", "Fill the screen with the window, or leave fullscreen"},
       {"toggle-scopes", "Show or hide the spectrum and direction scopes"},
       {"next-instrument", "Give the current instrument track the next instrument of the pool"},
       {"previous-instrument", "Give the current instrument track the previous instrument of the pool"},

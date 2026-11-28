@@ -39,6 +39,7 @@ works in both. The commands that have one so far:
 | `stop-track-clips` (the cursor track's clips, not the others) | Ctrl+Enter | |
 | `back-to-arrangement` | F10 | F10 |
 | `toggle-record-arm` (record) | F9 | F9 |
+| `toggle-fullscreen` (window only; `--fullscreen` starts so) | F11 | F11 |
 | `quantize-clip` (the clip under the cursor in the clip grid; in the pattern editor the same shortcut is `quantize-region`, below) | Ctrl+U | |
 | `quantize-region` (the pattern editor's selection) — **not built yet**, shortcut reserved | Ctrl+U | |
 | `insert-scene` (an empty scene below the cursor's, shifting the later ones down) — **not built yet**, shortcut reserved | Ctrl+I | |
