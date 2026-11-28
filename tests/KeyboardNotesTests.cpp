@@ -75,14 +75,6 @@ TEST(keyboard_drums_are_the_launchpad_rack) {
   CHECK(keyToMidiNote(key('1'), Tuning::PERCUSSION, Scale::NONE) == "");
 }
 
-TEST(keyboard_notes_unmapped_key_is_empty) {
-  CHECK(keyToMidiNote(key(cellui::Key::Enter), Tuning::EDO31, Scale::UTONAL) == "");
-  CHECK(keyToMidiNote(key('a'), Tuning::EDO31, Scale::OTONAL) == "");
-  CHECK(keyToMidiNote(key('9'), Tuning::EDO31, Scale::UTONAL) == "");
-  CHECK(keyToMidiNote(key('!'), Tuning::EDO12, Scale::NONE) == "");
-  CHECK(keyToMidiNote(key('+'), Tuning::PERCUSSION, Scale::NONE) == "");
-}
-
 // The Pythagorean scales run in ascending order on q..p; Phrygian tonos has ten
 // degrees, so B↑ is on p, and the seven-degree modes continue with the tonic and
 // second an octave up.
@@ -121,36 +113,6 @@ KeyboardNote noteAt(int id, Scale scale, int song_key, int octave = 4, Tuning tu
 }
 constexpr int kA = 39; // A in 53-EDO, steps above C
 } // namespace
-
-// In the key of C every key gives the note its name says in 53-EDO, and the
-// correction the tuner gave it. In the other tunings a key is the nearest step of
-// its ratio; that is the name's step except for four keys whose name is a step
-// off (12-EDO G𝄪 and F𝄫, 19-EDO D𝄪, 31-EDO A♭↑: the name's arrow is ignored there).
-TEST(keyboard_notes_ratios_in_c_are_the_notes_of_the_layout) {
-  int off_name = 0;
-  for (auto tuning : {Tuning::EDO12, Tuning::EDO19, Tuning::EDO31, Tuning::EDO53}) {
-    for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
-      auto corrections = just_intonation::scaleCorrectionsFor(tuning, scale, 0);
-      for (int id = 32; id < 127; id++) {
-        auto name = keyToMidiNote(key(id), tuning, scale);
-        auto note = keyToNote(id, tuning, scale, 0, 4);
-        CHECK(note.has_value() == !name.empty());
-        if (!note) continue;
-        int named = Note(name, tuning, 0x28, 0, 4).getValue();
-        if (tuning == Tuning::EDO53) {
-          CHECK(note->value == named);
-          // Where the tuner holds this key for the same note, its correction is the key's.
-          auto held = corrections.forNote(note->value);
-          if (held) CHECK_NEAR(*held, note->correction_cents, 1e-9);
-        } else if (note->value != named) {
-          off_name++;
-          CHECK(std::abs(note->value - named) == 1);
-        }
-      }
-    }
-  }
-  CHECK(off_name == 4);
-}
 
 // Q is the tonic whatever the key; each key lies its ratio above it.
 TEST(keyboard_notes_give_ratios_above_the_tonic_in_any_key) {

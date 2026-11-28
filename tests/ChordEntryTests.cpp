@@ -5,6 +5,8 @@
 #include "../src/model/ArrangementOps.h"
 #include "../src/model/LeafTrack.h"
 
+#include "../src/playback/KeyboardNotes.h"
+
 #include <chrono>
 #include <thread>
 
@@ -23,6 +25,13 @@ enum Step { C = 0,
             G = 31,
             A = 39,
             Asu = 43 };
+
+// The key that plays a note of the scale by name, so the tests do not depend on the layout.
+int keyFor(const char * name, Scale scale = Scale::OTONAL) {
+  for (int id = 32; id < 127; id++)
+    if (keyToMidiNote(cellui::Input(id, 0, 0, false, false, false, false, cellui::Input::Kind::PRESS), Tuning::EDO53, scale) == name) return id;
+  return 0;
+}
 
 // The pattern editor of a fresh song in the arrangement, on its first track.
 struct ChordFixture : UIFixture {
@@ -657,10 +666,10 @@ TEST(chord_entry_at_five_columns_writes_five_note_chords) {
     ChordFixture f;
     f.widen(4);
     f.down('q');
-    f.down('k');
+    f.down(keyFor("B"));
     f.wait();
     f.up('q');
-    f.up('k');
+    f.up(keyFor("B"));
     auto row = f.row(0);
     CHECK(row.size() == 5);
     CHECK(row[0] == C);
@@ -884,9 +893,9 @@ TEST(a_key_writes_the_chord_its_note_names) {
   {
     ChordFixture f(Scale::OTONAL);
     f.widen(3);
-    f.down('k'); // B
+    f.down(keyFor("B"));
     f.wait();
-    f.up('k');
+    f.up(keyFor("B"));
     CHECK(f.row(0) == (V{101, 84, 70, 58}));
   }
   {
