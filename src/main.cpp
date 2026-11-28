@@ -64,6 +64,7 @@ printUsage() {
       "\n"
       "User interface:\n"
       "  --ui MODE              auto, terminal, window or headless (default auto)\n"
+      "  --fullscreen           start the window fullscreen (--ui window)\n"
       "  --view VIEW            live or arrangement: the view to start in (default live)\n"
       "  --keymap KEYMAP        gui or terminal: the key bindings to use instead of the\n"
       "                         display's own (the window uses gui, the terminal terminal)\n"
@@ -116,6 +117,7 @@ int main(int argc, char *argv[]) {
   auto devices = saved_devices;
   bool list_devices = false; // --list-devices: print what can be selected and exit
   vector<string> input;
+  bool fullscreen = false; // --fullscreen: the window fills the screen
   bool headless = false; // --ui headless: no screen, status lines on stderr
   bool daemon = false;   // --daemon: --ui headless, detached from the terminal
   bool autoplay = false; // --autoplay: start the transport once running
@@ -128,6 +130,8 @@ int main(int argc, char *argv[]) {
       printUsage();
       return 0;
     } else if (parseCommonOption(argc, argv, i, common, channel_config)) {
+    } else if (strcmp(argv[i], "--fullscreen") == 0) {
+      fullscreen = true;
     } else if (strcmp(argv[i], "--view") == 0) {
       if (i + 1 < argc && strcmp(argv[i + 1], "live") == 0) initial_view = UI::View::LIVE;
       else if (i + 1 < argc && strcmp(argv[i + 1], "arrangement") == 0) initial_view = UI::View::ARRANGEMENT;
@@ -405,6 +409,7 @@ int main(int argc, char *argv[]) {
   if (link_pin) ui.setLinkPin(link_pin);
   ui.setTheme(theme_name);
   ui.setReducedMotion(reduced_motion);
+  if (fullscreen && !ui.setFullscreen(true)) fmt::print(stderr, "--fullscreen needs --ui window; ignored\n");
   ui.initialize(controller);
   ui.start(audio, *midi, launchpad_io, launchpad_manager);
 
