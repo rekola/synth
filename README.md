@@ -173,6 +173,50 @@ with Kitty graphics or Sixels draws the scopes as pixels. What differs is in
 terminals and xterm's settings are in
 [cellui's README](https://github.com/rekola/cellui#supported-terminals).
 
+## GTK window
+
+`--ui window` (or `--ui auto` when a display is present) opens a GTK 4
+window. The window backend lives in [cellui](https://github.com/rekola/cellui)
+(`src/gtk/`); synth only hands it a grid of cells. The whole window is one
+custom `GtkWidget` (`CelluiView`) that draws the cell grid itself with GTK's
+scene-graph API (`GtkSnapshot` / GSK render nodes), with Pango for text.
+There are no per-control GTK widgets (no buttons, menus or text entries):
+the UI is the same cell-based UI as in the terminal.
+
+```mermaid
+flowchart TD
+    subgraph app["synth (src/ui)"]
+        UI["InteractiveUI<br/>widgets draw into a CellBuffer"]
+    end
+
+    subgraph cellui["cellui (src/gtk)"]
+        WIN["Window::present(CellBuffer, images, FrameInfo)"]
+        LOOP["GlibEventLoop<br/>GSources on GTK's main context<br/>+ eventfd = inputFd()"]
+        subgraph view["CelluiView : GtkWidget  (inside a GtkWindow)"]
+            SNAP["snapshot(GtkSnapshot)<br/>per layer, bands of 4 rows,<br/>cached; only changed bands redone"]
+            BG["backgrounds<br/>gtk_snapshot_append_color"]
+            TXT["text<br/>Pango layout/glyphs to GskTextNode<br/>one cell at a time"]
+            IMG["pictures<br/>GdkMemoryTexture, append_scaled_texture"]
+            FX["effects<br/>blur backdrops, outset shadows,<br/>glow (blur + color matrix + opacity)"]
+        end
+        TICK["GdkFrameClock tick callback<br/>paces frames, queue_draw"]
+        IN["input controllers<br/>GtkEventControllerKey (capture phase)<br/>GtkGestureClick, Motion, Scroll<br/>GtkIMContextSimple (dead keys)<br/>GdkClipboard (paste)"]
+    end
+
+    GSK["GSK renderer (GPU)"]
+    DISP["Display / compositor"]
+
+    UI -->|"frame (CellBuffer)"| WIN
+    WIN -->|"gtk_widget_queue_draw"| TICK
+    TICK --> SNAP
+    SNAP --> BG & TXT & IMG & FX
+    BG & TXT & IMG & FX -->|"render nodes"| GSK
+    GSK --> DISP
+    DISP -->|"keys, pointer, wheel"| IN
+    IN -->|"input events via eventfd"| LOOP
+    LOOP -->|"dispatch"| UI
+```
+
 ## Launchpad support
 
 A connected Novation Launchpad (Mini MK3 / X) becomes a drum rack or isomorphic
