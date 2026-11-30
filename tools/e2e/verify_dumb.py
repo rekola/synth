@@ -87,13 +87,18 @@ with tempfile.TemporaryDirectory() as tmp:
     os.write(master, b"play\n")
     read_for(1.5)
     after_play = shown[mark:].decode(errors="replace")
+    mark = len(shown)
+    os.write(master, b"pause\n")
+    read_for(1.5)
+    after_pause = shown[mark:].decode(errors="replace")
     os.write(master, b"quit\n")
     try:
         p.wait(timeout=10)
     except subprocess.TimeoutExpired:
         p.kill()
     os.close(master)
-    check(after_play.count("Playing") >= 1 and "[" not in after_play and after_play.rstrip().endswith(">"), "on a terminal status lines are printed with the replies and the prompt comes last: %r" % after_play)
+    check(after_play.count("Playing") == 1 and "[" not in after_play and after_play.rstrip().endswith(">"), "on a terminal status lines are printed with the replies and the prompt comes last: %r" % after_play)
+    check(after_pause.count("Paused") == 1 and "Stopped" not in after_pause, "a change is reported once, by the command: %r" % after_pause)
     check(after_play.find("Playing") < after_play.rfind("> "), "the status comes before the next prompt: %r" % after_play)
 
     # --autoplay is for every UI: here the transport is playing before the first command.

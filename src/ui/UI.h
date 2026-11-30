@@ -11,6 +11,7 @@
 #include <cellui/ThreadPosts.h>
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -204,6 +205,14 @@ protected:
   void selectMidiInput(const std::string & spec, const std::string & label);
 
   bool close_ui_ = false;
+  // Where a command last said the transport went (and that it changed it): the playback event that follows is the same
+  // news, so a UI that reports transport changes itself says nothing more when it matches.
+  std::optional<bool> transport_reported_;
+  // Says `text` for the transport now being `playing`, after a command changed it.
+  void reportTransport(bool playing, const char * text) {
+    setStatus(text);
+    transport_reported_ = playing;
+  }
 
   // Set once in start(), before wireLaunchpad() runs - shared here (rather
   // than duplicated per backend) since any UI frontend, GUI included, reads

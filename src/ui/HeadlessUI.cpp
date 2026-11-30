@@ -155,7 +155,9 @@ void HeadlessUI::handlePlaybackEvent(const PlaybackEvent & ev) {
   bool playing = getController().getPlaybackInfo().isPlaying();
   if (playing != was_playing_) {
     was_playing_ = playing;
-    setStatus(playing ? "Playing" : "Stopped");
+    // A command that made the change has said so already.
+    if (transport_reported_ != playing) setStatus(playing ? "Playing" : "Stopped");
+    transport_reported_.reset();
   }
 
   // Same ordering requirement as the terminal backend: row-advance work
