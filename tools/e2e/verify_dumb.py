@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""End-to-end check of `synth --ui dumb`: the line prompt for teleprinters and
+pipes. Commands come from stdin, replies are plain ASCII on stdout, status
+lines stay on stderr, the end of input quits.
+
+Needs no terminal and no sound card (see verify_headless.py). Not part of
+ctest, like the other scripts here, because it spawns the real binary.
+"""
+import os
+import subprocess
+import sys
+import tempfile
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+BINARY = os.path.join(REPO_ROOT, "build", "synth")
+SONG = os.path.join(REPO_ROOT, "songs", "demo3.xml")
+
+failures = []
+
+
+def check(cond, msg):
+    print(("ok   " if cond else "FAIL ") + msg)
+    if not cond:
+        failures.append(msg)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    alsa_conf = os.path.join(tmp, "asound.conf")
+    with open(alsa_conf, "w") as f:
+        f.write("pcm.!default { type null }\n")
+    env = dict(os.environ, ALSA_CONFIG_PATH=alsa_conf, SYNTH_LAUNCHPAD_NO_HARDWARE="1", COLUMNS="60")
+    env.pop("CELLUI_PLATFORM", None)
+
+    def run(text, *args):
+        p = subprocess.run([BINARY, "--ui", "dumb", *args, SONG], input=text.encode(), capture_output=True, env=env, timeout=30)
+        return p.returncode, p.stdout.decode(), p.stderr.decode()
+
+    rc, out, err = run("version\ninfo\nhelp\nhelp toggle-playing\n")
+    check(rc == 0, "end of input exits 0 (got %r)" % rc)
+    check(out.startswith("synth\ncellui "), "version names the program and the toolkit: %r" % out[:40])
+    check("platform: dumb" in out and "selected by: requested by --ui" in out, "info says dumb and why")
+    check("toggle-playing - Start or stop the transport" in out, "help lists the application's own commands")
+    check("\x1b" not in out and "\r" not in out and all(ord(c) < 128 for c in out), "stdout is plain ASCII with no escapes")
+    check(all(len(line) <= 60 for line in out.split("\n")), "no line is longer than the width")
+    check(">" not in out, "no prompt when stdin is not a tty")
+
+    rc, out, err = run("toggle-playing\nquit\nversion\n", "--null-audio")
+    check(rc == 0 and out.strip() == "ok", "a command runs and says ok; quit stops reading: %r" % out)
+    check("Playing" in err, "status lines stay on stderr: %r" % err[-200:])
+
+    rc, out, err = run("no-such-command\n")
+    check(out == "unknown command no-such-command; try help\n", "an unknown command is one line: %r" % out)
+
+if failures:
+    print("%d failed" % len(failures))
+    sys.exit(1)
+print("all ok")

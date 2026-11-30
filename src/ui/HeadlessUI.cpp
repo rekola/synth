@@ -2,6 +2,7 @@
 
 #include <cellui/Plane.h>
 #include "WaitSources.h"
+#include "CommandDescriptions.h"
 
 #include "../launchpad/LaunchpadIO.h"
 #include "../midi/MidiInput.h"
@@ -25,6 +26,7 @@
 #include <cmath>
 #include <chrono>
 #include <cstdio>
+#include <set>
 #include <ctime>
 
 using namespace std;
@@ -70,6 +72,26 @@ HeadlessUI::initialize(std::shared_ptr<Controller> & controller) {
   // (shared UI commands like "toggle-playing") land here.
   controller->setCommandFallback([this](std::string_view name) { return executeCommand(name); });
   controller_connections_.push_back(controller->status_message.connect([this](const std::string & text) { setStatus(text); }));
+  if (!app_) return;
+  // The end of the program (a shutdown signal, the end of the input) ends the loop.
+  controller_connections_.push_back(app_->closed.connect([this] { close_ui_ = true; }));
+  if (app_->kind() != cellui::BackendKind::DUMB) return;
+  // At a line prompt the commands are the Controller's own and this UI's, as M-x reaches them.
+  getController().setCommandCompleter([this](std::string_view prefix) {
+    auto names = commandNames(prefix);
+    return std::set<std::string>(names.begin(), names.end());
+  });
+  cellui::Application::CommandSource source;
+  source.names = [this] {
+    std::vector<std::string> names;
+    for (auto & name : getController().commandCompletions("")) {
+      if (name.find(':') == std::string::npos) names.push_back(name);
+    }
+    return names;
+  };
+  source.description = [](const std::string & name) { return commandDescription(name); };
+  source.execute = [this](const std::string & name) { return getController().sendCommand(name); };
+  app_->setCommandSource(std::move(source));
 }
 
 void
@@ -195,6 +217,23 @@ HeadlessUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io) {
   addWaitGroup(loop_, waits, launchpad_group, [&] {
     for (auto & ev : launchpad_io.pollEvents()) deliver(ev);
   });
+  if (app_) {
+    if (autoplay_) {
+      getController().togglePlaying();
+      setStatus("Autoplay");
+    }
+    // A turn ends at least every tick; the application ends the run on a shutdown signal or the end of the input.
+    app_->setBeforeTurn([] { return kTickIntervalMs; });
+    app_->setAfterTurn([this](bool) {
+      tick();
+      if (shouldClose()) app_->quit();
+    });
+    if (!shouldClose()) app_->run();
+    app_->setBeforeTurn(nullptr);
+    app_->setAfterTurn(nullptr);
+    return;
+  }
+
   // A turn ends at least every tick (a shutdown signal ends the wait early).
   loop_.setBefore([] { return kTickIntervalMs; });
   loop_.setAfter([this](bool) {

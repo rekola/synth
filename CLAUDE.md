@@ -83,14 +83,18 @@ the rules files above.
 ./build/synth --render out.wav songs/demo3.xml   # headless render to WAV
 ```
 
-- `--ui auto|terminal|window|headless`. `auto` (default) tries the GTK window
-  when the build has it and a display is there, else the terminal; the
-  choice is made once at start (`cellui/BackendChoice.h`). The e2e scripts
+- `--ui auto|terminal|window|dumb|headless`. `auto` (default) tries the GTK window
+  when the build has it and a display is there, else the terminal, or dumb where
+  the terminal cannot be addressed; the choice is made once at start
+  (`cellui/BackendChoice.h`; `CELLUI_PLATFORM` names one too). The e2e scripts
   pass `--ui terminal`.
-- `--ui headless` (`HeadlessUI`, `src/ui/`): no screen; plays the song,
-  keeps a Launchpad working, prints timestamped status to stderr; `--autoplay`
-  starts the transport, `--daemon` (`--log-file`/`--pid-file`) detaches.
-  `docs/headless.md`; `tools/e2e/verify_headless.py`.
+- `--ui headless` (`HeadlessUI`, `src/ui/`, on cellui's no-screen platform):
+  no screen; plays the song, keeps a Launchpad working, prints timestamped
+  status to stderr; `--autoplay` starts the transport, `--daemon`
+  (`--log-file`/`--pid-file`, cellui's `daemonize()`) detaches. `--ui dumb` adds a
+  line prompt on stdin that runs the commands M-x lists. Windows still runs
+  `HeadlessUI`'s own loop (no `--daemon`, no dumb).
+  `docs/headless.md`; `tools/e2e/verify_headless.py`, `verify_dumb.py`.
 - `--render` needs no terminal or audio device: renders offline (plus the
   release tail until silence, capped at 10 s) and exits — use it to verify
   audio changes and to regression-test songs.

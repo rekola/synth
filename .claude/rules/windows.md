@@ -8,7 +8,6 @@ paths:
   - "src/util/FileOpen.*"
   - "src/util/StderrCapture.*"
   - "**/ShutdownSignal.*"
-  - "**/Daemon.*"
   - "**/AudioBuffer.h"
   - "tools/windows/**"
   - ".github/workflows/*windows*"
@@ -38,8 +37,8 @@ paths:
   add sub-paths), `util/ThreadSupport.h` (thread names via
   `SetThreadDescription`; `AudioThreadPriority` is MMCSS "Pro Audio" on
   Windows, nothing on Linux), `ShutdownSignal.cpp` (console control handler
-  for Ctrl-C and console close), `Daemon.cpp` (`--daemon` says unsupported and
-  exits), `Notifier.h` (an event), `AudioBuffer.h` (aligned allocation),
+  for Ctrl-C and console close), cellui's `Daemon.cpp` (`--daemon` says unsupported and
+  exits; `--ui dumb` likewise), `Notifier.h` (an event), `AudioBuffer.h` (aligned allocation),
   `util/FileOpen.h` (files open by UTF-8 path).
 - Device backends sit in `synth_engine` behind the same interfaces as ALSA:
   `audio/WasapiAudio` (shared-mode, event-driven; `wasapi:<endpoint id>`
