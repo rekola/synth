@@ -150,15 +150,8 @@ void HeadlessUI::handleMidiEvent(const MidiEvent & ev) {
 
 void HeadlessUI::handlePlaybackEvent(const PlaybackEvent & ev) {
   getController().receivePlaybackSnapshot(ev.getBufferName(), ev.getInfo());
+  noteTransport(ev);
   if (ev.getBufferName() != getController().getActiveBufferName()) return;
-
-  bool playing = getController().getPlaybackInfo().isPlaying();
-  if (playing != was_playing_) {
-    was_playing_ = playing;
-    // A command that made the change has said so already.
-    if (transport_reported_ != playing) setStatus(playing ? "Playing" : "Stopped");
-    transport_reported_.reset();
-  }
 
   // Same ordering requirement as the terminal backend: row-advance work
   // runs right after the snapshot lands, before any pad press reads it.

@@ -54,7 +54,6 @@ private:
   cellui::Application * app_;
   cellui::PlatformEventLoop loop_;
   StyleProvider styles_;
-  bool was_playing_ = false;
   MidiNoteInput midi_input_;
   // Clips this UI's own MIDI takes created (Controller::ensureNoteRecordingClip()).
   std::unordered_map<int, std::string> midi_record_clip_ids_;

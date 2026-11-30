@@ -83,6 +83,9 @@ element's registry, then UI's — for names it doesn't know, so M-x reaches both
 Controller-level and per-widget commands. Not migrated: `StatusLine`,
 `OutlineView`. Every command needs a line in `ui/CommandDescriptions.cpp`
 (a test fails otherwise).
+The transport commands (`toggle-playing`, `play`, `pause`) change it and say nothing: `UI::noteTransport()`,
+called for every playback snapshot, says "Playing" or "Paused" when a buffer's state changes, so the one report
+covers a command, a key, a pad and autoplay alike.
 
 ## Keymaps and the command palette
 

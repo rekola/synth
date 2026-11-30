@@ -70,6 +70,15 @@ void visualization_thread_func(Controller * controller, int sample_rate, int fra
 } // namespace
 
 void
+UI::noteTransport(const PlaybackEvent & ev) {
+  bool playing = ev.getInfo().isPlaying();
+  bool & before = transport_playing_[ev.getBufferName()]; // a buffer not seen yet was stopped
+  bool changed = before != playing;
+  before = playing;
+  if (changed && ev.getBufferName() == getController().getActiveBufferName()) setStatus(playing ? "Playing" : "Paused");
+}
+
+void
 UI::syncSceneCommands() {
   auto & song = getController().getSong();
   // Counting the used scenes walks every clip, so only when the song has changed.
@@ -550,27 +559,15 @@ UI::initializeCommands() {
     setOutlineVisible(show);
     if (show) setView(View::LIVE);
   });
-  commands_.define("toggle-playing", [this]() {
-    bool playing = getController().togglePlaying();
-    reportTransport(playing, playing ? "Playing" : "Stopped");
-  });
+  // The transport commands change it and say nothing: noteTransport() reports what the engine then does.
+  commands_.define("toggle-playing", [this]() { getController().togglePlaying(); });
   // The transport by name, for a prompt or a script: neither toggles, so saying one twice is harmless.
   // Pausing keeps launched clips and the position; play carries on from there.
   commands_.define("play", [this]() {
-    if (getController().getPlaybackInfo().isPlaying()) {
-      setStatus("Playing");
-    } else {
-      getController().togglePlaying();
-      reportTransport(true, "Playing");
-    }
+    if (!getController().getPlaybackInfo().isPlaying()) getController().togglePlaying();
   });
   commands_.define("pause", [this]() {
-    if (getController().getPlaybackInfo().isPlaying()) {
-      getController().togglePlaying();
-      reportTransport(false, "Paused");
-    } else {
-      setStatus("Paused");
-    }
+    if (getController().getPlaybackInfo().isPlaying()) getController().togglePlaying();
   });
   // Tracks Live View took over follow the arrangement again from the
   // next bar - every one, or just the current track.

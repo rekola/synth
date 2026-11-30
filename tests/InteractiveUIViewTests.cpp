@@ -125,9 +125,11 @@ TEST(terminal_ui_emacs_keybindings_reach_their_commands) {
   f.ctrl('g');
   CHECK(f.text().find("Mark deactivated") != std::string::npos);
 
+  // Space starts the transport and says nothing itself: the engine's snapshot reports it (no engine runs here).
   f.press(' ');
-  CHECK(f.text().find("Playing") != std::string::npos || f.text().find("Stopped") != std::string::npos);
-  if (f.text().find("Playing") != std::string::npos) f.press(' ');
+  CHECK(f.controller->getPlaybackInfo().isPlaying());
+  f.press(' ');
+  CHECK(!f.controller->getPlaybackInfo().isPlaying());
 
   // Typing a name that isn't an open buffer creates a fresh blank one.
   f.ctrl('x');
