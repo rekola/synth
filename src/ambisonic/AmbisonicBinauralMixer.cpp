@@ -90,7 +90,7 @@ AmbisonicBinauralMixer::AmbisonicBinauralMixer(int ambisonic_channels, int outSa
     return;
   }
 
-  fmt::print(stderr, "Using SOFA file {} for binaural decoding\n", sofa_path);
+  announceSofaFile(sofa_path, "binaural");
 
   // max-rE decode weighting (see AmbisonicEncoding.h's maxReGainsPerDegree)
   // - computed once here (order-derived from ambisonic_channels_ via
