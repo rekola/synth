@@ -15,7 +15,6 @@
 #include "ui/InteractiveUI.h"
 #endif
 #include "ui/HeadlessUI.h"
-#include "util/Daemon.h"
 #include "util/ShutdownSignal.h"
 #include "Controller.h"
 #include "util/StderrLogger.h"
@@ -39,7 +38,9 @@
 #include <cellui/gtk/Window.h>
 #endif
 #endif
+#include <cellui/Application.h>
 #include <cellui/BackendChoice.h>
+#include <cellui/Daemon.h>
 #include <cellui/KeymapProfile.h>
 #include <cellui/term/ImageEncoder.h>
 #include <fmt/core.h>
@@ -63,7 +64,10 @@ printUsage() {
       "  --null-audio           no sound device; blocks are paced by the clock\n"
       "\n"
       "User interface:\n"
-      "  --ui MODE              auto, terminal, window or headless (default auto)\n"
+      "  --ui MODE              auto, terminal, window, dumb or headless (default auto);\n"
+      "                         dumb is a line prompt for teleprinters and pipes, chosen by\n"
+      "                         auto where the terminal cannot be addressed; CELLUI_PLATFORM\n"
+      "                         names one too\n"
       "  --fullscreen           start the window fullscreen (--ui window)\n"
       "  --view VIEW            live or arrangement: the view to start in (default live)\n"
       "  --keymap KEYMAP        gui or terminal: the key bindings to use instead of the\n"
@@ -79,7 +83,7 @@ printUsage() {
       "                         (default ordered)\n"
       "\n"
       "Headless:\n"
-      "  --autoplay             start the transport once running (needs --ui headless)\n"
+      "  --autoplay             start the transport once running (needs --ui headless or dumb)\n"
       "  --daemon               run headless, detached from the terminal\n"
       "  --log-file FILE        where a daemon's output goes\n"
       "  --pid-file FILE        where a daemon writes its process id\n"
@@ -100,7 +104,7 @@ int main(int argc, char *argv[]) {
   bool theme_given = false;
   // --reduced-motion (or SYNTH_REDUCED_MOTION=1): no easing, no pulsing.
   bool reduced_motion = getenv("SYNTH_REDUCED_MOTION") != nullptr && strcmp(getenv("SYNTH_REDUCED_MOTION"), "0") != 0;
-  cellui::BackendKind ui_kind = cellui::BackendKind::AUTO; // --ui auto|terminal|window|headless: which backend the UI runs on
+  cellui::BackendKind ui_kind = cellui::BackendKind::AUTO; // --ui auto|terminal|window|dumb|headless: which platform the program runs on
   UI::View initial_view = UI::View::LIVE; // --view live|arrangement: which view the UI starts in
   // --keymap gui|terminal: the keymap to use instead of the display's own.
   std::optional<cellui::KeymapProfile> keymap_profile;
@@ -118,7 +122,6 @@ int main(int argc, char *argv[]) {
   bool list_devices = false; // --list-devices: print what can be selected and exit
   vector<string> input;
   bool fullscreen = false; // --fullscreen: the window fills the screen
-  bool headless = false; // --ui headless: no screen, status lines on stderr
   bool daemon = false;   // --daemon: --ui headless, detached from the terminal
   bool autoplay = false; // --autoplay: start the transport once running
   bool null_audio = false; // --null-audio: no sound device, blocks paced by the clock
@@ -149,10 +152,8 @@ int main(int argc, char *argv[]) {
       }
       i++;
     } else if (strcmp(argv[i], "--ui") == 0) {
-      if (i + 1 < argc && strcmp(argv[i + 1], "headless") == 0) {
-        headless = true;
-      } else if (i + 1 >= argc || !cellui::parseBackendKind(argv[i + 1], ui_kind)) {
-        fmt::print(stderr, "--ui requires 'auto', 'terminal', 'window' or 'headless'\n");
+      if (i + 1 >= argc || !cellui::parseBackendKind(argv[i + 1], ui_kind)) {
+        fmt::print(stderr, "--ui requires 'auto', 'terminal', 'window', 'dumb' or 'headless'\n");
         exit(1);
       }
       i++;
@@ -191,7 +192,7 @@ int main(int argc, char *argv[]) {
     } else if (strcmp(argv[i], "--reduced-motion") == 0) {
       reduced_motion = true;
     } else if (strcmp(argv[i], "--daemon") == 0) {
-      headless = daemon = true;
+      daemon = true;
     } else if (strcmp(argv[i], "--autoplay") == 0) {
       autoplay = true;
     } else if (strcmp(argv[i], "--null-audio") == 0) {
@@ -266,15 +267,43 @@ int main(int argc, char *argv[]) {
     exit(1);
   }
 
-  if (autoplay && !headless) {
-    fmt::print(stderr, "--autoplay requires --ui headless\n");
+  // The platform, chosen before a daemon detaches (it has no terminal then): an explicit request
+  // (--ui, --daemon, CELLUI_PLATFORM) stands, else cellui's rules (BackendChoice.h).
+  cellui::BackendKind requested = ui_kind;
+  if (daemon) {
+    if (requested != cellui::BackendKind::AUTO && requested != cellui::BackendKind::HEADLESS) {
+      fmt::print(stderr, "--daemon runs headless; it cannot be combined with --ui {}\n", cellui::backendName(requested));
+      exit(1);
+    }
+    requested = cellui::BackendKind::HEADLESS;
+  } else if (requested == cellui::BackendKind::AUTO) {
+    bool understood = true;
+    requested = cellui::platformFromEnvironment(&understood);
+    if (!understood) {
+      fmt::print(stderr, "CELLUI_PLATFORM must be 'auto', 'terminal', 'window', 'dumb' or 'headless'\n");
+      exit(1);
+    }
+  }
+  const cellui::PlatformSelection platform = cellui::selectPlatform(requested, cellui::probeBackendEnvironment());
+  // No screen: the song plays and the program is its commands (HeadlessUI).
+  const bool screenless = platform.kind == cellui::BackendKind::HEADLESS || platform.kind == cellui::BackendKind::DUMB;
+
+  // Asked for, not merely chosen by auto (a pipe on stdin alone makes auto choose dumb).
+  if (autoplay && requested != cellui::BackendKind::HEADLESS && requested != cellui::BackendKind::DUMB) {
+    fmt::print(stderr, "--autoplay requires --ui headless or dumb\n");
     exit(1);
   }
 
   // Detach before any thread or audio handle exists - fork() only carries
   // the calling thread over. Returns in the daemon process only; the
-  // original exits once startup finishes or fails (see daemonStarted()).
-  if (daemon) daemonize(log_file, pid_file);
+  // original exits once startup finishes or fails (cellui's run() says it is up).
+  if (daemon) {
+    std::string daemon_error;
+    if (!cellui::daemonize(log_file, pid_file, &daemon_error)) {
+      fmt::print(stderr, "{}\n", daemon_error);
+      exit(1);
+    }
+  }
 
   StderrLogger logger;
 
@@ -351,13 +380,33 @@ int main(int argc, char *argv[]) {
   }
 #endif
    
-  if (headless) {
+  if (screenless) {
+#ifdef _WIN32
+    // cellui's headless and dumb platforms are POSIX only so far: HeadlessUI runs its own loop here.
+    if (platform.kind == cellui::BackendKind::DUMB) {
+      fmt::print(stderr, "--ui dumb is not available on Windows yet\n");
+      return 1;
+    }
     HeadlessUI ui;
     ui.setAutoplay(autoplay);
     ui.initialize(controller);
     installShutdownSignalHandlers();
-    if (daemon) daemonStarted();
     ui.start(audio, *midi, launchpad_io, launchpad_manager);
+#else
+    cellui::ApplicationOptions headless_options;
+    headless_options.ui = platform.kind;
+    headless_options.title = "synth";
+    std::string headless_error;
+    auto headless_app = cellui::Application::open(std::move(headless_options), &headless_error);
+    if (!headless_app) {
+      fmt::print(stderr, "Cannot start: {}\n", headless_error);
+      return 1;
+    }
+    HeadlessUI ui(headless_app.get());
+    ui.setAutoplay(autoplay);
+    ui.initialize(controller);
+    ui.start(audio, *midi, launchpad_io, launchpad_manager);
+#endif
     return 0;
   }
 
@@ -380,6 +429,10 @@ int main(int argc, char *argv[]) {
   app_options.styles = std::make_unique<StyleProvider>();
   std::string ui_error;
   auto app = cellui::Application::open(std::move(app_options), &ui_error);
+  if (app && !app->hasScreen()) {
+    ui_error = "no screen could be opened and the terminal cannot be addressed; try --ui headless or --ui dumb";
+    app.reset();
+  }
   if (!app) {
     fmt::print(stderr, "Cannot start the UI: {}\n", ui_error);
     return 1;

@@ -1,5 +1,8 @@
 # Headless mode
 
+Headless, daemon and dumb mode are cellui's no-screen platforms (`cellui/NoScreenBackend.h`);
+synth's `HeadlessUI` runs on them. `--ui dumb` is described [at the end](#dumb-mode).
+
 `synth --ui headless` runs without a terminal UI: it opens the song, plays it
 through the audio device and keeps a connected Launchpad working. It is meant
 for unattended setups (installations, escape rooms) and for watching debug
@@ -37,12 +40,26 @@ Stop a daemon with `kill $(cat F)`.
 
 If no song is given, `songs/welcome.xml` is used as in the terminal UI.
 
+## Dumb mode
+
+`synth --ui dumb` is the same program with a line prompt on stdin and stdout,
+for terminals that cannot be addressed: teleprinters, `TERM=dumb`, Emacs
+`M-x shell`, pipes. `auto` picks it, with no option, where `TERM` is unset,
+empty or `dumb`, the terminfo entry has no cursor addressing or is hardcopy, or
+stdin or stdout is not a tty; `CELLUI_PLATFORM=dumb` asks for it too. Each line
+is a command name (any unambiguous start of it) and nothing else yet: every
+command M-x lists runs, and `help`, `quit`, `version` and `info` are the
+prompt's own. Replies are plain ASCII, wrapped to `COLUMNS` (else the terminfo
+width, else 72); status lines still go to stderr. The end of input, Ctrl-C and
+SIGTERM quit. The song and the Launchpad keep running while it waits for a line.
+Commands that need a screen or a prompt of their own do not work yet.
+
 ## Windows
 
 Windows builds have no terminal UI, so `--ui headless` is how to run the program
 there (`synth.exe --ui headless --autoplay songs\demo3.xml`). Audio goes through
 WASAPI and MIDI and a Launchpad through WinMM. Ctrl-C and Ctrl-Break end the
-run cleanly. `--daemon` is not supported. With no pickers, choose devices with
+run cleanly. `--daemon` is not supported and neither is `--ui dumb`; headless still runs its own loop there. With no pickers, choose devices with
 `--list-devices` and the `--playback-device`/`--capture-device`/`--midi-input`
 options, or write the choice to `%APPDATA%\synth\devices.conf` (the format
 is in `docs/devices.md`). Audio and MIDI have not been tried on real hardware

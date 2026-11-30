@@ -26,7 +26,7 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
   shown). The application asks for a frame only when the display reported
   something, so the audio thread's wakes, about 190 a second, ask for one
   only through `frameDue()`. Tests drive it with `step()` instead
-  (`readInput()`, then a frame). `HeadlessUI` is the one with no screen. `UI::View` (`ARRANGEMENT`/`LIVE`) is UI state independent
+  (`readInput()`, then a frame). `HeadlessUI` is the one with no screen (headless and dumb: on a `cellui::Application` over `NoScreenBackend`, which handles the shutdown signals, and on dumb the line prompt, whose commands are `Controller::commandCompletions()` through an `Application::CommandSource`). `UI::View` (`ARRANGEMENT`/`LIVE`) is UI state independent
   of which buffer is active; a buffer is just a song.
 - Threads: a status message from UI code is `Controller::log()`. The audio
   and visualization threads send plain event structs with

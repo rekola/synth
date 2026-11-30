@@ -229,7 +229,7 @@ set(CELLUI_ENABLE_GTK ${SYNTH_ENABLE_GTK})
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG 18bddda6cf514ef8e762bf0011dc73c0bc697fe1)
+  GIT_TAG a5fcd9984e0b69d197362bc8c91ff6f599a7eac6)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
@@ -334,9 +334,7 @@ if(SYNTH_BUILD_INTERACTIVE)
   endif()
 
   # add the executable
-  add_executable(synth src/main.cpp
-  	src/util/Daemon.cpp
-  )
+  add_executable(synth src/main.cpp)
   target_include_directories(synth PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
   target_link_libraries(synth synth_ui)
 
