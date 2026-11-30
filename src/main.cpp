@@ -65,9 +65,10 @@ printUsage() {
       "\n"
       "User interface:\n"
       "  --ui MODE              auto, terminal, window, dumb or headless (default auto);\n"
-      "                         dumb is a line prompt for teleprinters and pipes, chosen by\n"
-      "                         auto where the terminal cannot be addressed; CELLUI_PLATFORM\n"
-      "                         names one too\n"
+      "                         terminal is any terminal, one that cannot be addressed\n"
+      "                         (TERM=dumb, a teleprinter, a pipe) included: there it is a\n"
+      "                         line prompt, which dumb asks for on any terminal;\n"
+      "                         CELLUI_PLATFORM names one too\n"
       "  --fullscreen           start the window fullscreen (--ui window)\n"
       "  --view VIEW            live or arrangement: the view to start in (default live)\n"
       "  --keymap KEYMAP        gui or terminal: the key bindings to use instead of the\n"
@@ -394,7 +395,7 @@ int main(int argc, char *argv[]) {
     ui.start(audio, *midi, launchpad_io, launchpad_manager);
 #else
     cellui::ApplicationOptions headless_options;
-    headless_options.ui = platform.kind;
+    headless_options.ui = requested;  // what was asked, so `info` can say why this platform
     headless_options.title = "synth";
     std::string headless_error;
     auto headless_app = cellui::Application::open(std::move(headless_options), &headless_error);

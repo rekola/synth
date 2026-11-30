@@ -44,9 +44,9 @@ If no song is given, `songs/welcome.xml` is used as in the terminal UI.
 
 `synth --ui dumb` is the same program with a line prompt on stdin and stdout,
 for terminals that cannot be addressed: teleprinters, `TERM=dumb`, Emacs
-`M-x shell`, pipes. `auto` picks it, with no option, where `TERM` is unset,
+`M-x shell`, pipes. `--ui terminal` and `auto` pick it, with no `dumb` needed, where `TERM` is unset,
 empty or `dumb`, the terminfo entry has no cursor addressing or is hardcopy, or
-stdin or stdout is not a tty; `CELLUI_PLATFORM=dumb` asks for it too. Each line
+stdin or stdout is not a tty; `--ui dumb` asks for it on any terminal, and so does `CELLUI_PLATFORM=dumb`. Each line
 is a command name (any unambiguous start of it) and nothing else yet: every
 command M-x lists runs, and `help`, `quit`, `version` and `info` are the
 prompt's own. Replies are plain ASCII, wrapped to `COLUMNS` (else the terminfo
