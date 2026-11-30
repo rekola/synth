@@ -54,6 +54,10 @@ with tempfile.TemporaryDirectory() as tmp:
     rc, out, err = run("launch-sc\n")
     check(out.startswith("ambiguous: launch-scene-1, launch-scene-2,"), "the numbered scene commands share a prefix: %r" % out[:60])
 
+    # The terminal is any terminal: on TERM=dumb it is the line prompt.
+    p = subprocess.run([BINARY, "--ui", "terminal", "--null-audio", SONG], input=b"info\nquit\n", capture_output=True, env=dict(env, TERM="dumb", COLUMNS="200"), timeout=30)
+    check(p.returncode == 0 and b"platform: dumb" in p.stdout and b"the terminal cannot be addressed (TERM is dumb)" in p.stdout, "--ui terminal on TERM=dumb is the line prompt: %r" % p.stdout)
+
     rc, out, err = run("no-such-command\n")
     check(out == "unknown command no-such-command; try help\n", "an unknown command is one line: %r" % out)
 
