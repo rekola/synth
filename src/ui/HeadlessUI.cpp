@@ -226,10 +226,6 @@ HeadlessUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io) {
     for (auto & ev : launchpad_io.pollEvents()) deliver(ev);
   });
   if (app_) {
-    if (autoplay_) {
-      getController().togglePlaying();
-      setStatus("Autoplay");
-    }
     // A turn ends at least every tick; the application ends the run on a shutdown signal or the end of the input.
     app_->setBeforeTurn([] { return kTickIntervalMs; });
     app_->setAfterTurn([this](bool) {
@@ -248,11 +244,6 @@ HeadlessUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io) {
     tick();
     if (shouldClose()) loop_.quit();
   });
-
-  if (autoplay_) {
-    getController().togglePlaying();
-    setStatus("Autoplay");
-  }
 
   if (!shouldClose()) loop_.run();
 }

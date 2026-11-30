@@ -94,6 +94,12 @@ with tempfile.TemporaryDirectory() as tmp:
     check(after_play.count("Playing") >= 1 and "[" not in after_play and after_play.rstrip().endswith(">"), "on a terminal status lines are printed with the replies and the prompt comes last: %r" % after_play)
     check(after_play.find("Playing") < after_play.rfind("> "), "the status comes before the next prompt: %r" % after_play)
 
+    # --autoplay is for every UI: here the transport is playing before the first command.
+    p = subprocess.Popen([BINARY, "--ui", "dumb", "--null-audio", "--autoplay", SONG], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    time.sleep(1.5)
+    out, err = p.communicate(b"quit\n", timeout=30)
+    check(p.returncode == 0 and b"Autoplay" in err and b"Playing" in err, "--autoplay starts the transport in dumb mode: %r" % err[-120:])
+
     rc, out, err = run("no-such-command\n")
     check(out == "unknown command no-such-command; try help\n", "an unknown command is one line: %r" % out)
 

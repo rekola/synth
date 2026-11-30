@@ -84,7 +84,7 @@ printUsage() {
       "                         (default ordered)\n"
       "\n"
       "Headless:\n"
-      "  --autoplay             start the transport once running (needs --ui headless or dumb)\n"
+      "  --autoplay             start the transport once running\n"
       "  --daemon               run headless, detached from the terminal\n"
       "  --log-file FILE        where a daemon's output goes\n"
       "  --pid-file FILE        where a daemon writes its process id\n"
@@ -289,12 +289,6 @@ int main(int argc, char *argv[]) {
   // No screen: the song plays and the program is its commands (HeadlessUI).
   const bool screenless = platform.kind == cellui::BackendKind::HEADLESS || platform.kind == cellui::BackendKind::DUMB;
 
-  // Asked for, not merely chosen by auto (a pipe on stdin alone makes auto choose dumb).
-  if (autoplay && requested != cellui::BackendKind::HEADLESS && requested != cellui::BackendKind::DUMB) {
-    fmt::print(stderr, "--autoplay requires --ui headless or dumb\n");
-    exit(1);
-  }
-
   // Detach before any thread or audio handle exists - fork() only carries
   // the calling thread over. Returns in the daemon process only; the
   // original exits once startup finishes or fails (cellui's run() says it is up).
@@ -458,6 +452,7 @@ int main(int argc, char *argv[]) {
                                                          : "dark";
   }
   InteractiveUI ui(*app);
+  ui.setAutoplay(autoplay);
   ui.setInitialView(initial_view);
   if (keymap_profile) ui.setKeymapProfile(*keymap_profile);
   if (link_pin) ui.setLinkPin(link_pin);
