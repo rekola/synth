@@ -19,7 +19,7 @@ using namespace std;
 // falls straight through to the cardioid AmbisonicStereoMixer below, same
 // as the AMBISONIC fallback path when no SOFA file resolves.
 unique_ptr<Mixer>
-createMixer(const ChannelConfiguration & channel_config, MixerType mixer_type, bool use_legacy_binaural) {
+createMixer(const ChannelConfiguration & channel_config, MixerType mixer_type, bool use_legacy_binaural, std::shared_ptr<const SofaHrtf> hrtf) {
   auto sample_rate = channel_config.getAudioOutSampleRate();
   auto channels = channel_config.numberOfChannels(); // 1 (MONO), or 4/9/16 (AMBISONIC)
 
@@ -27,16 +27,17 @@ createMixer(const ChannelConfiguration & channel_config, MixerType mixer_type, b
 #ifdef SYNTH_HAVE_LIBMYSOFA
     if (mixer_type == MixerType::AMBISONIC_BINAURAL) {
       if (use_legacy_binaural) {
-        auto mixer = make_unique<AmbisonicBinauralMixer>(channels, sample_rate);
+        auto mixer = make_unique<AmbisonicBinauralMixer>(channels, sample_rate, hrtf);
         if (mixer->isReady()) return mixer;
         fmt::print(stderr, "No SOFA file found for binaural decoding; falling back to plain stereo decode\n");
       } else {
-        auto mixer = make_unique<AmbisonicMagLSDecoder>(channels, sample_rate);
+        auto mixer = make_unique<AmbisonicMagLSDecoder>(channels, sample_rate, hrtf);
         if (mixer->isReady()) return mixer;
         fmt::print(stderr, "No SOFA file found for binaural decoding; falling back to plain stereo decode\n");
       }
     }
 #else
+    (void)hrtf;
     if (mixer_type == MixerType::AMBISONIC_BINAURAL) {
       fmt::print(stderr, "Binaural decoding not compiled in (SYNTH_ENABLE_BINAURAL=OFF); falling back to plain stereo decode\n");
     }

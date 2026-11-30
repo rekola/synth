@@ -7,6 +7,7 @@
 #include <memory>
 
 class Mixer;
+class SofaHrtf;
 
 // Shared by Player::createMixer (interactive playback) and
 // OfflineRenderer/renderSongToWav (--render), so both exercise the exact
@@ -18,7 +19,10 @@ class Mixer;
 // picks the older virtual-speaker-rig binaural decoder
 // (AmbisonicBinauralMixer) over the default MagLS one
 // (AmbisonicMagLSDecoder) - only consulted when `mixer_type` is actually
-// AMBISONIC_BINAURAL.
-std::unique_ptr<Mixer> createMixer(const ChannelConfiguration & channel_config, MixerType mixer_type, bool use_legacy_binaural = false);
+// AMBISONIC_BINAURAL. `hrtf` is the already opened HRTF set a binaural decoder
+// uses (Controller::getHrtf(), opened once on the main thread); without one,
+// or at another sample rate, the decoder opens the default file itself.
+std::unique_ptr<Mixer> createMixer(const ChannelConfiguration & channel_config, MixerType mixer_type, bool use_legacy_binaural = false,
+                                   std::shared_ptr<const SofaHrtf> hrtf = nullptr);
 
 #endif

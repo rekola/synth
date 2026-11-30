@@ -61,6 +61,7 @@ with tempfile.TemporaryDirectory() as tmp:
         with open(log, "w") as err:
             p = subprocess.Popen([BINARY, "--ui", "headless", "--autoplay", SONG], env=env, stderr=err, stdin=subprocess.DEVNULL)
         check(wait_for(log, "Playing"), "%s: --ui headless --autoplay reports Playing on stderr" % name)
+        check(open(log).read().count("Using SOFA file") <= 1, "%s: the SOFA file is announced at most once" % name)
         p.send_signal(sig)
         try:
             rc = p.wait(timeout=10)

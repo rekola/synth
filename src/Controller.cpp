@@ -411,7 +411,15 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
     // A no-op for a MONO config - MixerFactory never attempts binaural
     // decoding there regardless of this setting (see MixerFactory.cpp) -
     // but harmless to still flip, so no type check is needed here either.
-    mixer_type_ = (mixer_type_ == MixerType::AMBISONIC_BINAURAL) ? MixerType::AMBISONIC_STEREO : MixerType::AMBISONIC_BINAURAL;
+    if (mixer_type_ == MixerType::AMBISONIC_BINAURAL) {
+      mixer_type_ = MixerType::AMBISONIC_STEREO;
+    } else {
+      // The HRTF set is there before any thread is told the type is binaural.
+      mixer_type_ = MixerType::AMBISONIC_STEREO;
+      auto wanted = MixerType::AMBISONIC_BINAURAL;
+      if (!channel_config.isAmbisonic() || prepareHrtf()) mixer_type_ = wanted;
+      else fmt::print(stderr, "No SOFA file found for binaural decoding; staying with the plain stereo decode\n");
+    }
     fmt::print(stderr, "Mixer type set to {}\n", to_string(mixer_type_));
     getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::MIXER_CHANGED));
   });
@@ -767,6 +775,32 @@ Controller::togglePlaying() {
   getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(info.isPlaying() ? PlaybackControlEvent::PLAY : PlaybackControlEvent::STOP, getActiveBufferName()));
   setPlaybackInfo(info);
   return info.isPlaying();
+}
+
+bool
+Controller::prepareHrtf() {
+#ifdef SYNTH_HAVE_LIBMYSOFA
+  int sample_rate = channel_config.getAudioOutSampleRate();
+  {
+    std::lock_guard<std::mutex> lock(hrtf_mutex_);
+    if (hrtf_ && hrtf_->sampleRate() == sample_rate) return true;
+  }
+  auto hrtf = SofaHrtf::open(sample_rate, true);
+  std::lock_guard<std::mutex> lock(hrtf_mutex_);
+  hrtf_ = hrtf;
+  return hrtf_ != nullptr;
+#else
+  return false;
+#endif
+}
+
+void
+Controller::settleMixerType() {
+  // A mono configuration never decodes binaurally, whatever the type says.
+  if (mixer_type_ != MixerType::AMBISONIC_BINAURAL || !channel_config.isAmbisonic()) return;
+  if (prepareHrtf()) return;
+  fmt::print(stderr, "No SOFA file found for binaural decoding; falling back to plain stereo decode\n");
+  mixer_type_ = MixerType::AMBISONIC_STEREO;
 }
 
 void

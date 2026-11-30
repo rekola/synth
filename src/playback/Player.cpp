@@ -766,7 +766,7 @@ Player::play(AudioAPI & audio) {
   audio_ = &audio;
   AudioStats audio_stats;
 
-  auto mixer = createMixer(controller_->getChannelConfiguration(), controller_->getMixerType(), controller_->getUseLegacyBinaural());
+  auto mixer = createMixer(controller_->getChannelConfiguration(), controller_->getMixerType(), controller_->getUseLegacyBinaural(), controller_->getHrtf());
   // No eager SongState construction here (unlike the single-global-state_
   // design this replaced) - every buffer's own live SongState is now
   // constructed lazily by stateFor(), the first time an event actually
@@ -864,7 +864,7 @@ Player::play(AudioAPI & audio) {
             handleQueuedEvent(event_queue.pop());
             while (event_queue.hasEvents()) handleQueuedEvent(event_queue.pop());
             if (mixer_changed_) {
-	      mixer = createMixer(controller_->getChannelConfiguration(), controller_->getMixerType(), controller_->getUseLegacyBinaural());
+	      mixer = createMixer(controller_->getChannelConfiguration(), controller_->getMixerType(), controller_->getUseLegacyBinaural(), controller_->getHrtf());
 	      mixer_changed_ = false;
 	    }
 	    pushSnapshots();

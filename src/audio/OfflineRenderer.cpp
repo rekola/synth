@@ -8,7 +8,8 @@
 
 OfflineRenderResult
 renderSongOffline(const Song & song, const ChannelConfiguration & channel_config, MixerType mixer_type,
-		  int block_frames, int max_tail_seconds, float silence_threshold, bool use_legacy_binaural) {
+		  int block_frames, int max_tail_seconds, float silence_threshold, bool use_legacy_binaural,
+		  std::shared_ptr<const SofaHrtf> hrtf) {
   OfflineRenderResult result;
   result.channels = channel_config.getDeviceChannels();
   result.sampleRate = channel_config.getAudioOutSampleRate();
@@ -20,7 +21,7 @@ renderSongOffline(const Song & song, const ChannelConfiguration & channel_config
   state.initialize(song);
   state.setIsPlaying(true);
 
-  auto mixer = createMixer(channel_config, mixer_type, use_legacy_binaural);
+  auto mixer = createMixer(channel_config, mixer_type, use_legacy_binaural, hrtf);
 
   int tail_frames = 0;
   int last_position = 0;

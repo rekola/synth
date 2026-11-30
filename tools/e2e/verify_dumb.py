@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # On a terminal the prompt is shown, and status lines come through it: the reply to a command and the
     # status it sets going come before the next prompt.
     master, slave = pty.openpty()
-    p = subprocess.Popen([BINARY, "--ui", "dumb", "--null-audio", SONG], stdin=slave, stdout=slave, stderr=subprocess.DEVNULL, env=dict(env, TERM="xterm"), close_fds=True)
+    p = subprocess.Popen([BINARY, "--ui", "dumb", "--null-audio", SONG], stdin=slave, stdout=slave, stderr=slave, env=dict(env, TERM="xterm"), close_fds=True)
     os.close(slave)
     shown = b""
 
@@ -82,6 +82,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
     read_for(15, b"> ")
     mark = len(shown)
+    # Whatever start-up says (the SOFA file used, where binaural decoding is built in) comes before the prompt.
+    check(b"Using SOFA" not in shown[shown.find(b"> "):], "start-up messages come before the prompt: %r" % shown[-200:])
     os.write(master, b"play\n")
     read_for(1.5)
     after_play = shown[mark:].decode(errors="replace")

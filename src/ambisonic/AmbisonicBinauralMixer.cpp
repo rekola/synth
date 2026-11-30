@@ -1,7 +1,5 @@
 #include "AmbisonicBinauralMixer.h"
-#include "SofaFileResolver.h"
 
-#include <mysofa.h>
 
 #include <algorithm>
 #include <cmath>
@@ -77,20 +75,12 @@ constexpr float kGainTrimTarget = 0.5f;
 
 } // namespace
 
-AmbisonicBinauralMixer::AmbisonicBinauralMixer(int ambisonic_channels, int outSampleRate)
+AmbisonicBinauralMixer::AmbisonicBinauralMixer(int ambisonic_channels, int outSampleRate, std::shared_ptr<const SofaHrtf> hrtf)
   : Mixer(2, outSampleRate), ambisonic_channels_(ambisonic_channels), buffer_(static_cast<short>(ambisonic_channels), 0),
     gain_trim_(kGainTrimTarget) { // placeholder - overwritten below once actually ready, see its own doc comment
-  auto sofa_path = findDefaultSofaFile();
-  if (sofa_path.empty()) return;
-
-  int filterlength = 0, err = 0;
-  easy_ = mysofa_open(sofa_path.c_str(), static_cast<float>(outSampleRate), &filterlength, &err);
-  if (!easy_ || err != 0 || filterlength <= 0) {
-    easy_ = nullptr;
-    return;
-  }
-
-  announceSofaFile(sofa_path, "binaural");
+  if (!hrtf) hrtf = SofaHrtf::open(outSampleRate);
+  if (!hrtf || hrtf->sampleRate() != outSampleRate) return;
+  int filterlength = hrtf->filterLength();
 
   // max-rE decode weighting (see AmbisonicEncoding.h's maxReGainsPerDegree)
   // - computed once here (order-derived from ambisonic_channels_ via
@@ -134,7 +124,7 @@ AmbisonicBinauralMixer::AmbisonicBinauralMixer(int ambisonic_channels, int outSa
     filter.left_ir.resize(static_cast<size_t>(filterlength));
     filter.right_ir.resize(static_cast<size_t>(filterlength));
     float delay_left = 0.0f, delay_right = 0.0f;
-    mysofa_getfilter_float(easy_, x, y, z, filter.left_ir.data(), filter.right_ir.data(), &delay_left, &delay_right);
+    hrtf->filterInterpolated(x, y, z, filter.left_ir.data(), filter.right_ir.data(), delay_left, delay_right);
     filter.left_delay = static_cast<int>(lroundf(delay_left));
     filter.right_delay = static_cast<int>(lroundf(delay_right));
     if (filter.left_delay < 0) filter.left_delay = 0;
@@ -179,9 +169,7 @@ AmbisonicBinauralMixer::AmbisonicBinauralMixer(int ambisonic_channels, int outSa
   ready_ = true;
 }
 
-AmbisonicBinauralMixer::~AmbisonicBinauralMixer() {
-  if (easy_) mysofa_close(easy_);
-}
+AmbisonicBinauralMixer::~AmbisonicBinauralMixer() { }
 
 void
 AmbisonicBinauralMixer::reset() {
