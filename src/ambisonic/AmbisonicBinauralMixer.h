@@ -3,10 +3,11 @@
 
 #include "Mixer.h"
 #include "AmbisonicEncoding.h"
+#include "SofaHrtf.h"
 
+#include <memory>
 #include <vector>
 
-struct MYSOFA_EASY;
 
 // Binaural ambisonic decoder (only compiled when SYNTH_HAVE_LIBMYSOFA is
 // defined - see CMakeLists.txt): decodes the ambisonic bus (up to 3rd
@@ -20,7 +21,8 @@ struct MYSOFA_EASY;
 // false - no SOFA file resolved.
 class AmbisonicBinauralMixer : public Mixer {
  public:
-  AmbisonicBinauralMixer(int ambisonic_channels, int outSampleRate);
+  // `hrtf` is the shared, already opened HRTF set (at `outSampleRate`); with none the mixer opens the default one itself.
+  AmbisonicBinauralMixer(int ambisonic_channels, int outSampleRate, std::shared_ptr<const SofaHrtf> hrtf = nullptr);
   ~AmbisonicBinauralMixer() override;
 
   bool isReady() const { return ready_; }
@@ -40,7 +42,6 @@ class AmbisonicBinauralMixer : public Mixer {
 
   int ambisonic_channels_;
   bool ready_ = false;
-  MYSOFA_EASY * easy_ = nullptr;
   std::vector<SpeakerFilter> speakers_;
 
   AudioBuffer buffer_;

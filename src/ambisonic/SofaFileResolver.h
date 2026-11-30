@@ -3,12 +3,8 @@
 
 #include "../util/Paths.h"
 
-#include <fmt/core.h>
-
 #include <cstdlib>
 #include <filesystem>
-#include <mutex>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -58,15 +54,6 @@ inline std::string findDefaultSofaFile() {
     }
   }
   return best.string();
-}
-
-// Says which SOFA file a kind of decoder uses ("MagLS binaural"), once for each file and kind: the audio thread and the
-// visualization thread each make a decoder, and the line is for the person, not for each of them.
-inline void announceSofaFile(const std::string & path, const char * kind) {
-  static std::mutex mutex;
-  static std::set<std::string> announced;
-  std::lock_guard<std::mutex> lock(mutex);
-  if (announced.insert(std::string(kind) + '\n' + path).second) fmt::print(stderr, "Using SOFA file {} for {} decoding\n", path, kind);
 }
 
 #endif

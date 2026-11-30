@@ -14,6 +14,7 @@
 #include "state/PlaybackInfo.h"
 #include "ambisonic/ChannelConfiguration.h"
 #include "ambisonic/MixerType.h"
+#include "ambisonic/SofaHrtf.h"
 #include "bus/BusEffectRegistry.h"
 #include <cellui/CommandRegistry.h>
 #include "util/constants.h"
@@ -635,6 +636,18 @@ class Controller {
   bool getUseLegacyBinaural() const { return use_legacy_binaural_; }
   void setUseLegacyBinaural(bool use_legacy) { use_legacy_binaural_ = use_legacy; }
 
+  // The HRTF set the binaural decoders share, opened once (on the calling thread, which says which SOFA file it
+  // uses) and handed to the decoders the audio and visualization threads make. Null until settleMixerType() or a
+  // switch to binaural has opened it, and where there is no SOFA file.
+  std::shared_ptr<const SofaHrtf> getHrtf() const {
+    std::lock_guard<std::mutex> lock(hrtf_mutex_);
+    return hrtf_;
+  }
+  // Opens the HRTF set for the binaural mixer type, if that is what is chosen, and falls back to the cardioid
+  // stereo decode (saying so) when there is none. Call it once the mixer type is settled, before the UI is up, so
+  // what it prints comes before the prompt. A no-op for a mono configuration.
+  void settleMixerType();
+
   // Audio/MIDI endpoint choices (see DeviceSettings.h), kept in a per-user
   // file so they survive a restart. main.cpp hands over what it read from
   // that file; a command-line override for one run never reaches this copy,
@@ -1215,6 +1228,10 @@ class Controller {
 
   ChannelConfiguration channel_config;
   MixerType mixer_type_ = MixerType::AMBISONIC_STEREO;
+  mutable std::mutex hrtf_mutex_;
+  std::shared_ptr<const SofaHrtf> hrtf_;
+  // Opens (or reuses) the HRTF set for the output sample rate, announcing the file it opens; false when there is none.
+  bool prepareHrtf();
   bool use_legacy_binaural_ = false;
   DeviceSettings device_settings_;
   std::string device_settings_path_;

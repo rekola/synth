@@ -5,9 +5,11 @@
 #include "../ambisonic/MixerType.h"
 
 #include <cstddef>
+#include <memory>
 #include <vector>
 
 class Song;
+class SofaHrtf;
 
 struct OfflineRenderResult {
   int channels = 0;
@@ -27,11 +29,12 @@ struct OfflineRenderResult {
 // only consulted when `channel_config` is AMBISONIC (see MixerType.h) - a
 // MONO config never attempts binaural decoding regardless of this
 // parameter (see MixerFactory.cpp). `use_legacy_binaural` is passed
-// straight through to createMixer() - see its own doc comment.
+// straight through to createMixer() - see its own doc comment - as does `hrtf`.
 OfflineRenderResult renderSongOffline(const Song & song, const ChannelConfiguration & channel_config,
 				      MixerType mixer_type = MixerType::AMBISONIC_STEREO,
 				      int block_frames = 1024, int max_tail_seconds = 10,
 				      float silence_threshold = 1e-5f,
-				      bool use_legacy_binaural = false);
+				      bool use_legacy_binaural = false,
+				      std::shared_ptr<const SofaHrtf> hrtf = nullptr);
 
 #endif

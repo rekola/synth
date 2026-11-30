@@ -93,7 +93,7 @@ VisualizationThread::handleAudioBlockEvent(AudioBlockEvent & ev) {
   if (!decode_mixer_ || decode_mixer_type_ != controller_->getMixerType() || decode_mixer_legacy_binaural_ != controller_->getUseLegacyBinaural()) {
     decode_mixer_type_ = controller_->getMixerType();
     decode_mixer_legacy_binaural_ = controller_->getUseLegacyBinaural();
-    decode_mixer_ = createMixer(controller_->getChannelConfiguration(), decode_mixer_type_, decode_mixer_legacy_binaural_);
+    decode_mixer_ = createMixer(controller_->getChannelConfiguration(), decode_mixer_type_, decode_mixer_legacy_binaural_, controller_->getHrtf());
   }
   // With nothing on the bus the analyzers only have to be fed zeros until
   // they hold zeros themselves (and have said so); after that there is

@@ -3,7 +3,9 @@
 
 #include "Mixer.h"
 #include "AmbisonicEncoding.h"
+#include "SofaHrtf.h"
 
+#include <memory>
 #include <vector>
 
 // MagLS (magnitude least-squares) binaural ambisonic decoder - only
@@ -28,7 +30,8 @@
 // own state. Both classes can coexist; see MixerFactory for selection.
 class AmbisonicMagLSDecoder : public Mixer {
  public:
-  AmbisonicMagLSDecoder(int ambisonic_channels, int outSampleRate);
+  // `hrtf` is the shared, already opened HRTF set (at `outSampleRate`); with none the decoder opens the default one itself.
+  AmbisonicMagLSDecoder(int ambisonic_channels, int outSampleRate, std::shared_ptr<const SofaHrtf> hrtf = nullptr);
   ~AmbisonicMagLSDecoder() override;
 
   bool isReady() const { return ready_; }

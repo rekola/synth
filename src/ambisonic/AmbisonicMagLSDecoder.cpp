@@ -1,8 +1,6 @@
 #include "AmbisonicMagLSDecoder.h"
-#include "SofaFileResolver.h"
 #include "../dsp/RealFFT.h"
 
-#include <mysofa.h>
 
 #include <algorithm>
 #include <cmath>
@@ -83,25 +81,17 @@ int nextPowerOfTwo(int n) {
 
 } // namespace
 
-AmbisonicMagLSDecoder::AmbisonicMagLSDecoder(int ambisonic_channels, int outSampleRate)
+AmbisonicMagLSDecoder::AmbisonicMagLSDecoder(int ambisonic_channels, int outSampleRate, std::shared_ptr<const SofaHrtf> hrtf)
   : Mixer(2, outSampleRate), ambisonic_channels_(ambisonic_channels), buffer_(static_cast<short>(ambisonic_channels), 0) {
-  auto sofa_path = findDefaultSofaFile();
-  if (sofa_path.empty()) return;
-
-  int filterlength = 0, err = 0;
-  auto * easy = mysofa_open(sofa_path.c_str(), static_cast<float>(outSampleRate), &filterlength, &err);
-  if (!easy || err != 0 || filterlength <= 0) {
-    if (easy) mysofa_close(easy);
-    return;
-  }
-
-  announceSofaFile(sofa_path, "MagLS binaural");
+  if (!hrtf) hrtf = SofaHrtf::open(outSampleRate);
+  if (!hrtf || hrtf->sampleRate() != outSampleRate) return;
+  int filterlength = hrtf->filterLength();
 
   // (a) Enumerate the FULL measurement grid (every one of the dataset's own
   // M directions, not a small virtual-speaker subset - the key
   // architectural departure from AmbisonicBinauralMixer) and fetch each
   // direction's own raw (uninterpolated) HRIR pair, already resampled to
-  // this engine's output rate by mysofa_open() above. SourcePosition is
+  // this engine's output rate by SofaHrtf::open(). SourcePosition is
   // Cartesian (confirmed against the actual bundled SOFA file), same x/y/z
   // convention mysofa_getfilter_float already uses elsewhere in this
   // codebase.
@@ -110,15 +100,13 @@ AmbisonicMagLSDecoder::AmbisonicMagLSDecoder(int ambisonic_channels, int outSamp
     vector<float> left_ir, right_ir;
     int left_delay, right_delay;
   };
-  unsigned int m_count = easy->hrtf->M;
+  int m_count = hrtf->measurementCount();
   vector<GridPoint> grid;
-  grid.reserve(m_count);
+  grid.reserve(static_cast<size_t>(m_count));
   int max_delay = 0;
   constexpr float kDeg2Rad = static_cast<float>(M_PI) / 180.0f;
-  for (unsigned int i = 0; i < m_count; i++) {
-    float x = easy->hrtf->SourcePosition.values[i * 3 + 0];
-    float y = easy->hrtf->SourcePosition.values[i * 3 + 1];
-    float z = easy->hrtf->SourcePosition.values[i * 3 + 2];
+  for (int i = 0; i < m_count; i++) {
+    auto [x, y, z] = hrtf->measurement(i);
     float r = sqrtf(x * x + y * y + z * z);
     if (r < 1e-6f) continue; // degenerate position, skip
 
@@ -130,14 +118,13 @@ AmbisonicMagLSDecoder::AmbisonicMagLSDecoder(int ambisonic_channels, int outSamp
     gp.left_ir.resize(static_cast<size_t>(filterlength));
     gp.right_ir.resize(static_cast<size_t>(filterlength));
     float delay_left = 0.0f, delay_right = 0.0f;
-    mysofa_getfilter_float_nointerp(easy, x, y, z, gp.left_ir.data(), gp.right_ir.data(), &delay_left, &delay_right);
+    hrtf->filterNearest(x, y, z, gp.left_ir.data(), gp.right_ir.data(), delay_left, delay_right);
     gp.left_delay = max(0, static_cast<int>(lroundf(delay_left)));
     gp.right_delay = max(0, static_cast<int>(lroundf(delay_right)));
     max_delay = max({ max_delay, gp.left_delay, gp.right_delay });
 
     grid.push_back(std::move(gp));
   }
-  mysofa_close(easy);
 
   int m = static_cast<int>(grid.size());
   int k = ambisonic_channels_;

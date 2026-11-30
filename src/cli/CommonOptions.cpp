@@ -75,11 +75,13 @@ void printLicenses() {
 void applyCommonOptions(const CommonOptions & options, Controller & controller) {
   if (options.force_cardioid) controller.setMixerType(MixerType::AMBISONIC_STEREO);
   if (options.force_legacy_binaural) controller.setUseLegacyBinaural(true);
+  // The options are known: open the HRTF set now, on this thread, before anything else is running or prompting.
+  controller.settleMixerType();
 }
 
 bool renderSongToWav(Controller & controller, const ChannelConfiguration & channel_config, const string & path) {
   auto & song = controller.getSong();
-  auto result = renderSongOffline(song, channel_config, controller.getMixerType(), 1024, 10, 1e-5f, controller.getUseLegacyBinaural());
+  auto result = renderSongOffline(song, channel_config, controller.getMixerType(), 1024, 10, 1e-5f, controller.getUseLegacyBinaural(), controller.getHrtf());
 
   if (result.interleaved.empty()) {
     fmt::print(stderr, "Song has nothing to render\n");
