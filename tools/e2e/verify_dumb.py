@@ -48,6 +48,12 @@ with tempfile.TemporaryDirectory() as tmp:
     check(rc == 0 and out.strip() == "ok", "a command runs and says ok; quit stops reading: %r" % out)
     check("Playing" in err, "status lines stay on stderr: %r" % err[-200:])
 
+    rc, out, err = run("play\nplay\npause\nlaunch-scene-2\nquit\n", "--null-audio")
+    check(out == "ok\nok\nok\nok\n", "play, pause and a scene's launch command run at the prompt: %r" % out)
+    check("Playing" in err and "Paused" in err and "Scene 2 queued" in err, "and say what they did on stderr: %r" % err[-200:])
+    rc, out, err = run("launch-sc\n")
+    check(out.startswith("ambiguous: launch-scene-1, launch-scene-2,"), "the numbered scene commands share a prefix: %r" % out[:60])
+
     rc, out, err = run("no-such-command\n")
     check(out == "unknown command no-such-command; try help\n", "an unknown command is one line: %r" % out)
 

@@ -52,7 +52,7 @@ command M-x lists runs, and `help`, `quit`, `version` and `info` are the
 prompt's own. Replies are plain ASCII, wrapped to `COLUMNS` (else the terminfo
 width, else 72); status lines still go to stderr. The end of input, Ctrl-C and
 SIGTERM quit. The song and the Launchpad keep running while it waits for a line.
-Commands that need a screen or a prompt of their own do not work yet.
+`play` and `pause` start and pause the transport (saying one twice is harmless), and `launch-scene-1`, `launch-scene-2`, ... launch each scene at the next bar, in any view. Commands that need a screen or a prompt of their own do not work yet.
 
 ## Windows
 
