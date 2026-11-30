@@ -95,7 +95,7 @@ AmbisonicMagLSDecoder::AmbisonicMagLSDecoder(int ambisonic_channels, int outSamp
     return;
   }
 
-  fmt::print(stderr, "Using SOFA file {} for MagLS binaural decoding\n", sofa_path);
+  announceSofaFile(sofa_path, "MagLS binaural");
 
   // (a) Enumerate the FULL measurement grid (every one of the dataset's own
   // M directions, not a small virtual-speaker subset - the key
