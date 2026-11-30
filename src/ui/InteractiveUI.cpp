@@ -491,6 +491,7 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   // (select-named-buffer switches by name), not a command to list.
   cellui::Application::CommandSource source;
   source.names = [this] {
+    syncSceneCommands();
     std::vector<std::string> names;
     for (auto & name : getController().commandCompletions("")) {
       if (name.find(':') == std::string::npos) names.push_back(name);
@@ -1406,6 +1407,7 @@ InteractiveUI::layout() {
 
 bool
 InteractiveUI::renderComponents(bool refresh) {
+  syncSceneCommands();
   // See force_next_render_'s own comment on InteractiveUI.h - consumed here
   // (the one call site whose own return value actually reaches startUI()'s
   // render() gate), not at whichever earlier, input-handling call site

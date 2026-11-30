@@ -78,6 +78,7 @@ HeadlessUI::initialize(std::shared_ptr<Controller> & controller) {
   if (app_->kind() != cellui::BackendKind::DUMB) return;
   // At a line prompt the commands are the Controller's own and this UI's, as M-x reaches them.
   getController().setCommandCompleter([this](std::string_view prefix) {
+    syncSceneCommands();
     auto names = commandNames(prefix);
     return std::set<std::string>(names.begin(), names.end());
   });
@@ -190,6 +191,7 @@ void
 HeadlessUI::tick() {
   auto & controller = getController();
   auto & song = controller.getSong();
+  syncSceneCommands();
   controller.syncMonitoring();
   controller.tickNotePressure();
   controller.getClipPlayer().tick();

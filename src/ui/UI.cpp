@@ -1,4 +1,5 @@
 #include "UI.h"
+#include "ScenePatternSource.h"
 #include "AboutText.h"
 
 #include "../audio/AudioAPI.h"
@@ -67,6 +68,27 @@ void visualization_thread_func(Controller * controller, int sample_rate, int fra
 }
 
 } // namespace
+
+void
+UI::syncSceneCommands() {
+  auto & song = getController().getSong();
+  // Counting the used scenes walks every clip, so only when the song has changed.
+  if (&song == scene_commands_song_ && song.getMajorVersion() == scene_commands_major_ && song.getMinorVersion() == scene_commands_minor_) return;
+  scene_commands_song_ = &song;
+  scene_commands_major_ = song.getMajorVersion();
+  scene_commands_minor_ = song.getMinorVersion();
+  int count = ScenePatternSource::sceneCount(song);
+  for (int scene = scene_command_count_; scene < count; scene++) {
+    // The scene is the row, whichever song is active when the command runs.
+    commands_.define("launch-scene-" + std::to_string(scene + 1), [this, scene]() {
+      auto & controller = getController();
+      controller.getClipPlayer().launchScene(scene, controller.getSong().getPlayableTrackIds());
+      setStatus("Scene " + std::to_string(scene + 1) + " queued");
+    });
+  }
+  for (int scene = count; scene < scene_command_count_; scene++) commands_.undefine("launch-scene-" + std::to_string(scene + 1));
+  scene_command_count_ = count;
+}
 
 int
 UI::indexOfTrack(const std::vector<int> & track_ids, int track_id) {
@@ -526,6 +548,16 @@ UI::initializeCommands() {
   commands_.define("toggle-playing", [this]() {
     bool playing = getController().togglePlaying();
     setStatus(playing ? "Playing" : "Stopped");
+  });
+  // The transport by name, for a prompt or a script: neither toggles, so saying one twice is harmless.
+  // Pausing keeps launched clips and the position; play carries on from there.
+  commands_.define("play", [this]() {
+    if (!getController().getPlaybackInfo().isPlaying()) getController().togglePlaying();
+    setStatus("Playing");
+  });
+  commands_.define("pause", [this]() {
+    if (getController().getPlaybackInfo().isPlaying()) getController().togglePlaying();
+    setStatus("Paused");
   });
   // Tracks Live View took over follow the arrangement again from the
   // next bar - every one, or just the current track.

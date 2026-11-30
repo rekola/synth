@@ -2107,3 +2107,35 @@ TEST(terminal_ui_escape_or_a_display_without_drag_leaves_the_track_order) {
   g.ui->step();
   CHECK(g.controller->getSong().getPlayableTrackIds() == before);
 }
+
+// play and pause say where the transport ends up, however often they are said.
+TEST(play_and_pause_do_not_toggle) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT);
+  auto & controller = *f.controller;
+  CHECK(!controller.getPlaybackInfo().isPlaying());
+  CHECK(controller.sendCommand("pause"));
+  CHECK(!controller.getPlaybackInfo().isPlaying());
+  CHECK(controller.sendCommand("play"));
+  CHECK(controller.getPlaybackInfo().isPlaying());
+  CHECK(controller.sendCommand("play"));
+  CHECK(controller.getPlaybackInfo().isPlaying());
+  CHECK(controller.sendCommand("pause"));
+  CHECK(!controller.getPlaybackInfo().isPlaying());
+  CHECK(controller.sendCommand("pause"));
+  CHECK(!controller.getPlaybackInfo().isPlaying());
+}
+
+// Every scene the clip grid offers has a command of its own, from 1, that launches it in any view.
+TEST(each_scene_has_a_launch_command) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT);
+  auto & controller = *f.controller;
+  auto names = controller.commandCompletions("launch-scene-");
+  CHECK(names.size() >= 8);
+  for (int scene = 1; scene <= 8; scene++) CHECK(names.count("launch-scene-" + std::to_string(scene)) == 1);
+  CHECK(!controller.sendCommand("launch-scene-0"));
+  CHECK(controller.sendCommand("launch-scene-3"));
+  f.ui->step();
+  CHECK(f.text().find("Scene 3 queued") != std::string::npos);
+  // They are described like any command (the palette shows it).
+  CHECK(!commandDescription("launch-scene-3").empty());
+}

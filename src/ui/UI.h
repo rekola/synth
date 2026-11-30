@@ -150,6 +150,10 @@ class UI : public UIElement {
   // True once a backend's main loop should end: close_ui_ was set, or a
   // shutdown signal (SIGINT/SIGTERM/SIGHUP) arrived.
   bool shouldClose() const;
+  // Keeps one command per scene, "launch-scene-1" and on, in step with the scenes the song has
+  // (ScenePatternSource::sceneCount()). Call it where the song may have changed: a tick, a frame, before
+  // commands are listed.
+  void syncSceneCommands();
 
 protected:
   void setView(View view);
@@ -214,6 +218,10 @@ protected:
 
  private:
   void initializeCommands();
+  int scene_command_count_ = 0;
+  // The song and version the scene commands were last made for.
+  const void * scene_commands_song_ = nullptr;
+  int scene_commands_major_ = -1, scene_commands_minor_ = -1;
 
   StatusLogger logger_;
   View view_ = View::ARRANGEMENT;

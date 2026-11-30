@@ -101,6 +101,8 @@ commandDescription(std::string_view name) {
       {"track-back-to-arrangement", "Hand the current track back to the arrangement"},
       {"transpose-region-down", "Transpose the selection down one step"},
       {"transpose-region-up", "Transpose the selection up one step"},
+      {"pause", "Pause the transport; launched clips and the position stay"},
+      {"play", "Start the transport, or carry on from a pause"},
       {"undo", "Undo the last change"},
       {"undo-redo", "Redo the last undone change"},
       {"widen-cursor", "Make the cursor one note column wider, for entering chords"},
@@ -110,6 +112,10 @@ commandDescription(std::string_view name) {
   if (name.substr(0, kEditStep.size()) == kEditStep && name.size() == kEditStep.size() + 1) {
     return name.back() == '1' ? "Make the cursor one row high: it moves one row after an entry"
                               : "Make the cursor " + std::string(1, name.back()) + " rows high: it moves as many rows after an entry";
+  }
+  constexpr std::string_view kScene = "launch-scene-";
+  if (name.substr(0, kScene.size()) == kScene && name.size() > kScene.size() && name.find_first_not_of("0123456789", kScene.size()) == std::string_view::npos) {
+    return "Launch every track's clip in scene " + std::string(name.substr(kScene.size())) + " at the next bar";
   }
   auto colon = name.find(':');
   auto it = descriptions.find(colon == std::string_view::npos ? name : name.substr(0, colon));
