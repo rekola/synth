@@ -28,9 +28,6 @@ class HeadlessUI : public UI {
 
   void initialize(std::shared_ptr<Controller> & controller);
 
-  // Start the transport as soon as the main loop is running.
-  void setAutoplay(bool autoplay) { autoplay_ = autoplay; }
-
   void refresh() override { }
   void render() override { }
   void setStatus(std::string s) override;
@@ -57,7 +54,6 @@ private:
   cellui::Application * app_;
   cellui::PlatformEventLoop loop_;
   StyleProvider styles_;
-  bool autoplay_ = false;
   bool was_playing_ = false;
   MidiNoteInput midi_input_;
   // Clips this UI's own MIDI takes created (Controller::ensureNoteRecordingClip()).

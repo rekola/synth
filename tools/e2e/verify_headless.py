@@ -93,8 +93,6 @@ with tempfile.TemporaryDirectory() as tmp:
     check(r.returncode != 0, "daemon: launcher exits non-zero when the song fails to load")
 
     # Flag validation.
-    r = subprocess.run([BINARY, "--autoplay", SONG], env=env, timeout=30, stderr=subprocess.DEVNULL)
-    check(r.returncode != 0, "--autoplay without --ui headless is rejected")
     r = subprocess.run([BINARY, "--ui", "headless", "--log-file", os.path.join(tmp, "x.log"), SONG], env=env, timeout=30, stderr=subprocess.DEVNULL)
     check(r.returncode != 0, "--log-file without --daemon is rejected")
 

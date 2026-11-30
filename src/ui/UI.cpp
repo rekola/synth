@@ -163,6 +163,11 @@ UI::start(AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad_io, Launch
   std::thread audio_thread(audio_thread_func, &(getController()), &audio);
   std::thread visualization_thread(visualization_thread_func, &(getController()), audio.getFrequency(), audio.getFrameCount());
 
+  if (autoplay_) {
+    if (!getController().getPlaybackInfo().isPlaying()) getController().togglePlaying();
+    setStatus("Autoplay");
+  }
+
   startUI(audio, midi, launchpad_io);
 
   getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::TERMINATE));

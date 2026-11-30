@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BINARY = os.path.join(REPO_ROOT, "build", "synth")
@@ -57,6 +58,12 @@ with tempfile.TemporaryDirectory() as tmp:
     # The terminal is any terminal: on TERM=dumb it is the line prompt.
     p = subprocess.run([BINARY, "--ui", "terminal", "--null-audio", SONG], input=b"info\nquit\n", capture_output=True, env=dict(env, TERM="dumb", COLUMNS="200"), timeout=30)
     check(p.returncode == 0 and b"platform: dumb" in p.stdout and b"the terminal cannot be addressed (TERM is dumb)" in p.stdout, "--ui terminal on TERM=dumb is the line prompt: %r" % p.stdout)
+
+    # --autoplay is for every UI: here the transport is playing before the first command.
+    p = subprocess.Popen([BINARY, "--ui", "dumb", "--null-audio", "--autoplay", SONG], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    time.sleep(1.5)
+    out, err = p.communicate(b"quit\n", timeout=30)
+    check(p.returncode == 0 and b"Autoplay" in err and b"Playing" in err, "--autoplay starts the transport in dumb mode: %r" % err[-120:])
 
     rc, out, err = run("no-such-command\n")
     check(out == "unknown command no-such-command; try help\n", "an unknown command is one line: %r" % out)
