@@ -552,17 +552,25 @@ UI::initializeCommands() {
   });
   commands_.define("toggle-playing", [this]() {
     bool playing = getController().togglePlaying();
-    setStatus(playing ? "Playing" : "Stopped");
+    reportTransport(playing, playing ? "Playing" : "Stopped");
   });
   // The transport by name, for a prompt or a script: neither toggles, so saying one twice is harmless.
   // Pausing keeps launched clips and the position; play carries on from there.
   commands_.define("play", [this]() {
-    if (!getController().getPlaybackInfo().isPlaying()) getController().togglePlaying();
-    setStatus("Playing");
+    if (getController().getPlaybackInfo().isPlaying()) {
+      setStatus("Playing");
+    } else {
+      getController().togglePlaying();
+      reportTransport(true, "Playing");
+    }
   });
   commands_.define("pause", [this]() {
-    if (getController().getPlaybackInfo().isPlaying()) getController().togglePlaying();
-    setStatus("Paused");
+    if (getController().getPlaybackInfo().isPlaying()) {
+      getController().togglePlaying();
+      reportTransport(false, "Paused");
+    } else {
+      setStatus("Paused");
+    }
   });
   // Tracks Live View took over follow the arrangement again from the
   // next bar - every one, or just the current track.
