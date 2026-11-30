@@ -7,6 +7,8 @@ Needs no terminal and no sound card (see verify_headless.py). Not part of
 ctest, like the other scripts here, because it spawns the real binary.
 """
 import os
+import pty
+import select
 import subprocess
 import sys
 import tempfile
@@ -58,6 +60,39 @@ with tempfile.TemporaryDirectory() as tmp:
     # The terminal is any terminal: on TERM=dumb it is the line prompt.
     p = subprocess.run([BINARY, "--ui", "terminal", "--null-audio", SONG], input=b"info\nquit\n", capture_output=True, env=dict(env, TERM="dumb", COLUMNS="200"), timeout=30)
     check(p.returncode == 0 and b"platform: dumb" in p.stdout and b"the terminal cannot be addressed (TERM is dumb)" in p.stdout, "--ui terminal on TERM=dumb is the line prompt: %r" % p.stdout)
+
+    # On a terminal the prompt is shown, and status lines come through it: the reply to a command and the
+    # status it sets going come before the next prompt.
+    master, slave = pty.openpty()
+    p = subprocess.Popen([BINARY, "--ui", "dumb", "--null-audio", SONG], stdin=slave, stdout=slave, stderr=subprocess.DEVNULL, env=dict(env, TERM="xterm"), close_fds=True)
+    os.close(slave)
+    shown = b""
+
+    def read_for(seconds, until=None):
+        global shown
+        end = time.time() + seconds
+        while time.time() < end:
+            if select.select([master], [], [], 0.05)[0]:
+                try:
+                    shown += os.read(master, 4096)
+                except OSError:
+                    return
+            if until and until in shown:
+                return
+
+    read_for(15, b"> ")
+    mark = len(shown)
+    os.write(master, b"play\n")
+    read_for(1.5)
+    after_play = shown[mark:].decode(errors="replace")
+    os.write(master, b"quit\n")
+    try:
+        p.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        p.kill()
+    os.close(master)
+    check(after_play.count("Playing") >= 1 and "[" not in after_play and after_play.rstrip().endswith(">"), "on a terminal status lines are printed with the replies and the prompt comes last: %r" % after_play)
+    check(after_play.find("Playing") < after_play.rfind("> "), "the status comes before the next prompt: %r" % after_play)
 
     # --autoplay is for every UI: here the transport is playing before the first command.
     p = subprocess.Popen([BINARY, "--ui", "dumb", "--null-audio", "--autoplay", SONG], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)

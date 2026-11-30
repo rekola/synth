@@ -97,6 +97,12 @@ HeadlessUI::initialize(std::shared_ptr<Controller> & controller) {
 
 void
 HeadlessUI::setStatus(std::string s) {
+  // At a line prompt on a terminal the status goes where the replies go: it never lands in the middle of the
+  // prompt, and what a command sets going shows before the next prompt.
+  if (app_ && app_->hasPrompt()) {
+    app_->print(s);
+    return;
+  }
   using namespace std::chrono;
   auto now = system_clock::now();
   auto ms = duration_cast<milliseconds>(now.time_since_epoch()).count() % 1000;
