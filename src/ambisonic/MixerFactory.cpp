@@ -2,10 +2,8 @@
 
 #include "AmbisonicDecoders.h"
 
-#ifdef SYNTH_HAVE_LIBMYSOFA
 #include "AmbisonicBinauralMixer.h"
 #include "AmbisonicMagLSDecoder.h"
-#endif
 
 #include <fmt/core.h>
 
@@ -24,7 +22,6 @@ createMixer(const ChannelConfiguration & channel_config, MixerType mixer_type, b
   auto channels = channel_config.numberOfChannels(); // 1 (MONO), or 4/9/16 (AMBISONIC)
 
   if (channel_config.isAmbisonic()) {
-#ifdef SYNTH_HAVE_LIBMYSOFA
     if (mixer_type == MixerType::AMBISONIC_BINAURAL) {
       if (use_legacy_binaural) {
         auto mixer = make_unique<AmbisonicBinauralMixer>(channels, sample_rate, hrtf);
@@ -36,12 +33,6 @@ createMixer(const ChannelConfiguration & channel_config, MixerType mixer_type, b
         fmt::print(stderr, "No SOFA file found for binaural decoding; falling back to plain stereo decode\n");
       }
     }
-#else
-    (void)hrtf;
-    if (mixer_type == MixerType::AMBISONIC_BINAURAL) {
-      fmt::print(stderr, "Binaural decoding not compiled in (SYNTH_ENABLE_BINAURAL=OFF); falling back to plain stereo decode\n");
-    }
-#endif
   }
 
   return make_unique<AmbisonicStereoMixer>(channels, sample_rate);

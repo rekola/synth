@@ -9,8 +9,8 @@
 #include <vector>
 
 
-// Binaural ambisonic decoder (only compiled when SYNTH_HAVE_LIBMYSOFA is
-// defined - see CMakeLists.txt): decodes the ambisonic bus (up to 3rd
+// Binaural ambisonic decoder (ready only with an HRTF set, SofaHrtf - which
+// needs libmysofa, see CMakeLists.txt): decodes the ambisonic bus (up to 3rd
 // order) to a fixed virtual speaker rig (8-point cube at order 1, 12-point
 // icosahedron at order 2, 26-point Lebedev grid at order 3 - see
 // speakerDirectionsFor() in the .cpp), weighted by max-rE per-degree gains

@@ -218,8 +218,6 @@ TEST(mixer_aux_only_input_does_not_count_as_accumulated) {
   CHECK(!mixer.getRawBus().hasChannel(Channel::AuxB));
 }
 
-#ifdef SYNTH_HAVE_LIBMYSOFA
-
 namespace {
 
 // Feeds `decoder` an impulse, then blocks that add nothing: either
@@ -277,7 +275,6 @@ TEST(binaural_mixer_drains_its_tail_through_empty_blocks) {
   checkTailMatchesExplicitZeros(a, b, 4);
 }
 
-#endif // SYNTH_HAVE_LIBMYSOFA
 
 TEST(visualization_thread_empty_bus_gives_zero_result_then_stops_analyzing) {
   Controller controller{ChannelConfiguration(44100, 1)};

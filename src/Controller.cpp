@@ -220,11 +220,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
   // when that fallback will immediately kick in - and harmless for a MONO
   // config too, since MixerFactory never attempts binaural for MONO
   // regardless of this setting.
-#ifdef SYNTH_HAVE_LIBMYSOFA
-  mixer_type_ = MixerType::AMBISONIC_BINAURAL;
-#else
-  mixer_type_ = MixerType::AMBISONIC_STEREO;
-#endif
+  mixer_type_ = SofaHrtf::compiledIn() ? MixerType::AMBISONIC_BINAURAL : MixerType::AMBISONIC_STEREO;
 
   commands_.define("save-buffer", [this]() {
     auto song = getCurrentSong();
@@ -418,7 +414,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
       mixer_type_ = MixerType::AMBISONIC_STEREO;
       auto wanted = MixerType::AMBISONIC_BINAURAL;
       if (!channel_config.isAmbisonic() || prepareHrtf()) mixer_type_ = wanted;
-      else fmt::print(stderr, "No SOFA file found for binaural decoding; staying with the plain stereo decode\n");
+      else fmt::print(stderr, "{}; staying with the plain stereo decode\n", SofaHrtf::compiledIn() ? "No SOFA file found for binaural decoding" : "Binaural decoding is not built in");
     }
     fmt::print(stderr, "Mixer type set to {}\n", to_string(mixer_type_));
     getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::MIXER_CHANGED));
@@ -779,7 +775,6 @@ Controller::togglePlaying() {
 
 bool
 Controller::prepareHrtf() {
-#ifdef SYNTH_HAVE_LIBMYSOFA
   int sample_rate = channel_config.getAudioOutSampleRate();
   {
     std::lock_guard<std::mutex> lock(hrtf_mutex_);
@@ -789,9 +784,6 @@ Controller::prepareHrtf() {
   std::lock_guard<std::mutex> lock(hrtf_mutex_);
   hrtf_ = hrtf;
   return hrtf_ != nullptr;
-#else
-  return false;
-#endif
 }
 
 void
@@ -799,7 +791,8 @@ Controller::settleMixerType() {
   // A mono configuration never decodes binaurally, whatever the type says.
   if (mixer_type_ != MixerType::AMBISONIC_BINAURAL || !channel_config.isAmbisonic()) return;
   if (prepareHrtf()) return;
-  fmt::print(stderr, "No SOFA file found for binaural decoding; falling back to plain stereo decode\n");
+  // A build without libmysofa has nothing to report: binaural decoding is just not part of it.
+  if (SofaHrtf::compiledIn()) fmt::print(stderr, "No SOFA file found for binaural decoding; falling back to plain stereo decode\n");
   mixer_type_ = MixerType::AMBISONIC_STEREO;
 }
 

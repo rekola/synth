@@ -8,9 +8,9 @@
 #include <memory>
 #include <vector>
 
-// MagLS (magnitude least-squares) binaural ambisonic decoder - only
-// compiled when SYNTH_HAVE_LIBMYSOFA is defined (see CMakeLists.txt),
-// same as AmbisonicBinauralMixer. Unlike that class's virtual-speaker rig
+// MagLS (magnitude least-squares) binaural ambisonic decoder - ready only
+// with an HRTF set (SofaHrtf, which needs libmysofa), same as
+// AmbisonicBinauralMixer. Unlike that class's virtual-speaker rig
 // (decode to a handful of directions, convolve each against a measured
 // HRIR), this precomputes exactly one HRIR-equivalent filter pair per
 // ambisonic channel (2*(order+1)^2 total - 32 at order 3), solved once at

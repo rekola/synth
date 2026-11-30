@@ -10,13 +10,19 @@ struct MYSOFA_EASY;
 // The measured HRTF set of a SOFA file, read once (libmysofa, resampled to the
 // output rate) and shared by every binaural decoder, so the file is opened,
 // and announced, one time, on the main thread, and not by each thread that
-// makes a decoder. Only compiled with libmysofa (SYNTH_HAVE_LIBMYSOFA).
+// makes a decoder. This is the one place that knows whether libmysofa is built
+// in: without it open() finds nothing, and everything else (the decoders, the
+// factory, the Controller) simply sees no HRTF set.
 //
 // The data is read-only after opening. libmysofa's interpolated lookup keeps
 // a scratch buffer in its handle, so lookups are serialised by a mutex; they
 // happen only while a decoder is being made, never per audio block.
 class SofaHrtf {
  public:
+  // Whether libmysofa is built in (SYNTH_ENABLE_BINAURAL). Without it open() always returns null, which is not a
+  // missing file: nothing is wrong, binaural decoding is just not part of this build.
+  static bool compiledIn();
+
   // The default SOFA file (findDefaultSofaFile()) at `sample_rate`; null when
   // there is none or it cannot be read. With `announce` it says on stderr which
   // file is used: do that once, before the interface is up.

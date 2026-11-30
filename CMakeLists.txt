@@ -161,6 +161,9 @@ add_library(synth_engine STATIC
 	src/model/SampleTrack.cpp
 	src/model/SampleContent.cpp
 	src/model/WaveformPeaks.cpp
+	src/ambisonic/AmbisonicBinauralMixer.cpp
+	src/ambisonic/AmbisonicMagLSDecoder.cpp
+	src/ambisonic/SofaHrtf.cpp
 	src/ambisonic/MixerFactory.cpp
 	src/util/ShutdownSignal.cpp
 	src/util/FileOpen.cpp
@@ -283,8 +286,8 @@ if(SYNTH_ENABLE_BINAURAL)
   if(NOT (MYSOFA_LIBRARY AND MYSOFA_INCLUDE_DIR))
     message(FATAL_ERROR "SYNTH_ENABLE_BINAURAL requested but libmysofa was not found (install libmysofa-dev)")
   endif()
-  target_sources(synth_engine PRIVATE src/ambisonic/AmbisonicBinauralMixer.cpp src/ambisonic/AmbisonicMagLSDecoder.cpp src/ambisonic/SofaHrtf.cpp)
-  target_compile_definitions(synth_engine PUBLIC SYNTH_HAVE_LIBMYSOFA)
+  # Only SofaHrtf.cpp knows the library is there; the decoders compile either way and see no HRTF set without it.
+  set_source_files_properties(src/ambisonic/SofaHrtf.cpp PROPERTIES COMPILE_DEFINITIONS SYNTH_HAVE_LIBMYSOFA)
   target_include_directories(synth_engine PRIVATE ${MYSOFA_INCLUDE_DIR})
   target_link_libraries(synth_engine PUBLIC ${MYSOFA_LIBRARY})
 endif()
