@@ -21,7 +21,7 @@ Launchpad LEDs cleared) with exit status 0.
 | Option | Meaning |
 |---|---|
 | `--ui headless` | No terminal UI; status lines on stderr. |
-| `--autoplay` | Start the transport once running (headless only). |
+| `--autoplay` | Start the transport once running (any UI). |
 | `--null-audio` | No sound device: blocks are discarded at the pace of the clock. For machines without audio hardware and for tests. |
 | `--daemon` | `--ui headless`, detached from the terminal. |
 | `--log-file F` | With `--daemon`: where stderr goes (appended; default `/dev/null`). |
