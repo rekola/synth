@@ -1807,6 +1807,7 @@ void InteractiveUI::handlePlaybackEvent(const PlaybackEvent & ev) {
   // edit-position fields can be stale relative to a more recent local
   // moveEditPosition()/setEditPosition() prediction.
   getController().receivePlaybackSnapshot(ev.getBufferName(), ev.getInfo());
+  noteTransport(ev);
 
   // Every remaining reaction below (auto-record row-sweep, redraw) is only
   // meaningful for whichever buffer is currently being looked at/edited -

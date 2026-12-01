@@ -38,6 +38,17 @@ with tempfile.TemporaryDirectory() as tmp:
         p = subprocess.run([BINARY, "--ui", "dumb", *args, SONG], input=text.encode(), capture_output=True, env=env, timeout=30)
         return p.returncode, p.stdout.decode(), p.stderr.decode()
 
+    def session(steps, *args):
+        """Runs commands in steps, waiting after each for the engine to report what they did (a command says
+        nothing about the transport itself); then quits. Returns the exit status, stdout and stderr."""
+        p = subprocess.Popen([BINARY, "--ui", "dumb", *args, SONG], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        for text, pause in steps:
+            p.stdin.write(text.encode())
+            p.stdin.flush()
+            time.sleep(pause)
+        out, err = p.communicate(b"quit\n", timeout=30)
+        return p.returncode, out.decode(), err.decode()
+
     rc, out, err = run("version\ninfo\nhelp\nhelp toggle-playing\n")
     check(rc == 0, "end of input exits 0 (got %r)" % rc)
     check(out.startswith("synth\ncellui "), "version names the program and the toolkit: %r" % out[:40])
@@ -47,13 +58,14 @@ with tempfile.TemporaryDirectory() as tmp:
     check(all(len(line) <= 60 for line in out.split("\n")), "no line is longer than the width")
     check(">" not in out, "no prompt when stdin is not a tty")
 
-    rc, out, err = run("toggle-playing\nquit\nversion\n", "--null-audio")
-    check(rc == 0 and out.strip() == "ok", "a command runs and says ok; quit stops reading: %r" % out)
-    check("Playing" in err, "status lines stay on stderr: %r" % err[-200:])
+    rc, out, err = session([("toggle-playing\n", 1.5)], "--null-audio")
+    check(rc == 0 and out == "ok\n", "a command runs and says ok: %r" % out)
+    check("Playing" in err, "status lines stay on stderr, the engine saying where the transport went: %r" % err[-200:])
 
-    rc, out, err = run("play\nplay\npause\nlaunch-scene-2\nquit\n", "--null-audio")
+    rc, out, err = session([("play\n", 1.0), ("play\n", 0.3), ("pause\n", 1.0), ("launch-scene-2\n", 1.0)], "--null-audio")
     check(out == "ok\nok\nok\nok\n", "play, pause and a scene's launch command run at the prompt: %r" % out)
-    check("Playing" in err and "Paused" in err and "Scene 2 queued" in err, "and say what they did on stderr: %r" % err[-200:])
+    check(err.count("Playing") == 2 and err.count("Paused") == 1 and "Stopped" not in err and "Scene 2 queued" in err,
+          "the transport is reported once for each change, by the engine (a second play changes nothing): %r" % err[-300:])
     rc, out, err = run("launch-sc\n")
     check(out.startswith("ambiguous: launch-scene-1, launch-scene-2,"), "the numbered scene commands share a prefix: %r" % out[:60])
 
@@ -97,8 +109,8 @@ with tempfile.TemporaryDirectory() as tmp:
     except subprocess.TimeoutExpired:
         p.kill()
     os.close(master)
-    check(after_play.count("Playing") == 1 and "[" not in after_play and after_play.rstrip().endswith(">"), "on a terminal status lines are printed with the replies and the prompt comes last: %r" % after_play)
-    check(after_pause.count("Paused") == 1 and "Stopped" not in after_pause, "a change is reported once, by the command: %r" % after_pause)
+    check(after_play.count("Playing") == 1 and after_play.find("ok") < after_play.find("Playing") and "[" not in after_play and after_play.rstrip().endswith(">"), "on a terminal status lines are printed with the replies and the prompt comes last: %r" % after_play)
+    check(after_pause.count("Paused") == 1 and "Stopped" not in after_pause, "a change is reported once, by the engine: %r" % after_pause)
     check(after_play.find("Playing") < after_play.rfind("> "), "the status comes before the next prompt: %r" % after_play)
 
     # --autoplay is for every UI: here the transport is playing before the first command.

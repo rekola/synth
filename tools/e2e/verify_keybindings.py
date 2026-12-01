@@ -74,11 +74,10 @@ def main():
     scr.send(b" ")
     scr.pump()
     d1 = scr.dump()
-    check("Space (toggle-playing) shows 'Playing' or 'Stopped'",
-          "Playing" in d1 or "Stopped" in d1, d1)
-    if "Playing" in d1:
-        scr.send(b" ")  # stop before switching buffers below
-        scr.pump()
+    check("Space (toggle-playing) shows 'Playing'", "Playing" in d1, d1)
+    scr.send(b" ")  # stop before switching buffers below
+    scr.pump()
+    check("Space again shows 'Paused'", "Paused" in scr.dump(), scr.dump())
 
     # --- C-x b (select-named-buffer, Emacs's own switch-to-buffer) ---
     # There's no standalone new-song/Ctrl-N command any more - typing a
