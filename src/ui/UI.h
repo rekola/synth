@@ -11,6 +11,7 @@
 #include <cellui/ThreadPosts.h>
 
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -208,14 +209,10 @@ protected:
   void selectMidiInput(const std::string & spec, const std::string & label);
 
   bool close_ui_ = false;
-  // Where a command last said the transport went (and that it changed it): the playback event that follows is the same
-  // news, so a UI that reports transport changes itself says nothing more when it matches.
-  std::optional<bool> transport_reported_;
-  // Says `text` for the transport now being `playing`, after a command changed it.
-  void reportTransport(bool playing, const char * text) {
-    setStatus(text);
-    transport_reported_ = playing;
-  }
+  // Says the transport started or paused, from the engine's own snapshot: the one place that reports it, whatever
+  // changed it (a command, a key, a pad, autoplay). Each buffer's state is remembered, so switching to a buffer that is
+  // already playing says nothing. Call it for every snapshot, before any filter on the active buffer.
+  void noteTransport(const PlaybackEvent & ev);
 
   // Set once in start(), before wireLaunchpad() runs - shared here (rather
   // than duplicated per backend) since any UI frontend, GUI included, reads
@@ -233,6 +230,7 @@ protected:
  private:
   void initializeCommands();
   int scene_command_count_ = 0;
+  std::map<std::string, bool> transport_playing_; // by buffer name, as the last snapshot said
   bool autoplay_ = false;
   // The song and version the scene commands were last made for.
   const void * scene_commands_song_ = nullptr;
