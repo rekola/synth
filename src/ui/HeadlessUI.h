@@ -46,6 +46,7 @@ class HeadlessUI : public UI {
   void startUI(AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad_io) override;
   cellui::EventLoop & eventLoop() override { return app_->backend().eventLoop(); }
   void wireLaunchpad(LaunchpadManager & launchpad_manager) override;
+  void closeRequested() override { app_->quit(); }
 
 private:
   // The once-per-frame work a visual backend does in renderComponents().

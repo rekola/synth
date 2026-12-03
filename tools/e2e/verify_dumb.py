@@ -95,6 +95,28 @@ with tempfile.TemporaryDirectory() as tmp:
     check("Open a file in a new buffer" in out and "takes arguments: find-file" in out, "help says what it does and that it takes a name: %r" % out)
     check(os.path.exists(fresh), "the new file is written when it is saved")
 
+    # The commands whose input is a line of text take it as their argument (the interactive UI asks at a prompt).
+    saved = os.path.join(tmp, "saved.xml")
+    rc, out, err = run("save-buffer-as %s\nsave-buffer-as\nselect-named-buffer\nselect-named-buffer %s\n" % (saved, SONG))
+    lines = out.split("\n")
+    check(lines[0] == "Saved " + saved and os.path.exists(saved), "save-buffer-as FILE saves under that name: %r" % out)
+    check(lines[1] == "save-buffer-as needs a file name" and lines[2].startswith("select-named-buffer needs a buffer name") and lines[3] == "ok",
+          "without an argument a command says what it needs; select-named-buffer NAME switches to the buffer: %r" % out)
+    # A buffer with unsaved changes (here a changed time signature) is killed only on a yes.
+    rc, out, err = run("find-file %s\nset-time-signature 3/4\nkill-buffer\nkill-buffer yes\nkill-buffer\n" % other)
+    check(out.split("\n")[:5] == ["Opened " + other, "Time signature 3/4", 'kill-buffer needs "yes" to kill a modified buffer', "Killed " + other, "Can't kill the only open buffer"],
+          "kill-buffer asks for a yes to kill a modified buffer, and will not kill the last: %r" % out)
+    rc, out, err = run("set-time-signature 3/4\nset-time-signature x\nset-time-signature\nposition?\nset-launch-quantization 4\nset-launch-quantization 0\nset-launch-quantization zz\n")
+    check(out.split("\n")[:7] == ["Time signature 3/4", "Not a time signature: x", "set-time-signature needs a time signature (n/d)", "1.1.1",
+                                   "Launch quantization: 4 rows", "Launch quantization: next bar", "Not a number of rows (0-" + out.split("(0-")[1].split(")")[0] + "): zz"],
+          "the time signature and launch quantization take their value, and say what is wrong with a bad one: %r" % out)
+    rc, out, err = run("set-bus-effect-a reverb\nset-bus-effect-b nonsense\nset-bus-effect-b\n")
+    check(out.split("\n")[:3] == ["Bus Effect A set to reverb", "Unknown bus effect: nonsense", "set-bus-effect-b needs a bus effect name"], "the bus effects take a name: %r" % out)
+    rc, out, err = run("set-time-signature 3/4\nsave-buffers-kill-terminal\nposition?\nsave-buffers-kill-terminal yes\nposition?\n")
+    out = out.replace("unsaved\nchanges", "unsaved changes")  # wrapped to the script's width
+    check(rc == 0 and out.split("\n")[:3] == ["Time signature 3/4", 'save-buffers-kill-terminal needs "yes" to quit with unsaved changes', "1.1.1"] and out.count("1.1.1") == 1,
+          "save-buffers-kill-terminal asks for a yes with unsaved changes and then ends the program: %r" % out)
+
     rc, out, err = run("launch-sc\n")
     check(out.startswith("ambiguous: launch-scene-1, launch-scene-2,"), "the numbered scene commands share a prefix: %r" % out[:60])
 
