@@ -52,7 +52,7 @@ command M-x lists runs, and `help`, `quit`, `version` and `info` are the
 prompt's own. Replies are plain ASCII, wrapped to `COLUMNS` (else the terminfo
 width, else 72); status lines still go to stderr. The end of input, Ctrl-C and
 SIGTERM quit. The song and the Launchpad keep running while it waits for a line.
-`play` and `pause` start and pause the transport (saying one twice is harmless), and `launch-scene-1`, `launch-scene-2`, ... launch each scene at the next bar, in any view. Commands that need a screen or a prompt of their own do not work yet.
+`find-file FILE` opens a song in a new buffer (or switches to it if it is open already); a name with no file starts a new one, as in Emacs, and a save writes it. `play` and `pause` start and pause the transport (saying one twice is harmless), and `launch-scene-1`, `launch-scene-2`, ... launch each scene at the next bar, in any view. Commands that need a screen or a prompt of their own do not work yet.
 
 ## Windows
 

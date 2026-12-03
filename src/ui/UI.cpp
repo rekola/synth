@@ -70,6 +70,21 @@ void visualization_thread_func(Controller * controller, int sample_rate, int fra
 } // namespace
 
 void
+UI::findFile(const std::string & filename) {
+  std::string error;
+  switch (getController().findFile(filename, &error)) {
+    case Controller::FindFileResult::OPENED: reply("Opened " + filename); break;
+    case Controller::FindFileResult::CREATED: reply("New file " + filename); break;
+    case Controller::FindFileResult::FAILED: reply(error.empty() ? "Could not open " + filename : error); break;
+  }
+}
+
+void
+UI::askForFile() {
+  reply("find-file needs a file name");
+}
+
+void
 UI::noteTransport(const PlaybackEvent & ev) {
   bool playing = ev.getInfo().isPlaying();
   bool & before = transport_playing_[ev.getBufferName()]; // a buffer not seen yet was stopped
@@ -568,6 +583,12 @@ UI::initializeCommands() {
   });
   commands_.define("pause", [this]() {
     if (getController().getPlaybackInfo().isPlaying()) getController().togglePlaying();
+  });
+  // The one find-file: with a name it opens that file (or starts a new one), without one the UI asks for it. A line
+  // prompt takes the name as the command's argument; the interactive UI asks at a prompt.
+  commands_.defineWithArgs("find-file", "", [this](const std::string & filename) {
+    if (filename.empty()) askForFile();
+    else findFile(filename);
   });
   // The transport's position as the info line shows it, "bar.beat.sixteenth" (each from 1). Live View's tracks each
   // have a position of their own; this is the transport's.

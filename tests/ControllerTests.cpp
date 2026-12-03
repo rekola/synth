@@ -2105,3 +2105,38 @@ TEST(playback_info_reports_round_trip_latency_in_milliseconds) {
   fresh.setRoundTripLatency(1024, false);
   CHECK(fresh.getRoundTripLatencyMs() == -1);
 }
+
+// find-file, after Emacs's: a file that exists is opened, one that is already open is switched to, a name with no
+// file starts a new blank buffer by that name (which a save then writes), and a file that is not a song fails with
+// the reason in `error` and nothing on stderr.
+TEST(controller_find_file_opens_switches_creates_and_fails_cleanly) {
+  namespace fs = std::filesystem;
+  auto existing = fs::path(TESTS_SCRATCH_DIR) / "find_file_existing.xml";
+  fs::copy_file(fs::path(TESTS_FIXTURES_DIR) / "center_note.xml", existing, fs::copy_options::overwrite_existing);
+  auto missing = fs::path(TESTS_SCRATCH_DIR) / "find_file_missing.xml";
+  fs::remove(missing);
+  auto broken = fs::path(TESTS_SCRATCH_DIR) / "find_file_broken.xml";
+  { std::ofstream(broken) << "this is not xml <"; }
+
+  ChannelConfiguration config(44100, 1);
+  Controller controller(config);
+  std::string error;
+
+  CHECK(controller.findFile(existing.string(), &error) == Controller::FindFileResult::OPENED);
+  CHECK(controller.getActiveBufferName() == existing.string());
+
+  CHECK(controller.findFile(missing.string(), &error) == Controller::FindFileResult::CREATED);
+  CHECK(controller.getActiveBufferName() == missing.string());
+  CHECK(!fs::exists(missing)); // nothing is written until it is saved
+  controller.sendCommand("save-buffer");
+  CHECK(fs::exists(missing));
+
+  // Back to the first, which is open already: only a switch, not a second read.
+  CHECK(controller.findFile(existing.string(), &error) == Controller::FindFileResult::OPENED);
+  CHECK(controller.getActiveBufferName() == existing.string());
+
+  error.clear();
+  CHECK(controller.findFile(broken.string(), &error) == Controller::FindFileResult::FAILED);
+  CHECK(error.find("Could not load " + broken.string()) == 0);
+  CHECK(controller.getActiveBufferName() == existing.string()); // a failure changes no buffer
+}

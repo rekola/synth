@@ -63,6 +63,9 @@ class UI : public UIElement {
   void start(AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad_io, LaunchpadManager & launchpad_manager);
 
   virtual void setStatus(std::string s) = 0;
+  // What find-file does with a file name: opens it, or starts a new file by that name (Controller::findFile()), and
+  // says which.
+  void findFile(const std::string & filename);
   // The answer to a command that asks something (position?): where a person sees what a command says. A UI with a
   // status line shows it there; the line prompt gives it as the command's reply.
   virtual void reply(const std::string & text) { setStatus(text); }
@@ -209,6 +212,8 @@ protected:
   void selectMidiInput(const std::string & spec, const std::string & label);
 
   bool close_ui_ = false;
+  // find-file with no name given: a UI that can ask for one (a prompt) does; any other says it needs one.
+  virtual void askForFile();
   // Says the transport started or paused, from the engine's own snapshot: the one place that reports it, whatever
   // changed it (a command, a key, a pad, autoplay). Each buffer's state is remembered, so switching to a buffer that is
   // already playing says nothing. Call it for every snapshot, before any filter on the active buffer.

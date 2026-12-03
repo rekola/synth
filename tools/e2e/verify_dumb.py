@@ -79,12 +79,21 @@ with tempfile.TemporaryDirectory() as tmp:
     lines = out.decode().split("\n")
     check(len(lines) >= 3 and re.fullmatch(r"\d+\.\d+\.\d+", lines[1]) is not None and lines[1] != "1.1.1", "position? moves with the transport: %r" % out)
 
-    # find-file takes the file name as its argument (the interactive UI asks for it at a prompt).
+    # find-file: the name is the argument (the interactive UI asks at a prompt); a name with no file starts a new one, as
+    # in Emacs; a file that is not a song is said so once.
     other = os.path.join(REPO_ROOT, "songs", "welcome.xml")
-    rc, out, err = run("find-file %s\nposition?\nfind-file %s\nfind-file\nfind-file /no/such/song.xml\nhelp find-file\n" % (other, other))
-    check(out.split("\n")[:4] == ["Opened " + other, "1.1.1", "Opened " + other, "find-file needs a file name"],
-          "find-file FILE opens a file in a buffer, and opening it again only switches to it: %r" % out)
-    check("Could not open /no/such/song.xml" in out and "find-file FILE - opens FILE" in out, "a file that cannot be opened is said so; help says how to use it: %r" % out)
+    fresh = os.path.join(tmp, "fresh.xml")
+    broken = os.path.join(tmp, "broken.xml")
+    with open(broken, "w") as f:
+        f.write("this is not xml <")
+    rc, out, err = run("find-file %s\nposition?\nfind-file %s\nfind-file\nfind-file %s\nfind-file %s\nhelp find-file\nsave-buffer\n" % (other, other, fresh, broken))
+    lines = out.split("\n")
+    check(lines[:5] == ["Opened " + other, "1.1.1", "Opened " + other, "find-file needs a file name", "New file " + fresh],
+          "find-file FILE opens, switches to a file already open, asks for a name, starts a new file for a missing one: %r" % out)
+    check(lines[5].startswith("Could not load " + broken + ":") and sum(l.startswith("Could not") for l in lines) == 1 and "Could not" not in err,
+          "a file that is not a song is said so once, on stdout: %r / %r" % (out, err[-200:]))
+    check("Open a file in a new buffer" in out and "takes arguments: find-file" in out, "help says what it does and that it takes a name: %r" % out)
+    check(os.path.exists(fresh), "the new file is written when it is saved")
 
     rc, out, err = run("launch-sc\n")
     check(out.startswith("ambiguous: launch-scene-1, launch-scene-2,"), "the numbered scene commands share a prefix: %r" % out[:60])

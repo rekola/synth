@@ -593,7 +593,7 @@ Controller::getBufferDisplayName(const string & name) const {
 }
 
 bool
-Controller::openSong(const string & filename) {
+Controller::openSong(const string & filename, string * error) {
   if (songs_.find(filename) != songs_.end()) {
     // Already open - switch to it rather than re-reading the file (which
     // would silently discard any in-memory edits the open copy has that
@@ -606,12 +606,25 @@ Controller::openSong(const string & filename) {
   }
 
   auto song = make_shared<Song>();
-  if (!song->open(filename, instrument_provider)) {
+  if (!song->open(filename, instrument_provider, error)) {
     return false;
   }
 
   addBuffer(song, filename, song->getSaveMark());
   return true;
+}
+
+Controller::FindFileResult
+Controller::findFile(const string & filename, string * error) {
+  if (songs_.find(filename) == songs_.end()) {
+    std::error_code ec;
+    if (!std::filesystem::exists(filename, ec)) {
+      // A fresh blank buffer under the name, as switchToBuffer() makes for one it does not know.
+      switchToBuffer(filename);
+      return FindFileResult::CREATED;
+    }
+  }
+  return openSong(filename, error) ? FindFileResult::OPENED : FindFileResult::FAILED;
 }
 
 bool

@@ -563,7 +563,8 @@ class Song : public SongObject {
   // InstrumentPool.h's own class comment.
   const InstrumentPool & getInstrumentPool() const { return *tracks_->pool; }
 
-  bool open(const std::string & filename, const InstrumentProvider & provider);
+  // False when the file cannot be read as a song; why goes to `error` if given, else to stderr.
+  bool open(const std::string & filename, const InstrumentProvider & provider, std::string * error = nullptr);
   void save(const std::string & filename) const;
 
   // The tree parent of every top-level track - see this class's own

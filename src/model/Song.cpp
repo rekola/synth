@@ -887,7 +887,11 @@ static std::string tidyNotesText(const XMLElement & element) {
 }
 
 bool
-Song::open(const std::string & filename, const InstrumentProvider & provider) {
+Song::open(const std::string & filename, const InstrumentProvider & provider, std::string * error) {
+  auto fail = [&](const std::string & why) {
+    if (error) *error = "Could not load " + filename + ": " + why;
+    else fmt::print(stderr, "Could not load {}: {}\n", filename, why);
+  };
   // setlocale(..., nullptr) returns a pointer into glibc's own internal
   // locale-name buffer, not a caller-owned string - it's only valid until
   // the very next setlocale() call, so it must be copied into a std::string
@@ -901,7 +905,7 @@ Song::open(const std::string & filename, const InstrumentProvider & provider) {
   XMLDocument doc;
   FILE * song_file = openFile(filename, "rb");
   if (!song_file) {
-    fmt::print(stderr, "Could not load {}: cannot open file\n", filename);
+    fail("cannot open file");
     setlocale(LC_ALL, oldLocale.c_str());
     return false;
   }
@@ -912,7 +916,7 @@ Song::open(const std::string & filename, const InstrumentProvider & provider) {
     // XML" - tinyxml2's own ErrorStr() distinguishes them (and gives a
     // line number for the latter), which a caller-side blanket "file not
     // found" message can't - see main.cpp's own callers of openSong().
-    fmt::print(stderr, "Could not load {}: {}\n", filename, doc.ErrorStr());
+    fail(doc.ErrorStr());
     // Set the old locale before exiting
     setlocale(LC_ALL, oldLocale.c_str());
     return false;

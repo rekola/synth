@@ -78,6 +78,7 @@ class InteractiveUI : public UI {
   // StatusLine's M-x path (routed via Controller::sendCommand's fallback,
   // see Controller.h) reaches per-widget commands like "set-mark".
   bool executeCommand(std::string_view name);
+  void askForFile() override;
 
   // One turn of the main loop without waiting, for tests: takes the input
   // and the controller's events that are there, lays out, and presents a

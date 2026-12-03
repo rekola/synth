@@ -806,30 +806,6 @@ InteractiveUI::initializeWidgets() {
       close_ui_ = true;
     }
   });
-  // Emacs's own find-file prompt/name, prefilled with the active buffer's
-  // own directory (its find-file's default-directory equivalent - there's
-  // no separate notion of "current directory" here beyond that) so typing
-  // just a bare filename opens a sibling of whatever's already open,
-  // matching find-file's own "already positioned in the right directory"
-  // convenience. Tab/Enter complete against the real filesystem
-  // (StatusLine::completeFilePath()), same as Emacs's own find-file. No
-  // discard-confirmation (unlike this used to need before buffers existed
-  // - see songs_'s own comment on Controller.h): opening a file that's
-  // already an open buffer just switches to it (Controller::openSong()),
-  // and opening a new one adds a buffer rather than replacing the current
-  // one.
-  commands_.define("find-file", [this]() {
-    auto dir = std::filesystem::path(getController().getActiveBufferName()).parent_path().string();
-    if (!dir.empty()) dir += "/";
-    status_line_->showFilePrompt("Find file: ", [this](const std::string & filename) {
-      if (filename.empty()) return;
-      if (getController().openSong(filename)) {
-	setStatus("Opened " + filename);
-      } else {
-	setStatus("Could not open " + filename);
-      }
-    }, dir);
-  });
   // Tab/Enter complete against the open buffer names (StatusLine::
   // completeAgainstSet(), the same machinery M-x's own command-name
   // completion uses); switchToBuffer() creates a fresh blank buffer for a
@@ -1229,6 +1205,20 @@ InteractiveUI::executeCommand(std::string_view name) {
     if (pattern_editor_->executeCommand(name)) return true;
   }
   return UIElement::executeCommand(name);
+}
+
+// find-file's prompt: Emacs's own find-file prompt/name, prefilled with the active buffer's own directory (its
+// default-directory equivalent - there's no separate notion of "current directory" here beyond that) so typing just a
+// bare filename opens a sibling of whatever's already open. Tab/Enter complete against the real filesystem
+// (StatusLine::completeFilePath()), same as Emacs's own find-file. The command itself is UI's (a name is its argument
+// at a line prompt); opening a file already open just switches to it, a new one adds a buffer, and a name with no file
+// starts a new one (Controller::findFile()).
+void InteractiveUI::askForFile() {
+  auto dir = std::filesystem::path(getController().getActiveBufferName()).parent_path().string();
+  if (!dir.empty()) dir += "/";
+  status_line_->showFilePrompt("Find file: ", [this](const std::string & filename) {
+    if (!filename.empty()) findFile(filename);
+  }, dir);
 }
 
 std::set<std::string>

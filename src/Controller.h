@@ -145,7 +145,13 @@ class Controller {
   // switches to that existing buffer instead of re-reading it from disk
   // (which would silently discard any in-memory edits the open copy has
   // that the file itself doesn't).
-  bool openSong(const std::string & filename);
+  // False when the file cannot be read as a song; `error` (if given) gets why, which otherwise goes to stderr.
+  bool openSong(const std::string & filename, std::string * error = nullptr);
+  // What a person means by find-file, after Emacs's: a file that is already open is switched to, one that exists is
+  // opened (FAILED, with `error`, if it is not a song), and a name with no file starts a new, blank buffer by that
+  // name, which a later save writes. openSong() does not do the last: a missing file is an error for the command line.
+  enum class FindFileResult { OPENED, CREATED, FAILED };
+  FindFileResult findFile(const std::string & filename, std::string * error = nullptr);
   // "Save As": like sendCommand("save-buffer") (saves the current song, and
   // resets hasUnsavedChanges()'s baseline the same way), but to `filename`
   // rather than whatever filename the song was opened/created with - and,
