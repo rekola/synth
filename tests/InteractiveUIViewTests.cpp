@@ -2150,3 +2150,19 @@ TEST(position_command_says_the_transport_position) {
   CHECK(f.text().find("1.1.1") != std::string::npos);
   CHECK(!commandDescription("position?").empty());
 }
+
+// find-file is the one command in UI; the interactive UI only asks for the name, at a prompt, and a name with no
+// file starts a new buffer by that name.
+TEST(find_file_prompts_for_a_name_and_starts_a_new_file_for_a_missing_one) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT);
+  CHECK(f.controller->sendCommand("find-file"));
+  f.ui->step();
+  CHECK(f.text().find("Find file:") != std::string::npos);
+  // The prompt starts with the active buffer's directory, so a bare name is a sibling of the open song.
+  std::string name = std::filesystem::path(repoSong("demo3.xml")).parent_path().string() + "/find_file_prompt_new.xml";
+  CHECK(!std::filesystem::exists(name));
+  f.type("find_file_prompt_new.xml");
+  f.press(Key::Enter);
+  CHECK(f.controller->getActiveBufferName() == name);
+  CHECK(f.text().find("New file " + name) != std::string::npos);
+}

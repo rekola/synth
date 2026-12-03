@@ -43,7 +43,7 @@ commandDescription(std::string_view name) {
       {"next-buffer", "Switch to the next open song"},
       {"octave-down", "Play and enter notes an octave lower"},
       {"octave-up", "Play and enter notes an octave higher"},
-      {"find-file", "Open a file in a new buffer"},
+      {"find-file", "Open a file in a new buffer, or start a new file by that name"},
       {"other-window", "Move focus to the next panel"},
       {"outline-view", "Show and focus the outline panel"},
       {"previous-buffer", "Switch to the previous open song"},

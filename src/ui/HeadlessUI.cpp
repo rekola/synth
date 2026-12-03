@@ -92,6 +92,12 @@ HeadlessUI::initialize(std::shared_ptr<Controller> & controller) {
   };
   source.description = [](const std::string & name) { return commandDescription(name); };
   source.execute = [this](const std::string & name) { return getController().sendCommand(name); };
+  // A command of this UI's own registry may take the rest of the typed line (find-file's file name).
+  source.accepts_args = [this](const std::string & name) { return commands_.acceptsArgs(name); };
+  source.execute_with_args = [this](const std::string & name, const std::string & args) {
+    if (commands_.acceptsArgs(name)) return commands_.execute(name, args);
+    return getController().sendCommand(name);
+  };
   app_->setCommandSource(std::move(source));
 }
 
