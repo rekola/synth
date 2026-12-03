@@ -298,6 +298,7 @@ TEST(pitch_slide_does_not_survive_a_seek) {
 }
 
 #include "../src/instruments/InstrumentProvider.h"
+#include "../src/instruments/Oscillator.h"
 
 #ifndef TESTS_FIXTURES_DIR
 #define TESTS_FIXTURES_DIR "."
@@ -307,6 +308,7 @@ TEST(pitch_slide_does_not_survive_a_seek) {
 // key has no scale step of its own).
 TEST(pitch_slide_moves_a_percussion_hit) {
   InstrumentProvider provider;
+  provider.registerPath("kit.standard", make_shared<Oscillator>(WaveformType::SAW));
   Song song(Tuning::EDO31);
   CHECK(song.open(string(TESTS_FIXTURES_DIR) + "/percussion_retrigger.xml", provider));
   int track_id = song.getRootTrackIds()[0];

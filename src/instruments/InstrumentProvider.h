@@ -3,7 +3,6 @@
 
 #include "Instrument.h"
 #include "SoundFont.h"
-#include "Oscillator.h"
 #include "GmInstrumentTable.h"
 
 #include <string>
@@ -13,14 +12,6 @@
 
 class InstrumentProvider {
  public:
-  InstrumentProvider() {
-    auto epiano = std::make_shared<Oscillator>(WaveformType::SAW);
-    epiano->setName("Electric Piano");
-    addInstrument(epiano);
-
-    default_instrument = epiano;
-  }
-
   void loadSoundFont(std::string filename, bool as_midi_default = true) {
     auto sf = std::make_unique<SoundFont>(std::move(filename));
 
@@ -69,10 +60,9 @@ class InstrumentProvider {
     }
   }
 
-  // Exact-string lookup only - no default-instrument fallback (unlike the
-  // old getInstrumentByName(), removed because that fallback made it
-  // impossible to tell "found" from "substituted the default" one layer up,
-  // which GenericInstrument::prepare()'s two-step resolution needs to do).
+  // Exact-string lookup only - no fallback, so "found" is distinguishable
+  // from "substituted" (GenericInstrument::prepare()'s two-step resolution
+  // needs that; an unresolved name stays unresolved and sounds nothing).
   // Covers native names and any not-yet-migrated literal string a song
   // might still hold; taxonomy paths are never registered here (see
   // registerPath()) so this alone can't resolve one.
@@ -131,8 +121,6 @@ class InstrumentProvider {
     }
   }
 
-  std::shared_ptr<Instrument> getDefaultInstrument() const { return default_instrument; }
-
   const std::unordered_map<std::string, std::shared_ptr<Instrument> > & getInstruments() const { return instruments_by_name; }
 
   // The curated taxonomy paths registered via registerPath() (docs/
@@ -162,7 +150,6 @@ protected:
 
   std::unordered_map<std::string, std::shared_ptr<Instrument> > instruments_by_name;
   std::unordered_map<std::string, std::shared_ptr<Track> > paths_by_taxonomy_path;
-  std::shared_ptr<Instrument> default_instrument;
 };
 
 #endif

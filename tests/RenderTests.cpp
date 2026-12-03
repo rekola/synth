@@ -8,6 +8,7 @@
 #include "../src/model/SampleContent.h"
 #include "../src/model/ArrangementOps.h"
 #include "../src/instruments/InstrumentProvider.h"
+#include "../src/instruments/Oscillator.h"
 #include "../src/audio/OfflineRenderer.h"
 #include "../src/audio/AudioBuffer.h"
 #include "../src/ambisonic/ChannelConfiguration.h"
@@ -38,6 +39,9 @@ struct Loaded {
 
 Loaded loadFixture(const char * name) {
   InstrumentProvider provider; // no SoundFont: fixtures only use built-in oscillators
+  // Percussion plays through the song's default kit, which no SoundFont is
+  // here to supply.
+  provider.registerPath("kit.standard", std::make_shared<Oscillator>(WaveformType::SAW));
   Song song;
   bool ok = song.open(std::string(TESTS_FIXTURES_DIR) + "/" + name, provider);
   return { ok, std::move(song) };

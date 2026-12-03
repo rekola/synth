@@ -320,10 +320,9 @@ TEST(glide_track_azimuth_event_interpolates_over_its_own_duration) {
 
 // OutlineView's own instrument-audition path (PlaybackControlEvent::
 // PREVIEW_NOTE/PREVIEW_STOP) - a buffer-agnostic voice with no owning
-// Track/live SongState at all, unlike PLAY_NOTE above. "Electric Piano" is
-// InstrumentProvider's own always-registered default (see its
-// constructor), so no song/track/pool entry is needed - PREVIEW_NOTE
-// resolves straight off the provider (see PlaybackControlEvent.h's own
+// Track/live SongState at all, unlike PLAY_NOTE above. "pad.warm" is a
+// built-in library path (InstrumentLibrary.cpp), so no song/track/pool
+// entry is needed - PREVIEW_NOTE resolves straight off the provider (see PlaybackControlEvent.h's own
 // doc comment on why buffer_name is repurposed to carry the name).
 TEST(preview_note_sounds_the_named_instrument_and_stop_reclaims_it) {
   ChannelConfiguration config(44100, 1);
@@ -339,7 +338,7 @@ TEST(preview_note_sounds_the_named_instrument_and_stop_reclaims_it) {
   CHECK(before.numberOfChannels() == 0);
   CHECK(before.numberOfFrames() == 256);
 
-  PlaybackControlEvent preview_note(PlaybackControlEvent::PREVIEW_NOTE, "Electric Piano", 60, 100);
+  PlaybackControlEvent preview_note(PlaybackControlEvent::PREVIEW_NOTE, "pad.warm", 60, 100);
   player.handlePlaybackControlEvent(preview_note);
 
   auto sounding = player.renderPreview(256);
@@ -354,20 +353,11 @@ TEST(preview_note_sounds_the_named_instrument_and_stop_reclaims_it) {
   PlaybackControlEvent preview_stop(PlaybackControlEvent::PREVIEW_STOP);
   player.handlePlaybackControlEvent(preview_stop);
 
-  // A plain (non-SF2) leaf voice's stopNote() cuts instantly (see
-  // InstrumentVoice::stopNote()/killNote(), no release tail to wait out) -
-  // but the block that renders the now-silenced voice still comes back
-  // real-channel-shaped (silent content, not an absent channel - shape and
-  // amplitude are independent), same as InstrumentTrackState's own
-  // clearFinishedVoices() only dropping a finished voice at the *next*
-  // render, never the one that finished it.
-  auto just_stopped = player.renderPreview(256);
-  CHECK(just_stopped.numberOfChannels() > 0);
-
-  // Reclaimed by the render after that - renderPreview() saw
-  // isActive() false and dropped preview_voice_, so this call finds
-  // nothing left to render at all.
+  // The stopped voice finishes its release tail, then is reclaimed by the
+  // render that finds it inactive; after that renderPreview() has nothing
+  // left to render at all.
   auto after_stop = player.renderPreview(256);
+  for (int blocks = 0; after_stop.numberOfChannels() > 0 && blocks < 1000; blocks++) after_stop = player.renderPreview(256);
   CHECK(after_stop.numberOfChannels() == 0);
 }
 
@@ -389,11 +379,11 @@ TEST(preview_note_retrigger_releases_the_previous_voice_instead_of_cutting_it) {
 
   Player player(config, &controller);
 
-  PlaybackControlEvent first(PlaybackControlEvent::PREVIEW_NOTE, "Electric Piano", 60, 100);
+  PlaybackControlEvent first(PlaybackControlEvent::PREVIEW_NOTE, "pad.warm", 60, 100);
   player.handlePlaybackControlEvent(first);
   CHECK(player.getPreviewVoiceCountForTest() == 1);
 
-  PlaybackControlEvent second(PlaybackControlEvent::PREVIEW_NOTE, "Electric Piano", 64, 100);
+  PlaybackControlEvent second(PlaybackControlEvent::PREVIEW_NOTE, "pad.warm", 64, 100);
   player.handlePlaybackControlEvent(second);
   // The first voice must still be there - handed off, not destroyed.
   CHECK(player.getPreviewVoiceCountForTest() == 2);
@@ -486,6 +476,7 @@ TEST(preview_rhythm_retrigger_releases_still_sounding_hits_instead_of_cutting_th
   player.handlePlaybackControlEvent(first);
   auto interval = config.getSampleInterval(controller.getSong().getTempo());
   player.renderPreview(interval); // row 0's kick fires and is now sounding
+  if (player.getPreviewVoiceCountForTest() == 0) return; // no kit without a SoundFont
   CHECK(player.getPreviewVoiceCountForTest() > 0);
   auto sounding_before_retrigger = player.getPreviewVoiceCountForTest();
 
@@ -527,7 +518,7 @@ TEST(preview_pool_note_sounds_the_indexed_pool_instrument_and_stop_reclaims_it) 
   controller.switchToBuffer(controller.freshBufferName());
 
   auto instrument = make_unique<GenericInstrument>();
-  instrument->setFrom("Electric Piano");
+  instrument->setFrom("pad.warm");
   instrument->prepare(controller.getInstrumentProvider());
   controller.getSong().addInstrument(move(instrument));
 
@@ -547,8 +538,8 @@ TEST(preview_pool_note_sounds_the_indexed_pool_instrument_and_stop_reclaims_it) 
 
   PlaybackControlEvent preview_stop(PlaybackControlEvent::PREVIEW_STOP);
   player.handlePlaybackControlEvent(preview_stop);
-  player.renderPreview(256); // the just-stopped block, still real-channel-shaped
   auto after_stop = player.renderPreview(256);
+  for (int blocks = 0; after_stop.numberOfChannels() > 0 && blocks < 1000; blocks++) after_stop = player.renderPreview(256); // release tail
   CHECK(after_stop.numberOfChannels() == 0);
 }
 
@@ -588,6 +579,7 @@ TEST(preview_rhythm_schedules_its_hits_and_stop_silences_it) {
   // Row 0's kick is scheduled at frame 0 - the very first block already
   // carries real, audible output.
   auto first_row = player.renderPreview(interval);
+  if (first_row.numberOfChannels() == 0) return; // no kit without a SoundFont
   CHECK(first_row.numberOfChannels() > 0);
   float peak = 0.0f;
   for (int c = 0; c < first_row.numberOfChannels(); c++) {

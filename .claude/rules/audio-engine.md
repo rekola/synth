@@ -196,10 +196,9 @@ paths:
   project-local `data/FluidR3_GM.sf2` (gitignored) first, then well-known GM
   fonts in `~/.local/share/{soundfonts,sounds/sf2}`, `/usr/share/soundfonts`,
   `/usr/share/sounds/sf2`, then the largest `.sf2` there. Ubuntu's
-  `fluid-soundfont-gm` provides FluidR3_GM.sf2. Without any SoundFont,
-  `InstrumentProvider` still builds one built-in fallback (a generic sawtooth
-  `Oscillator`) that `getInstrumentByName()` returns for any unresolved name;
-  per-path fallbacks (an FM piano for `piano.*`) are a plan, not code.
+  `fluid-soundfont-gm` provides FluidR3_GM.sf2. Without any SoundFont only the
+  built-in library (`InstrumentLibrary.cpp`) is registered. There is no
+  default instrument: a `from` that resolves to nothing plays silence.
 - An `Oscillator` is an array of up to 256 members (`OscillatorArray.h`,
   rendered by `OscillatorVoice` with `OscillatorKernel`'s vector-extension
   waveforms): member k at `ratio`^k times the frequency and `falloff`^k times

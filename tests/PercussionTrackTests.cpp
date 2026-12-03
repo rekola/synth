@@ -5,6 +5,7 @@
 #include "../src/model/Pattern.h"
 #include "../src/instruments/InstrumentProvider.h"
 #include "../src/instruments/SoundFont.h"
+#include "../src/instruments/Oscillator.h"
 #include "Sf2Fixture.h"
 #include "../src/audio/OfflineRenderer.h"
 #include "../src/ambisonic/ChannelConfiguration.h"
@@ -138,6 +139,7 @@ TEST(percussion_track_seek_directly_to_a_later_repetition_still_triggers_the_rig
   // SongState instances, neither of which ever renders row 0..23, so
   // there is no possible "warm-up" history to lean on.
   InstrumentProvider provider;
+  registerFastDecayKit(provider);
   Song song;
   CHECK(song.open(std::string(TESTS_FIXTURES_DIR) + "/percussion_track_32rows.xml", provider));
 
@@ -217,6 +219,7 @@ TEST(percussion_track_retrigger_chokes_the_previous_hit_instead_of_stacking) {
   // forever if retriggerVoices() didn't force a fast release on it when
   // the second hit lands.
   InstrumentProvider provider;
+  provider.registerPath("kit.standard", std::make_shared<Oscillator>(WaveformType::SAW)); // sustains until choked
   Song song;
   CHECK(song.open(std::string(TESTS_FIXTURES_DIR) + "/percussion_retrigger.xml", provider));
 
