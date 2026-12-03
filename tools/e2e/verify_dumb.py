@@ -8,6 +8,7 @@ ctest, like the other scripts here, because it spawns the real binary.
 """
 import os
 import pty
+import re
 import select
 import subprocess
 import sys
@@ -56,7 +57,15 @@ with tempfile.TemporaryDirectory() as tmp:
     check("Playing" in err and "Paused" in err and "Scene 2 queued" in err, "and say what they did on stderr: %r" % err[-200:])
     # A question's answer is the command's reply, on stdout (not a status line on stderr), piped or not.
     rc, out, err = run("position?\nposition\n")
-    check(out == "bar 1, beat 1 (row 0), paused\nbar 1, beat 1 (row 0), paused\n", "position? answers on stdout, a prefix runs it too: %r" % out)
+    check(out == "1.1.1\n1.1.1\n", "position? answers on stdout as bar.beat.sixteenth, a prefix runs it too: %r" % out)
+
+    p = subprocess.Popen([BINARY, "--ui", "dumb", "--null-audio", SONG], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    p.stdin.write(b"play\n")
+    p.stdin.flush()
+    time.sleep(2.5)
+    out, err = p.communicate(b"position?\nquit\n", timeout=30)
+    lines = out.decode().split("\n")
+    check(len(lines) >= 3 and re.fullmatch(r"\d+\.\d+\.\d+", lines[1]) is not None and lines[1] != "1.1.1", "position? moves with the transport: %r" % out)
 
     rc, out, err = run("launch-sc\n")
     check(out.startswith("ambiguous: launch-scene-1, launch-scene-2,"), "the numbered scene commands share a prefix: %r" % out[:60])

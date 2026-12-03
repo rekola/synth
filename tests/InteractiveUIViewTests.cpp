@@ -2140,11 +2140,11 @@ TEST(each_scene_has_a_launch_command) {
   CHECK(!commandDescription("launch-scene-3").empty());
 }
 
-// position? says where the transport is, bars and beats counted from 1 and the row from 0.
-TEST(position_command_says_bar_beat_and_row) {
+// position? says the transport position the way the info line shows it: bar.beat.sixteenth, each from 1.
+TEST(position_command_says_the_transport_position) {
   UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT);
   CHECK(f.controller->sendCommand("position?"));
   f.ui->step();
-  CHECK(f.text().find("bar 1, beat 1 (row 0), paused") != std::string::npos);
+  CHECK(f.text().find("1.1.1") != std::string::npos);
   CHECK(!commandDescription("position?").empty());
 }

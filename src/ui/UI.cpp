@@ -572,15 +572,11 @@ UI::initializeCommands() {
       setStatus("Paused");
     }
   });
-  // Where the transport is: bar and beat counted from 1 as the messages about bars do, and the arrangement row (from 0).
-  // Live View's tracks each have a position of their own; this is the transport's.
+  // The transport's position as the info line shows it, "bar.beat.sixteenth" (each from 1). Live View's tracks each
+  // have a position of their own; this is the transport's.
   commands_.define("position?", [this]() {
     auto & controller = getController();
-    int row = controller.getPlaybackInfo().getAbsolutePosition();
-    auto bars = controller.getSong().getArrangementBars();
-    auto grid = bars.gridAt(row);
-    reply("bar " + std::to_string(bars.barIndex(row) + 1) + ", beat " + std::to_string(grid.rowInBar(row) / grid.beatRows() + 1) + " (row " +
-          std::to_string(row) + "), " + (controller.getPlaybackInfo().isPlaying() ? "playing" : "paused"));
+    reply(controller.getSong().formatPosition(controller.getPlaybackInfo().getAbsolutePosition()));
   });
   // Tracks Live View took over follow the arrangement again from the
   // next bar - every one, or just the current track.

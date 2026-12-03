@@ -103,7 +103,7 @@ commandDescription(std::string_view name) {
       {"transpose-region-up", "Transpose the selection up one step"},
       {"pause", "Pause the transport; launched clips and the position stay"},
       {"play", "Start the transport, or carry on from a pause"},
-      {"position?", "Say where the transport is: bar, beat and row"},
+      {"position?", "Say the transport position as bar.beat.sixteenth"},
       {"undo", "Undo the last change"},
       {"undo-redo", "Redo the last undone change"},
       {"widen-cursor", "Make the cursor one note column wider, for entering chords"},
