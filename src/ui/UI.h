@@ -63,6 +63,9 @@ class UI : public UIElement {
   void start(AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad_io, LaunchpadManager & launchpad_manager);
 
   virtual void setStatus(std::string s) = 0;
+  // The answer to a command that asks something (position?): where a person sees what a command says. A UI with a
+  // status line shows it there; the line prompt gives it as the command's reply.
+  virtual void reply(const std::string & text) { setStatus(text); }
 
   // Shows a modal dialog with Markdown content (see Markdown.h) - what a
   // command like "about" calls, so each backend only renders the text.

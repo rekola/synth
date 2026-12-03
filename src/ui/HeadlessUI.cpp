@@ -120,6 +120,12 @@ HeadlessUI::setStatus(std::string s) {
 }
 
 void
+HeadlessUI::reply(const std::string & text) {
+  if (app_ && app_->kind() == cellui::BackendKind::DUMB) app_->print(text);
+  else setStatus(text);
+}
+
+void
 HeadlessUI::showInfoDialog(const std::string & title, const std::string & markdown) {
   setStatus(title + "\n" + markdown);
 }

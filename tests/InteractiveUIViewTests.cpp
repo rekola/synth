@@ -2141,3 +2141,12 @@ TEST(each_scene_has_a_launch_command) {
   // They are described like any command (the palette shows it).
   CHECK(!commandDescription("launch-scene-3").empty());
 }
+
+// position? says the transport position the way the info line shows it: bar.beat.sixteenth, each from 1.
+TEST(position_command_says_the_transport_position) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT);
+  CHECK(f.controller->sendCommand("position?"));
+  f.ui->step();
+  CHECK(f.text().find("1.1.1") != std::string::npos);
+  CHECK(!commandDescription("position?").empty());
+}

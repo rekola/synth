@@ -31,6 +31,8 @@ class HeadlessUI : public UI {
   void refresh() override { }
   void render() override { }
   void setStatus(std::string s) override;
+  // At the line prompt the answer is the command's reply (on stdout, piped or not), not a status line.
+  void reply(const std::string & text) override;
   // No dialogs here: the content goes to the log.
   void showInfoDialog(const std::string & title, const std::string & markdown) override;
   void showChoiceDialog(const std::string & title, std::vector<std::string> labels, int current,

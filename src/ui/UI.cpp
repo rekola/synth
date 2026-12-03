@@ -569,6 +569,12 @@ UI::initializeCommands() {
   commands_.define("pause", [this]() {
     if (getController().getPlaybackInfo().isPlaying()) getController().togglePlaying();
   });
+  // The transport's position as the info line shows it, "bar.beat.sixteenth" (each from 1). Live View's tracks each
+  // have a position of their own; this is the transport's.
+  commands_.define("position?", [this]() {
+    auto & controller = getController();
+    reply(controller.getSong().formatPosition(controller.getPlaybackInfo().getAbsolutePosition()));
+  });
   // Tracks Live View took over follow the arrangement again from the
   // next bar - every one, or just the current track.
   commands_.define("back-to-arrangement", [this]() { getController().getClipPlayer().returnAllToArrangement(); });
