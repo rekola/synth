@@ -54,6 +54,10 @@ with tempfile.TemporaryDirectory() as tmp:
     rc, out, err = run("play\nplay\npause\nlaunch-scene-2\nquit\n", "--null-audio")
     check(out == "ok\nok\nok\nok\n", "play, pause and a scene's launch command run at the prompt: %r" % out)
     check("Playing" in err and "Paused" in err and "Scene 2 queued" in err, "and say what they did on stderr: %r" % err[-200:])
+    # A question's answer is the command's reply, on stdout (not a status line on stderr), piped or not.
+    rc, out, err = run("position?\nposition\n")
+    check(out == "bar 1, beat 1 (row 0), paused\nbar 1, beat 1 (row 0), paused\n", "position? answers on stdout, a prefix runs it too: %r" % out)
+
     rc, out, err = run("launch-sc\n")
     check(out.startswith("ambiguous: launch-scene-1, launch-scene-2,"), "the numbered scene commands share a prefix: %r" % out[:60])
 
