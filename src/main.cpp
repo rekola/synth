@@ -376,18 +376,6 @@ int main(int argc, char *argv[]) {
 #endif
    
   if (screenless) {
-#ifdef _WIN32
-    // cellui's headless and dumb platforms are POSIX only so far: HeadlessUI runs its own loop here.
-    if (platform.kind == cellui::BackendKind::DUMB) {
-      fmt::print(stderr, "--ui dumb is not available on Windows yet\n");
-      return 1;
-    }
-    HeadlessUI ui;
-    ui.setAutoplay(autoplay);
-    ui.initialize(controller);
-    installShutdownSignalHandlers();
-    ui.start(audio, *midi, launchpad_io, launchpad_manager);
-#else
     cellui::ApplicationOptions headless_options;
     headless_options.ui = requested;  // what was asked, so `info` can say why this platform
     headless_options.title = "synth";
@@ -397,11 +385,10 @@ int main(int argc, char *argv[]) {
       fmt::print(stderr, "Cannot start: {}\n", headless_error);
       return 1;
     }
-    HeadlessUI ui(headless_app.get());
+    HeadlessUI ui(*headless_app);
     ui.setAutoplay(autoplay);
     ui.initialize(controller);
     ui.start(audio, *midi, launchpad_io, launchpad_manager);
-#endif
     return 0;
   }
 

@@ -59,11 +59,11 @@ SIGTERM quit. The song and the Launchpad keep running while it waits for a line.
 Windows builds have no terminal UI, so `--ui headless` is how to run the program
 there (`synth.exe --ui headless --autoplay songs\demo3.xml`). Audio goes through
 WASAPI and MIDI and a Launchpad through WinMM. Ctrl-C and Ctrl-Break end the
-run cleanly. `--daemon` is not supported and neither is `--ui dumb`; headless still runs its own loop there. With no pickers, choose devices with
+run cleanly. `--daemon` is not supported (Windows has no daemons). `--ui dumb` and headless run on the same cellui no-screen platform as elsewhere: a thread reads the lines (a console cannot be waited on) and Ctrl-C and Ctrl-Break are its signals. With no pickers, choose devices with
 `--list-devices` and the `--playback-device`/`--capture-device`/`--midi-input`
 options, or write the choice to `%APPDATA%\synth\devices.conf` (the format
-is in `docs/devices.md`). Audio and MIDI have not been tried on real hardware
-yet; a Launchpad is not recognised on Windows until its port names are known.
+is in `docs/devices.md`). Audio, MIDI and cellui's Windows no-screen backend have not been tried on real hardware
+yet (CI compiles them and runs the headless smoke test); a Launchpad is not recognised on Windows until its port names are known.
 
 ## Limitations
 

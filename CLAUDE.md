@@ -92,8 +92,9 @@ the rules files above.
   no screen; plays the song, keeps a Launchpad working, prints timestamped
   status to stderr; `--autoplay` starts the transport, `--daemon`
   (`--log-file`/`--pid-file`, cellui's `daemonize()`) detaches. `--ui dumb` adds a
-  line prompt on stdin that runs the commands M-x lists. Windows still runs
-  `HeadlessUI`'s own loop (no `--daemon`, no dumb).
+  line prompt on stdin that runs the commands M-x lists. Windows runs
+  the same (cellui's no-screen backend has a Windows side, compiled in CI and never run
+  there; no `--daemon`).
   `docs/headless.md`; `tools/e2e/verify_headless.py`, `verify_dumb.py`.
 - `--render` needs no terminal or audio device: renders offline (plus the
   release tail until silence, capped at 10 s) and exits — use it to verify
