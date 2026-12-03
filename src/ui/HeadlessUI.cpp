@@ -93,6 +93,17 @@ HeadlessUI::initialize(std::shared_ptr<Controller> & controller) {
   source.description = [](const std::string & name) { return commandDescription(name); };
   source.execute = [this](const std::string & name) { return getController().sendCommand(name); };
   app_->setCommandSource(std::move(source));
+
+  // What the interactive UI asks for at a prompt (a file name) is the command's argument here. The same
+  // Controller::openSong() as its prompt calls: a file already open is only switched to, a new one gets a buffer.
+  app_->commands().defineWithArgs("find-file", commandDescription("find-file"), [this](const std::string & filename) {
+    if (filename.empty()) {
+      reply("find-file needs a file name");
+      return;
+    }
+    reply(getController().openSong(filename) ? "Opened " + filename : "Could not open " + filename);
+  });
+  app_->commands().setDetail("find-file", "find-file FILE - opens FILE in a new buffer, or switches to it if it is already open.");
 }
 
 void
