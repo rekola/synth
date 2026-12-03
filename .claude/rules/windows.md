@@ -31,6 +31,8 @@ paths:
   (`tools/smoke_headless.py`); nothing in CI runs on a desktop or against a
   device. The installer (Inno Setup) is built by `release-windows.yml` from
   `tools/windows/`.
+- `--ui headless` and `--ui dumb` run on cellui's no-screen backend (`HeadlessUI` has no loop of its own): Ctrl-C and
+  Ctrl-Break end it, and a thread reads the dumb prompt's lines.
 - Keep `#ifdef _WIN32` inside the small platform helpers: `util/Paths.h`
   (`%APPDATA%\synth`, data dirs, executable dir, installed default song —
   `DeviceSettings`, `findDefaultSoundFont()` and `findDefaultSofaFile()` only
@@ -38,7 +40,7 @@ paths:
   `SetThreadDescription`; `AudioThreadPriority` is MMCSS "Pro Audio" on
   Windows, nothing on Linux), `ShutdownSignal.cpp` (console control handler
   for Ctrl-C and console close), cellui's `Daemon.cpp` (`--daemon` says unsupported and
-  exits; `--ui dumb` likewise), `Notifier.h` (an event), `AudioBuffer.h` (aligned allocation),
+  exits), `Notifier.h` (an event), `AudioBuffer.h` (aligned allocation),
   `util/FileOpen.h` (files open by UTF-8 path).
 - Device backends sit in `synth_engine` behind the same interfaces as ALSA:
   `audio/WasapiAudio` (shared-mode, event-driven; `wasapi:<endpoint id>`

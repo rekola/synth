@@ -20,7 +20,6 @@
 #include "../model/ArrangementOps.h"
 #include "../model/Song.h"
 
-#include <cellui/PlatformEventLoop.h>
 
 #include <algorithm>
 #include <cmath>
@@ -72,7 +71,6 @@ HeadlessUI::initialize(std::shared_ptr<Controller> & controller) {
   // (shared UI commands like "toggle-playing") land here.
   controller->setCommandFallback([this](std::string_view name) { return executeCommand(name); });
   controller_connections_.push_back(controller->status_message.connect([this](const std::string & text) { setStatus(text); }));
-  if (!app_) return;
   // The end of the program (a shutdown signal, the end of the input) ends the loop.
   controller_connections_.push_back(app_->closed.connect([this] { close_ui_ = true; }));
   if (app_->kind() != cellui::BackendKind::DUMB) return;
@@ -105,7 +103,7 @@ void
 HeadlessUI::setStatus(std::string s) {
   // At a line prompt on a terminal the status goes where the replies go: it never lands in the middle of the
   // prompt, and what a command sets going shows before the next prompt.
-  if (app_ && app_->hasPrompt()) {
+  if (app_->hasPrompt()) {
     app_->print(s);
     return;
   }
@@ -127,7 +125,7 @@ HeadlessUI::setStatus(std::string s) {
 
 void
 HeadlessUI::reply(const std::string & text) {
-  if (app_ && app_->kind() == cellui::BackendKind::DUMB) app_->print(text);
+  if (app_->kind() == cellui::BackendKind::DUMB) app_->print(text);
   else setStatus(text);
 }
 
@@ -226,31 +224,19 @@ HeadlessUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io) {
   midi.addTo(waits, midi_group);
   launchpad_io.addTo(waits, launchpad_group);
 
-  addWaitGroup(loop_, waits, midi_group, [&] {
+  addWaitGroup(app_->backend().eventLoop(), waits, midi_group, [&] {
     for (auto & ev : midi.readEvents()) deliver(ev);
   });
-  addWaitGroup(loop_, waits, launchpad_group, [&] {
+  addWaitGroup(app_->backend().eventLoop(), waits, launchpad_group, [&] {
     for (auto & ev : launchpad_io.pollEvents()) deliver(ev);
   });
-  if (app_) {
-    // A turn ends at least every tick; the application ends the run on a shutdown signal or the end of the input.
-    app_->setBeforeTurn([] { return kTickIntervalMs; });
-    app_->setAfterTurn([this](bool) {
-      tick();
-      if (shouldClose()) app_->quit();
-    });
-    if (!shouldClose()) app_->run();
-    app_->setBeforeTurn(nullptr);
-    app_->setAfterTurn(nullptr);
-    return;
-  }
-
-  // A turn ends at least every tick (a shutdown signal ends the wait early).
-  loop_.setBefore([] { return kTickIntervalMs; });
-  loop_.setAfter([this](bool) {
+  // A turn ends at least every tick; the application ends the run on a shutdown signal or the end of the input.
+  app_->setBeforeTurn([] { return kTickIntervalMs; });
+  app_->setAfterTurn([this](bool) {
     tick();
-    if (shouldClose()) loop_.quit();
+    if (shouldClose()) app_->quit();
   });
-
-  if (!shouldClose()) loop_.run();
+  if (!shouldClose()) app_->run();
+  app_->setBeforeTurn(nullptr);
+  app_->setAfterTurn(nullptr);
 }

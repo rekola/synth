@@ -5,7 +5,6 @@
 #include "StyleProvider.h"
 
 #include <cellui/Application.h>
-#include <cellui/PlatformEventLoop.h>
 #include <cellui/Signal.h>
 #include <memory>
 #include <vector>
@@ -18,13 +17,12 @@
 // UI backend with no screen: plays the song and keeps the Launchpad working,
 // reporting status as timestamped lines on stderr.
 //
-// Given a cellui::Application (the headless and dumb platforms: no screen, the
-// shutdown signals and, on dumb, a line prompt on stdin that runs the
-// Controller's commands), it runs on the application's loop. Without one (a
-// platform cellui has no no-screen backend for yet) it runs a loop of its own.
+// It runs on a cellui::Application over the headless or dumb platform: no
+// screen, the shutdown signals and, on dumb, a line prompt on stdin that runs
+// the commands. The application's loop is its loop, on every platform.
 class HeadlessUI : public UI {
  public:
-  explicit HeadlessUI(cellui::Application * app = nullptr) : app_(app) {}
+  explicit HeadlessUI(cellui::Application & app) : app_(&app) {}
 
   void initialize(std::shared_ptr<Controller> & controller);
 
@@ -46,15 +44,14 @@ class HeadlessUI : public UI {
 
  protected:
   void startUI(AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad_io) override;
-  cellui::EventLoop & eventLoop() override { return app_ ? app_->backend().eventLoop() : loop_; }
+  cellui::EventLoop & eventLoop() override { return app_->backend().eventLoop(); }
   void wireLaunchpad(LaunchpadManager & launchpad_manager) override;
 
 private:
   // The once-per-frame work a visual backend does in renderComponents().
   void tick();
 
-  cellui::Application * app_;
-  cellui::PlatformEventLoop loop_;
+  cellui::Application * app_; // never null
   StyleProvider styles_;
   MidiNoteInput midi_input_;
   // Clips this UI's own MIDI takes created (Controller::ensureNoteRecordingClip()).
