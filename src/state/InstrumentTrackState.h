@@ -244,6 +244,7 @@
                         // here (the setPitchRamp() below), so they carry its changes.
                         if (global_cents_ != 0.0) detune *= static_cast<float>(std::exp2(std::clamp(global_cents_, -24000.0, 24000.0) / 1200.0));
                         auto voice = instrument.playNote(getChannelConfiguration(), resolved_position, spatial_mode_, tuning, detune, velocity, note_value, getSends(), note_coord);
+                        if (!voice) return; // unresolved instrument: silent
                         chokeExclusiveClasses(*voice);
                         // Later slide ramps (the track's and the song's) are measured from here.
                         double origin = slidePosition(0) + global_cents_;

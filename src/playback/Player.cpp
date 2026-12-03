@@ -715,9 +715,10 @@ Player::renderPreview(int frames) {
         auto ahead = (hit_frame - preview_rhythm_frame_ + loop_frames) % loop_frames;
         if (ahead < frames) {
           Note note(hit.note, hit.velocity);
-          preview_voices_.push_back(preview_rhythm_instrument_->playNote(channel_config_, SphericalPosition{}, SpatialMode::AUTO, Tuning::PERCUSSION, 1.0f,
-                                                                                 note.getVelocityAsFloat(), note.getValue(), SendLevels{},
-                                                                                 NoteCoordinate(-1, live_note_counter_++, 0)));
+          auto voice = preview_rhythm_instrument_->playNote(channel_config_, SphericalPosition{}, SpatialMode::AUTO, Tuning::PERCUSSION, 1.0f,
+                                                            note.getVelocityAsFloat(), note.getValue(), SendLevels{},
+                                                            NoteCoordinate(-1, live_note_counter_++, 0));
+          if (voice) preview_voices_.push_back(std::move(voice)); // none when the kit is unresolved
         }
       }
       preview_rhythm_frame_ = (preview_rhythm_frame_ + frames) % loop_frames;

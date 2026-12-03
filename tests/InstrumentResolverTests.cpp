@@ -155,7 +155,7 @@ TEST(register_path_last_registration_wins_on_collision) {
   CHECK(provider.resolvePath("piano.acoustic.grand") == second);
 }
 
-TEST(try_get_by_literal_name_does_not_fall_back_to_the_default_instrument) {
+TEST(try_get_by_literal_name_does_not_fall_back_to_any_instrument) {
   InstrumentProvider provider;
   CHECK(provider.tryGetByLiteralName("nothing registered under this string") == nullptr);
 }

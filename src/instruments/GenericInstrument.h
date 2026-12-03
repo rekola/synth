@@ -50,6 +50,7 @@ class GenericInstrument : public Instrument {
   const std::vector<std::pair<std::string, float>> & getUnknownGeneratorOverrides() const { return unknown_generator_overrides_; }
 
   std::unique_ptr<VoiceState> playNote(const ChannelConfiguration & channel_config, const SphericalPosition & position, SpatialMode spatial_mode, Tuning tuning, float detune, float velocity, int note_value, const SendLevels & sends, const NoteCoordinate & note_coord) const override {
+    if (!concrete_instrument_) return nullptr;
     return concrete_instrument_->playNote(channel_config, position, spatial_mode, tuning, detune, velocity, note_value, sends, note_coord);
   }
 
@@ -68,10 +69,8 @@ class GenericInstrument : public Instrument {
   // that's a stronger signal than a taxonomy-path walk-up would be; only
   // once that's missed does from get resolved as a dotted path at all
   // (registerPath()'s registry, walked up and defaulted by resolvePath()).
-  // Both are plain misses-return-nullptr lookups - the fallback to
-  // getDefaultInstrument() happens exactly once, here, after both attempts,
-  // not folded into either lookup itself (see InstrumentProvider's own note
-  // on why the old getInstrumentByName() couldn't support this).
+  // Both are plain misses-return-nullptr lookups; a name that misses both
+  // stays unresolved and plays silence (no substitute instrument).
   //
   // generator_overrides_ is applied here too, once, rather than at
   // playNote() time - see Instrument::cloneWithOverrides()'s own doc
@@ -84,7 +83,6 @@ class GenericInstrument : public Instrument {
     std::shared_ptr<Track> resolved = provider.tryGetByLiteralName(getFrom());
     if (!resolved) resolved = provider.resolvePath(getFrom());
     resolved_from_name_ = resolved != nullptr;
-    if (!resolved) resolved = provider.getDefaultInstrument();
 
     // cloneWithOverrides() is Instrument-only (SF2 generator overrides
     // never apply to a hand-built <envelope>-wrapped library entry, which
