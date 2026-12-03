@@ -1,4 +1,8 @@
 #include "UI.h"
+#include <set>
+#include <tuple>
+#include <filesystem>
+#include <charconv>
 #include "ScenePatternSource.h"
 #include "AboutText.h"
 
@@ -24,6 +28,8 @@
 #include "../model/PercussionTrack.h"
 #include "../model/SampleTrack.h"
 #include "../model/Song.h"
+#include "../model/TimeSignature.h"
+#include "../bus/BusEffectRegistry.h"
 #include "../model/ArrangementOps.h"
 #include "../model/PatternBlockOps.h"
 #include "../playback/LogEvent.h"
@@ -80,8 +86,8 @@ UI::findFile(const std::string & filename) {
 }
 
 void
-UI::askForFile() {
-  reply("find-file needs a file name");
+UI::ask(Question question) {
+  reply(question.command + " needs " + question.needs);
 }
 
 void
@@ -584,12 +590,144 @@ UI::initializeCommands() {
   commands_.define("pause", [this]() {
     if (getController().getPlaybackInfo().isPlaying()) getController().togglePlaying();
   });
-  // The one find-file: with a name it opens that file (or starts a new one), without one the UI asks for it. A line
-  // prompt takes the name as the command's argument; the interactive UI asks at a prompt.
+  // Commands whose input is a line of text. Given it as the argument (a line prompt types it after the name) a command
+  // acts on it; given none, it asks (ask(): the interactive UI shows a prompt). One command, in every UI.
   commands_.defineWithArgs("find-file", "", [this](const std::string & filename) {
-    if (filename.empty()) askForFile();
-    else findFile(filename);
+    if (!filename.empty()) {
+      findFile(filename);
+      return;
+    }
+    // Emacs's find-file name: the active buffer's own directory, so a bare file name opens a sibling of the open song.
+    auto dir = std::filesystem::path(getController().getActiveBufferName()).parent_path().string();
+    if (!dir.empty()) dir += "/";
+    ask({"find-file", "a file name", "Find file: ", dir, true, {}, [this](const std::string & name) {
+      if (!name.empty()) findFile(name);
+    }});
   });
+  auto saveAs = [this](const std::string & filename) {
+    if (filename.empty()) return;
+    getController().saveSongAs(filename);
+    reply("Saved " + filename);
+  };
+  commands_.defineWithArgs("save-buffer-as", "", [this, saveAs](const std::string & filename) {
+    if (!filename.empty()) saveAs(filename);
+    else ask({"save-buffer-as", "a file name", "Save as: ", getController().getActiveBufferName(), false, {}, saveAs});
+  });
+  // A name that is no open buffer starts a new blank one, as Emacs's switch-to-buffer does ("New" is this command); an
+  // empty answer is the default target.
+  auto switchTo = [this](const std::string & name) {
+    auto target = name.empty() ? getController().getDefaultSwitchTarget() : name;
+    if (!target.empty()) getController().switchToBuffer(target);
+  };
+  commands_.defineWithArgs("select-named-buffer", "", [this, switchTo](const std::string & name) {
+    if (!name.empty()) {
+      switchTo(name);
+      return;
+    }
+    auto default_name = getController().getDefaultSwitchTarget();
+    ask({"select-named-buffer", default_name.empty() ? "a buffer name" : "a buffer name (default " + default_name + ")",
+         default_name.empty() ? "Switch to buffer: " : "Switch to buffer (default " + default_name + "): ", "", false,
+         [this](const std::string & prefix) {
+           std::set<std::string> result;
+           for (auto & buffer : getController().getBufferNames()) {
+             if (buffer.compare(0, prefix.size(), prefix) == 0) result.insert(buffer);
+           }
+           return result;
+         },
+         switchTo});
+  });
+  // Where the answer to a question is only a confirmation, the argument is that answer: "kill-buffer yes".
+  auto yes = [](const std::string & answer) { return answer == "y" || answer == "Y" || answer == "yes" || answer == "Yes"; };
+  commands_.defineWithArgs("kill-buffer", "", [this, yes](const std::string & confirmation) {
+    auto kill = [this]() {
+      auto name = getController().getActiveBufferName();
+      reply(getController().killActiveBuffer() ? "Killed " + name : "Can't kill the only open buffer");
+    };
+    if (!getController().hasUnsavedChanges() || yes(confirmation)) {
+      kill();
+      return;
+    }
+    ask({"kill-buffer", "\"yes\" to kill a modified buffer", "Buffer modified - kill anyway? (y/n) ", "", false, {},
+         [kill, yes](const std::string & answer) {
+           if (yes(answer)) kill();
+         }});
+  });
+  commands_.defineWithArgs("save-buffers-kill-terminal", "", [this, yes](const std::string & confirmation) {
+    if (!getController().hasAnyUnsavedChanges() || yes(confirmation)) {
+      requestClose();
+      return;
+    }
+    ask({"save-buffers-kill-terminal", "\"yes\" to quit with unsaved changes",
+         "Unsaved changes in one or more buffers - discard and quit? (y/n) ", "", false, {}, [this, yes](const std::string & answer) {
+           if (yes(answer)) requestClose();
+         }});
+  });
+  // The song's time signature, which the arrangement counts its bars in. Starts as the current one, so Enter alone
+  // changes nothing.
+  auto setSignature = [this](const std::string & typed) {
+    if (typed.empty()) return;
+    auto signature = TimeSignature::parse(typed);
+    if (!signature || !signature->isSet()) {
+      reply("Not a time signature: " + typed);
+      return;
+    }
+    auto & song = getController().getSong();
+    Song::Edit edit(song, "set time signature");
+    song.setTimeSignature(*signature);
+    reply("Time signature " + signature->toString());
+  };
+  commands_.defineWithArgs("set-time-signature", "", [this, setSignature](const std::string & typed) {
+    if (!typed.empty()) setSignature(typed);
+    else ask({"set-time-signature", "a time signature (n/d)", "Time signature (n/d): ", getController().getSong().getTimeSignature().toString(), false, {}, setSignature});
+  });
+  // How many rows a queued launch waits for; 0 is the next bar.
+  auto setQuantization = [this](const std::string & typed) {
+    if (typed.empty()) return;
+    int rows = 0;
+    auto [end, error] = std::from_chars(typed.data(), typed.data() + typed.size(), rows);
+    if (error != std::errc() || end != typed.data() + typed.size() || rows < 0 || rows > Song::kMaxLaunchQuantization) {
+      reply("Not a number of rows (0-" + std::to_string(Song::kMaxLaunchQuantization) + "): " + typed);
+      return;
+    }
+    auto & song = getController().getSong();
+    Song::Edit edit(song, "set launch quantization");
+    song.setLaunchQuantization(rows);
+    reply(rows == 0 ? std::string("Launch quantization: next bar") : "Launch quantization: " + std::to_string(rows) + " rows");
+  };
+  commands_.defineWithArgs("set-launch-quantization", "", [this, setQuantization](const std::string & typed) {
+    if (!typed.empty()) setQuantization(typed);
+    else ask({"set-launch-quantization", "a number of rows (0 = bar)", "Launch quantization (rows, 0 = bar): ", std::to_string(getController().getSong().getLaunchQuantization()), false, {}, setQuantization});
+  });
+  // The two bus effect slots: a name from the fixed registry (none, reverb, delay, ...), which findBusEffectDescriptor()
+  // checks. Controller::setBusEffectKind() updates the song and the live state alike.
+  auto setBusEffect = [this](int slot, const char * label, const std::string & typed) {
+    if (typed.empty()) return;
+    auto * descriptor = findBusEffectDescriptor(typed);
+    if (!descriptor) {
+      reply("Unknown bus effect: " + typed);
+      return;
+    }
+    getController().setBusEffectKind(slot, descriptor->kind);
+    reply(std::string("Bus Effect ") + label + " set to " + descriptor->xmlName);
+  };
+  for (auto [name, slot, label] : {std::tuple{"set-bus-effect-a", 0, "A"}, std::tuple{"set-bus-effect-b", 1, "B"}}) {
+    commands_.defineWithArgs(name, "", [this, setBusEffect, name = std::string(name), slot, label](const std::string & typed) {
+      if (!typed.empty()) {
+        setBusEffect(slot, label, typed);
+        return;
+      }
+      ask({name, "a bus effect name", std::string("Bus Effect ") + label + ": ", findBusEffectDescriptor(getController().getSong().getBusSlotKind(slot)).xmlName, false,
+           [](const std::string & prefix) {
+             std::set<std::string> result;
+             for (auto & entry : busEffectRegistry()) {
+               std::string effect = entry.xmlName;
+               if (effect.compare(0, prefix.size(), prefix) == 0) result.insert(effect);
+             }
+             return result;
+           },
+           [setBusEffect, slot, label](const std::string & answer) { setBusEffect(slot, label, answer); }});
+    });
+  }
   // The transport's position as the info line shows it, "bar.beat.sixteenth" (each from 1). Live View's tracks each
   // have a position of their own; this is the transport's.
   commands_.define("position?", [this]() {

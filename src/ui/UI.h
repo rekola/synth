@@ -12,6 +12,7 @@
 
 #include <functional>
 #include <map>
+#include <set>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -212,8 +213,25 @@ protected:
   void selectMidiInput(const std::string & spec, const std::string & label);
 
   bool close_ui_ = false;
-  // find-file with no name given: a UI that can ask for one (a prompt) does; any other says it needs one.
-  virtual void askForFile();
+  // Ends the program (the quit commands): the flag every UI's loop watches, and a UI whose input is a stream of lines
+  // (the line prompt) stops reading at once, so the lines after a quit are not run.
+  void requestClose() {
+    close_ui_ = true;
+    closeRequested();
+  }
+  virtual void closeRequested() { }
+  // What a command asks when it was given no argument and the answer is a line of text: a UI with a prompt asks it
+  // (the interactive UI's status line), any other says what the command needs (a line prompt has the argument).
+  struct Question {
+    std::string command;  // "find-file"
+    std::string needs;    // "a file name": what to say it needs, where there is no prompt
+    std::string prompt;   // "Find file: "
+    std::string initial;  // what the answer starts as
+    bool file = false;    // the answer completes as a file name
+    std::function<std::set<std::string>(const std::string &)> complete;  // else, if set, against these
+    std::function<void(const std::string &)> answer;
+  };
+  virtual void ask(Question question);
   // Says the transport started or paused, from the engine's own snapshot: the one place that reports it, whatever
   // changed it (a command, a key, a pad, autoplay). Each buffer's state is remembered, so switching to a buffer that is
   // already playing says nothing. Call it for every snapshot, before any filter on the active buffer.

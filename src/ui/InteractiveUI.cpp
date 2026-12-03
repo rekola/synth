@@ -797,101 +797,9 @@ InteractiveUI::initializeWidgets() {
   // when starting in Live View.
   active_element_ = arrangement_grid_;
 
-  commands_.define("save-buffers-kill-terminal", [this]() {
-    if (getController().hasAnyUnsavedChanges()) {
-      status_line_->showPrompt("Unsaved changes in one or more buffers - discard and quit? (y/n) ", [this](const std::string & answer) {
-	if (answer == "y" || answer == "Y" || answer == "yes" || answer == "Yes") close_ui_ = true;
-      });
-    } else {
-      close_ui_ = true;
-    }
-  });
-  // Tab/Enter complete against the open buffer names (StatusLine::
-  // completeAgainstSet(), the same machinery M-x's own command-name
-  // completion uses); switchToBuffer() creates a fresh blank buffer for a
-  // name that isn't already open, same as Emacs's own switch-to-buffer, so
-  // this doubles as "New" too (there's no separate new-song command any
-  // more) - typing an unrecognized name and hitting Enter still works even
-  // though it'll never complete to anything. Prompt text and the empty-
-  // answer-means-default behavior both match Emacs's own "Switch to buffer
-  // (default ...): " convention (read-buffer-to-switch) - see
-  // Controller::getDefaultSwitchTarget()'s own comment for what "default"
-  // means without real MRU buffer tracking.
-  commands_.define("select-named-buffer", [this]() {
-    auto default_name = getController().getDefaultSwitchTarget();
-    auto prompt = default_name.empty() ? "Switch to buffer: " : ("Switch to buffer (default " + default_name + "): ");
-    status_line_->showPromptWithCompletion(prompt, [this, default_name](const std::string & name) {
-      auto target = name.empty() ? default_name : name;
-      if (target.empty()) return; // nothing typed and no default to fall back to
-      getController().switchToBuffer(target);
-    }, [this](const std::string & prefix) {
-      std::set<std::string> result;
-      for (auto & name : getController().getBufferNames()) {
-	if (name.compare(0, prefix.size(), prefix) == 0) result.insert(name);
-      }
-      return result;
-    });
-  });
-  commands_.define("kill-buffer", [this]() {
-    auto doKill = [this]() {
-      auto name = getController().getActiveBufferName();
-      if (getController().killActiveBuffer()) {
-	setStatus("Killed " + name);
-      } else {
-	setStatus("Can't kill the only open buffer");
-      }
-    };
-    if (getController().hasUnsavedChanges()) {
-      status_line_->showPrompt("Buffer modified - kill anyway? (y/n) ", [doKill](const std::string & answer) {
-	if (answer == "y" || answer == "Y" || answer == "yes" || answer == "Yes") doKill();
-      });
-    } else {
-      doKill();
-    }
-  });
   // toggle-playing/octave-up/octave-down/save-buffer are UI's own now (plain
   // Controller calls, no widget dependency) - octave_control_'s own [-]/[+]
   // buttons call the exact same Controller methods octave-up/-down do.
-  commands_.define("save-buffer-as", [this]() {
-    status_line_->showPrompt("Save as: ", [this](const std::string & filename) {
-      if (filename.empty()) return;
-      getController().saveSongAs(filename);
-      setStatus("Saved " + filename);
-    }, getController().getActiveBufferName());
-  });
-
-  // "Set Bus Effect A/B..." (Song menu) - picks among the fixed 5-entry
-  // bus/BusEffectRegistry.h registry (none/reverb/delay/granular/haze) via
-  // the same showPromptWithCompletion() a buffer name/M-x command already
-  // completes against; findBusEffectDescriptor() rejects anything outside
-  // the registry, reporting it rather than silently no-oping. Prefilled
-  // with the slot's current effect name, so Enter alone reaffirms it
-  // unchanged. Controller::setBusEffectKind() both updates the Song model
-  // (so it's still this slot's occupant on the next save/fresh load) and
-  // pushes the matching PlaybackControlEvent so an already-playing buffer's
-  // live SongState picks up the new effect immediately too - same
-  // "model plus event" shape as e.g. toggleTrackMuted()/setTrackSendA().
-  auto setBusEffect = [this](int slot, const char * slot_label) {
-    auto current = findBusEffectDescriptor(getController().getSong().getBusSlotKind(slot)).xmlName;
-    status_line_->showPromptWithCompletion(std::string("Bus Effect ") + slot_label + ": ",
-      [this, slot, slot_label](const std::string & typed) {
-	if (typed.empty()) return;
-	auto * descriptor = findBusEffectDescriptor(typed);
-	if (!descriptor) { setStatus("Unknown bus effect: " + typed); return; }
-	getController().setBusEffectKind(slot, descriptor->kind);
-	setStatus(std::string("Bus Effect ") + slot_label + " set to " + descriptor->xmlName);
-      },
-      [](const std::string & prefix) {
-	std::set<std::string> result;
-	for (auto & entry : busEffectRegistry()) {
-	  std::string name = entry.xmlName;
-	  if (name.compare(0, prefix.size(), prefix) == 0) result.insert(name);
-	}
-	return result;
-      }, current);
-  };
-  commands_.define("set-bus-effect-a", [setBusEffect]() { setBusEffect(0, "A"); });
-  commands_.define("set-bus-effect-b", [setBusEffect]() { setBusEffect(1, "B"); });
 
   // How fast the link to the display is taken to be: measured, or pinned to a class.
   commands_.define("set-link-class", [this]() {
@@ -910,35 +818,6 @@ InteractiveUI::initializeWidgets() {
       backend_.setLinkPin(pin);
       backend_.requestFrame();
     });
-  });
-
-  // The song's time signature, which the arrangement counts its bars in.
-  // Prefilled with the current one, so Enter alone changes nothing.
-  commands_.define("set-time-signature", [this]() {
-    status_line_->showPrompt("Time signature (n/d): ", [this](const std::string & typed) {
-      if (typed.empty()) return;
-      auto signature = TimeSignature::parse(typed);
-      if (!signature || !signature->isSet()) { setStatus("Not a time signature: " + typed); return; }
-      auto & song = getController().getSong();
-      Song::Edit edit(song, "set time signature");
-      song.setTimeSignature(*signature);
-      setStatus("Time signature " + signature->toString()); }, getController().getSong().getTimeSignature().toString());
-  });
-
-  // How many rows a queued launch waits for; 0 is the next bar.
-  commands_.define("set-launch-quantization", [this]() {
-    status_line_->showPrompt("Launch quantization (rows, 0 = bar): ", [this](const std::string & typed) {
-      if (typed.empty()) return;
-      int rows = 0;
-      auto [end, error] = std::from_chars(typed.data(), typed.data() + typed.size(), rows);
-      if (error != std::errc() || end != typed.data() + typed.size() || rows < 0 || rows > Song::kMaxLaunchQuantization) {
-        setStatus("Not a number of rows (0-" + std::to_string(Song::kMaxLaunchQuantization) + "): " + typed);
-        return;
-      }
-      auto & song = getController().getSong();
-      Song::Edit edit(song, "set launch quantization");
-      song.setLaunchQuantization(rows);
-      setStatus(rows == 0 ? std::string("Launch quantization: next bar") : "Launch quantization: " + std::to_string(rows) + " rows"); }, std::to_string(getController().getSong().getLaunchQuantization()));
   });
 
   // A time signature or tempo change in the arrangement, at the bar under
@@ -1207,18 +1086,12 @@ InteractiveUI::executeCommand(std::string_view name) {
   return UIElement::executeCommand(name);
 }
 
-// find-file's prompt: Emacs's own find-file prompt/name, prefilled with the active buffer's own directory (its
-// default-directory equivalent - there's no separate notion of "current directory" here beyond that) so typing just a
-// bare filename opens a sibling of whatever's already open. Tab/Enter complete against the real filesystem
-// (StatusLine::completeFilePath()), same as Emacs's own find-file. The command itself is UI's (a name is its argument
-// at a line prompt); opening a file already open just switches to it, a new one adds a buffer, and a name with no file
-// starts a new one (Controller::findFile()).
-void InteractiveUI::askForFile() {
-  auto dir = std::filesystem::path(getController().getActiveBufferName()).parent_path().string();
-  if (!dir.empty()) dir += "/";
-  status_line_->showFilePrompt("Find file: ", [this](const std::string & filename) {
-    if (!filename.empty()) findFile(filename);
-  }, dir);
+// The interactive UI asks a command's question at the status line's prompt, with the completion the question names
+// (file names, or the strings it gives); the answer is the command's own (UI::initializeCommands()).
+void InteractiveUI::ask(Question question) {
+  if (question.file) status_line_->showFilePrompt(question.prompt, question.answer, question.initial);
+  else if (question.complete) status_line_->showPromptWithCompletion(question.prompt, question.answer, question.complete, question.initial);
+  else status_line_->showPrompt(question.prompt, question.answer, question.initial);
 }
 
 std::set<std::string>
