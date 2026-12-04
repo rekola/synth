@@ -145,8 +145,10 @@ covers a command, a key, a pad and autoplay alike.
   included, within `KeyReader`'s 1 s deadline) and holds a bare Escape until the next key,
   asking the app's `takeEscape` hook whether something closes on it at once.
   A widget can take a bare Escape via `UIElement::wantsBareEscape()`, and is told by
-  `bareEscapeBecameMeta()` if a key folds into it (`PatternEditor`'s `toggle-edit-arm` is the Escape key on the
-  terminal keymap: it toggles at once and takes it back then). The reader's deadline (1 s) ends the wait,
+  `bareEscapeBecameMeta()` if a key folds into it (only a character key, Enter or Backspace does) or
+  `bareEscapeStood()` when it stood alone (`PatternEditor`'s `toggle-edit-arm` is the Escape key: it toggles at
+  once, takes it back on a Meta key and says what it did when the Escape stands alone, since the "ESC-" echo would
+  cover it). The reader's deadline (1 s) ends the wait,
   so a lone Escape means something; `ESC x` typed as two strokes is inside it. The wait is no longer indefinite.
   `Plane::showReader()` takes the prompt string itself and draws it before
   the reader's child plane; a `setMessage()` after `showReader()` is deferred
@@ -263,7 +265,7 @@ covers a command, a key, a pad and autoplay alike.
   (`tickChordEntry()`, from `render()`) or the last key is released. A held
   key's voice stays on the column it started on, whatever column its note is
   written in; added notes sound on free columns (`freeVoiceColumn()`),
-  one after another, always lowest to highest (`Arpeggio`: the first with the completion, each gap
+  one after another (with a cursor of more rows the way playback will play the chord: note i at the time of row i, one sixteenth apart, in column order; with one row, or by key, always lowest to highest — `Arpeggio`: the first with the completion, each gap
   after it half the one before, starting from half the interval or half a
   quick tap's length; played from `render()`, so no finer than a frame; a played pitch the chord does not write stops when the completion is applied), though they are written at once. The
   entry holds the note-held undo group open, so it is one step, and breaks
@@ -467,3 +469,13 @@ covers a command, a key, a pad and autoplay alike.
   (`cellui::chartsFor()`).
 - A fresh session opens in Live View on the clip grid
   (`UI::setInitialView()`, `--view`).
+
+## Edit arm
+
+`PatternEditor::edit_armed_` (off at the start, per editor) gates every note write: a note key (`keyDown()`'s
+note branch, chord entry included: a disarmed key only plays, `keyboard_auditions_` stops it at its release), a
+MIDI key (`MidiNoteInput::Options::write`) and a pad (`padNoteInput()`, also the Launchpad's offer through
+`LaunchpadManager::setEditorNoteInput()`). Delete, Backspace and the non-note columns are not gated. Armed, the
+cursor, its border and the playhead's row tint draw in `clip_recording_color` (`rowTint()`, `updateCursorBands()`);
+toggling sets `force_full_redraw_`. Escape is `toggle-edit-arm` on the terminal keymap and, on the desktop one,
+`keyboard-quit`'s fallback when it has nothing to cancel (`last_key_was_escape_`).

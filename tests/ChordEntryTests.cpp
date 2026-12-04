@@ -35,7 +35,7 @@ int keyFor(const char * name, Scale scale = Scale::OTONAL) {
 
 // The pattern editor of a fresh song in the arrangement, on its first track.
 struct ChordFixture : UIFixture {
-  explicit ChordFixture(Scale scale = Scale::OTONAL, std::optional<cellui::KeymapProfile> keymap = {})
+  explicit ChordFixture(Scale scale = Scale::OTONAL, std::optional<cellui::KeymapProfile> keymap = {}, bool armed = true)
       : UIFixture("", UI::View::ARRANGEMENT, {}, keymap) {
     // By name: the key for it is the terminal keymap's.
     for (int i = 0; i < 4 && terminal.info().focus != "pattern-editor"; i++) {
@@ -48,8 +48,30 @@ struct ChordFixture : UIFixture {
     controller->getSong().setBorrowedChords(false);
     ui->step();
     track_id = controller->getSong().getCurrentTrackId();
+    fakeClock();
+    if (armed) arm(); // notes are only written armed
   }
   int track_id = -1;
+  // The key reader's clock, for the Escape deadline.
+  cellui::KeyReader::Clock::time_point clock_now{};
+  void fakeClock() {
+    app->keyReader().now = [this] { return clock_now; };
+  }
+  void arm() {
+    controller->sendCommand("toggle-edit-arm");
+    ui->step();
+  }
+  bool blank(int r) {
+    for (int v : row(r)) {
+      if (v != -1) return false;
+    }
+    return true;
+  }
+  // Long enough for a pending Escape to stand alone.
+  void settleEscape() {
+    clock_now += std::chrono::milliseconds(1000);
+    ui->step();
+  }
 
   void down(char key) {
     terminal.pushKey(key, 0, cellui::Input::Kind::PRESS);
@@ -1352,19 +1374,48 @@ TEST(borrowed_chords_check_box_is_toggled_by_a_click) {
   CHECK(f.controller->getSong().getBorrowedChords());
 }
 
-// Edit arm: Escape on the terminal keymap toggles it at once and takes it back if a key folds into it.
-TEST(escape_toggles_edit_arm_and_a_meta_key_takes_it_back) {
-  ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL);
+// Edit arm: notes are written only while armed; Escape on the terminal keymap toggles it at once, says so once
+// it stands alone, and a character key following it within the deadline takes the toggle back.
+TEST(notes_are_written_only_while_armed) {
+  ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
+  f.down('q');
+  f.up('q');
+  CHECK(f.blank(0));
+  f.arm();
+  f.down('q');
+  f.up('q');
+  CHECK(f.row(0) == (V{C}));
+}
+
+TEST(escape_arms_at_once_and_says_so_when_it_stands_alone) {
+  ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
   f.press(cellui::Key::Escape);
+  CHECK(!f.shows("Edit armed")); // the "ESC-" wait would cover it
+  f.settleEscape();
   CHECK(f.shows("Edit armed"));
   f.press(cellui::Key::Escape);
+  f.settleEscape();
   CHECK(f.shows("Edit disarmed"));
-  // ESC x is still M-x: the toggle it made is undone, and the palette opens.
+}
+
+TEST(escape_then_an_arrow_keeps_the_arming) {
+  ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
+  f.press(cellui::Key::Escape);
+  f.press(cellui::Key::Down);
+  CHECK(f.shows("Edit armed"));
+  f.down('q');
+  f.up('q');
+  CHECK(f.row(1) == (V{C}));
+}
+
+TEST(escape_then_a_letter_is_meta_and_takes_the_arming_back) {
+  ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
   f.press(cellui::Key::Escape);
   f.press('x');
   CHECK(f.app->commandPaletteOpen());
   f.press(cellui::Key::Escape); // closes the palette
   CHECK(!f.app->commandPaletteOpen());
-  f.press(cellui::Key::Escape);
-  CHECK(f.shows("Edit armed")); // it was disarmed again by the fold, so this toggles it on
+  f.down('q');
+  f.up('q');
+  CHECK(f.blank(0));
 }

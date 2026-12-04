@@ -32,7 +32,7 @@ works in both. The commands that have one so far:
 | `add-percussion-track` | Ctrl+Shift+D | C-c d |
 | `set-mark` (start a selection; on the desktop Shift+arrows set it and extend it) | Shift+Up/Down/Left/Right | C-SPC |
 | `keyboard-quit` (cancel the selection) | Escape | C-g |
-| `toggle-edit-arm` (pattern editor: whether a pad controller's or MIDI keyboard's notes are written, see [Edit arm](#edit-arm)) | | Escape |
+| `toggle-edit-arm` (pattern editor: whether notes are written or only play, see [Edit arm](#edit-arm)) | Escape | Escape |
 | `mark-whole-buffer` (select all) | Ctrl+A | C-x h |
 | `widen-cursor`, `narrow-cursor` (the pattern editor's cursor, in note columns; the size of the chords in the open chord palette) | Ctrl+Shift+Right, Ctrl+Shift+Left | C-S-Right, C-S-Left |
 | `chord-palette` (open the chord palette; Up and Down choose in it) | Ctrl+Space | M-/ |
@@ -231,19 +231,25 @@ and waits until the clip is stopped.
 
 ## Edit arm
 
-The pattern editor writes what a pad controller plays, at its cursor, the way a typed note key does: the
-cursor then moves down by the edit step, a wide cursor makes a chord of pads held together, and a note takes
-the song's tuning. That is while the pattern editor has the input, **edit arm** is on, and a Launchpad is in
-Note mode with nothing recording and no clip open for step editing. Edit arm (`toggle-edit-arm`) starts off,
-so pads only play; the status line says when it changes, and the pattern editor's cursor is drawn red while
-it is on. The computer's keyboard and a MIDI keyboard write whether it is on or not.
+Notes are written into the pattern editor only while **edit arm** is on (`toggle-edit-arm`). Disarmed, which is
+how a song opens, a note key, a MIDI key or a Launchpad pad only plays: nothing is written, the cursor stays and
+no chord is entered. Armed, a note is written at the cursor and the cursor then moves down by the edit step; a
+wide cursor makes a chord of notes played together; and a Launchpad in Note mode enters its pads the same way
+(while the pattern editor has the input, nothing records and no clip is open for step editing). Delete,
+Backspace and the other columns are not entry and work either way. The cursor and the playhead are drawn in the
+recording red while it is on, from the moment it is toggled.
 
-On the terminal keymap the key is Escape. Escape is also the first half of Meta, so it toggles at once and
-takes the toggle back if a key follows within a second (`ESC x` is still M-x); a second after an Escape the
-next key is an ordinary one again. Where the terminal reports key releases (kitty), holding Escape while a
-key is pressed makes that key a Meta key without toggling anything, and the second counts from the Escape's
-release, which is also when a tapped Escape toggles. The desktop keymap has no key for it (Escape is
-`keyboard-quit` there); run it from the command palette.
+| Shortcut | Keymap |
+|---|---|
+| Escape | terminal and desktop (on the desktop `keyboard-quit` takes it first while there is a selection or a chord palette to cancel) |
+
+On the terminal Escape is also the first half of Meta, so it toggles at once and a character key following it
+within a second (`ESC x` is M-x) takes the toggle back; an arrow or function key after it is just itself, and the
+Escape stays an Escape. The status line says what the Escape did only once it stands alone (a second passes, or a
+non-Meta key follows), because the "ESC-" echo would cover it before. A second after an Escape the next key is
+an ordinary one again. Where the terminal reports key releases (kitty), holding Escape while a key is pressed
+makes that key a Meta key without toggling anything, and the second counts from the Escape's release, which is
+also when a tapped Escape toggles.
 
 ## The cursor's height and the edit step
 
