@@ -485,20 +485,20 @@ TEST(chord_palette_says_why_it_does_not_open) {
     for (auto v : f.row(0)) CHECK(v == -1);
   }
   {
-    // C in D otonal: no key gives it, so it is written by hand.
+    // A note of neither side of the scale: no key gives it, so it is written by hand.
     ChordFixture f;
     auto & song = f.controller->getSong();
     song.setKey(9);
     {
       Song::Edit edit(song, "note");
       auto target = resolveEditTarget(song, f.track_id, 0);
-      target.pattern->setNote(target.effective_row, 0, Note(kC, 0x40, 0));
+      target.pattern->setNote(target.effective_row, 0, Note(kC + 10, 0x40, 0));
     }
     f.controller->ensureNoteColumns(f.track_id, 1);
     f.ui->step();
     f.execute("chord-palette");
     CHECK(f.shows("is not a note of the song's scale"));
-    CHECK(f.row(0) == (V{C}));
+    CHECK(f.row(0) == (V{C + 10}));
   }
 }
 

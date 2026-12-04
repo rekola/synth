@@ -2234,7 +2234,7 @@ void PatternEditor::bareEscapeStood() {
   announceEditArm();
 }
 
-bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int pad_id) {
+bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio) {
   constexpr int kPadKeyBase = 0x7000000; // above every key id a display reports
   auto key = kPadKeyBase + pad_id;
   if (!press) {
@@ -2246,10 +2246,15 @@ bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int p
   e.key = key;
   e.release_reported = true; // a pad reports its release
   e.timestamp = std::chrono::steady_clock::now();
-  pad_note_ = PadNote{note_value, velocity};
+  pad_note_ = PadNote{note_value, velocity, ratio};
   bool taken = keyDown(e);
   pad_note_.reset();
   return taken;
+}
+
+std::optional<std::size_t> PatternEditor::entryRatio(const std::optional<KeyboardNote> & key_note) const {
+  if (key_note) return key_note->gamut_index;
+  return pad_note_ ? pad_note_->ratio : std::nullopt;
 }
 
 bool PatternEditor::keyDown(const cellui::KeyDown & e) {
@@ -2706,7 +2711,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
 
         // A cursor wider than a column takes the keys played together as one chord entry.
         if (midi_note >= 0 && !e.mods.shift && cursor_width_ > 1 && entry_track && song.getTuningForTrack(*entry_track) != Tuning::PERCUSSION) {
-          return enterChordKey(e, track_id, midi_note, key_note ? std::optional<std::size_t>(key_note->gamut_index) : std::nullopt, note_column, point, current_delay, transport_owns_row);
+          return enterChordKey(e, track_id, midi_note, entryRatio(key_note), note_column, point, current_delay, transport_owns_row);
         }
 
         // Without key releases a chord can't be told from quick taps by hold
@@ -2813,7 +2818,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
               event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, getController().getActiveBufferName(), track_id, note_column, note.getValue(), note.getVelocity()));
             }
             if (has_hold_info) active_keyboard_notes_[e.key] = {note_column, info.getAbsolutePosition(), track_id};
-            recordEntryNote(track_id, entry_row, note_column, midi_note, key_note ? std::optional<std::size_t>(key_note->gamut_index) : std::nullopt);
+            recordEntryNote(track_id, entry_row, note_column, midi_note, entryRatio(key_note));
             hold_tracked_note = has_hold_info;
           }
 
@@ -5040,7 +5045,8 @@ void PatternEditor::stepChordPalette(int direction) {
   chords::ScaleChords scale(song.getScale(), tuning, song.getKey(), song.getBorrowedChords());
   if (!opened.given.empty()) {
     int lowest = *std::min_element(opened.given.begin(), opened.given.end());
-    if (!opened.ratios.count(lowest) && !scale.degreeOf(lowest)) {
+    auto other = scale.otherSide();
+    if (!opened.ratios.count(lowest) && !scale.degreeOf(lowest) && !(other && other->degreeOf(lowest))) {
       controller.log(Note::keyToString(tuning, lowest % std::max(scale.edo(), 1)) + " is not a note of the song's scale");
       return;
     }

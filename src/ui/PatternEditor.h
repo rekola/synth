@@ -20,6 +20,7 @@
 #include <cellui/InlineEditor.h>
 #include "LevelMeter.h"
 #include "../model/Chords.h"
+#include "../playback/KeyboardNotes.h"
 #include "../model/Version.h"
 
 #include <cellui/Fade.h>
@@ -79,7 +80,7 @@ class PatternEditor : public UIElement {
   // A note from a pad controller, entered like a typed note key: at the cursor, then the cursor steps by the
   // edit step. `pad_id` tells the pad's release apart. Returns whether it was taken (not while edit is
   // disarmed or something has the keys; a release only for a press that was taken).
-  bool padNoteInput(int note_value, int velocity, bool press, int pad_id);
+  bool padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio = std::nullopt);
   // The focus level is still easing: the loop keeps drawing frames.
   bool isAnimating() const {
     return fades_.active() || focus_fade_drawn_ || rowsShifted() || flash_decaying_ || chord_entry_.pending || palette_drawn_ != chord_palette_.open || (chord_palette_.open && chord_palette_.window.animating()) || audition_.active || !arpeggio_.values.empty();
@@ -599,10 +600,13 @@ private:
   struct PadNote {
     int value;
     int velocity;
+    std::optional<std::size_t> ratio; // the pad's gamut note, where the scale has one
   };
   std::optional<PadNote> pad_note_;
   void setEditArmed(bool armed, bool announce = true);
   void announceEditArm();
+  // The gamut note a note key or a pad enters, if it gives one.
+  std::optional<std::size_t> entryRatio(const std::optional<KeyboardNote> & key_note) const;
   // The cursor row's tint: the recording red while armed.
   Color rowTintColor(const StyleProvider & styles) const;
   Color rowTint(const StyleProvider & styles, Color base) const;

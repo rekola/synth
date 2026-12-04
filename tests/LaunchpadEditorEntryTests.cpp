@@ -29,7 +29,7 @@ TEST(launchpad_pad_is_offered_to_the_editor_and_its_release_follows) {
   LaunchpadManager manager;
   std::vector<Call> calls;
   bool take = true;
-  manager.setEditorNoteInput([&](int note, int velocity, bool press, int pad_id) {
+  manager.setEditorNoteInput([&](int note, int velocity, bool press, int pad_id, std::optional<std::size_t>) {
     calls.push_back({note, velocity, press, pad_id});
     return take && press;
   });

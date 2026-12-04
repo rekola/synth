@@ -260,7 +260,8 @@ covers a command, a key, a pad and autoplay alike.
   names and completion, for the otonal, utonal and diamond scales; a seventh
   chord is named by its root, a subharmonic seventh's being its top note; the
   diamond's lists are the two scales' own, then the chords that take notes from
-  both) when the deadline passes
+  both; a played note the otonal or utonal scale lacks, such as an out-of-scale pad of the
+  Launchpad's lattice, gets the chords of the other of the two) when the deadline passes
   (`tickChordEntry()`, from `render()`) or the last key is released. A held
   key's voice stays on the column it started on, whatever column its note is
   written in; added notes sound on free columns (`freeVoiceColumn()`),

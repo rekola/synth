@@ -1973,9 +1973,9 @@ InteractiveUI::wireLaunchpad(LaunchpadManager & launchpad_manager) {
     clip_grid_->setCursorTrackIndex(new_track_index);
   });
   // A NOTES pad is entered in the pattern editor while that has the input (and is armed, which it checks).
-  launchpad_manager.setEditorNoteInput([this](int note_value, int velocity, bool press, int pad_id) {
+  launchpad_manager.setEditorNoteInput([this](int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio) {
     if (press && (active_element_.lock().get() != pattern_editor_.get() || activeModal() || app_.commandPaletteOpen() || status_line_->isReaderActive())) return false;
-    return pattern_editor_->padNoteInput(note_value, velocity, press, pad_id);
+    return pattern_editor_->padNoteInput(note_value, velocity, press, pad_id, ratio);
   });
   // ClipGrid's own Enter key - acts exactly like a Launchpad Live
   // view pad press on the same cell (ClipPlayer::triggerClip(), same as

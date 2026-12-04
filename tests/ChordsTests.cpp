@@ -242,12 +242,37 @@ TEST(chords_nothing_is_added_without_a_chord) {
   CHECK(completeIn(Scale::OTONAL, {C}, 4, Tuning::PERCUSSION).status == Status::NO_SCALE);
 }
 
+TEST(chords_a_note_the_scale_lacks_has_the_chords_of_the_other_side) {
+  // A♭ (8/5) is a note of the utonal scale only.
+  auto utonal = completeIn(Scale::UTONAL, {Ab}, 4);
+  CHECK(utonal.status == Status::OK);
+  auto otonal = completeIn(Scale::OTONAL, {Ab}, 4);
+  CHECK(otonal.status == Status::OK);
+  CHECK(otonal.chords[0].notes == utonal.chords[0].notes);
+  CHECK(otonal.chords[0].name == utonal.chords[0].name);
+  // A pad gives its gamut note: the scale's own, else the other side's.
+  ScaleChords scale(Scale::OTONAL, Tuning::EDO53, 0);
+  CHECK(scale.noteAt(kC + Ab) == ScaleChords(Scale::UTONAL, Tuning::EDO53, 0).degreeOf(kC + Ab));
+  CHECK(scale.noteAt(kC + E) == scale.degreeOf(kC + E));
+  CHECK(!scale.noteAt(kC + 1));
+  // The ratio a pad names completes the same as the note alone.
+  auto pad = scale.noteAt(kC + Ab);
+  CHECK(pad.has_value());
+  if (pad) {
+    auto named = complete(scale, notes({Ab}), 4, {{kC + Ab, *pad}});
+    CHECK(named.status == Status::OK);
+    CHECK(named.chords[0].notes == utonal.chords[0].notes);
+  }
+  // A note of neither still has none.
+  CHECK(completeIn(Scale::OTONAL, {1}, 4).status == Status::NOT_A_DEGREE);
+}
+
 TEST(chords_follow_the_tonic_and_the_tuning) {
   // On D (step 9 of 53-EDO) the tonic's key completes to the same shape, named by the tuning's keys.
   auto on_d = completeIn(Scale::OTONAL, {9}, 4, Tuning::EDO53, 9);
   CHECK(on_d.chords[0].notes == notes({9, 9 + E, 9 + G, 9 + Asu}));
   CHECK(on_d.chords[0].name == "D harmonic seventh");
-  CHECK(completeIn(Scale::OTONAL, {C}, 4, Tuning::EDO53, 9).status == Status::NOT_A_DEGREE); // C is 16/9 above D
+  CHECK(completeIn(Scale::OTONAL, {C}, 4, Tuning::EDO53, 9).status == Status::OK); // C is 16/9 above D: a note of the utonal side
 
   // 31-EDO holds the whole scale: C E G A♯ are steps 0, 10, 18, 25.
   ScaleChords edo31(Scale::OTONAL, Tuning::EDO31, 0);
