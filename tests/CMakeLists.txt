@@ -57,7 +57,6 @@ add_executable(synth_tests
 	MidiNoteInputTests.cpp
 	ChordGrouperTests.cpp
 	LaunchpadLayoutTests.cpp
-	LaunchpadStepViewTests.cpp
 	LaunchpadProtocolTests.cpp
 	LaunchpadTimingTests.cpp
 	ClipPlayerTests.cpp
@@ -123,10 +122,15 @@ add_executable(synth_tests
 )
 
 target_link_libraries(synth_tests synth_engine)
+# LaunchpadManager lives in synth_ui, which every interactive build has (the
+# terminal UI tests below need a terminal; this one does not).
+if(SYNTH_BUILD_INTERACTIVE)
+  target_sources(synth_tests PRIVATE LaunchpadStepViewTests.cpp)
+  target_link_libraries(synth_tests synth_ui)
+endif()
 # The terminal UI, driven on Cell UI's test terminal (which Windows lacks).
 if(SYNTH_BUILD_INTERACTIVE AND SYNTH_BUILD_TERMINAL_UI AND NOT WIN32)
   target_sources(synth_tests PRIVATE InteractiveUITests.cpp InteractiveUIViewTests.cpp ChordEntryTests.cpp ChannelMeterTests.cpp ThemeTests.cpp)
-  target_link_libraries(synth_tests synth_ui)
 endif()
 target_compile_definitions(synth_tests PRIVATE
 	TESTS_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
