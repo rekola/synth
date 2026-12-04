@@ -11,6 +11,7 @@
 #include "../model/TrackType.h"
 
 #include <chrono>
+#include <set>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -40,6 +41,11 @@ struct outline_row_s {
   // Instrument. LIBRARY_RHYTHM: a RhythmPatternLibrary.h entry's own name
   // (findRhythmPattern()). Empty for every other kind.
   std::string ref_name;
+  // A heading with rows under it, and whether they are hidden. `key` is the
+  // heading's path ("/Library/Instruments"), what a collapse is remembered by.
+  bool has_children = false;
+  bool collapsed = false;
+  std::string key;
 };
 
 // What clicking a Details panel line does, if anything - see
@@ -55,11 +61,14 @@ struct DetailsLine {
   DetailsAction action;
 };
 
-// A read-only, indented tree of the active song - Song/Instruments/
+// An indented tree of the active song - Song/Instruments/
 // per-instrument rows/Tracks/per-track rows, then Library/Rhythms/
 // Instruments - the same "collapsible headings" shape Emacs's own
 // outline-mode shows for a text buffer, applied to the song structure
-// instead. Shown as a panel on the left of ClipGrid in Live View
+// instead. A heading with rows under it has a chevron (▾ open, ▸ closed) and
+// closes with Left, opens with Right, and toggles with Enter or a click;
+// Left on any other row goes up to its heading. Names are set in the
+// display's proportional face, headings heavier. Shown as a panel on the left of ClipGrid in Live View
 // (UI::View; "toggle-outline"/"outline-view", see InteractiveUI::layout()).
 //
 // A narrow panel: an "Outline" heading, the scrollable tree across the
@@ -169,6 +178,14 @@ protected:
   // `delta` rows (clamped to data_'s own extent) and keeps it scrolled
   // into view.
   void moveCursorBy(int delta);
+  // Makes data_ the rows now shown: the song's and the library's, less what a
+  // collapsed heading hides.
+  void buildRows();
+  void applyCollapse();
+  // Opens a closed heading or closes an open one (nothing for a row with no children).
+  void toggleRow(int index);
+  // The row's parent heading, or the row itself at the top.
+  int parentOf(int index) const;
   // The scroll-wheel's own tail - moves the viewport by `delta` rows
   // without ever touching new_cursor_row_ (the selection), unlike
   // moveCursorBy() above - scrolling to look at more of the tree shouldn't
@@ -271,7 +288,10 @@ protected:
   static constexpr int kButtonBarRows = 3;
   static constexpr int kInfoPopupWidth = 40;
   static constexpr int kColumnScrollStep = 2;
-  static constexpr int kIndentPerLevel = 3;
+  static constexpr int kIndentPerLevel = 2;
+  static constexpr int kChevronWidth = 2; // the chevron and the space after it
+  // The one heading that starts closed: the library's instruments are hundreds.
+  static constexpr const char * kCollapsedByDefault = "/Library/Instruments";
   // How many rows the scrollable tree gets, between the heading above and
   // the button bar below. Never negative.
   int treeRows() const;
@@ -284,6 +304,8 @@ protected:
   int buttonBarRows() const;
   int buttonBarTop() const { return getDim().first - buttonBarRows(); }
 
+  // The headings opened or closed from how they start, by `outline_row_s::key`.
+  std::set<std::string> toggled_;
   std::vector<struct outline_row_s> data_;
   int current_song_version_ = 0;
   bool current_focused_ = false;

@@ -372,6 +372,28 @@ TEST(terminal_ui_outline_click_moves_the_cursor_to_the_row) {
   CHECK(f.text() != before);
 }
 
+// A heading in the outline closes with Left and opens with Right, hiding and
+// showing the rows under it; Left on a row goes up to its heading.
+TEST(terminal_ui_outline_headings_collapse_and_expand) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();
+  CHECK(f.terminal.info().focus == "outline-view");
+  auto outline = [&] {
+    std::string text;
+    for (size_t y = 2; y < 12; y++) text += f.line(y).substr(0, kOutlineCols) + "\n";
+    return text;
+  };
+  CHECK(outline().find("Tracks") != std::string::npos);
+  CHECK(outline().find("T0") != std::string::npos);
+  CHECK(outline().find("▾") != std::string::npos);
+
+  f.press(Key::Left); // closes it
+  CHECK(outline().find("T0") == std::string::npos);
+  CHECK(outline().find("▸") != std::string::npos);
+  f.press(Key::Right); // opens it again
+  CHECK(outline().find("T0") != std::string::npos);
+}
+
 TEST(terminal_ui_live_view_layout_and_the_clip_grid_cursor) {
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
   CHECK(f.line(1).compare(0, 8, " Outline") == 0 && f.line(1).find("T0") != std::string::npos);
