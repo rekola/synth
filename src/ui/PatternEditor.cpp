@@ -388,6 +388,10 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     getController().log("Row killed");
   });
 
+  commands_.define("toggle-edit-arm", [this]() {
+    arm_toggled_by_escape_ = last_key_was_escape_;
+    setEditArmed(!edit_armed_);
+  });
   commands_.define("keyboard-quit", [this]() {
     if (whole_song_) {
       whole_song_ = false;
@@ -686,6 +690,8 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // Ctrl+G is Group Tracks on the desktop, so cancelling is Escape there.
   keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('g', true, false, false, false), "keyboard-quit");
   keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack(Key::Escape, false, false, false, false), "keyboard-quit");
+  // Escape is Meta's prefix on the terminal, so the toggle is made at once and taken back if a key folds into it.
+  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack(Key::Escape, false, false, false, false), "toggle-edit-arm");
   keymap_.bind(cellui::KeyStroke::pack(Key::Up, true, false, true, false), "transpose-region-up");     // Ctrl+Shift+Up
   keymap_.bind(cellui::KeyStroke::pack(Key::Down, true, false, true, false), "transpose-region-down"); // Ctrl+Shift+Down
   keymap_.bind(cellui::KeyStroke::pack('\\', true, false, false, false), "toggle-solo");               // Ctrl-\ (was Ctrl-only inline handling)
@@ -2187,7 +2193,40 @@ void PatternEditor::stepInstrument(int delta) {
   getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::CLEAR_VOICES, getController().getActiveBufferName(), track_internal_id));
 }
 
+void PatternEditor::setEditArmed(bool armed) {
+  if (edit_armed_ == armed) return;
+  edit_armed_ = armed;
+  getController().log(armed ? "Edit armed: pad notes are written" : "Edit disarmed: pad notes only play");
+}
+
+void PatternEditor::bareEscapeBecameMeta() {
+  if (!arm_toggled_by_escape_) return;
+  arm_toggled_by_escape_ = false;
+  setEditArmed(!edit_armed_);
+}
+
+bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int pad_id) {
+  constexpr int kPadKeyBase = 0x7000000; // above every key id a display reports
+  auto key = kPadKeyBase + pad_id;
+  if (!press) {
+    if (active_keyboard_notes_.find(key) == active_keyboard_notes_.end()) return false;
+    return keyUp(cellui::KeyUp{key, {}});
+  }
+  if (!edit_armed_ || isReaderActive() || pending_.valid) return false;
+  cellui::KeyDown e;
+  e.key = key;
+  e.release_reported = true; // a pad reports its release
+  e.timestamp = std::chrono::steady_clock::now();
+  pad_note_ = PadNote{note_value, velocity};
+  bool taken = keyDown(e);
+  pad_note_.reset();
+  return taken;
+}
+
 bool PatternEditor::keyDown(const cellui::KeyDown & e) {
+  // Escape toggles edit arm once per press, not for as long as it is held.
+  if (e.key == Key::Escape && e.repeat && keymapProfile() == cellui::KeymapProfile::TERMINAL) return true;
+  if (e.key != Key::Escape) arm_toggled_by_escape_ = false;
   // The open chord palette has its keys; any other key accepts the chord and acts as usual.
   if (chord_palette_.open) {
     if (chordPaletteKey(e)) return true;
@@ -2254,7 +2293,10 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
     }
   }
 
-  if (dispatchCommand(e.key, e.mods)) return true;
+  last_key_was_escape_ = e.key == Key::Escape && !e.mods.ctrl && !e.mods.alt && !e.mods.shift;
+  bool dispatched = dispatchCommand(e.key, e.mods);
+  last_key_was_escape_ = false;
+  if (dispatched) return true;
 
   // Desktop selection: Shift+arrow sets the mark where the cursor is, then
   // moves like the plain arrow, extending the region.
@@ -2609,7 +2651,9 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
 
         int midi_note = -1;
         std::optional<KeyboardNote> key_note; // set where the key gives a ratio of the gamut
-        if (!is_off && !is_lost && !is_lacuna) {
+        if (pad_note_) {
+          midi_note = pad_note_->value;
+        } else if (!is_off && !is_lost && !is_lacuna) {
           auto track = song.getMasterTrack().getChildByInternalId(track_id);
 	  auto tuning = track ? song.getTuningForTrack(*track) : song.getTuning();
           key_note = keyToNote(e.key, tuning, song.getScale(), song.getKey(), getController().getGlobalOctave());
@@ -2678,7 +2722,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
               event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, getController().getActiveBufferName(), track_id, c));
             }
           } else {
-            Note note(midi_note, constants::DEFAULT_NOTE_ON_VELOCITY, current_delay);
+            Note note(midi_note, pad_note_ ? static_cast<short>(velocity::from7(pad_note_->velocity)) : static_cast<short>(constants::DEFAULT_NOTE_ON_VELOCITY), current_delay);
             if (key_note) {
               note.setTuningCorrection(key_note->correction_cents); // the key's own ratio
             } else {
@@ -2851,17 +2895,19 @@ void PatternEditor::updateCursorBands(const StyleProvider & styles, const std::v
       // The border leaves out the field, which stands alone as the inverted block.
       // It is as many rows high as the edit step, where the pattern has them; a
       // playhead is one row.
+      // Armed for pads, the cursor is drawn in the recording red.
+      const Color & cursor_color = edit_armed_ ? styles.clip_recording_color : styles.highlight_bg_color;
       auto & play = getController().getPlaybackInfo();
       bool playhead = source_->cursorLocked() || (play.isPlaying() && source_->cursorFollowsTransport());
       double lines = playhead ? 1.0 : cursorRows(source_->cursor());
       if (getPlane().cellBorders())
-        strip(*cursor_border_plane_, at, cursor_x0_, cursor_x1_ - cursor_x0_, styles.highlight_bg_color, 0.0f, cellui::BlendMode::NORMAL, 1.0, sub ? cursor_sub_x0_ : 0.0, sub ? sub_cols : 0.0, lines);
+        strip(*cursor_border_plane_, at, cursor_x0_, cursor_x1_ - cursor_x0_, cursor_color, 0.0f, cellui::BlendMode::NORMAL, 1.0, sub ? cursor_sub_x0_ : 0.0, sub ? sub_cols : 0.0, lines);
       else
-        strip(*cursor_border_plane_, at, cursor_x0_, cursor_x1_ - cursor_x0_, styles.highlight_bg_color, 0.25f, cellui::BlendMode::NORMAL, 0.0, 0.0, 0.0, lines);
+        strip(*cursor_border_plane_, at, cursor_x0_, cursor_x1_ - cursor_x0_, cursor_color, 0.25f, cellui::BlendMode::NORMAL, 0.0, 0.0, 0.0, lines);
       if (sub && focus_ > 0.01f) {
         // The inversion fades in with the focus.
         strip(*cursor_plane_, at, cursor_sub_x0_, sub_cols, Color(255, 255, 255), focus_, cellui::BlendMode::DIFFERENCE);
-        strip(*cursor_hue_plane_, at, cursor_sub_x0_, sub_cols, styles.highlight_bg_color, focus_, cellui::BlendMode::COLOR);
+        strip(*cursor_hue_plane_, at, cursor_sub_x0_, sub_cols, cursor_color, focus_, cellui::BlendMode::COLOR);
       } else {
         cursor_plane_->clearBand();
         cursor_hue_plane_->clearBand();

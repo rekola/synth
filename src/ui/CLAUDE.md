@@ -140,11 +140,14 @@ covers a command, a key, a pad and autoplay alike.
   control byte a terminal sends, and a capital letter with Shift.
 - `cellui::StatusLine`'s M-x detection (the bottom row's message and prompt live
   in cellui, `cellui/StatusLine.h`) is a single check for a Meta-x `Input`:
-  `cellui::KeyReader` folds a bare `ESC` followed, arbitrarily later, by `x`
-  into one Meta event (Emacs's indefinite ESC-as-Meta, "ESC-" indicator
-  included — no timing window) and holds a bare Escape until the next key,
+  `cellui::KeyReader` folds a bare `ESC` followed, within a second, by `x`
+  into one Meta event (Emacs's ESC-as-Meta, "ESC-" indicator
+  included, within `KeyReader`'s 1 s deadline) and holds a bare Escape until the next key,
   asking the app's `takeEscape` hook whether something closes on it at once.
-  A widget can take a bare Escape via `UIElement::wantsBareEscape()`.
+  A widget can take a bare Escape via `UIElement::wantsBareEscape()`, and is told by
+  `bareEscapeBecameMeta()` if a key folds into it (`PatternEditor`'s `toggle-edit-arm` is the Escape key on the
+  terminal keymap: it toggles at once and takes it back then). The reader's deadline (1 s) ends the wait,
+  so a lone Escape means something; `ESC x` typed as two strokes is inside it. The wait is no longer indefinite.
   `Plane::showReader()` takes the prompt string itself and draws it before
   the reader's child plane; a `setMessage()` after `showReader()` is deferred
   and never shows.

@@ -443,6 +443,7 @@ InteractiveUI::InteractiveUI(cellui::Application & app)
   // Something that closes on a bare Escape gets it at once, rather than when
   // the next key shows it was no Alt prefix.
   key_reader_.takeEscape = [this](const cellui::Input & escape) {
+    escape_taker_.reset();
     auto active = outline_view_ && outline_view_->isModal() ? outline_view_ : active_element_.lock();
     if (app_.commandPaletteOpen()) {
       dispatcher_.offer(escape);  // the palette's handlers on the root close it
@@ -454,11 +455,22 @@ InteractiveUI::InteractiveUI(cellui::Application & app)
       dispatcher_.offer(escape);
       force_next_render_ = true;
     } else if (active && active->wantsBareEscape()) {
+      escape_taker_ = active;
       offerInput(escape);
     } else {
       return false;
     }
     return true;
+  };
+  // The pattern editor's Escape is a tap: where releases are reported it is taken when the key is let go,
+  // so an Escape held while a key is pressed (Meta) does nothing.
+  key_reader_.takeEscapeOnRelease = [this](const cellui::Input &) {
+    return !app_.commandPaletteOpen() && !activeModal() && !dispatcher_.dragging() && pattern_editor_ && active_element_.lock().get() == pattern_editor_.get() && pattern_editor_->wantsBareEscape();
+  };
+  // A key folded into an Escape a widget had taken: that widget undoes what the Escape did.
+  key_reader_.escapeFolded = [this](const cellui::Input &) {
+    if (auto taker = escape_taker_.lock()) taker->bareEscapeBecameMeta();
+    escape_taker_.reset();
   };
 }
 
@@ -1953,6 +1965,11 @@ InteractiveUI::wireLaunchpad(LaunchpadManager & launchpad_manager) {
   launchpad_manager.setTrackMoveCallback([this](int new_track_index) {
     pattern_editor_->setCursorTrack(new_track_index);
     clip_grid_->setCursorTrackIndex(new_track_index);
+  });
+  // A NOTES pad is entered in the pattern editor while that has the input (and is armed, which it checks).
+  launchpad_manager.setEditorNoteInput([this](int note_value, int velocity, bool press, int pad_id) {
+    if (press && (active_element_.lock().get() != pattern_editor_.get() || activeModal() || app_.commandPaletteOpen() || status_line_->isReaderActive())) return false;
+    return pattern_editor_->padNoteInput(note_value, velocity, press, pad_id);
   });
   // ClipGrid's own Enter key - acts exactly like a Launchpad Live
   // view pad press on the same cell (ClipPlayer::triggerClip(), same as
