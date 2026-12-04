@@ -163,6 +163,19 @@ int latticeTier(int pitch_class, bool utonal) {
   return 0;
 }
 
+LatticeNote latticeNote(int pitch_class, bool utonal) {
+  // Tier 6 is borrowed from the other side, so it is not a note's own tier.
+  auto own = [](int tier) { return tier >= 1 && tier <= 5 ? tier : 0; };
+  auto o = own(latticeTier(pitch_class, false));
+  auto u = own(latticeTier(pitch_class, true));
+  if (o == 0 && u == 0) return {};
+  if (o > 0 && u > 0) {
+    if (o <= 2) return {LatticeSide::BOTH, o};
+    return utonal ? LatticeNote{LatticeSide::UTONAL, u} : LatticeNote{LatticeSide::OTONAL, o};
+  }
+  return o > 0 ? LatticeNote{LatticeSide::OTONAL, o} : LatticeNote{LatticeSide::UTONAL, u};
+}
+
 vector<PadClassification>
 computeConsonanceLevels(const Basis & basis, int edo_steps) {
   vector<PadClassification> result(static_cast<size_t>(edo_steps));

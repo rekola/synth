@@ -436,6 +436,20 @@ TEST(lattice_tiers_count_the_notes_of_each_step_of_the_scale) {
   CHECK(latticeTier(22, false) == 2 && latticeTier(31, false) == 2);
 }
 
+TEST(lattice_notes_cover_the_whole_gamut_and_name_their_side) {
+  for (bool utonal : {false, true}) {
+    int count[4] = {0, 0, 0, 0};
+    for (int pc = 0; pc < 53; pc++) count[static_cast<int>(latticeNote(pc, utonal).side)]++;
+    CHECK(count[static_cast<int>(LatticeSide::BOTH)] == 3);
+    CHECK(count[static_cast<int>(LatticeSide::NONE)] == 53 - 29);
+  }
+  // Otonal C: E (5/4) is otonal and E♭ (6/5) utonal, whichever scale the song is in.
+  for (bool utonal : {false, true}) {
+    CHECK(latticeNote(17, utonal).side == LatticeSide::OTONAL);
+    CHECK(latticeNote(14, utonal).side == LatticeSide::UTONAL);
+  }
+}
+
 TEST(lattice_puts_the_tonic_on_its_pad_and_chords_keep_their_shape) {
   for (bool utonal : {false, true}) {
     auto lattice = latticeFor(utonal);

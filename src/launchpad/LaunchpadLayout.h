@@ -101,6 +101,20 @@ namespace LaunchpadLayout {
   // step, 5 the 18-note step, 6 a borrowed note; 0 a pitch class of no note of the scale.
   int latticeTier(int pitch_class, bool utonal);
 
+  // What a pad of the lattice shows: which side of the gamut its pitch class belongs to and how early it comes in
+  // that side's own scale (1 tonic, 2 fourth/fifth, 3-5 as latticeTier()); tier 0 is a pitch class outside the
+  // whole gamut. Notes of the other scale are included, so the pads tell otonal from utonal. A key that carries one
+  // ratio per scale takes the side of the song's scale.
+  enum class LatticeSide { NONE,
+                           BOTH,
+                           OTONAL,
+                           UTONAL };
+  struct LatticeNote {
+    LatticeSide side = LatticeSide::NONE;
+    int tier = 0;
+  };
+  LatticeNote latticeNote(int pitch_class, bool utonal);
+
   // Computes every pitch class's consonance classification for an N-step
   // EDO, by recursively splitting the octave the way classical interval
   // theory does: 2/1 = 4/3 * 3/2 (the octave's simplest factor pair is the

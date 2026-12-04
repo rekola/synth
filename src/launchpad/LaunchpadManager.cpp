@@ -427,27 +427,22 @@ Color padTrackColor(int ordinal) {
     return hslToRgb(hsl);
   }
 
-  // A pad of the 53-EDO lattice by the step of the scale's generation its note comes in (LaunchpadLayout::latticeTier()):
-  // the tonic and its octave the most prominent, then the fourth and fifth, the core, and the later steps; a borrowed
-  // note its own muted hue and a pitch class of no note grey. Only hue and saturation survive padColor(), so
-  // prominence is saturation (green stays out of it, see consonanceColor()).
-  Rgb latticeColor(int tier, int pitch_class) {
-    switch (tier) {
-      case 1:
-        return hslToRgb({50.0f, 1.0f, 0.5f}); // yellow, as the tonic always was
-      case 2:
-        return hslToRgb({pitch_class <= 26 ? 12.0f : 24.0f, 0.85f, 0.5f}); // the fourth and the fifth, apart in hue
-      case 3:
-        return hslToRgb({260.0f, 0.9f, 0.5f}); // the core
-      case 4:
-        return hslToRgb({300.0f, 0.55f, 0.5f}); // the 15-note step
-      case 5:
-        return hslToRgb({335.0f, 0.4f, 0.5f}); // the 18-note step
-      case 6:
-        return hslToRgb({200.0f, 0.35f, 0.5f}); // borrowed
-      default:
-        return hslToRgb({0.0f, 0.0f, 0.5f});
+  // A pad of the 53-EDO lattice over the whole gamut (LaunchpadLayout::latticeNote()): hue says which side the note is
+  // on (yellow and orange for the tonic, fourth and fifth, which both scales share), saturation how early its scale
+  // generates it, and a pitch class of no note grey. Only hue and saturation survive padColor(), and green stays out
+  // of it (see consonanceColor()).
+  Rgb latticeColor(const LaunchpadLayout::LatticeNote & note, int pitch_class) {
+    using Side = LaunchpadLayout::LatticeSide;
+    if (note.side == Side::NONE) return hslToRgb({0.0f, 0.0f, 0.5f});
+    if (note.side == Side::BOTH) {
+      if (note.tier == 1) return hslToRgb({50.0f, 1.0f, 0.5f});          // yellow, as the tonic always was
+      return hslToRgb({pitch_class <= 26 ? 12.0f : 24.0f, 0.85f, 0.5f}); // the fourth and the fifth, apart in hue
     }
+    // The side is the hue (otonal magenta, utonal blue) and the step of the generation the saturation.
+    auto hue = note.side == Side::OTONAL ? 320.0f : 210.0f;
+    auto saturation = note.tier <= 3 ? 0.9f : note.tier == 4 ? 0.6f
+                                                             : 0.4f;
+    return hslToRgb({hue, saturation, 0.5f});
   }
 
   // The free-drumming layout's per-family base color - shared by the
@@ -2747,7 +2742,7 @@ LaunchpadManager::refreshLeds(int device_id, DeviceState & state) {
               color = kSelectedColor;
             } else if (state.tuning == Tuning::EDO53) {
               auto steps = ((note - tonic) % 53 + 53) % 53;
-              color = padColor(latticeColor(LaunchpadLayout::latticeTier(steps, state.utonal), steps), state.active_note_loudness, note);
+              color = padColor(latticeColor(LaunchpadLayout::latticeNote(steps, state.utonal), steps), state.active_note_loudness, note);
             } else if (basis.degenerate) {
               color = padColor({40, 40, 40}, state.active_note_loudness, note); // no meaningful scale structure
             } else {
