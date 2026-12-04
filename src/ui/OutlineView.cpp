@@ -44,86 +44,54 @@ string poolInstrumentDescription(const Track * instrument) {
 bool
 OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
   bool render_all = refresh;
-  // How focused the widget is, eased: its cursor fades between the focused and unfocused look.
-  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reduced_motion);
-  // One more frame after it ends draws the final state.
-  bool focus_fading = fades_.active() || focus_fade_drawn_;
-  focus_fade_drawn_ = fades_.active();
-  fades_.sweep();
-  if (focus_fading) render_all = true;
   auto & song = getController().getSong();
 
   buildRows();
+
   // A click released over another widget never reaches this one.
   if (!focused && click_pending_) {
     click_pending_ = false;
     pressed_ = ClickTarget();
+    tree_.setPressed(-1);
     details_dirty_ = true;
-  }
-
-  // Focusing the panel puts the cursor on the first row in view - unless
-  // a click did, which picks its own row.
-  if (focused && new_cursor_row_ < 0 && !click_pending_ && !data_.empty()) {
-    new_cursor_row_ = std::min(viewport_.rows.offset(), static_cast<int>(data_.size()) - 1);
   }
 
   // The tree is a plane of its own, under the panel's: the heading and the
   // button bar are drawn on the panel's plane over it, and only the tree
   // scrolls by parts of a row.
-  if (!tree_plane_) {
-    tree_plane_ = getPlane().createChild();
+  if (!panel_ready_) {
+    panel_ready_ = true;
     getPlane().setMouseCursor(cellui::MouseCursor::POINTER);
     getPlane().makeTransparent();
     getPlane().moveToTop();
   }
-  tree_plane_->setVisible(true);
+  auto [pos_y, pos_x] = getPosition();
+  tree_.setArea(pos_y + kTreeTop, pos_x, treeRows(), getDim().second);
+  tree_.setVisible(true);
+  // Focusing the panel puts the cursor on the first row in view - unless
+  // a click did, which picks its own row.
+  if (focused && !click_pending_) tree_.ensureCursor();
+  bool tree_changed = tree_.render(styles, focused);
 
-  // The rows may have narrowed since the last scroll.
-  viewport_.rows.setSmooth(getPlane().smoothScroll());
-  viewport_.cols.setSmooth(getPlane().smoothScroll());
-  syncViewport();
-  {
-    // The view follows where it was scrolled to.
-    auto now = std::chrono::steady_clock::now();
-    auto seconds = std::min(0.1, std::chrono::duration<double>(now - last_tick_).count());
-    viewport_.rows.tick(seconds);
-    viewport_.cols.tick(seconds);
-    tickCursor(seconds);
-    last_tick_ = now;
-  }
+  if (song.getMajorVersion() != current_song_version_ || focused != current_focused_) render_all = true;
+  bool cursor_changed = tree_.cursor() != current_cursor_row_;
 
-  if (song.getMajorVersion() != current_song_version_ || viewport_.rows.shown() != current_shown_row_ ||
-      viewport_.cols.shown() != current_column_shown_ || focused != current_focused_ ||
-      cursor_y_ != current_cursor_y_) {
-    render_all = true;
-  }
-
-  bool cursor_changed = new_cursor_row_ != current_cursor_row_;
-
-  bool need_refresh = false;
+  bool need_refresh = tree_changed;
   // The button bar overlays the tree and depends on which row the cursor is
-  // on (a different kind may show completely different actions, or none),
-  // so everything is drawn again whenever the cursor, the row's details
-  // (the target-track picker committing a choice, the popup opening or
-  // closing) or the view changed: rows the old bar covered come back.
-  if (render_all || cursor_changed || details_dirty_) {
-    current_shown_row_ = viewport_.rows.shown();
-    current_first_row_ = viewport_.rows.firstShown();
-    current_column_scroll_ = viewport_.cols.firstShown();
-    current_column_shown_ = viewport_.cols.shown();
-
+  // on (a different kind may show completely different actions, or none), so
+  // it is drawn again whenever the cursor, the row's details (the target-track
+  // picker committing a choice, the popup opening or closing) or the view
+  // changed.
+  if (render_all || cursor_changed || details_dirty_ || tree_changed) {
     getPlane().erase();
     renderHeading(styles);
-    renderTree(styles, focused);
-    renderCursor(styles, focused);
-    current_cursor_y_ = cursor_y_;
     renderButtonBar(styles);
     renderInfoPopup(styles);
     need_refresh = true;
   }
 
   current_song_version_ = song.getMajorVersion();
-  current_cursor_row_ = new_cursor_row_;
+  current_cursor_row_ = tree_.cursor();
   current_focused_ = focused;
   details_dirty_ = false;
 
@@ -134,9 +102,9 @@ void OutlineView::buildRows() {
   auto & song = getController().getSong();
   auto & instrument_provider = getController().getInstrumentProvider();
 
-  data_.clear();
-  data_.push_back( { 0, TrackType::MASTER, OutlineRowKind::SECTION, "Song" });
-  data_.push_back( { 1, TrackType::UNKNOWN, OutlineRowKind::SECTION, "Instruments" });
+  all_.clear();
+  all_.push_back({0, TrackType::MASTER, OutlineRowKind::SECTION, "Song"});
+  all_.push_back({1, TrackType::UNKNOWN, OutlineRowKind::SECTION, "Instruments"});
   for (size_t i = 0; i < song.getInstrumentPool().getInstruments().size(); i++) {
     auto & instrument = *(song.getInstrumentPool().getInstruments()[i]);
     outline_row_s row;
@@ -145,9 +113,9 @@ void OutlineView::buildRows() {
     row.kind = OutlineRowKind::POOL_INSTRUMENT;
     row.label = instrument.getDisplayName();
     row.ref_id = static_cast<int>(i);
-    data_.push_back(std::move(row));
+    all_.push_back(std::move(row));
   }
-  data_.push_back( { 1, TrackType::UNKNOWN, OutlineRowKind::SECTION, "Tracks" });
+  all_.push_back({1, TrackType::UNKNOWN, OutlineRowKind::SECTION, "Tracks"});
   // "T<N>" (N = color_ordinal_, the same 0-based, color-eligible-leaf-only
   // count PatternEditor/ClipGrid/ArrangementGrid already show next to
   // this exact track elsewhere - see PatternEditor.cpp's own header-row
@@ -172,9 +140,9 @@ void OutlineView::buildRows() {
     row.kind = OutlineRowKind::TRACK;
     row.label = label;
     row.ref_id = track->getInternalId();
-    data_.push_back(std::move(row));
+    all_.push_back(std::move(row));
   }
-  data_.push_back( { 0, TrackType::UNKNOWN, OutlineRowKind::SECTION, "Library" });
+  all_.push_back({0, TrackType::UNKNOWN, OutlineRowKind::SECTION, "Library"});
   // One level-1 heading per RhythmPatternTemplate::group actually present
   // (today just "Rhythms") - a direct child of Library, not nested under
   // any further "Clips" grouping (there's nothing else under that name to
@@ -188,21 +156,21 @@ void OutlineView::buildRows() {
     for (auto & pattern : getRhythmPatternLibrary()) {
       if (pattern.group != current_group) {
         current_group = pattern.group;
-        data_.push_back( { 1, TrackType::UNKNOWN, OutlineRowKind::SECTION, current_group } );
+        all_.push_back({1, TrackType::UNKNOWN, OutlineRowKind::SECTION, current_group});
       }
       outline_row_s row;
       row.level = 2;
       row.kind = OutlineRowKind::LIBRARY_RHYTHM;
       row.label = pattern.name;
       row.ref_name = pattern.name;
-      data_.push_back(std::move(row));
+      all_.push_back(std::move(row));
     }
   }
   // Empty for now - synthesized ambient textures (waves, campfire,
   // thunder, rain, ...) belong here once that content exists; no entries
   // yet.
-  data_.push_back( { 1, TrackType::UNKNOWN, OutlineRowKind::SECTION, "Ambience" } );
-  data_.push_back( { 1, TrackType::UNKNOWN, OutlineRowKind::SECTION, "Instruments" });
+  all_.push_back({1, TrackType::UNKNOWN, OutlineRowKind::SECTION, "Ambience"});
+  all_.push_back({1, TrackType::UNKNOWN, OutlineRowKind::SECTION, "Instruments"});
   // The curated taxonomy paths (e.g. "piano.acoustic.grand"), not
   // getInstruments()'s own "native:"-namespaced SF2 preset names - see
   // InstrumentProvider::getTaxonomyPaths()'s own doc comment. Sorted:
@@ -219,71 +187,24 @@ void OutlineView::buildRows() {
     row.kind = OutlineRowKind::LIBRARY_INSTRUMENT;
     row.label = path;
     row.ref_name = path;
-    data_.push_back(std::move(row));
+    all_.push_back(std::move(row));
   }
 
-  applyCollapse();
+  std::vector<cellui::TreeRow> tree_rows;
+  tree_rows.reserve(all_.size());
+  for (auto & row : all_) tree_rows.push_back({row.level, row.label, row.kind == OutlineRowKind::SECTION});
+  tree_.setRows(std::move(tree_rows));
 }
-
-// Marks which rows have children and are collapsed, and drops the rows under
-// a collapsed one.
-void OutlineView::applyCollapse() {
-  // A section is named by its path, so "Instruments" under Song and under
-  // Library are two.
-  vector<string> path;
-  for (size_t i = 0; i < data_.size(); i++) {
-    auto & row = data_[i];
-    row.has_children = i + 1 < data_.size() && data_[i + 1].level > row.level;
-    if (row.kind != OutlineRowKind::SECTION) continue;
-    path.resize(static_cast<size_t>(row.level));
-    path.push_back(row.label);
-    for (auto & part : path) row.key += "/" + part;
-    row.collapsed = row.has_children && (row.key == kCollapsedByDefault) != (toggled_.count(row.key) > 0);
-  }
-  vector<outline_row_s> shown;
-  int hidden_below = -1;
-  for (auto & row : data_) {
-    if (hidden_below >= 0 && row.level > hidden_below) continue;
-    hidden_below = row.collapsed ? row.level : -1;
-    shown.push_back(std::move(row));
-  }
-  data_ = std::move(shown);
-  if (new_cursor_row_ >= static_cast<int>(data_.size())) new_cursor_row_ = std::max(0, static_cast<int>(data_.size()) - 1);
-}
-
-void OutlineView::toggleRow(int index) {
-  if (index < 0 || index >= static_cast<int>(data_.size()) || !data_[static_cast<size_t>(index)].has_children) return;
-  auto & key = data_[static_cast<size_t>(index)].key;
-  if (!toggled_.erase(key)) toggled_.insert(key);
-  buildRows();
-  details_dirty_ = true;
-  syncViewport();
-}
-
-int OutlineView::parentOf(int index) const {
-  for (int i = index - 1; i >= 0; i--) {
-    if (data_[static_cast<size_t>(i)].level < data_[static_cast<size_t>(index)].level) return i;
-  }
-  return index;
-}
-
 int
 OutlineView::treeRows() const {
   // Everything under the heading; the button bar is drawn over its bottom rows.
   return std::max(0, getDim().first - kTreeTop);
 }
-
-int
-OutlineView::cursorRows() const {
-  // The cursor is kept above the tallest the button bar can be.
-  return std::max(1, treeRows() - kButtonBarRows);
-}
-
 int
 OutlineView::buttonBarRows() const {
-  if (new_cursor_row_ < 0 || new_cursor_row_ >= static_cast<int>(data_.size())) return 0;
+  if (!cursorRow()) return 0;
   int rows = 0;
-  for (auto & button : placeButtons(data_[static_cast<size_t>(new_cursor_row_)])) rows = std::max(rows, button.row + 1);
+  for (auto & button : placeButtons((*cursorRow()))) rows = std::max(rows, button.row + 1);
   return rows;
 }
 
@@ -366,8 +287,8 @@ OutlineView::renderButtonBar(const StyleProvider & styles) {
   setBgColor(styles.window_accent_bg_color);
   for (int row = 0; row < buttonBarRows(); row++) putstr(top + row, 0, blank);
 
-  if (new_cursor_row_ < 0 || new_cursor_row_ >= static_cast<int>(data_.size())) return;
-  for (auto & button : placeButtons(data_[static_cast<size_t>(new_cursor_row_)])) {
+  if (!cursorRow()) return;
+  for (auto & button : placeButtons((*cursorRow()))) {
     // Every button's own text is "[Key] Label" - only the "[Key]" part
     // gets the colored chip, so it reads as the pressable key rather than
     // coloring the whole label. All button labels are plain ASCII, so a
@@ -399,8 +320,8 @@ OutlineView::closeInfoPopup() {
 void
 OutlineView::renderInfoPopup(const StyleProvider & styles) {
   string text;
-  if (info_open_ && new_cursor_row_ >= 0 && new_cursor_row_ < static_cast<int>(data_.size())) {
-    text = infoMarkdown(data_[static_cast<size_t>(new_cursor_row_)]);
+  if (info_open_ && cursorRow()) {
+    text = infoMarkdown((*cursorRow()));
   }
   if (text.empty()) {
     info_popup_.close();
@@ -457,169 +378,10 @@ OutlineView::buildDetailsLines(const outline_row_s & row) const {
   }
   return lines;
 }
-
-void
-OutlineView::renderTree(const StyleProvider & styles, bool focused) {
-  auto [ pos_y, pos_x ] = getPosition();
-  auto tree_rows = treeRows();
-  tree_plane_->move(pos_y + kTreeTop, pos_x);
-  // One column more than fits too, for the plane to shift into view.
-  tree_plane_->resize(tree_rows, getDim().second + (viewport_.cols.smooth() ? 1 : 0));
-  // One row more than fits, for the plane to shift into view.
-  tree_plane_->setScrollOffset(viewport_.rows.fraction(), viewport_.cols.fraction());
-  tree_plane_->erase();
-  int drawn = tree_rows + (viewport_.rows.smooth() ? 1 : 0);
-  bool own_layer = cursorOnOwnLayer();
-  for (int i = 0; i < drawn; i++) {
-    renderRow(styles, i, styles.window_focused && !own_layer && i + current_first_row_ == new_cursor_row_, focused);
-  }
-}
-
-void
-OutlineView::renderRow(const StyleProvider & styles, int display_row, bool cursor, bool focused) {
-  if (display_row < 0 || display_row >= treeRows() + 1) return;
-  drawRow(styles, *tree_plane_, display_row, static_cast<size_t>(display_row + current_first_row_), cursor, focused);
-}
-
-void OutlineView::drawRow(const StyleProvider & styles, cellui::Plane & plane, int display_row, size_t data_row, bool cursor,
-                          bool focused) {
-  auto tree_width = getDim().second + (viewport_.cols.smooth() ? 1 : 0);
-  Color row_bg;
-  auto fg = [&](const Color & c) { plane.setFgColor(c); };
-  auto bg = [&](const Color & c) { row_bg = c; plane.setBgColor(c); };
-
-  {
-    if (pressed_.data_row >= 0 && static_cast<size_t>(pressed_.data_row) == data_row) {
-      fg(styles.highlight_fg_color);
-      bg(styles.row_pressed_bg_color);
-    } else if (cursor) {
-      fg(styles.window_fg_color.blend(focus_, styles.highlight_fg_color));
-      bg(styles.highlight_unfocused_bg_color.blend(focus_, styles.highlight_bg_color));
-    } else {
-      fg(styles.window_fg_color);
-      bg(styles.window_bg_color);
-    }
-
-    // The row's colour spans the panel, as the cursor's band does; the extra
-    // column kept for the smooth scroll has the plain one.
-    auto panel_width = std::min(tree_width, getDim().second);
-    plane.putstr(display_row, 0, string(static_cast<size_t>(std::max(0, panel_width)), ' '));
-    if (tree_width > panel_width) {
-      plane.setBgColor(styles.window_bg_color);
-      plane.putstr(display_row, panel_width, string(static_cast<size_t>(tree_width - panel_width), ' '));
-      bg(row_bg);
-    }
-
-    if (data_row < data_.size()) {
-      auto & data = data_[data_row];
-
-      // A chevron where the row has children; every label sits one chevron
-      // further in, so a leaf lines up with its siblings' names.
-      auto chevron_x = data.level * kIndentPerLevel - current_column_scroll_;
-      auto x = chevron_x + kChevronWidth;
-      if (data.has_children && chevron_x >= 0) plane.putstr(display_row, chevron_x, data.collapsed ? "▸" : "▾");
-      // A heading in the bright text and a heavier weight, the rest quiet.
-      bool heading = data.kind == OutlineRowKind::SECTION;
-      if (heading && !cursor && !(pressed_.data_row >= 0 && static_cast<size_t>(pressed_.data_row) == data_row)) fg(styles.window_accent_fg_color);
-      cellui::TextFace face{heading ? 600 : cellui::kWeightNormal};
-      auto label = data.label;
-      if (x < 0) {
-        // Scrolled partly off to the left: whole cells, cut at the edge.
-        label = Utf8::dropLeadingColumns(label, -x);
-        plane.putstr(display_row, 0, Utf8::truncateToWidth(label, tree_width), face);
-      } else if (tree_width > x) {
-        plane.putText(display_row, x, tree_width - x, label, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS, face});
-      }
-    }
-  }
-}
-
-bool
-OutlineView::cursorOnOwnLayer() const {
-  return tree_plane_ != nullptr;
-}
-
-double
-OutlineView::cursorTargetY() const {
-  return static_cast<double>(new_cursor_row_ - viewport_.rows.offset());
-}
-
-void
-OutlineView::tickCursor(double seconds) {
-  auto target = cursorTargetY();
-  auto last = static_cast<double>(std::max(0, treeRows() - 1));
-  // A cursor outside the view (the wheel scrolled it away) is not shown;
-  // it joins the view from the nearer edge.
-  if (target < 0 || target > last) {
-    cursor_y_ = std::clamp(target, -1.0, last + 1.0);
-    return;
-  }
-  if (!viewport_.rows.smooth() || snap_cursor_) {
-    snap_cursor_ = false;
-    cursor_y_ = target;
-    return;
-  }
-  cursor_y_ += (target - cursor_y_) * (1.0 - std::exp(-std::max(0.0, seconds) / cellui::ScrollAxis::kSettleSeconds));
-  if (std::abs(target - cursor_y_) < cellui::ScrollAxis::kSnap) cursor_y_ = target;
-  cursor_y_ = std::clamp(cursor_y_, 0.0, last);
-}
-
-void
-OutlineView::renderCursor(const StyleProvider & styles, bool focused) {
-  if (!tree_plane_) return;
-  auto last = static_cast<double>(std::max(0, treeRows() - 1));
-  // An outline that is not the focus shows no cursor.
-  bool show = styles.window_focused && focused && cursorOnOwnLayer() && new_cursor_row_ >= 0 && new_cursor_row_ < static_cast<int>(data_.size()) &&
-              cursor_y_ >= 0 && cursor_y_ <= last;
-  if (!show) {
-    tree_plane_->clearBand();
-    return;
-  }
-  // A translucent band over the tree, so the row shows through; it moves by
-  // parts of a row independently of the content.
-  tree_plane_->setBand(cellui::Band{cursor_y_, 1.0, 0.0, static_cast<double>(getDim().second), styles.highlight_bg_color, 0.45f,
-                                    cellui::BlendMode::NORMAL, styles.theme.elevation.card});
-}
-
-void
-OutlineView::moveCursorBy(int delta) {
-  new_cursor_row_ = std::clamp(new_cursor_row_ + delta, 0, std::max(0, static_cast<int>(data_.size()) - 1));
-  // Kept above the rows the button bar can cover.
-  syncViewport();
-  viewport_.rows.reveal(new_cursor_row_, 0, kButtonBarRows);
-}
-
-void
-OutlineView::syncViewport() {
-  // The last rows can scroll up out from under the button bar.
-  viewport_.setExtent(static_cast<int>(data_.size()) + kButtonBarRows, widestRow(), treeRows(), getDim().second);
-}
-
-void
-OutlineView::scrollBy(int delta) {
-  // Never touches new_cursor_row_ - see this method's own doc comment on
-  // OutlineView.h for why that's deliberate.
-  syncViewport();
-  viewport_.rows.scrollBy(delta);
-}
-
-void
-OutlineView::scrollColumnsBy(int delta) {
-  syncViewport();
-  viewport_.cols.scrollBy(delta);
-}
-
-int
-OutlineView::widestRow() const {
-  int widest = 0;
-  for (auto & row : data_) widest = std::max(widest, row.level * kIndentPerLevel + kChevronWidth + Utf8::displayWidth(row.label));
-  return widest;
-}
-
 void
 OutlineView::addSelectedLibraryInstrumentToPool() {
-  if (new_cursor_row_ < 0 || new_cursor_row_ >= static_cast<int>(data_.size())) return;
-  auto & row = data_[static_cast<size_t>(new_cursor_row_)];
+  if (!cursorRow()) return;
+  auto & row = (*cursorRow());
   if (row.kind != OutlineRowKind::LIBRARY_INSTRUMENT) return;
 
   auto instrument = make_unique<GenericInstrument>();
@@ -635,7 +397,7 @@ OutlineView::addSelectedLibraryInstrumentToPool() {
 vector<const outline_row_s *>
 OutlineView::compatibleTargetTrackRows() const {
   vector<const outline_row_s *> rows;
-  for (auto & candidate : data_) {
+  for (auto & candidate : all_) {
     if (candidate.kind == OutlineRowKind::TRACK && candidate.type == TrackType::PERCUSSION_CONTROL) rows.push_back(&candidate);
   }
   return rows;
@@ -654,7 +416,7 @@ OutlineView::resolveTargetTrackId() const {
 string
 OutlineView::targetTrackLabel(int track_id) const {
   if (track_id != kNewTrackTargetId) {
-    for (auto & candidate : data_) {
+    for (auto & candidate : all_) {
       if (candidate.kind == OutlineRowKind::TRACK && candidate.ref_id == track_id) return candidate.label;
     }
   }
@@ -685,8 +447,8 @@ void OutlineView::applyTargetPickerSelection(int track_id) {
 
 void
 OutlineView::addSelectedLibraryRhythmToSong() {
-  if (new_cursor_row_ < 0 || new_cursor_row_ >= static_cast<int>(data_.size())) return;
-  auto & row = data_[static_cast<size_t>(new_cursor_row_)];
+  if (!cursorRow()) return;
+  auto & row = (*cursorRow());
   if (row.kind != OutlineRowKind::LIBRARY_RHYTHM) return;
   auto * pattern = findRhythmPattern(row.ref_name);
   if (!pattern) return;
@@ -748,8 +510,8 @@ OutlineView::addSelectedLibraryRhythmToSong() {
 
 void
 OutlineView::deleteSelectedRow() {
-  if (new_cursor_row_ < 0 || new_cursor_row_ >= static_cast<int>(data_.size())) return;
-  auto & row = data_[static_cast<size_t>(new_cursor_row_)];
+  if (!cursorRow()) return;
+  auto & row = (*cursorRow());
   auto & song = getController().getSong();
 
   if (row.kind == OutlineRowKind::TRACK) {
@@ -779,9 +541,9 @@ OutlineView::runDetailsAction(DetailsAction action) {
     // preview is driven by note keys instead, not this action, so
     // there's nothing to guard against here beyond the row still
     // actually being a rhythm.
-    if (new_cursor_row_ >= 0 && new_cursor_row_ < static_cast<int>(data_.size()) &&
-        data_[static_cast<size_t>(new_cursor_row_)].kind == OutlineRowKind::LIBRARY_RHYTHM) {
-      auto & name = data_[static_cast<size_t>(new_cursor_row_)].ref_name;
+    if (cursorRow() &&
+        (*cursorRow()).kind == OutlineRowKind::LIBRARY_RHYTHM) {
+      auto & name = (*cursorRow()).ref_name;
       getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_RHYTHM, name));
     }
     break;
@@ -808,12 +570,14 @@ bool OutlineView::handleClick(int screen_y, int screen_x, bool release) {
   if (!release) {
     click_pending_ = true;
     pressed_ = target;
+    tree_.setPressed(target.data_row);
     details_dirty_ = true;
     return true;
   }
   auto pressed = pressed_;
   click_pending_ = false;
   pressed_ = ClickTarget();
+  tree_.setPressed(-1);
   details_dirty_ = true;
 
   if (target.action) {
@@ -821,12 +585,8 @@ bool OutlineView::handleClick(int screen_y, int screen_x, bool release) {
     // never moved it here.
     if (target == pressed) runDetailsAction(*target.action);
   } else if (target.data_row >= 0) {
-    // The clicked row is already on screen by definition, so this never
-    // needs to scroll the viewport the way moveCursorBy() does.
-    new_cursor_row_ = target.data_row;
-    // The pressed row already showed where it lands, so the cursor appears there.
-    snap_cursor_ = true;
-    toggleRow(target.data_row);
+    // The cursor goes to the row, and a heading opens or closes.
+    tree_.click(target.data_row);
   }
   return true;
 }
@@ -841,11 +601,10 @@ OutlineView::hitTest(int screen_y, int screen_x) const {
 
   auto bar_row = y - buttonBarTop();
   if (bar_row < 0) {
-    auto data_row = viewport_.rows.indexAt(y - kTreeTop);
-    if (data_row < static_cast<int>(data_.size())) target.data_row = data_row;
-  } else if (new_cursor_row_ >= 0 && new_cursor_row_ < static_cast<int>(data_.size())) {
+    target.data_row = tree_.rowAt(screen_y, screen_x);
+  } else if (cursorRow()) {
     // The exact same placements renderButtonBar() just drew.
-    for (auto & button : placeButtons(data_[static_cast<size_t>(new_cursor_row_)])) {
+    for (auto & button : placeButtons((*cursorRow()))) {
       if (button.row == bar_row && x >= button.x && x < button.x + Utf8::displayWidth(button.text)) {
         target.action = button.action;
         break;
@@ -871,16 +630,7 @@ bool OutlineView::mouseUp(int row, int col) {
 
 bool OutlineView::wheel(const cellui::Wheel & e) {
   if (info_open_) return true;
-  // The wheel scrolls the view, not the cursor (see scrollBy()); Shift or a
-  // sideways wheel scrolls sideways.
-  int direction = e.dy > 0 ? -1 : 1;
-  if (e.dx != 0)
-    scrollColumnsBy(e.dx * kColumnScrollStep);
-  else if (e.mods.shift)
-    scrollColumnsBy(direction * kColumnScrollStep);
-  else
-    scrollBy(direction * wheel_acceleration_.step(kWheelRows));
-  return true;
+  return tree_.wheel(e);
 }
 
 bool OutlineView::keyUp(const cellui::KeyUp & e) {
@@ -904,47 +654,14 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
     // preview.
     runDetailsAction(DetailsAction::TOGGLE_INFO);
     return true;
-  } else if (e.key == Key::Up) {
-    moveCursorBy(-1);
-    return true;
-  } else if (e.key == Key::Down) {
-    moveCursorBy(1);
-    return true;
-  } else if (e.key == Key::Left) {
-    // Closes an open heading, else goes up to the one it is under.
-    if (new_cursor_row_ < 0 || new_cursor_row_ >= static_cast<int>(data_.size())) return true;
-    auto & row = data_[static_cast<size_t>(new_cursor_row_)];
-    if (row.has_children && !row.collapsed)
-      toggleRow(new_cursor_row_);
-    else
-      moveCursorBy(parentOf(new_cursor_row_) - new_cursor_row_);
-    return true;
-  } else if (e.key == Key::Right) {
-    // Opens a closed heading, else goes down into it.
-    if (new_cursor_row_ < 0 || new_cursor_row_ >= static_cast<int>(data_.size())) return true;
-    auto & row = data_[static_cast<size_t>(new_cursor_row_)];
-    if (row.has_children && row.collapsed)
-      toggleRow(new_cursor_row_);
-    else if (row.has_children)
-      moveCursorBy(1);
-    return true;
-  } else if (e.key == Key::PageUp) {
-    moveCursorBy(-cursorRows());
-    return true;
-  } else if (e.key == Key::PageDown) {
-    moveCursorBy(cursorRows());
-    return true;
-  } else if (e.key == Key::Enter) {
-    if (new_cursor_row_ >= 0 && new_cursor_row_ < static_cast<int>(data_.size()) && data_[static_cast<size_t>(new_cursor_row_)].has_children)
-      toggleRow(new_cursor_row_);
-    else
-      runDetailsAction(DetailsAction::ADD_TO_SONG);
+  } else if (tree_.keyDown(e)) {
+    // Up, Down, Left, Right, the page keys and Enter: the tree's.
     return true;
   } else if (e.key == Key::Delete || e.key == Key::Backspace) {
     runDetailsAction(DetailsAction::DELETE);
     return true;
-  } else if (e.key == 'p' && new_cursor_row_ >= 0 && new_cursor_row_ < static_cast<int>(data_.size()) &&
-             data_[static_cast<size_t>(new_cursor_row_)].kind == OutlineRowKind::LIBRARY_RHYTHM) {
+  } else if (e.key == 'p' && cursorRow() &&
+             (*cursorRow()).kind == OutlineRowKind::LIBRARY_RHYTHM) {
     // Loops the rhythm under the cursor (PlaybackControlEvent::
     // PREVIEW_RHYTHM) - 'p' rather than a note key, since a whole rhythm
     // pattern has no single pitch to bind to a keyboard note the way a
@@ -955,8 +672,8 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
     if (e.repeat) return true;
     runDetailsAction(DetailsAction::PREVIEW);
     return true;
-  } else if (e.key == 't' && new_cursor_row_ >= 0 && new_cursor_row_ < static_cast<int>(data_.size()) &&
-             data_[static_cast<size_t>(new_cursor_row_)].kind == OutlineRowKind::LIBRARY_RHYTHM) {
+  } else if (e.key == 't' && cursorRow() &&
+             (*cursorRow()).kind == OutlineRowKind::LIBRARY_RHYTHM) {
     // Opens the rhythm's own target-track picker (openTargetPicker()) - a
     // real floating plane, closed by picking a candidate, Enter, or
     // Ctrl-g (see this method's own handling of the open picker up top).
@@ -976,9 +693,9 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
     // regardless. A harmless no-op if nothing is previewing.
     runDetailsAction(DetailsAction::STOP);
     return true;
-  } else if (new_cursor_row_ >= 0 && new_cursor_row_ < static_cast<int>(data_.size()) &&
-             (data_[static_cast<size_t>(new_cursor_row_)].kind == OutlineRowKind::LIBRARY_INSTRUMENT ||
-              data_[static_cast<size_t>(new_cursor_row_)].kind == OutlineRowKind::POOL_INSTRUMENT)) {
+  } else if (cursorRow() &&
+             ((*cursorRow()).kind == OutlineRowKind::LIBRARY_INSTRUMENT ||
+              (*cursorRow()).kind == OutlineRowKind::POOL_INSTRUMENT)) {
     // A held key's terminal-generated auto-repeat must not retrigger a
     // fresh preview note (holding a key should sustain the one already
     // sounding, not restart its envelope over and over) - mirrors
@@ -995,7 +712,7 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
       midi_note = Note(input_note, preview_song.getTuning(), 0x28, 0, getController().getGlobalOctave()).getValue();
     }
 
-    auto & row = data_[static_cast<size_t>(new_cursor_row_)];
+    auto & row = (*cursorRow());
     if (row.kind == OutlineRowKind::LIBRARY_INSTRUMENT) {
       // Resolved here too (the same literal-name-then-taxonomy-path order
       // Player::handlePlaybackControlEvent() uses for the real PREVIEW_NOTE

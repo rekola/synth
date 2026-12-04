@@ -2,7 +2,6 @@
 #define _OUTLINEVIEW_H_
 
 #include <cellui/InfoDialog.h>
-#include <cellui/Fade.h>
 #include <cellui/InputDispatcher.h>
 #include <cellui/InputEvents.h>
 #include <functional>
@@ -11,7 +10,6 @@
 #include "../model/TrackType.h"
 
 #include <chrono>
-#include <set>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -19,8 +17,7 @@
 #include <utility>
 
 #include "StyleProvider.h"
-#include <cellui/Viewport.h>
-#include <cellui/WheelAcceleration.h>
+#include <cellui/TreeView.h>
 
 // What a row's own default action(s) - Key::Enter/Key::Delete, and what
 // renderButtonBar() shows for it - target. SECTION covers every plain
@@ -41,11 +38,6 @@ struct outline_row_s {
   // Instrument. LIBRARY_RHYTHM: a RhythmPatternLibrary.h entry's own name
   // (findRhythmPattern()). Empty for every other kind.
   std::string ref_name;
-  // A heading with rows under it, and whether they are hidden. `key` is the
-  // heading's path ("/Library/Instruments"), what a collapse is remembered by.
-  bool has_children = false;
-  bool collapsed = false;
-  std::string key;
 };
 
 // What clicking a Details panel line does, if anything - see
@@ -100,14 +92,17 @@ struct DetailsLine {
 // undo scaffolding first, not a one-off here).
 class OutlineView : public UIElement {
  public:
-  // The focus level is still easing: the loop keeps drawing frames.
-  bool isAnimating() const { return fades_.active() || focus_fade_drawn_; }
+  // The view or the cursor is still easing: the loop keeps drawing frames.
+  bool isAnimating() const { return tree_.animating(); }
 
   // Shows a modal list (title, label and value of each entry, current index) and calls back with the chosen value.
   using Chooser = std::function<void(const std::string &, std::vector<std::pair<std::string, int>>, int, std::function<void(const int &)>)>;
   void setChooser(Chooser choose) { choose_ = std::move(choose); }
 
-  OutlineView(cellui::Plane & parent) : UIElement(parent) {
+  OutlineView(cellui::Plane & parent) : UIElement(parent), tree_(getPlane()) {
+    tree_.setBottomInset(kButtonBarRows);
+    tree_.setClosedByDefault({kCollapsedByDefault});
+    connections_.push_back(tree_.activated.connect([this](int) { runDetailsAction(DetailsAction::ADD_TO_SONG); }));
     connections_.push_back(on<cellui::KeyDown>([this](const cellui::KeyDown & e, cellui::EventContext &) { return keyDown(e) ? cellui::Handled::yes : cellui::Handled::no; }));
     connections_.push_back(on<cellui::KeyUp>([this](const cellui::KeyUp & e, cellui::EventContext &) { return keyUp(e) ? cellui::Handled::yes : cellui::Handled::no; }));
     connections_.push_back(on<cellui::MouseDown>([this](const cellui::MouseDown & e, cellui::EventContext &) { return e.button == 1 && mouseDown(e.row, e.col) ? cellui::Handled::yes : cellui::Handled::no; }));
@@ -135,32 +130,12 @@ class OutlineView : public UIElement {
   bool isModal() const { return info_open_; }
   // Whether the view is still moving toward where it was scrolled to (on a
   // display that scrolls smoothly), so another frame is due.
-  bool animating() const {
-    return viewport_.animating() || (cursorOnOwnLayer() && new_cursor_row_ >= 0 && cursorInView() && cursor_y_ != cursorTargetY());
-  }
+  bool animating() const { return tree_.animating(); }
   // The tree is a plane of its own (so it can scroll by parts of a row under
   // the heading and the button bar); this shows or hides it with the panel.
-  void setShown(bool shown) {
-    if (tree_plane_) tree_plane_->setVisible(shown);
-  }
+  void setShown(bool shown) { tree_.setVisible(shown); }
 
-protected:
-  void renderRow(const StyleProvider & styles, int row, bool cursor, bool focused);
-  void renderTree(const StyleProvider & styles, bool focused);
-  // Draws one data row on `plane` at `display_row`.
-  void drawRow(const StyleProvider & styles, cellui::Plane & plane, int display_row, size_t data_row, bool cursor,
-               bool focused);
-  // Where the smooth-scrolling display keeps the cursor: a plane of its own
-  // over the tree, easing to its row in the view. At an edge of the view the
-  // target stays put while the content scrolls, so the cursor stays in place.
-  bool cursorOnOwnLayer() const;
-  double cursorTargetY() const;
-  bool cursorInView() const {
-    auto y = cursorTargetY();
-    return y >= 0 && y <= std::max(0, treeRows() - 1);
-  }
-  void tickCursor(double seconds);
-  void renderCursor(const StyleProvider & styles, bool focused);
+ protected:
   // The shared one-row title strip at the very top - static text (plus
   // the divider column, drawn here too since neither side of it changes
   // without a full refresh), only ever needs (re)drawing on one.
@@ -174,32 +149,8 @@ protected:
   void renderInfoPopup(const StyleProvider & styles);
 
  private:
-  // Common tail of Key::Up/DOWN/PGUP/PGDOWN - moves the cursor by
-  // `delta` rows (clamped to data_'s own extent) and keeps it scrolled
-  // into view.
-  void moveCursorBy(int delta);
-  // Makes data_ the rows now shown: the song's and the library's, less what a
-  // collapsed heading hides.
+  // Makes all_ the song's rows and the library's, and hands them to the tree.
   void buildRows();
-  void applyCollapse();
-  // Opens a closed heading or closes an open one (nothing for a row with no children).
-  void toggleRow(int index);
-  // The row's parent heading, or the row itself at the top.
-  int parentOf(int index) const;
-  // The scroll-wheel's own tail - moves the viewport by `delta` rows
-  // without ever touching new_cursor_row_ (the selection), unlike
-  // moveCursorBy() above - scrolling to look at more of the tree shouldn't
-  // drag the current selection along with it. Clamped so the view can never
-  // scroll past the point where the last row is already fully visible.
-  void scrollBy(int delta);
-  // States the tree's size to the viewport: its rows, and the widest row's
-  // overhang as columns.
-  void syncViewport();
-  // Scrolls the tree sideways by `delta` columns, so a label wider than
-  // the panel can be read; clamped to the widest label.
-  void scrollColumnsBy(int delta);
-  // The widest row's width.
-  int widestRow() const;
   // The Details panel's own content for `row`, line by line - the single
   // source both renderButtonBar()/the details popup (drawing) and handleClick() (hit-
   // testing a click against whichever line it lands on) build from, so
@@ -243,7 +194,7 @@ protected:
   // the template's own hits. A no-op on any other row.
   void addSelectedLibraryRhythmToSong();
   // Every root PercussionTrack currently in data_ (TRACK rows only, not
-  // the underlying Song - data_'s own labels are already the exact
+  // the underlying Song - all_'s own labels are already the exact
   // "T<N> name" text the tree itself shows, so the picker's candidate
   // list reads identically) - resolveTargetTrackId()/openTargetPicker()'s
   // own shared source for "what can a rhythm clip target".
@@ -256,7 +207,7 @@ protected:
   // first compatibleTargetTrackRows() entry, else kNewTrackTargetId if
   // there are none.
   int resolveTargetTrackId() const;
-  // "New track" for kNewTrackTargetId, else whatever data_'s own TRACK row
+  // "New track" for kNewTrackTargetId, else whatever all_'s own TRACK row
   // for that id shows as its label - see compatibleTargetTrackRows()'s own
   // comment on why that's the exact text to reuse here.
   std::string targetTrackLabel(int track_id) const;
@@ -286,53 +237,34 @@ protected:
   std::string infoMarkdown(const outline_row_s & row) const;
 
   static constexpr int kButtonBarRows = 3;
-  static constexpr int kInfoPopupWidth = 40;
-  static constexpr int kColumnScrollStep = 2;
-  static constexpr int kIndentPerLevel = 2;
-  static constexpr int kChevronWidth = 2; // the chevron and the space after it
   // The one heading that starts closed: the library's instruments are hundreds.
   static constexpr const char * kCollapsedByDefault = "/Library/Instruments";
+  static constexpr int kInfoPopupWidth = 40;
   // How many rows the scrollable tree gets, between the heading above and
   // the button bar below. Never negative.
   int treeRows() const;
-  // How many tree rows the cursor is kept within, leaving room for the
-  // bar overlaid on the bottom.
-  int cursorRows() const;
   static constexpr int kTreeTop = 1; // the tree's first row, right below the heading
   // The rows the current row's buttons occupy (0 when it has none), and
   // the first of them: the bar sits over the tree's last rows.
   int buttonBarRows() const;
   int buttonBarTop() const { return getDim().first - buttonBarRows(); }
 
-  // The headings opened or closed from how they start, by `outline_row_s::key`.
-  std::set<std::string> toggled_;
-  std::vector<struct outline_row_s> data_;
+  // Every row, hidden or not; the tree's `sourceIndex()` says which one a shown row is.
+  std::vector<struct outline_row_s> all_;
+  // The cursor's row, or null before it is put anywhere.
+  const outline_row_s * cursorRow() const {
+    auto source = tree_.sourceIndex(tree_.cursor());
+    return source >= 0 ? &all_[static_cast<size_t>(source)] : nullptr;
+  }
   int current_song_version_ = 0;
   bool current_focused_ = false;
-  float focus_ = 0.0f;
-  cellui::Fades fades_;
-  bool focus_fade_drawn_ = false;
-  // The tree's rows and columns: its offsets are the "new" scroll positions,
-  // and what the last render drew is kept beside them.
-  cellui::Viewport viewport_;
-  static constexpr int kWheelRows = 1; // rows one wheel notch scrolls, before acceleration
-  cellui::WheelAcceleration wheel_acceleration_;
-  double current_shown_row_ = -1;
-  int current_first_row_ = 0;  // the first data row the tree plane was drawn from
-  int current_column_scroll_ = 0;
-  double current_column_shown_ = 0;
-  std::unique_ptr<cellui::Plane> tree_plane_;
-  // The cursor's row in the view, a whole number except while it eases.
-  double cursor_y_ = 0;
-  // The cursor appears at its row instead of easing there (after a click).
-  bool snap_cursor_ = false;
-  double current_cursor_y_ = -1;
-  std::chrono::steady_clock::time_point last_tick_ = std::chrono::steady_clock::now();
-  // -1 until the panel is first focused or clicked: no row is
-  // highlighted and no buttons show before that.
-  int new_cursor_row_ = -1, current_cursor_row_ = -1;
+  bool panel_ready_ = false;
+  // The tree: its rows, collapse state, cursor, scrolling and drawing.
+  cellui::TreeView tree_;
+  // The cursor row the last draw showed.
+  int current_cursor_row_ = -1;
   bool click_pending_ = false; // a click pressed here, not yet released
-  ClickTarget pressed_; // what that click is holding down
+  ClickTarget pressed_;        // what that click is holding down (data_row: a shown row of the tree)
   // The physical key id currently sounding a Library-instrument preview
   // note (see PlaybackControlEvent::PREVIEW_NOTE/PREVIEW_STOP's own
   // comment), or -1 when nothing is held - mirrors PatternEditor's own
