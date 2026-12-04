@@ -250,6 +250,19 @@ TEST(chords_a_note_the_scale_lacks_has_the_chords_of_the_other_side) {
   CHECK(otonal.status == Status::OK);
   CHECK(otonal.chords[0].notes == utonal.chords[0].notes);
   CHECK(otonal.chords[0].name == utonal.chords[0].name);
+  // A pad gives its gamut note: the scale's own, else the other side's.
+  ScaleChords scale(Scale::OTONAL, Tuning::EDO53, 0);
+  CHECK(scale.noteAt(kC + Ab) == ScaleChords(Scale::UTONAL, Tuning::EDO53, 0).degreeOf(kC + Ab));
+  CHECK(scale.noteAt(kC + E) == scale.degreeOf(kC + E));
+  CHECK(!scale.noteAt(kC + 1));
+  // The ratio a pad names completes the same as the note alone.
+  auto pad = scale.noteAt(kC + Ab);
+  CHECK(pad.has_value());
+  if (pad) {
+    auto named = complete(scale, notes({Ab}), 4, {{kC + Ab, *pad}});
+    CHECK(named.status == Status::OK);
+    CHECK(named.chords[0].notes == utonal.chords[0].notes);
+  }
   // A note of neither still has none.
   CHECK(completeIn(Scale::OTONAL, {1}, 4).status == Status::NOT_A_DEGREE);
 }

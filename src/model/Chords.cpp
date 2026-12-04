@@ -632,6 +632,12 @@ optional<ScaleChords> ScaleChords::otherSide() const {
   return ScaleChords(scale_ == Scale::OTONAL ? Scale::UTONAL : Scale::OTONAL, tuning_, key_, borrowed_);
 }
 
+optional<size_t> ScaleChords::noteAt(int note_value) const {
+  if (auto degree = degreeOf(note_value)) return degree;
+  if (auto other = otherSide()) return other->degreeOf(note_value);
+  return nullopt;
+}
+
 static Result completeIn(const ScaleChords & scale, vector<int> given, int size, const map<int, size_t> & known) {
   Result result;
   if (!scale.hasChords()) return result;
@@ -938,7 +944,10 @@ static Result completeIn(const ScaleChords & scale, vector<int> given, int size,
 Result complete(const ScaleChords & scale, vector<int> given, int size, const map<int, size_t> & known) {
   auto result = completeIn(scale, given, size, known);
   if (result.status == Status::OK) return result;
-  auto lacks = [&](const ScaleChords & s, int value) { return !known.count(value) && !s.degreeOf(value); };
+  auto lacks = [&](const ScaleChords & s, int value) {
+    auto it = known.find(value);
+    return it != known.end() ? !s.holds(it->second) : !s.degreeOf(value);
+  };
   if (!any_of(given.begin(), given.end(), [&](int value) { return lacks(scale, value); })) return result;
   auto other = scale.otherSide();
   if (!other) return result;

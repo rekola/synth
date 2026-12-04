@@ -1,4 +1,5 @@
 #include "LaunchpadManager.h"
+#include "../model/Chords.h"
 #include "../model/SendFader.h"
 
 #include "LaunchpadIO.h"
@@ -1770,7 +1771,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   if (ev.getKind() != LaunchpadPadEvent::PRESS && editor_pads_.count(editor_pad)) {
     if (ev.getKind() == LaunchpadPadEvent::RELEASE) {
       editor_pads_.erase(editor_pad);
-      if (editor_note_input_) editor_note_input_(0, 0, false, static_cast<int>(device_id) * 64 + ev.getY() * 8 + ev.getX());
+      if (editor_note_input_) editor_note_input_(0, 0, false, static_cast<int>(device_id) * 64 + ev.getY() * 8 + ev.getX(), std::nullopt);
     }
     return;
   }
@@ -1838,7 +1839,12 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   if (editor_note_input_ && ev.getKind() == LaunchpadPadEvent::PRESS && recording_track_ids.empty() &&
       controller.getFocusedClipTrackId() < 0 && !deviceState(device_id).capture_enabled) {
     auto velocity7 = LaunchpadProtocol::getModelInfo(ev.getModel()).velocity_sensitive ? ev.getVelocity() : 100;
-    if (editor_note_input_(note_value, velocity7, true, static_cast<int>(device_id) * 64 + ev.getY() * 8 + ev.getX())) {
+    // The pad's gamut note, so a chord is built on its ratio: the scale's own, or the other side's for a pad out of the scale.
+    std::optional<std::size_t> ratio;
+    if (auto track = song.getMasterTrack().getChildByInternalId(track_id)) {
+      ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords()).noteAt(note_value);
+    }
+    if (editor_note_input_(note_value, velocity7, true, static_cast<int>(device_id) * 64 + ev.getY() * 8 + ev.getX(), ratio)) {
       editor_pads_.insert(editor_pad);
       return;
     }

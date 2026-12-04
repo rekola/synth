@@ -85,6 +85,8 @@ class ScaleChords {
   // For otonal and utonal, the other one of the two on the same tuning and key: where a note the
   // scale lacks gets its chords from. Empty for any other scale.
   std::optional<ScaleChords> otherSide() const;
+  // The gamut note a note value is: the scale's own, else the other side's (otonal and utonal).
+  std::optional<std::size_t> noteAt(int note_value) const;
   // The scale whose lists these are.
   Scale lists() const { return scale_; }
   int edo() const { return edo_; }
