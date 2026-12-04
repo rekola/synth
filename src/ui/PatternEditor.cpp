@@ -4714,6 +4714,7 @@ bool PatternEditor::enterChordKey(const cellui::KeyDown & e, int track_id, int m
     s.column = note_column;
     s.width = cursor_width_;
     s.delay = delay;
+    s.start = e.timestamp;
   } else if (s.applied) {
     // Another key while keys are held: the chord is worked out again from
     // the held notes, and what the earlier completion added goes.
@@ -4816,10 +4817,21 @@ void PatternEditor::applyChordCompletion(bool released) {
   arpeggio_.track_id = s.track_id;
   arpeggio_.from_column = s.column;
   arpeggio_.audition = released;
-  for (auto value : chord.notes) {
-    if (std::find(s.given.begin(), s.given.end(), value) == s.given.end()) arpeggio_.values.push_back(value);
+  const int rows = cursorRows(s.row);
+  // The row length in seconds: a row is a sixteenth.
+  const auto row_time = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(15.0 / std::max<int>(song.getTempo(), 1)));
+  auto last_time = now;
+  for (int i = 0; i < count; i++) {
+    auto value = chord.notes[static_cast<size_t>(i)];
+    if (std::find(s.given.begin(), s.given.end(), value) != s.given.end()) continue;
+    arpeggio_.values.push_back(value);
+    // With more rows the notes sound as playback will play them: note i in row i.
+    if (rows > 1) {
+      arpeggio_.times.push_back(std::max(now, s.start + row_time * std::min(i, rows - 1)));
+      last_time = std::max(last_time, arpeggio_.times.back());
+    }
   }
-  std::sort(arpeggio_.values.begin(), arpeggio_.values.end());
+  if (rows <= 1) std::sort(arpeggio_.values.begin(), arpeggio_.values.end());
   // A sounding pitch that is not written (a note in another octave is another note) stops now.
   for (auto value : s.given) {
     auto kept = s.voice_of.find(value);
@@ -4834,11 +4846,12 @@ void PatternEditor::applyChordCompletion(bool released) {
     arpeggio_.interval = std::clamp<std::chrono::steady_clock::duration>(down, std::chrono::milliseconds(10), kCompletionInterval);
   }
   arpeggio_.next = now;
+  if (rows > 1) arpeggio_.interval = std::chrono::steady_clock::duration::zero();
   if (released) {
     audition_.active = true;
     audition_.track_id = s.track_id;
     audition_.columns = s.voices;
-    audition_.until = now + arpeggio_.interval * static_cast<int>(arpeggio_.values.size()) + kAuditionTime;
+    audition_.until = (rows > 1 ? last_time : now + arpeggio_.interval * static_cast<int>(arpeggio_.values.size())) + kAuditionTime;
     s.voices.clear();
   }
   playArpeggio(now);
@@ -4846,12 +4859,16 @@ void PatternEditor::applyChordCompletion(bool released) {
 
 void PatternEditor::playArpeggio(std::chrono::steady_clock::time_point now) {
   auto & controller = getController();
-  while (!arpeggio_.values.empty() && now >= arpeggio_.next) {
+  while (!arpeggio_.values.empty() && now >= (arpeggio_.times.empty() ? arpeggio_.next : arpeggio_.times.front())) {
     int column = freeVoiceColumn(arpeggio_.track_id, arpeggio_.from_column);
     controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getActiveBufferName(), arpeggio_.track_id, column,
                                                                               arpeggio_.values.front(), constants::DEFAULT_NOTE_ON_VELOCITY));
     (arpeggio_.audition ? audition_.columns : chord_entry_.added_voices).push_back(column);
     arpeggio_.values.erase(arpeggio_.values.begin());
+    if (!arpeggio_.times.empty()) {
+      arpeggio_.times.erase(arpeggio_.times.begin());
+      continue;
+    }
     // Each gap is half the one before.
     arpeggio_.interval /= 2;
     arpeggio_.next += arpeggio_.interval;

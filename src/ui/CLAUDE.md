@@ -264,7 +264,7 @@ covers a command, a key, a pad and autoplay alike.
   (`tickChordEntry()`, from `render()`) or the last key is released. A held
   key's voice stays on the column it started on, whatever column its note is
   written in; added notes sound on free columns (`freeVoiceColumn()`),
-  one after another, always lowest to highest (`Arpeggio`: the first with the completion, each gap
+  one after another (with a cursor of more rows the way playback will play the chord: note i at the time of row i, one sixteenth apart, in column order; with one row, or by key, always lowest to highest — `Arpeggio`: the first with the completion, each gap
   after it half the one before, starting from half the interval or half a
   quick tap's length; played from `render()`, so no finer than a frame; a played pitch the chord does not write stops when the completion is applied), though they are written at once. The
   entry holds the note-held undo group open, so it is one step, and breaks
