@@ -707,6 +707,9 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   keymap_.bind(cellui::KeyStroke::pack(Key::Down, false, false, false, false), "move-row-down"); // plain Down
   keymap_.bind(cellui::KeyStroke::pack(Key::Right, true, false, true, false), "widen-cursor");   // Ctrl+Shift+Right
   keymap_.bind(cellui::KeyStroke::pack(Key::Left, true, false, true, false), "narrow-cursor");   // Ctrl+Shift+Left
+  // Some terminals keep Ctrl+Shift+Left/Right for their own tabs (kitty), so the app never sees them.
+  keymap_.bind(cellui::KeyStroke::pack(Key::Right, false, true, true, false), "widen-cursor");   // Alt+Shift+Right
+  keymap_.bind(cellui::KeyStroke::pack(Key::Left, false, true, true, false), "narrow-cursor");   // Alt+Shift+Left
   // Where each keymap asks for completions: Emacs's dabbrev-expand key, and the desktop's.
   keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('/', false, true, false, false), "chord-palette"); // M-/
   keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack(' ', true, false, false, false), "chord-palette");  // Ctrl+Space
