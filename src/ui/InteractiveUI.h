@@ -254,6 +254,8 @@ class InteractiveUI : public UI {
   // Finds the widget under the pointer from the last frame's hit areas.
   cellui::InputDispatcher & dispatcher_;
   std::weak_ptr<cellui::Widget> active_element_;
+  // The widget that was given the Escape now pending, for bareEscapeBecameMeta().
+  std::weak_ptr<cellui::Widget> escape_taker_;
 
   // launchpad_manager_ itself is UI's own now (set once in UI::start(),
   // before wireLaunchpad() runs) - the Launchpad command-dispatch path

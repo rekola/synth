@@ -1765,6 +1765,16 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   // CUSTOM has nothing built for it yet.
   if (grid_mode == GridMode::CUSTOM) return;
 
+  // A pad the pattern editor took goes on to it: its release ends the note, and nothing else uses its pressure.
+  auto editor_pad = std::make_tuple(static_cast<int>(device_id), ev.getX(), ev.getY());
+  if (ev.getKind() != LaunchpadPadEvent::PRESS && editor_pads_.count(editor_pad)) {
+    if (ev.getKind() == LaunchpadPadEvent::RELEASE) {
+      editor_pads_.erase(editor_pad);
+      if (editor_note_input_) editor_note_input_(0, 0, false, static_cast<int>(device_id) * 64 + ev.getY() * 8 + ev.getX());
+    }
+    return;
+  }
+
   // Split step view: while a clip is open for editing on a percussion or
   // pitched track (and nothing is recording a clip take), the top
   // four rows are the clip's steps for the selected sound and the bottom
@@ -1822,6 +1832,17 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   }
   auto note_value = resolveNote(song, device_id, track_id, ev.getX(), ev.getY(), in_step_view);
   if (note_value < 0) return; // unused percussion pad (row 7), or an unpitched/degenerate tuning
+
+  // Nothing recording and no clip open for step editing: a pad enters its note in the pattern editor
+  // when that has the input and is armed, at its cursor like a typed key, and the editor sounds it.
+  if (editor_note_input_ && ev.getKind() == LaunchpadPadEvent::PRESS && recording_track_ids.empty() &&
+      controller.getFocusedClipTrackId() < 0 && !deviceState(device_id).capture_enabled) {
+    auto velocity7 = LaunchpadProtocol::getModelInfo(ev.getModel()).velocity_sensitive ? ev.getVelocity() : 100;
+    if (editor_note_input_(note_value, velocity7, true, static_cast<int>(device_id) * 64 + ev.getY() * 8 + ev.getX())) {
+      editor_pads_.insert(editor_pad);
+      return;
+    }
+  }
 
   // Every other currently-recording track that shares this one's own
   // percussion-ness (a percussion track's fixed GM-drum pad layout and a

@@ -1351,3 +1351,20 @@ TEST(borrowed_chords_check_box_is_toggled_by_a_click) {
   CHECK(f.shows("☑ Borrowed chords"));
   CHECK(f.controller->getSong().getBorrowedChords());
 }
+
+// Edit arm: Escape on the terminal keymap toggles it at once and takes it back if a key folds into it.
+TEST(escape_toggles_edit_arm_and_a_meta_key_takes_it_back) {
+  ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL);
+  f.press(cellui::Key::Escape);
+  CHECK(f.shows("Edit armed"));
+  f.press(cellui::Key::Escape);
+  CHECK(f.shows("Edit disarmed"));
+  // ESC x is still M-x: the toggle it made is undone, and the palette opens.
+  f.press(cellui::Key::Escape);
+  f.press('x');
+  CHECK(f.app->commandPaletteOpen());
+  f.press(cellui::Key::Escape); // closes the palette
+  CHECK(!f.app->commandPaletteOpen());
+  f.press(cellui::Key::Escape);
+  CHECK(f.shows("Edit armed")); // it was disarmed again by the fold, so this toggles it on
+}

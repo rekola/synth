@@ -62,7 +62,23 @@ class PatternEditor : public UIElement {
   // toggle-playing, C-x C-c/quit, ...) steal a keystroke meant for it.
   bool isReaderActive() const { return inline_editor_.isOpen() || chord_palette_.open; }
   // The chord palette is cancelled by keyboard-quit's key, which is Escape on the desktop keymap only.
-  bool wantsBareEscape() const override { return chord_palette_.open && keymapProfile() == cellui::KeymapProfile::DESKTOP; }
+  // On the terminal keymap Escape is toggle-edit-arm, so it is wanted at once, unless a panel or
+  // the inline editor is open and takes it as its own.
+  bool wantsBareEscape() const override {
+    bool desktop = keymapProfile() == cellui::KeymapProfile::DESKTOP;
+    if (chord_palette_.open) return desktop;
+    return !desktop;
+  }
+  // A key folded into the Escape that toggled edit arm: it was the prefix of a Meta key, so
+  // the toggle is taken back.
+  void bareEscapeBecameMeta() override;
+  // Whether a pad writes what it plays (toggle-edit-arm); the cursor is red then. Off at the start, as in a tracker
+  // where entry is a mode. The computer keyboard and a MIDI keyboard write either way.
+  bool isEditArmed() const { return edit_armed_; }
+  // A note from a pad controller, entered like a typed note key: at the cursor, then the cursor steps by the
+  // edit step. `pad_id` tells the pad's release apart. Returns whether it was taken (not while edit is
+  // disarmed or something has the keys; a release only for a press that was taken).
+  bool padNoteInput(int note_value, int velocity, bool press, int pad_id);
   // The focus level is still easing: the loop keeps drawing frames.
   bool isAnimating() const {
     return fades_.active() || focus_fade_drawn_ || rowsShifted() || flash_decaying_ || chord_entry_.pending || palette_drawn_ != chord_palette_.open || (chord_palette_.open && chord_palette_.window.animating()) || audition_.active || !arpeggio_.values.empty();
@@ -571,6 +587,17 @@ private:
   // chord's keys all land on one row, and the cursor steps once the last
   // one is released.
   int pending_step_ = 0;
+  bool edit_armed_ = false;
+  // The Escape key's own toggle, which a Meta key that follows takes back.
+  bool last_key_was_escape_ = false;
+  bool arm_toggled_by_escape_ = false;
+  // The note of a pad being entered through keyDown()'s note path in place of a key's.
+  struct PadNote {
+    int value;
+    int velocity;
+  };
+  std::optional<PadNote> pad_note_;
+  void setEditArmed(bool armed);
 
   // Whole-row-replace bookkeeping for a realtime-recording session -
   // mirrors LaunchpadManager's own auto_record_cleared_rows_/

@@ -74,6 +74,9 @@ How many note columns of its row the pattern editor's cursor covers, 1 to 5;
 the size of the chord an entry is completed to. Not the region, which the
 mark makes.
 
+**Edit arm**
+Whether notes from a pad controller are written into the pattern editor (on) or only played (off). Not the same as Record Arm, which arms a take (user-interface.md, Edit arm).
+
 **Edit step**
 How many rows the pattern editor's cursor moves down after an entry, from 1
 to one bar. It is also the cursor's height.

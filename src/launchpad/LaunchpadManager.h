@@ -15,6 +15,7 @@
 #include <optional>
 #include <set>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -183,6 +184,13 @@ class LaunchpadManager {
   // device its own independent assignment. Wired to PatternEditor::
   // setCursorTrack() in UI::start().
   void setTrackMoveCallback(std::function<void(int new_track_index)> cb) { track_move_callback_ = std::move(cb); }
+
+  // Offers a NOTES-mode pad to the pattern editor, which enters the note at its cursor when it has the
+  // input focus and is armed. Called with the note, its 7-bit velocity, press or release and a pad id; returns
+  // whether the editor took a press (a release is only offered for a press it took). Only when nothing records
+  // and no clip is open for step editing: those paths keep their own writing. Unset where there is no editor.
+  using EditorNoteInput = std::function<bool(int note_value, int velocity, bool press, int pad_id)>;
+  void setEditorNoteInput(EditorNoteInput cb) { editor_note_input_ = std::move(cb); }
 
   // DRAW mode only: registers a touch-down on pad (x,y) - starts (or, for a
   // hold-continuation resend, extends) its held-duration tracking and
@@ -1280,6 +1288,11 @@ class LaunchpadManager {
   // call already threads through, with no separate per-device state left
   // to diverge.
   std::function<void(int new_track_index)> track_move_callback_;
+
+  // See setEditorNoteInput(). The pads (device, x, y) whose press the editor took, so their release and
+  // aftertouch go there too, whatever has changed since.
+  EditorNoteInput editor_note_input_;
+  std::set<std::tuple<int, int, int>> editor_pads_;
 };
 
 #endif
