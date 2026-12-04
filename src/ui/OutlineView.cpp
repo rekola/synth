@@ -484,8 +484,9 @@ OutlineView::renderRow(const StyleProvider & styles, int display_row, bool curso
 void OutlineView::drawRow(const StyleProvider & styles, cellui::Plane & plane, int display_row, size_t data_row, bool cursor,
                           bool focused) {
   auto tree_width = getDim().second + (viewport_.cols.smooth() ? 1 : 0);
+  Color row_bg;
   auto fg = [&](const Color & c) { plane.setFgColor(c); };
-  auto bg = [&](const Color & c) { plane.setBgColor(c); };
+  auto bg = [&](const Color & c) { row_bg = c; plane.setBgColor(c); };
 
   {
     if (pressed_.data_row >= 0 && static_cast<size_t>(pressed_.data_row) == data_row) {
@@ -499,8 +500,15 @@ void OutlineView::drawRow(const StyleProvider & styles, cellui::Plane & plane, i
       bg(styles.window_bg_color);
     }
 
-    string padding(static_cast<size_t>(std::max(0, tree_width)), ' ');
-    plane.putstr(display_row, 0, padding);
+    // The row's colour spans the panel, as the cursor's band does; the extra
+    // column kept for the smooth scroll has the plain one.
+    auto panel_width = std::min(tree_width, getDim().second);
+    plane.putstr(display_row, 0, string(static_cast<size_t>(std::max(0, panel_width)), ' '));
+    if (tree_width > panel_width) {
+      plane.setBgColor(styles.window_bg_color);
+      plane.putstr(display_row, panel_width, string(static_cast<size_t>(tree_width - panel_width), ' '));
+      bg(row_bg);
+    }
 
     if (data_row < data_.size()) {
       auto & data = data_[data_row];
