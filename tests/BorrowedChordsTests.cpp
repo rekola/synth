@@ -122,6 +122,8 @@ TEST(borrowed_on_changes_only_what_it_adds) {
       for (int width = 3; width <= 6; width++) {
         auto off = completeIn(scale, {step}, width, false);
         if (off.status != Status::OK) continue;
+        // A note the scale lacks is completed from the other side, whatever the setting says of borrowing.
+        if (!ScaleChords(scale, Tuning::EDO53, 0, false).degreeOf(kC + step)) continue;
         // Every chord offered without the setting is still offered with it, or is the start of a
         // run that a borrowed note makes longer.
         auto on = completeIn(scale, {step}, width, true);

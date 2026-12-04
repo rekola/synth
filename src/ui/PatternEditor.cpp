@@ -4985,7 +4985,8 @@ void PatternEditor::stepChordPalette(int direction) {
   chords::ScaleChords scale(song.getScale(), tuning, song.getKey(), song.getBorrowedChords());
   if (!opened.given.empty()) {
     int lowest = *std::min_element(opened.given.begin(), opened.given.end());
-    if (!opened.ratios.count(lowest) && !scale.degreeOf(lowest)) {
+    auto other = scale.otherSide();
+    if (!opened.ratios.count(lowest) && !scale.degreeOf(lowest) && !(other && other->degreeOf(lowest))) {
       controller.log(Note::keyToString(tuning, lowest % std::max(scale.edo(), 1)) + " is not a note of the song's scale");
       return;
     }
