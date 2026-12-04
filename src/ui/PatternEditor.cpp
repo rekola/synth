@@ -2963,8 +2963,14 @@ void PatternEditor::updateCursorBands(const StyleProvider & styles, const std::v
         strip(*cursor_border_plane_, at, cursor_x0_, cursor_x1_ - cursor_x0_, cursor_color, 0.25f, cellui::BlendMode::NORMAL, 0.0, 0.0, 0.0, lines);
       if (sub && focus_ > 0.01f) {
         // The inversion fades in with the focus.
-        strip(*cursor_plane_, at, cursor_sub_x0_, sub_cols, Color(255, 255, 255), focus_, cellui::BlendMode::DIFFERENCE);
-        strip(*cursor_hue_plane_, at, cursor_sub_x0_, sub_cols, cursor_color, focus_, cellui::BlendMode::COLOR);
+        if (edit_armed_) {
+          // The inversion keeps the backdrop's brightness, so a red hue over it never matches the band: armed, the field is the band's red itself.
+          cursor_plane_->clearBand();
+          strip(*cursor_hue_plane_, at, cursor_sub_x0_, sub_cols, cursor_color, 0.6f * focus_, cellui::BlendMode::NORMAL);
+        } else {
+          strip(*cursor_plane_, at, cursor_sub_x0_, sub_cols, Color(255, 255, 255), focus_, cellui::BlendMode::DIFFERENCE);
+          strip(*cursor_hue_plane_, at, cursor_sub_x0_, sub_cols, cursor_color, focus_, cellui::BlendMode::COLOR);
+        }
       } else {
         cursor_plane_->clearBand();
         cursor_hue_plane_->clearBand();
