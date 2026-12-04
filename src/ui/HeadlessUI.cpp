@@ -134,8 +134,16 @@ HeadlessUI::showInfoDialog(const std::string & title, const std::string & markdo
   setStatus(title + "\n" + markdown);
 }
 
-void HeadlessUI::showChoiceDialog(const std::string & title, std::vector<std::string>, int, std::function<void(int)>) {
-  setStatus(title + ": choosing needs the terminal UI (see --list-devices)");
+void HeadlessUI::showChoiceDialog(const std::string & title, std::vector<std::string> labels, int current, std::function<void(int)>) {
+  if (!app_ || app_->kind() != cellui::BackendKind::DUMB) {
+    setStatus(title + ": choosing needs the terminal UI (see --list-devices)");
+    return;
+  }
+  // At the line prompt the list is the answer; the choice is made by typing a label after the command's name.
+  std::string text = title + ":";
+  for (size_t i = 0; i < labels.size(); i++) text += "\n  " + labels[i] + (static_cast<int>(i) == current ? " *" : "");
+  text += "\nGive one of these after the command's name";
+  reply(text);
 }
 
 void HeadlessUI::handleMidiEvent(const MidiEvent & ev) {

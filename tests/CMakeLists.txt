@@ -41,6 +41,7 @@ add_executable(synth_tests
 	PatternBreakTests.cpp
 	TempoCommandTests.cpp
 	CommandTests.cpp
+	ChoiceMatchTests.cpp
 	AzimuthSlideTests.cpp
 	OvertoneGlideTests.cpp
 	PitchSlideTests.cpp

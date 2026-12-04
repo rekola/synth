@@ -2,6 +2,8 @@
 #include <set>
 #include <tuple>
 #include <filesystem>
+#include "ChoiceMatch.h"
+
 #include <charconv>
 #include "ScenePatternSource.h"
 #include "AboutText.h"
@@ -134,24 +136,24 @@ UI::shouldClose() const {
 void UI::selectCaptureDevice(const std::string & name, const std::string & label) {
   auto change = getController().setCaptureDevice(name);
   if (!change.applied)
-    setStatus(change.message);
+    reply(change.message);
   else
-    setStatus("Switching capture device to " + label + (change.message.empty() ? "" : " (" + change.message + ")"));
+    reply("Switching capture device to " + label + (change.message.empty() ? "" : " (" + change.message + ")"));
 }
 
 void UI::selectPlaybackDevice(const std::string & name, const std::string & label) {
   auto change = getController().setPlaybackDevice(name);
   if (!change.applied)
-    setStatus(change.message);
+    reply(change.message);
   else
-    setStatus("Switching playback device to " + label + (change.message.empty() ? "" : " (" + change.message + ")"));
+    reply("Switching playback device to " + label + (change.message.empty() ? "" : " (" + change.message + ")"));
 }
 
 void UI::selectMidiInput(const std::string & spec, const std::string & label) {
   if (!midi_) return;
   midi_->setSource(spec, getLogger());
   auto change = getController().setMidiInput(spec);
-  if (!change.message.empty()) setStatus("MIDI input " + label + " (" + change.message + ")");
+  if (!change.message.empty()) reply("MIDI input " + label + " (" + change.message + ")");
 }
 
 void
@@ -454,6 +456,20 @@ void UI::handleThresholdRecordingTriggeredEvent(const ThresholdRecordingTriggere
   getController().clearThresholdArmed();
 }
 
+int
+UI::pickByName(const std::vector<std::string> & labels, const std::string & typed) {
+  auto match = matchChoice(labels, typed);
+  if (match.index >= 0) return match.index;
+  if (match.candidates.empty()) {
+    reply("No choice named \"" + typed + "\"");
+    return -1;
+  }
+  std::string text = "\"" + typed + "\" is ambiguous:";
+  for (int i : match.candidates) text += "\n  " + labels[static_cast<size_t>(i)];
+  reply(text);
+  return -1;
+}
+
 void
 UI::initializeCommands() {
   // Every command defined here has no widget-specific dependency (a plain
@@ -471,7 +487,7 @@ UI::initializeCommands() {
   // marked. Choosing that one again changes nothing.
   using Device = std::pair<std::string, std::string>; // label, name
   auto chooseDevice = [this](const std::string & title, std::vector<Device> devices, const std::string & current,
-                             std::function<void(const Device &)> apply) {
+                             std::function<void(const Device &)> apply, const std::string & typed) {
     int current_index = -1;
     std::vector<std::pair<std::string, Device>> entries;
     for (size_t i = 0; i < devices.size(); i++) {
@@ -479,7 +495,7 @@ UI::initializeCommands() {
       if (current_index < 0 && (name == current || (isDefaultDevice(name) && isDefaultDevice(current)))) current_index = static_cast<int>(i);
       entries.push_back({devices[i].first, devices[i]});
     }
-    choose<Device>(title, std::move(entries), current_index, std::move(apply), true);
+    choose<Device>(title, std::move(entries), current_index, std::move(apply), true, typed);
   };
   // Names where the list comes from. The card list is much shorter than the
   // audio server's own, so a missing device may just mean this build can't
@@ -491,29 +507,29 @@ UI::initializeCommands() {
     return what + (pipeWireAvailable() ? " (PipeWire)" : " (ALSA sound cards)");
 #endif
   };
-  commands_.define("select-capture-device", [this, chooseDevice, deviceDialogTitle]() {
+  commands_.defineWithArgs("select-capture-device", "", [this, chooseDevice, deviceDialogTitle](const std::string & typed) {
     std::vector<Device> devices;
     for (auto & device : listCaptureDevices()) devices.push_back({device.label, device.name});
     chooseDevice(deviceDialogTitle("Audio input"), std::move(devices), getController().getDeviceSettings().capture,
-                 [this](const Device & device) { selectCaptureDevice(device.second, device.first); });
+                 [this](const Device & device) { selectCaptureDevice(device.second, device.first); }, typed);
   });
-  commands_.define("select-playback-device", [this, chooseDevice, deviceDialogTitle]() {
+  commands_.defineWithArgs("select-playback-device", "", [this, chooseDevice, deviceDialogTitle](const std::string & typed) {
     std::vector<Device> devices;
     for (auto & device : listPlaybackDevices()) devices.push_back({device.label, device.name});
     chooseDevice(deviceDialogTitle("Audio output"), std::move(devices), getController().getDeviceSettings().playback,
-                 [this](const Device & device) { selectPlaybackDevice(device.second, device.first); });
+                 [this](const Device & device) { selectPlaybackDevice(device.second, device.first); }, typed);
   });
-  commands_.define("select-midi-input", [this, chooseDevice]() {
+  commands_.defineWithArgs("select-midi-input", "", [this, chooseDevice](const std::string & typed) {
     std::vector<Device> sources;
     sources.push_back({"None", ""});
     for (auto & source : listMidiSources()) sources.push_back({source.label, source.spec});
     chooseDevice("MIDI input", std::move(sources), getController().getDeviceSettings().midi_input,
-                 [this](const Device & source) { selectMidiInput(source.second, source.first); });
+                 [this](const Device & source) { selectMidiInput(source.second, source.first); }, typed);
   });
   // The song's scale: which degrees the step view steps through, and the
   // ratios of a just scale's notes, so the notes that carry a tuning
   // correction are retuned for it in the same edit.
-  commands_.define("set-song-scale", [this]() {
+  commands_.defineWithArgs("set-song-scale", "", [this](const std::string & typed) {
     static const Scale kScales[] = {Scale::NONE, Scale::MAJOR, Scale::MINOR, Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND, Scale::NIS_TUHRIM, Scale::ISARTUM, Scale::EMBUBUM, Scale::NID_QABLIM, Scale::QABLITUM, Scale::KITMUM, Scale::PITUM, Scale::PHRYGIAN_TONOS, Scale::RAST, Scale::BAYATI, Scale::HIJAZ, Scale::NAHAWAND, Scale::KURD, Scale::AJAM, Scale::SABA, Scale::SIKAH};
     std::vector<std::pair<std::string, Scale>> choices;
     int current = -1;
@@ -529,11 +545,11 @@ UI::initializeCommands() {
       song.setScale(scale);
       int retuned = retuneSong(song);
       auto what = scaleGamut(scale).empty() ? "corrections removed" : "tuned notes retuned";
-      setStatus("Scale " + scaleLabel(scale) + (retuned > 0 ? fmt::format(", {} {}", retuned, what) : "")); }, true);
+      reply("Scale " + scaleLabel(scale) + (retuned > 0 ? fmt::format(", {} {}", retuned, what) : "")); }, true, typed);
   });
   // Converts the song by pitch: notes move to the nearest step of the new
   // tuning, and tuned notes keep what is left as their correction.
-  commands_.define("set-song-tuning", [this]() {
+  commands_.defineWithArgs("set-song-tuning", "", [this](const std::string & typed) {
     static const Tuning kTunings[] = {Tuning::EDO12, Tuning::EDO19, Tuning::EDO24, Tuning::EDO31, Tuning::EDO53};
     std::vector<std::pair<std::string, Tuning>> choices;
     int current = -1;
@@ -547,10 +563,10 @@ UI::initializeCommands() {
       int converted = convertSongTuning(song, tuning);
       auto status = fmt::format("Tuning {}-EDO, {} notes converted", edoStepsFor(tuning), converted);
       if (!scaleSupportsTuning(song.getScale(), tuning)) status += fmt::format("; the {} scale is out of tune in it", scaleLabel(song.getScale()));
-      setStatus(status); }, true);
+      reply(status); }, true, typed);
   });
   // The colours: the modern look in dark or light, the original one, or the terminal's own 16 or 8.
-  commands_.define("select-theme", [this]() {
+  commands_.defineWithArgs("select-theme", "", [this](const std::string & typed) {
     static const char * const kNames[] = {"dark", "light", "original", "ansi16", "ansi8"};
     std::vector<std::pair<std::string, std::string>> choices;
     int current = -1;
@@ -559,7 +575,7 @@ UI::initializeCommands() {
       choices.push_back({name, name});
     }
     choose<std::string>("Theme", std::move(choices), current, [this](const std::string & name) {
-      if (setTheme(name)) setStatus("Theme " + name); }, true);
+      if (setTheme(name)) reply("Theme " + name); }, true, typed);
   });
   commands_.define("next-buffer", [this]() {
     getController().cycleBuffer(true);
