@@ -100,15 +100,27 @@ class UI : public UIElement {
 
   // The same with a value of any type behind each label: `on_choose` gets
   // the chosen entry's value. With `skip_current` choosing the entry already
-  // in use does nothing.
+  // in use does nothing. With a non-empty `typed` (a command's argument, at
+  // the line prompt) no dialog is shown: the label it names is chosen
+  // (matchChoice()), or the reply says why none is.
   template <class T>
   void choose(const std::string & title, std::vector<std::pair<std::string, T>> entries, int current,
-              std::function<void(const T &)> on_choose, bool skip_current = false) {
+              std::function<void(const T &)> on_choose, bool skip_current = false, const std::string & typed = "") {
     std::vector<std::string> labels;
     std::vector<T> values;
     for (auto & [label, value] : entries) {
       labels.push_back(std::move(label));
       values.push_back(std::move(value));
+    }
+    if (!typed.empty()) {
+      int index = pickByName(labels, typed);
+      if (index < 0) return;
+      if (skip_current && index == current) {
+        reply(labels[static_cast<size_t>(index)] + " is already in use");
+        return;
+      }
+      on_choose(values[static_cast<size_t>(index)]);
+      return;
     }
     showChoiceDialog(title, std::move(labels), current,
                      [values = std::move(values), current, skip_current, on_choose = std::move(on_choose)](int index) {
@@ -117,6 +129,8 @@ class UI : public UIElement {
                        on_choose(values[static_cast<size_t>(index)]);
                      });
   }
+  // The index of the label `typed` names, or -1 after saying why not (none matches, or which several do).
+  int pickByName(const std::vector<std::string> & labels, const std::string & typed);
 
   // Launchpad hardware input isn't tied to any one visual frontend, so its
   // event handling lives here rather than in a concrete backend - this one

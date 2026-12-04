@@ -89,8 +89,13 @@ a confirmation) is still one command, defined in `UI::initializeCommands()` with
 as the argument (the line prompt of `--ui dumb` types it after the name) it does the work, and with none it calls the
 virtual `UI::ask()` with a `Question` (prompt, starting text, completion, what to do with the answer), which the
 interactive UI shows at its status-line prompt and any other UI turns into "needs ...". The dumb prompt reaches them
-through the `CommandSource`'s `accepts_args`/`execute_with_args`. What needs a cursor (`set-tempo-change`,
-`set-signature-change`) or a choice dialog (`set-link-class`, the device pickers) is not here yet.
+through the `CommandSource`'s `accepts_args`/`execute_with_args`.
+A command that picks one of a fixed list (`set-song-scale`, `set-song-tuning`, `select-theme`, the device pickers) calls
+`UI::choose()` with the typed text: with none it shows the choice dialog (`showChoiceDialog()`), which at the line prompt
+prints the list, one label per line, the one in use marked `*`; with some, the label it names is chosen
+(`matchChoice()`, `ChoiceMatch.h`: the label itself, else a unique prefix, case and accents ignored; the label is the only
+identifier since a label may be a number) or `reply()` says that none or which several match. What needs a cursor
+(`set-tempo-change`, `set-signature-change`) or the display (`set-link-class`) is not here.
 The transport commands (`toggle-playing`, `play`, `pause`) change it and say nothing: `UI::noteTransport()`,
 called for every playback snapshot, says "Playing" or "Paused" when a buffer's state changes, so the one report
 covers a command, a key, a pad and autoplay alike.
