@@ -160,6 +160,14 @@ They act on the clip under the cursor.
   them). A track moves only among those in its own group, or at the top
   level. It stays the current track. Escape puts it back.
 
+### Outline (Live View)
+
+A heading with rows under it shows a chevron, ▾ when open and ▸ when closed.
+Left closes an open heading, and on any other row goes up to its heading;
+Right opens a closed heading, and on an open one goes down into it. Enter or a
+click toggles a heading. Library > Instruments starts closed. Shift and the
+wheel (or a sideways wheel) still scroll a wide name sideways.
+
 ## Moving a paused playhead
 
 Once anything has played, a clip the arrangement has at the transport's row has
