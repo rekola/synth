@@ -1419,3 +1419,20 @@ TEST(escape_then_a_letter_is_meta_and_takes_the_arming_back) {
   f.up('q');
   CHECK(f.blank(0));
 }
+
+// Disarmed, a wide cursor still completes the keys to a chord, which only sounds.
+TEST(chords_are_worked_out_and_named_but_not_written_while_disarmed) {
+  ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
+  f.widen(3);
+  f.down('q');
+  f.wait();
+  CHECK(f.shows("C harmonic seventh"));
+  f.up('q');
+  CHECK(f.blank(0));
+  CHECK(f.row(1).empty() || f.blank(1)); // nothing written, the cursor did not step
+  f.arm();
+  f.down('q');
+  f.wait();
+  f.up('q');
+  CHECK(f.row(0) == (V{C, E, G, Asu}));
+}
