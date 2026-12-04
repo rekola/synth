@@ -2128,6 +2128,11 @@ bool PatternEditor::keyUp(const cellui::KeyUp & e) {
   if (auto audition = keyboard_auditions_.find(e.key); audition != keyboard_auditions_.end()) {
     event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, getController().getActiveBufferName(), audition->second.first, audition->second.second));
     keyboard_auditions_.erase(audition);
+    // The last key of a chord played disarmed lets go: the completion comes now if it was still to come.
+    if (chord_play_.open && chord_play_.hold && --chord_play_.held <= 0) {
+      if (chord_play_.pending) applyChordPlay();
+      chord_play_ = ChordPlay();
+    }
     return true;
   }
   auto it = active_keyboard_notes_.find(e.key);
@@ -2200,6 +2205,10 @@ void PatternEditor::stepInstrument(int delta) {
   // After the edit has published: the audio thread rebuilds the cleared
   // track's state from the content it holds, which must be the new one.
   getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::CLEAR_VOICES, getController().getActiveBufferName(), track_internal_id));
+}
+
+const Color & PatternEditor::cursorColor(const StyleProvider & styles) const {
+  return edit_armed_ ? styles.clip_recording_color : styles.highlight_bg_color;
 }
 
 Color PatternEditor::rowTintColor(const StyleProvider & styles) const {
@@ -2702,6 +2711,11 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
 
         // Disarmed, a note key only plays: nothing is written, the cursor stays and a chord is not entered.
         if (!edit_armed_ && !pad_note_ && (midi_note >= 0 || is_off || is_lost || is_lacuna)) {
+          // A wide cursor still completes the keys to a chord, which sounds and is not written.
+          if (midi_note >= 0 && !e.mods.shift && cursor_width_ > 1 && entry_track && song.getTuningForTrack(*entry_track) != Tuning::PERCUSSION) {
+            playChordKey(e, track_id, midi_note, key_note ? std::optional<std::size_t>(key_note->gamut_index) : std::nullopt, note_column);
+            return true;
+          }
           if (midi_note >= 0 && getController().isMonitoring(track_id)) {
             event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, getController().getActiveBufferName(), track_id, note_column, midi_note, constants::DEFAULT_NOTE_ON_VELOCITY));
             if (e.release_reported) keyboard_auditions_[e.key] = {track_id, note_column};
@@ -2939,7 +2953,7 @@ void PatternEditor::updateCursorBands(const StyleProvider & styles, const std::v
       // It is as many rows high as the edit step, where the pattern has them; a
       // playhead is one row.
       // Armed for pads, the cursor is drawn in the recording red.
-      const Color & cursor_color = edit_armed_ ? styles.clip_recording_color : styles.highlight_bg_color;
+      const Color & cursor_color = cursorColor(styles);
       auto & play = getController().getPlaybackInfo();
       bool playhead = source_->cursorLocked() || (play.isPlaying() && source_->cursorFollowsTransport());
       double lines = playhead ? 1.0 : cursorRows(source_->cursor());
@@ -3830,7 +3844,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
                                    sel_bounds.scope != SelectionScope::TRACK && sel_bounds.scope != SelectionScope::EVERYTHING && !isWholeSong(sel_bounds.scope);
     // Unfocused, the region still shows, faintly - it's where edits land.
     Color region_fg = styles.window_fg_color.blend(focus_, styles.highlight_fg_color);
-    Color region_bg = styles.highlight_unfocused_bg_color.blend(focus_, styles.highlight_bg_color);
+    Color region_bg = styles.highlight_unfocused_bg_color.blend(focus_, cursorColor(styles));
     bool in_selection = row_track_in_selection && !column_scoped_selection;
     if (in_selection) {
       fg = region_fg;
@@ -4556,7 +4570,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
     // further down.
     if (row_fully_filled) {
       setFgColor(styles.highlight_fg_color);
-      setBgColor(styles.highlight_bg_color);
+      setBgColor(cursorColor(styles));
       putstr(display_row, current_pos, string(static_cast<size_t>(cols - current_pos), ' '));
     } else if (highlight) {
       setFgColor(tintForPlayhead(styles.window_fg_color));
@@ -4688,6 +4702,10 @@ int PatternEditor::freeVoiceColumn(int track_id, int from) const {
       if (note.track_id == track_id && note.note_column == column) return true;
     }
     auto & s = chord_entry_;
+    for (auto & [key, voice] : keyboard_auditions_) {
+      if (voice.first == track_id && voice.second == column) return true;
+    }
+    if (std::find(chord_play_.voices.begin(), chord_play_.voices.end(), column) != chord_play_.voices.end()) return true;
     if (audition_.active && audition_.track_id == track_id && std::find(audition_.columns.begin(), audition_.columns.end(), column) != audition_.columns.end()) return true;
     return std::find(s.voices.begin(), s.voices.end(), column) != s.voices.end() ||
            std::find(s.added_voices.begin(), s.added_voices.end(), column) != s.added_voices.end();
@@ -4784,6 +4802,87 @@ bool PatternEditor::enterChordKey(const cellui::KeyDown & e, int track_id, int m
   row_edited = true;
   if (!transport_owns_row) pending_step_ = edit_step_size;
   return true;
+}
+
+void PatternEditor::playChordKey(const cellui::KeyDown & e, int track_id, int midi_note, std::optional<std::size_t> ratio, int note_column) {
+  auto & controller = getController();
+  auto & queue = controller.getPlaybackEventQueue();
+  endAudition();
+  auto & s = chord_play_;
+  if (s.open && (s.track_id != track_id || s.hold != e.release_reported)) {
+    s = ChordPlay();
+  }
+  if (!s.open) {
+    s = ChordPlay();
+    s.open = true;
+    s.hold = e.release_reported;
+    s.track_id = track_id;
+    s.column = note_column;
+    s.width = cursor_width_;
+  } else if (s.applied) {
+    // Another key while keys are held: the chord is worked out again, so what the completion added goes.
+    s.applied = false;
+  }
+  if (std::find(s.given.begin(), s.given.end(), midi_note) != s.given.end()) return;
+  s.given.push_back(midi_note);
+  if (ratio) s.ratios[midi_note] = *ratio;
+  int voice = freeVoiceColumn(track_id, s.column);
+  s.voice_of[midi_note] = voice;
+  if (controller.isMonitoring(track_id)) {
+    queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getActiveBufferName(), track_id, voice, midi_note, constants::DEFAULT_NOTE_ON_VELOCITY));
+  }
+  if (s.hold) {
+    keyboard_auditions_[e.key] = {track_id, voice};
+    s.held++;
+  } else {
+    s.voices.push_back(voice);
+  }
+  s.pending = true;
+  s.deadline = e.timestamp + kCompletionInterval;
+}
+
+void PatternEditor::applyChordPlay() {
+  auto & controller = getController();
+  auto & song = controller.getSong();
+  auto & s = chord_play_;
+  s.pending = false;
+  auto track = song.getMasterTrack().getChildByInternalId(s.track_id);
+  if (!track) return;
+  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
+  auto result = chords::complete(scale, s.given, s.width, s.ratios);
+  if (result.status == chords::Status::NO_CHORD) controller.log("No chord of the scale contains these notes");
+  if (result.status != chords::Status::OK) return;
+  auto & chord = result.chords[0];
+  s.applied = true;
+  controller.log(chord.name);
+  if (!controller.isMonitoring(s.track_id)) return;
+
+  // The played notes have sounded; the others of the chord follow as a quick arpeggio, lowest first, and
+  // everything stops after a moment.
+  auto now = std::chrono::steady_clock::now();
+  arpeggio_ = Arpeggio();
+  arpeggio_.track_id = s.track_id;
+  arpeggio_.from_column = s.column;
+  arpeggio_.audition = true;
+  for (auto value : chord.notes) {
+    if (std::find(s.given.begin(), s.given.end(), value) == s.given.end()) arpeggio_.values.push_back(value);
+  }
+  std::sort(arpeggio_.values.begin(), arpeggio_.values.end());
+  // A sounding pitch the chord does not use stops now.
+  for (auto value : s.given) {
+    auto voice = s.voice_of.find(value);
+    if (std::find(chord.notes.begin(), chord.notes.end(), value) == chord.notes.end() && voice != s.voice_of.end()) {
+      controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller.getActiveBufferName(), s.track_id, voice->second));
+    }
+  }
+  arpeggio_.interval = kCompletionInterval;
+  arpeggio_.next = now;
+  audition_.active = true;
+  audition_.track_id = s.track_id;
+  audition_.columns.insert(audition_.columns.end(), s.voices.begin(), s.voices.end());
+  s.voices.clear();
+  audition_.until = now + arpeggio_.interval * static_cast<int>(arpeggio_.values.size()) + kAuditionTime;
+  playArpeggio(now);
 }
 
 void PatternEditor::applyChordCompletion(bool released) {
@@ -4921,6 +5020,10 @@ void PatternEditor::tickChordEntry() {
       pending_step_ = 0;
       settleLastEntry();
     }
+  }
+  if (chord_play_.open && chord_play_.pending && now >= chord_play_.deadline) {
+    applyChordPlay();
+    if (!chord_play_.hold) chord_play_ = ChordPlay();
   }
   playArpeggio(now);
   if (audition_.active && now >= audition_.until) endAudition();

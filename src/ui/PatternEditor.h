@@ -471,6 +471,26 @@ private:
     std::chrono::steady_clock::time_point start; // the first key
   };
   ChordEntry chord_entry_;
+  // A chord played with the cursor wider than a column while disarmed: the notes sound and the completion
+  // is played for a moment, nothing is written.
+  struct ChordPlay {
+    bool open = false;
+    bool hold = false;    // the display reports key releases
+    bool pending = false; // the completion is still to come
+    bool applied = false; // the completion has sounded
+    int track_id = -1;
+    int column = 0;
+    int width = 1;
+    int held = 0;                      // keys down
+    std::vector<int> given;            // the notes played, in the order played
+    std::map<int, std::size_t> ratios; // the gamut note a played key gave, by note value
+    std::map<int, int> voice_of;       // the column a played note sounds on
+    std::vector<int> voices;           // columns sounding with no release to end them
+    std::chrono::steady_clock::time_point deadline;
+  };
+  ChordPlay chord_play_;
+  void playChordKey(const cellui::KeyDown & e, int track_id, int midi_note, std::optional<std::size_t> ratio, int note_column);
+  void applyChordPlay();
   // A chord written after its keys were released, sounding for a moment.
   struct Audition {
     bool active = false;
@@ -609,6 +629,8 @@ private:
   std::optional<std::size_t> entryRatio(const std::optional<KeyboardNote> & key_note) const;
   // The cursor row's tint: the recording red while armed.
   Color rowTintColor(const StyleProvider & styles) const;
+  // The cursor's colour, the band and the field it holds alike: the recording red while armed.
+  const Color & cursorColor(const StyleProvider & styles) const;
   Color rowTint(const StyleProvider & styles, Color base) const;
   // Keys played while disarmed: the track and column of the voice to stop at the key's release.
   std::unordered_map<int, std::pair<int, int>> keyboard_auditions_;

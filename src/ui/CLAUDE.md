@@ -473,7 +473,8 @@ covers a command, a key, a pad and autoplay alike.
 ## Edit arm
 
 `PatternEditor::edit_armed_` (off at the start, per editor) gates every note write: a note key (`keyDown()`'s
-note branch, chord entry included: a disarmed key only plays, `keyboard_auditions_` stops it at its release), a
+note branch, chord entry included: a disarmed key only plays, `keyboard_auditions_` stops it at its release; with a wide cursor `playChordKey()`/`applyChordPlay()` complete the keys
+to a chord that is named and played through `audition_`, never written), a
 MIDI key (`MidiNoteInput::Options::write`) and a pad (`padNoteInput()`, also the Launchpad's offer through
 `LaunchpadManager::setEditorNoteInput()`). Delete, Backspace and the non-note columns are not gated. Armed, the
 cursor, its border and the playhead's row tint draw in `clip_recording_color` (`rowTint()`, `updateCursorBands()`);

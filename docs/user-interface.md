@@ -232,18 +232,19 @@ and waits until the clip is stopped.
 ## Edit arm
 
 Notes are written into the pattern editor only while **edit arm** is on (`toggle-edit-arm`). Disarmed, which is
-how a song opens, a note key, a MIDI key or a Launchpad pad only plays: nothing is written, the cursor stays and
-no chord is entered. Armed, a note is written at the cursor and the cursor then moves down by the edit step; a
+how a song opens, a note key, a MIDI key or a Launchpad pad only plays: nothing is written and the cursor stays.
+With a wide cursor the keys are still completed to a chord, which is named and sounds, but is not written. Armed, a note is written at the cursor and the cursor then moves down by the edit step; a
 wide cursor makes a chord of notes played together; and a Launchpad in Note mode enters its pads the same way
 (while the pattern editor has the input, nothing records and no clip is open for step editing). Delete,
-Backspace and the other columns are not entry and work either way. The cursor and the playhead are drawn in the
-recording red while it is on, from the moment it is toggled.
+Backspace and the other columns are not entry and work either way. The cursor (its band and the field it marks) and
+the playhead are drawn in the recording red while it is on, from the moment it is toggled.
 
 | Shortcut | Keymap |
 |---|---|
 | Escape | terminal and desktop (on the desktop `keyboard-quit` takes it first while there is a selection or a chord palette to cancel) |
 
-On the terminal Escape is also the first half of Meta, so it toggles at once and a character key following it
+On the terminal Escape is also the first half of Meta (the status line shows "ESC-" while it waits for its key),
+so it toggles at once and a character key following it
 within a second (`ESC x` is M-x) takes the toggle back; an arrow or function key after it is just itself, and the
 Escape stays an Escape. The status line says what the Escape did only once it stands alone (a second passes, or a
 non-Meta key follows), because the "ESC-" echo would cover it before. A second after an Escape the next key is
