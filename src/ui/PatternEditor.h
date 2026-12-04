@@ -466,6 +466,7 @@ private:
     std::vector<int> voices;       // columns sounding with no release to end them
     std::vector<int> added_voices; // columns where added notes sound with the held keys
     std::chrono::steady_clock::time_point deadline;
+    std::chrono::steady_clock::time_point start; // the first key
   };
   ChordEntry chord_entry_;
   // A chord written after its keys were released, sounding for a moment.
@@ -490,6 +491,8 @@ private:
     std::vector<int> values;  // still to sound, rising
     std::chrono::steady_clock::time_point next;
     std::chrono::steady_clock::duration interval{}; // the gap before the note last played
+    // With a cursor of more rows: when each value sounds, one row apart as in playback (no halving).
+    std::vector<std::chrono::steady_clock::time_point> times;
   };
   Arpeggio arpeggio_;
   void playArpeggio(std::chrono::steady_clock::time_point now);
