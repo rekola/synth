@@ -472,6 +472,12 @@ InteractiveUI::InteractiveUI(cellui::Application & app)
     if (auto taker = escape_taker_.lock()) taker->bareEscapeBecameMeta();
     escape_taker_.reset();
   };
+  // One that stood alone: the widget says what the "ESC-" echo would have covered, so the echo goes first.
+  key_reader_.escapeStood = [this] {
+    app_.clearEscapeEcho();
+    if (auto taker = escape_taker_.lock()) taker->bareEscapeStood();
+    escape_taker_.reset();
+  };
 }
 
 InteractiveUI::~InteractiveUI() {
