@@ -158,8 +158,8 @@ entry. Defaults to `LIVE`.
   later. One sound at a time; no chords.
 - Entry into the pattern editor: a `NOTES` press with nothing recording (no clip take, Capture off) and no clip
   open offers its note to `LaunchpadManager::editor_note_input_` (`InteractiveUI::wireLaunchpad()`), which takes it
-  only while the pattern editor is the active element, no modal, palette or prompt is open and it is armed
-  (`PatternEditor::padNoteInput()`: a synthetic key through `keyDown()`'s note path, so the edit step, chord
+  whichever widget has the keyboard, unless a modal, palette or prompt is open; armed it writes, disarmed it only
+  plays and a wide cursor still completes a chord (`PatternEditor::padNoteInput()`: a synthetic key through `keyDown()`'s note path, so the edit step, chord
   cursor and tuning apply, and the editor sounds the note itself). A taken pad is kept in `editor_pads_` so its
   release and pressure go to the editor whatever changed since. The device's `GridMode` never follows focus.
 - `pad-prev/next-track` scroll the step window by 4 (`kStepGridScrollStep`);

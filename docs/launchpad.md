@@ -27,10 +27,11 @@ Note mode (96) is the playing surface: a 4x4 drum rack on a percussion track,
 an isomorphic keyboard on a pitched one, and, with a clip open, 32 steps
 above it. It is described in [drums-and-sequencer.md](drums-and-sequencer.md).
 
-While the pattern editor has the input and edit arm is on, with nothing recording and no clip open for step editing, a pad
-also enters its note in the pattern editor at the cursor (see [Edit arm](user-interface.md#edit-arm)): the
-cursor steps down by the edit step, and a wide cursor turns pads held together into a chord. The device's
-mode never follows the window's focus; only where the notes go does. `toggle-edit-arm` arms and disarms it.
+With nothing recording and no clip open for step editing, a pad also reaches the pattern editor, whichever widget has
+the keyboard (see [Edit arm](user-interface.md#edit-arm)). Armed, it enters its note at the cursor: the
+cursor steps down by the edit step, and a wide cursor turns pads held together into a chord. Disarmed, a wide cursor
+still completes the pads held together to a chord, which is named and played and not written. Neither the device's
+mode nor where the notes go follows the window's focus. `toggle-edit-arm` arms and disarms it.
 
 ## Grid modes
 
