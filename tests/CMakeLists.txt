@@ -44,6 +44,7 @@ add_executable(synth_tests
 	ChoiceMatchTests.cpp
 	AzimuthSlideTests.cpp
 	OvertoneGlideTests.cpp
+	PeakLimiterTests.cpp
 	PitchSlideTests.cpp
 	TuningCorrectionPitchTests.cpp
 	GlobalPitchTests.cpp
