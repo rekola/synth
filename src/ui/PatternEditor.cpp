@@ -2247,10 +2247,10 @@ bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int p
   constexpr int kPadKeyBase = 0x7000000; // above every key id a display reports
   auto key = kPadKeyBase + pad_id;
   if (!press) {
-    if (active_keyboard_notes_.find(key) == active_keyboard_notes_.end()) return false;
+    if (active_keyboard_notes_.find(key) == active_keyboard_notes_.end() && keyboard_auditions_.find(key) == keyboard_auditions_.end()) return false;
     return keyUp(cellui::KeyUp{key, {}});
   }
-  if (!edit_armed_ || isReaderActive() || pending_.valid) return false;
+  if (isReaderActive() || pending_.valid) return false;
   cellui::KeyDown e;
   e.key = key;
   e.release_reported = true; // a pad reports its release
@@ -2710,12 +2710,13 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
         if (is_repeat && midi_note >= 0) return true; // already sounding - nothing to redo
 
         // Disarmed, a note key only plays: nothing is written, the cursor stays and a chord is not entered.
-        if (!edit_armed_ && !pad_note_ && (midi_note >= 0 || is_off || is_lost || is_lacuna)) {
+        if (!edit_armed_ && (midi_note >= 0 || is_off || is_lost || is_lacuna)) {
           // A wide cursor still completes the keys to a chord, which sounds and is not written.
           if (midi_note >= 0 && !e.mods.shift && cursor_width_ > 1 && entry_track && song.getTuningForTrack(*entry_track) != Tuning::PERCUSSION) {
-            playChordKey(e, track_id, midi_note, key_note ? std::optional<std::size_t>(key_note->gamut_index) : std::nullopt, note_column);
+            playChordKey(e, track_id, midi_note, entryRatio(key_note), note_column);
             return true;
           }
+          if (pad_note_) return false; // the pad plays itself
           if (midi_note >= 0 && getController().isMonitoring(track_id)) {
             event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, getController().getActiveBufferName(), track_id, note_column, midi_note, constants::DEFAULT_NOTE_ON_VELOCITY));
             if (e.release_reported) keyboard_auditions_[e.key] = {track_id, note_column};
