@@ -212,3 +212,7 @@ The major things that are missing are the following:
 * New recordings are initially drafts and can then be either merged or promoted to a clip
 * Ambient textures (waves, campfire, thunder, rain etc.)
 * Clip launch modes
+
+## AI DISCLOSURE
+
+The development of the application began in 2023, but after some great results, the development pace soon stalled. Now, with AI tools, we get to see what the software could have been. AI has been used to write code and help with designing the extended diamond gamut and the otonal and utonal scales. Nevertheless, the vision of the project predates the use of AI tools, and in the end, the goal is to make new kind of music and the tools are just tools.

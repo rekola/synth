@@ -20,8 +20,6 @@ Rename cut to fc in ResonantFilter
  
 - Envelope could take the velocity?
 
-Convert volume meter to decibels. Maybe.
-
 Add better unit to keynum to hold and decay
 
 filter sweep is bad (must be exponential) (hz or note)
@@ -50,32 +48,6 @@ Composition
  - auxiliary note
  - anticipatory note
 
-C	1:1		C major		C-E-G
-C	1:1		C minor		C-Eb-G
-C	1:1		C q. major	C-D#-F
-D𝄫
-C#
-D♭
-D	9:8		D minor		D-F-A
-E𝄫	8:7		?		?
-D#	7:6		D q. dim	D#-F-A#
-Eb	6:5		Eb major	Eb-G-Bb
-E	5:4		E minor		E-G-B
-F	4:3		F major		F-A-C
-G	3:2 = 1+1:2	G minor		G-Bb-D
-G	3:2 = 1+1:2	G major		G-B-D
-G	3:2 = 1+1:2	G q. major	G-A#-C
-Ab ???			Ab major	Ab-C-Eb
-A	5:3 = 1+2:3	A minor		A-C-E
-A#	7:4 = 1+3:4	A# q. minor	A#-C-D#
-Bb	9:5 = 1+4:5	Bb major	Bb-D-F
-Bb	9:5 = 1+4:5	Bb q. minor	Bb-D𝄫-Eb
-A𝄪4     11:6 = 1+5:6
-	13:7 = 1+6:7
-B	15:8 = 1+7:8	B dim		B-D-F		
-B	15:8 = 1+7:8	B q. minor	B-D♭-E		
-	17:9 = 1+8:9
-
 - Breaking limitations
  - Fuzzy chords:
    - Do intervals have to be binary? Could we put in just a drop of minor third?
@@ -94,15 +66,11 @@ B	15:8 = 1+7:8	B q. minor	B-D♭-E
 - Record egg shell cracking
       
 - SoundFont
-  - add exceptions
-  - SoundFont crashes if file is not found
   - move pitchRatio from SoundFontVoice data to InstrumentVoice
     - also pitch calculation
   - envelope setup uses apparent key
   - make sure voice doesn't jump from attack to release
   - are there any other controllable things than vibrato?
-
-- make filters and instruments arrays so that they can process multiple tracks at the same time and use SIMD
 
 - we want smooth distortion:
   - interesting distortion was achieved by adding input to uncleared data
@@ -113,25 +81,13 @@ B	15:8 = 1+7:8	B q. minor	B-D♭-E
 - Renoise
   - Add Track headroom in desibels (default -6db)
   - Home/End: Go to start/end line of pattern.
-  - consider using tab:
-    - tab => next note column
-    - shift tab => prev note column
   - keybindings:
       collapse / expand track: shift command k
       Transpose One Note Up: fn option F2
       Transpose One Note Down: fn option F1
       Transpose One Octave Up: fn option F12
       Transpose One Octave Down: fn option F11
-    
-- song.gettime() doesn't account for tempo changes
-  - should integrate the time in moveForward and moveForwardSample
-
-Harmonic seventh chord: P1 M3 P5 7:4
-
-Major pentatonic scale: P1 M2 M3 P5 M6 P8
-Minor pentatonic scale: P1 m3 P4 P5 m7 P8 (for m3: 32:27, for m7: 16:9)
-Blues scale:		P1 m3 P4 ♭5 P5 m7 P8
-
+     
 						3-limit		5-limit		7-limit
 C	P1	I	Unison			1:1		1:1		1:1
 D♭♭	d2	♭♭II	Diminished second			128:125		36:35
