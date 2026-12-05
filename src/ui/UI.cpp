@@ -714,6 +714,24 @@ UI::initializeCommands() {
     if (!typed.empty()) setQuantization(typed);
     else ask({"set-launch-quantization", "a number of rows (0 = bar)", "Launch quantization (rows, 0 = bar): ", std::to_string(getController().getSong().getLaunchQuantization()), false, {}, setQuantization});
   });
+  // How many note columns played notes are completed to a chord of; 1 plays them as played.
+  auto setChordWidth = [this](const std::string & typed) {
+    if (typed.empty()) return;
+    int width = 0;
+    auto [end, error] = std::from_chars(typed.data(), typed.data() + typed.size(), width);
+    if (error != std::errc() || end != typed.data() + typed.size() || width < 1 || width > ChordPlayer::kMaxWidth) {
+      reply("Not a chord width (1-" + std::to_string(ChordPlayer::kMaxWidth) + "): " + typed);
+      return;
+    }
+    getController().chordPlayer().setWidth(width);
+    reply("Chord width: " + std::to_string(width));
+  };
+  commands_.defineWithArgs("set-chord-width", "", [this, setChordWidth](const std::string & typed) {
+    if (!typed.empty())
+      setChordWidth(typed);
+    else
+      ask({"set-chord-width", "a number of columns (1-6)", "Chord width (columns, 1 = none): ", std::to_string(getController().chordPlayer().width()), false, {}, setChordWidth});
+  });
   // The two bus effect slots: a name from the fixed registry (none, reverb, delay, ...), which findBusEffectDescriptor()
   // checks. Controller::setBusEffectKind() updates the song and the live state alike.
   auto setBusEffect = [this](int slot, const char * label, const std::string & typed) {

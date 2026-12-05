@@ -69,9 +69,9 @@ entry or the note under the cursor; moving through it writes and plays each
 How many rows the pattern editor's cursor covers, from 1 to one bar: the same
 value as the edit step. Its first row is the cursor's position.
 
-**Cursor width**
-How many note columns of its row the pattern editor's cursor covers, 1 to 5;
-the size of the chord an entry is completed to. Not the region, which the
+**Cursor width** (chord width)
+How many note columns of its row the pattern editor's cursor covers, 1 to 6;
+the size of the chord played or entered notes are completed to. One setting for every source of notes. Not the region, which the
 mark makes.
 
 **Edit arm**

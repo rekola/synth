@@ -1652,6 +1652,13 @@ LaunchpadManager::resolveKeyboardNotes(const Song & song, int device_id, bool st
   return notes;
 }
 
+namespace {
+// The key a pad goes by with whatever it is handed to, above the ids of the display's keys.
+int chordPadKey(int device_id, const LaunchpadPadEvent & ev) {
+  return static_cast<int>(device_id) * 64 + ev.getY() * 8 + ev.getX();
+}
+} // namespace
+
 void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller & controller, int fallback_track_index, int edit_step_size) {
   last_active_device_ = ev.getDeviceIndex();
   auto & song = controller.getSong();
@@ -1766,7 +1773,15 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   if (ev.getKind() != LaunchpadPadEvent::PRESS && editor_pads_.count(editor_pad)) {
     if (ev.getKind() == LaunchpadPadEvent::RELEASE) {
       editor_pads_.erase(editor_pad);
-      if (editor_note_input_) editor_note_input_(0, 0, false, static_cast<int>(device_id) * 64 + ev.getY() * 8 + ev.getX(), std::nullopt);
+      if (editor_note_input_) editor_note_input_(0, 0, false, chordPadKey(static_cast<int>(device_id), ev), std::nullopt);
+    }
+    return;
+  }
+  // A pad the chord player took (a wide chord width, nothing written): its release ends the note.
+  if (ev.getKind() != LaunchpadPadEvent::PRESS && chord_pads_.count(editor_pad)) {
+    if (ev.getKind() == LaunchpadPadEvent::RELEASE) {
+      chord_pads_.erase(editor_pad);
+      controller.chordPlayer().release(chordPadKey(static_cast<int>(device_id), ev));
     }
     return;
   }
@@ -1831,7 +1846,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
 
   // Nothing recording and no clip open for step editing: a pad enters its note in the pattern editor
   // when that has the input and is armed, at its cursor like a typed key, and the editor sounds it.
-  if (editor_note_input_ && ev.getKind() == LaunchpadPadEvent::PRESS && recording_track_ids.empty() &&
+  if (ev.getKind() == LaunchpadPadEvent::PRESS && recording_track_ids.empty() &&
       controller.getFocusedClipTrackId() < 0 && !deviceState(device_id).capture_enabled) {
     auto velocity7 = LaunchpadProtocol::getModelInfo(ev.getModel()).velocity_sensitive ? ev.getVelocity() : 100;
     // The pad's gamut note, so a chord is built on its ratio: the scale's own, or the other side's for a pad out of the scale.
@@ -1839,8 +1854,14 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     if (auto track = song.getMasterTrack().getChildByInternalId(track_id)) {
       ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords()).noteAt(note_value);
     }
-    if (editor_note_input_(note_value, velocity7, true, static_cast<int>(device_id) * 64 + ev.getY() * 8 + ev.getX(), ratio)) {
+    if (editor_note_input_ && editor_note_input_(note_value, velocity7, true, chordPadKey(static_cast<int>(device_id), ev), ratio)) {
       editor_pads_.insert(editor_pad);
+      return;
+    }
+    // Not written (disarmed, or the editor has no input): a wide chord width still completes pads played together.
+    if (controller.chordPlayer().completes(track_id)) {
+      controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), track_id, 0, note_value, ratio, true);
+      chord_pads_.insert(editor_pad);
       return;
     }
   }

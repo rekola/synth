@@ -10,6 +10,7 @@
 #include "playback/MessageQueue.h"
 #include "playback/PlaybackControlEvent.h"
 #include "playback/ClipPlayer.h"
+#include "playback/ChordPlayer.h"
 #include "playback/PerformanceEffect.h"
 #include "state/PlaybackInfo.h"
 #include "ambisonic/ChannelConfiguration.h"
@@ -1151,6 +1152,8 @@ class Controller {
   // Once per UI frame: records the held pressure of every held note into
   // the rows the transport has entered since its last reading.
   void tickNotePressure();
+  // Notes played without being written, completed to chords at a wide chord width; ticked once per UI frame.
+  ChordPlayer & chordPlayer() { return chord_player_; }
   // Forgets a note column's pressure state - its note ended or restarted.
   void endNotePressure(int track_id, int note_column) { pressure_states_.erase({ track_id, note_column }); }
 
@@ -1412,6 +1415,7 @@ class Controller {
   bool clip_grid_focused_ = false;
   int clip_grid_track_id_ = -1, clip_grid_clip_index_ = -1;
   ClipPlayer clip_player_{*this};
+  ChordPlayer chord_player_{*this};
   // armClipTrackRecording()/isClipRecording()/
   // getClipRecordingClipIndex()'s own backing state - one entry per
   // track currently mid-take, so several can be in flight at once (replacing a

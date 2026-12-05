@@ -1329,6 +1329,7 @@ InteractiveUI::renderComponents(bool refresh) {
   getController().setClipGridFocused(clip_grid_focused);
   getController().syncMonitoring();
   getController().tickNotePressure();
+  getController().chordPlayer().tick();
   if (clip_grid_focused) {
     auto track_ids = song.getPlayableTrackIds();
     auto track_index = clip_grid_->getCursorTrackIndex();
@@ -2187,7 +2188,7 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     render_pending |= components;
     // A colour still easing needs the next frame even if nothing else wakes
     // the loop.
-    if ((getView() == View::LIVE && (clip_grid_->isAnimating() || outline_view_->isAnimating())) || pattern_editor_->isAnimating() ||
+    if ((getView() == View::LIVE && (clip_grid_->isAnimating() || outline_view_->isAnimating())) || pattern_editor_->isAnimating() || getController().chordPlayer().active() ||
         arrangement_grid_->isAnimating()) backend_.requestFrame();
     if (!render_pending) return false;
     render_pending = false;

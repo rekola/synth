@@ -83,14 +83,16 @@ class PatternEditor : public UIElement {
   bool padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio = std::nullopt);
   // The focus level is still easing: the loop keeps drawing frames.
   bool isAnimating() const {
-    return fades_.active() || focus_fade_drawn_ || rowsShifted() || flash_decaying_ || chord_entry_.pending || chord_play_.pending || palette_drawn_ != chord_palette_.open || (chord_palette_.open && chord_palette_.window.animating()) || audition_.active || !arpeggio_.values.empty();
+    return fades_.active() || focus_fade_drawn_ || rowsShifted() || flash_decaying_ || chord_entry_.pending || palette_drawn_ != chord_palette_.open || (chord_palette_.open && chord_palette_.window.animating()) || audition_.active || !arpeggio_.values.empty();
   }
 
   // The cursor covers this many note columns of its row, from its own
   // rightward (fewer where the track ends); notes played are completed to a
   // chord that wide.
   static constexpr int kMaxCursorWidth = chords::kMaxSize;
-  int getCursorWidth() const { return cursor_width_; }
+  int getCursorWidth() const { return cursorWidth(); }
+  // The chord width is the controller's, not the editor's: any source of notes plays chords of it.
+  int cursorWidth() const;
 
   // Aborts the locator/track-name editor without committing anything -
   // used by StatusLine so opening M-x takes focus away from it rather than
@@ -440,7 +442,6 @@ private:
   // session is never stopped just because a held note key was released.
   bool auto_started_playback_ = false;
 
-  int cursor_width_ = 1;
   void changeCursorWidth(int delta);
   // The track the cursor is in: its empty note columns at the right end go
   // when the cursor leaves it.
@@ -473,24 +474,6 @@ private:
   ChordEntry chord_entry_;
   // A chord played with the cursor wider than a column while disarmed: the notes sound and the completion
   // is played for a moment, nothing is written.
-  struct ChordPlay {
-    bool open = false;
-    bool hold = false;    // the display reports key releases
-    bool pending = false; // the completion is still to come
-    bool applied = false; // the completion has sounded
-    int track_id = -1;
-    int column = 0;
-    int width = 1;
-    int held = 0;                      // keys down
-    std::vector<int> given;            // the notes played, in the order played
-    std::map<int, std::size_t> ratios; // the gamut note a played key gave, by note value
-    std::map<int, int> voice_of;       // the column a played note sounds on
-    std::vector<int> voices;           // columns sounding with no release to end them
-    std::chrono::steady_clock::time_point deadline;
-  };
-  ChordPlay chord_play_;
-  void playChordKey(const cellui::KeyDown & e, int track_id, int midi_note, std::optional<std::size_t> ratio, int note_column);
-  void applyChordPlay();
   // A chord written after its keys were released, sounding for a moment.
   struct Audition {
     bool active = false;
@@ -633,7 +616,6 @@ private:
   const Color & cursorColor(const StyleProvider & styles) const;
   Color rowTint(const StyleProvider & styles, Color base) const;
   // Keys played while disarmed: the track and column of the voice to stop at the key's release.
-  std::unordered_map<int, std::pair<int, int>> keyboard_auditions_;
 
   // Whole-row-replace bookkeeping for a realtime-recording session -
   // mirrors LaunchpadManager's own auto_record_cleared_rows_/

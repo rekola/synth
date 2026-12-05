@@ -4,6 +4,8 @@
 #include "../src/launchpad/LaunchpadManager.h"
 #include "../src/launchpad/LaunchpadPadEvent.h"
 
+#include <chrono>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -49,4 +51,36 @@ TEST(launchpad_pad_is_offered_to_the_editor_and_its_release_follows) {
   manager.handlePadEvent(pad(LaunchpadPadEvent::PRESS), controller, 0, 1);
   manager.handlePadEvent(pad(LaunchpadPadEvent::RELEASE), controller, 0, 1);
   CHECK(calls.size() == 3 && calls[2].press);
+}
+
+// A pad nothing takes (no editor to give it, or it is disarmed) still completes a chord at a wide chord width.
+TEST(an_untaken_pad_plays_a_chord_at_a_wide_chord_width) {
+  ChannelConfiguration config{44100, 1};
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  controller.getSong().setScale(Scale::OTONAL);
+  controller.getSong().setBorrowedChords(false);
+  controller.chordPlayer().setWidth(3);
+  LaunchpadManager manager;
+  manager.handleRawButton(96, 0, controller);
+  auto count_starts = [&] {
+    int starts = 0;
+    auto & queue = controller.getPlaybackEventQueue();
+    while (queue.hasEvents()) {
+      auto event = queue.pop();
+      if (event && event->getType() == PlaybackControlEvent::PLAY_NOTE) starts++;
+    }
+    return starts;
+  };
+  manager.handlePadEvent(pad(LaunchpadPadEvent::PRESS), controller, 0, 1);
+  CHECK(count_starts() == 1);
+  std::this_thread::sleep_for(std::chrono::milliseconds(60));
+  controller.chordPlayer().tick();
+  int later = count_starts();
+  std::this_thread::sleep_for(std::chrono::milliseconds(40));
+  controller.chordPlayer().tick();
+  later += count_starts();
+  CHECK(later == 2); // the rest of the chord follows the pad's own note
+  manager.handlePadEvent(pad(LaunchpadPadEvent::RELEASE), controller, 0, 1);
+  CHECK(!controller.chordPlayer().holds(4)); // the pad is let go
 }
