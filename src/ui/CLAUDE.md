@@ -472,9 +472,14 @@ covers a command, a key, a pad and autoplay alike.
 
 ## Edit arm
 
+The chord width is `Controller::chordPlayer().width()` (`ChordPlayer`, `src/playback/`), not the editor's: the cursor draws it and
+`widen-cursor`/`narrow-cursor` change it, and `set-chord-width` sets it from any UI. A note that is not written (a disarmed key,
+pad or MIDI key, with or without an editor, a modal open or not) goes to the player, which completes keys played together to a named
+chord that sounds as a quick arpeggio; it is ticked once per UI frame by `InteractiveUI` and `HeadlessUI`, and `isAnimating` asks it
+for frames. Armed writing (`ChordEntry`) stays in the editor and does not use the player yet.
+
 `PatternEditor::edit_armed_` (off at the start, per editor) gates every note write: a note key (`keyDown()`'s
-note branch, chord entry included: a disarmed key only plays, `keyboard_auditions_` stops it at its release; with a wide cursor `playChordKey()`/`applyChordPlay()` complete the keys
-to a chord that is named and played through `audition_`, never written), a
+note branch, chord entry included: a disarmed key only plays through the chord player, never written), a
 MIDI key (`MidiNoteInput::Options::write`) and a pad (`padNoteInput()`, also the Launchpad's offer through
 `LaunchpadManager::setEditorNoteInput()`). Delete, Backspace and the non-note columns are not gated. Armed, the
 cursor, its border and the playhead's row tint draw in `clip_recording_color` (`rowTint()`, `updateCursorBands()`);

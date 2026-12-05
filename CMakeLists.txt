@@ -140,6 +140,7 @@ add_library(synth_engine STATIC
 	src/playback/Player.cpp
 	src/playback/ClipPlayer.cpp
 	src/playback/MidiNoteInput.cpp
+	src/playback/ChordPlayer.cpp
 	src/playback/VisualizationThread.cpp
 	src/dsp/DiracAnalyzer.cpp
 	src/instruments/OscillatorKernel.cpp

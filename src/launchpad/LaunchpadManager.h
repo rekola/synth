@@ -1293,6 +1293,7 @@ class LaunchpadManager {
   // aftertouch go there too, whatever has changed since.
   EditorNoteInput editor_note_input_;
   std::set<std::tuple<int, int, int>> editor_pads_;
+  std::set<std::tuple<int, int, int>> chord_pads_; // pads the chord player holds, until their release
 };
 
 #endif

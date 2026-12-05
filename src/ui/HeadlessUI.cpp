@@ -213,6 +213,7 @@ HeadlessUI::tick() {
   syncSceneCommands();
   controller.syncMonitoring();
   controller.tickNotePressure();
+  controller.chordPlayer().tick();
   controller.getClipPlayer().tick();
 
   if (launchpad_manager_) {
