@@ -389,8 +389,9 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   });
 
   commands_.define("toggle-edit-arm", [this]() {
-    arm_toggled_by_escape_ = last_key_was_escape_;
-    setEditArmed(!edit_armed_);
+    // On the terminal an Escape's own toggle is said once the Escape is known to stand alone.
+    arm_toggled_by_escape_ = last_key_was_escape_ && keymapProfile() == cellui::KeymapProfile::TERMINAL;
+    setEditArmed(!edit_armed_, !arm_toggled_by_escape_);
   });
   commands_.define("keyboard-quit", [this]() {
     if (whole_song_) {
@@ -399,6 +400,9 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     } else if (selection_active_) {
       setSelectionActive(false);
       getController().log("Mark deactivated");
+    } else if (last_key_was_escape_) {
+      // Escape with nothing to cancel arms (the desktop keymap's key for it).
+      commands_.execute("toggle-edit-arm");
     }
   });
 
@@ -1248,7 +1252,7 @@ PatternEditor::getEffectiveSelectionBounds(const Song & song, const vector<int> 
     b.note_lo = clamp(track_info.getNoteNumber(k_lo), 0, max_note);
     b.note_hi = clamp(track_info.getNoteNumber(k_hi), 0, max_note);
     // With no mark the region is the cursor, as wide as it is.
-    if (!has_mark) b.note_hi = min(b.note_lo + cursor_width_ - 1, max_note);
+    if (!has_mark) b.note_hi = min(b.note_lo + cursorWidth() - 1, max_note);
   }
   if (b.scope != SelectionScope::COMMAND) clampToSources(b); // commands live on the background, whatever supplies the notes
 
@@ -1774,7 +1778,7 @@ void PatternEditor::handleMidiEvent(const MidiEvent & ev) {
   int track_id = track_ids[static_cast<size_t>(new_cursor.track)];
 
   MidiNoteInput::Options options;
-  options.write = true;
+  options.write = edit_armed_;
   options.pressure_follows_transport = source_->cursorFollowsTransport();
   // A cursor that neither follows the transport nor a playing clip's
   // playhead isn't on the transport's row, so its sub-row position says
@@ -2121,6 +2125,10 @@ bool PatternEditor::keyUp(const cellui::KeyUp & e) {
   bool transport_owns_row = info.isPlaying() && source_->cursorFollowsTransport();
   auto & event_queue = getController().getPlaybackEventQueue();
   (void)song;
+  if (getController().chordPlayer().holds(e.key)) {
+    getController().chordPlayer().release(e.key);
+    return true;
+  }
   auto it = active_keyboard_notes_.find(e.key);
   if (it == active_keyboard_notes_.end()) return false;
   auto held = it->second;
@@ -2193,39 +2201,72 @@ void PatternEditor::stepInstrument(int delta) {
   getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::CLEAR_VOICES, getController().getActiveBufferName(), track_internal_id));
 }
 
-void PatternEditor::setEditArmed(bool armed) {
-  if (edit_armed_ == armed) return;
-  edit_armed_ = armed;
-  getController().log(armed ? "Edit armed: pad notes are written" : "Edit disarmed: pad notes only play");
+const Color & PatternEditor::cursorColor(const StyleProvider & styles) const {
+  return edit_armed_ ? styles.clip_recording_color : styles.highlight_bg_color;
 }
 
+Color PatternEditor::rowTintColor(const StyleProvider & styles) const {
+  return edit_armed_ ? styles.clip_recording_color : styles.cursor_row_tint_color;
+}
+
+Color PatternEditor::rowTint(const StyleProvider & styles, Color base) const {
+  return base.blend(StyleProvider::kRowTintAlpha, rowTintColor(styles));
+}
+
+void PatternEditor::setEditArmed(bool armed, bool announce) {
+  if (edit_armed_ == armed) return;
+  edit_armed_ = armed;
+  force_full_redraw_ = true; // the cursor and the playhead change colour now
+  if (announce) announceEditArm();
+}
+
+void PatternEditor::announceEditArm() {
+  getController().log(edit_armed_ ? "Edit armed: notes are written" : "Edit disarmed: notes only play");
+}
+
+// The Escape's toggle waits to say so: the "ESC-" echo would cover it until the wait is over.
 void PatternEditor::bareEscapeBecameMeta() {
   if (!arm_toggled_by_escape_) return;
   arm_toggled_by_escape_ = false;
-  setEditArmed(!edit_armed_);
+  setEditArmed(!edit_armed_, false);
 }
 
-bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int pad_id) {
+void PatternEditor::bareEscapeStood() {
+  if (!arm_toggled_by_escape_) return;
+  arm_toggled_by_escape_ = false;
+  announceEditArm();
+}
+
+int PatternEditor::cursorWidth() const {
+  return getController().chordPlayer().width();
+}
+
+bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio) {
   constexpr int kPadKeyBase = 0x7000000; // above every key id a display reports
   auto key = kPadKeyBase + pad_id;
   if (!press) {
-    if (active_keyboard_notes_.find(key) == active_keyboard_notes_.end()) return false;
+    if (active_keyboard_notes_.find(key) == active_keyboard_notes_.end() && !getController().chordPlayer().holds(key)) return false;
     return keyUp(cellui::KeyUp{key, {}});
   }
-  if (!edit_armed_ || isReaderActive() || pending_.valid) return false;
+  if (!edit_armed_ || isReaderActive() || pending_.valid) return false; // disarmed, the pad only plays, which is not the editor's
   cellui::KeyDown e;
   e.key = key;
   e.release_reported = true; // a pad reports its release
   e.timestamp = std::chrono::steady_clock::now();
-  pad_note_ = PadNote{note_value, velocity};
+  pad_note_ = PadNote{note_value, velocity, ratio};
   bool taken = keyDown(e);
   pad_note_.reset();
   return taken;
 }
 
+std::optional<std::size_t> PatternEditor::entryRatio(const std::optional<KeyboardNote> & key_note) const {
+  if (key_note) return key_note->gamut_index;
+  return pad_note_ ? pad_note_->ratio : std::nullopt;
+}
+
 bool PatternEditor::keyDown(const cellui::KeyDown & e) {
   // Escape toggles edit arm once per press, not for as long as it is held.
-  if (e.key == Key::Escape && e.repeat && keymapProfile() == cellui::KeymapProfile::TERMINAL) return true;
+  if (e.key == Key::Escape && e.repeat) return true;
   if (e.key != Key::Escape) arm_toggled_by_escape_ = false;
   // The open chord palette has its keys; any other key accepts the chord and acts as usual.
   if (chord_palette_.open) {
@@ -2549,7 +2590,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
           for (int d = 0; d < cursorRows(point); d++) {
             auto target = source_->edit(track_id, RowAddress{point.block, point.row + d});
             auto row_notes = target.pattern->getNotes(target.effective_row);
-            for (int c = note_column; c < note_column + cursor_width_ && c < static_cast<int>(row_notes.size()); c++) {
+            for (int c = note_column; c < note_column + cursorWidth() && c < static_cast<int>(row_notes.size()); c++) {
               auto other = row_notes[static_cast<size_t>(c)];
               other.setFx("---");
               target.pattern->setNote(target.effective_row, c, other);
@@ -2666,9 +2707,16 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
 
         if (is_repeat && midi_note >= 0) return true; // already sounding - nothing to redo
 
+        // Disarmed, a note key only plays (completed to a chord at a wide cursor): nothing is written and the cursor stays.
+        if (!edit_armed_ && (midi_note >= 0 || is_off || is_lost || is_lacuna)) {
+          if (pad_note_) return false; // a pad is the Launchpad's own to play
+          if (midi_note >= 0) getController().chordPlayer().press(e.key, track_id, note_column, midi_note, entryRatio(key_note), e.release_reported);
+          return true;
+        }
+
         // A cursor wider than a column takes the keys played together as one chord entry.
-        if (midi_note >= 0 && !e.mods.shift && cursor_width_ > 1 && entry_track && song.getTuningForTrack(*entry_track) != Tuning::PERCUSSION) {
-          return enterChordKey(e, track_id, midi_note, key_note ? std::optional<std::size_t>(key_note->gamut_index) : std::nullopt, note_column, point, current_delay, transport_owns_row);
+        if (midi_note >= 0 && !e.mods.shift && cursorWidth() > 1 && entry_track && song.getTuningForTrack(*entry_track) != Tuning::PERCUSSION) {
+          return enterChordKey(e, track_id, midi_note, entryRatio(key_note), note_column, point, current_delay, transport_owns_row);
         }
 
         // Without key releases a chord can't be told from quick taps by hold
@@ -2706,9 +2754,9 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
             // Every note under the cursor: all its columns, in all its rows.
             for (int d = 0; d < cursorRows(point); d++) {
               auto target = source_->edit(track_id, RowAddress{point.block, point.row + d});
-              for (int c = note_column; c < note_column + cursor_width_; c++) target.pattern->deleteNote(target.effective_row, c);
+              for (int c = note_column; c < note_column + cursorWidth(); c++) target.pattern->deleteNote(target.effective_row, c);
             }
-            for (int c = note_column; c < note_column + cursor_width_; c++) {
+            for (int c = note_column; c < note_column + cursorWidth(); c++) {
               event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, getController().getActiveBufferName(), track_id, c));
             }
           } else if (is_lacuna) {
@@ -2717,7 +2765,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
             edit_target.pattern->setNote(edit_target.effective_row, note_column, Note::lost());
           } else if (is_off) {
             // Every column under the cursor, in its first row only.
-            for (int c = note_column; c < note_column + cursor_width_; c++) {
+            for (int c = note_column; c < note_column + cursorWidth(); c++) {
               edit_target.pattern->setNote(edit_target.effective_row, c, Note::off(constants::NEUTRAL_VELOCITY, current_delay));
               event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, getController().getActiveBufferName(), track_id, c));
             }
@@ -2775,7 +2823,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
               event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, getController().getActiveBufferName(), track_id, note_column, note.getValue(), note.getVelocity()));
             }
             if (has_hold_info) active_keyboard_notes_[e.key] = {note_column, info.getAbsolutePosition(), track_id};
-            recordEntryNote(track_id, entry_row, note_column, midi_note, key_note ? std::optional<std::size_t>(key_note->gamut_index) : std::nullopt);
+            recordEntryNote(track_id, entry_row, note_column, midi_note, entryRatio(key_note));
             hold_tracked_note = has_hold_info;
           }
 
@@ -2857,7 +2905,7 @@ void PatternEditor::updateCursorBands(const StyleProvider & styles, const std::v
         plane->clearBand();
         continue;
       }
-      strip(*plane, line + phase, start, end - 1 - start, styles.cursor_row_tint_color, StyleProvider::kRowTintAlpha);
+      strip(*plane, line + phase, start, end - 1 - start, rowTintColor(styles), StyleProvider::kRowTintAlpha);
     }
     getPlane().clearBand();
   } else if (smooth_cursor_) {
@@ -2870,7 +2918,7 @@ void PatternEditor::updateCursorBands(const StyleProvider & styles, const std::v
     // Under the overview, an editor that is not the focus shows no cursor, only a playhead.
     bool cursor_shown = styles.window_focused && focused;
     if (cursor_line && !track_ids.empty() && (cursor_shown || source_->trackHasPlayhead(track_ids.front())))
-      strip(getPlane(), *cursor_line + cursor_phase, 0.0, getDim().second, styles.cursor_row_tint_color, StyleProvider::kRowTintAlpha);
+      strip(getPlane(), *cursor_line + cursor_phase, 0.0, getDim().second, rowTintColor(styles), StyleProvider::kRowTintAlpha);
     else
       getPlane().clearBand();
   } else {
@@ -2896,7 +2944,7 @@ void PatternEditor::updateCursorBands(const StyleProvider & styles, const std::v
       // It is as many rows high as the edit step, where the pattern has them; a
       // playhead is one row.
       // Armed for pads, the cursor is drawn in the recording red.
-      const Color & cursor_color = edit_armed_ ? styles.clip_recording_color : styles.highlight_bg_color;
+      const Color & cursor_color = cursorColor(styles);
       auto & play = getController().getPlaybackInfo();
       bool playhead = source_->cursorLocked() || (play.isPlaying() && source_->cursorFollowsTransport());
       double lines = playhead ? 1.0 : cursorRows(source_->cursor());
@@ -2906,8 +2954,14 @@ void PatternEditor::updateCursorBands(const StyleProvider & styles, const std::v
         strip(*cursor_border_plane_, at, cursor_x0_, cursor_x1_ - cursor_x0_, cursor_color, 0.25f, cellui::BlendMode::NORMAL, 0.0, 0.0, 0.0, lines);
       if (sub && focus_ > 0.01f) {
         // The inversion fades in with the focus.
-        strip(*cursor_plane_, at, cursor_sub_x0_, sub_cols, Color(255, 255, 255), focus_, cellui::BlendMode::DIFFERENCE);
-        strip(*cursor_hue_plane_, at, cursor_sub_x0_, sub_cols, cursor_color, focus_, cellui::BlendMode::COLOR);
+        if (edit_armed_) {
+          // The inversion keeps the backdrop's brightness, so a red hue over it never matches the band: armed, the field is the band's red itself.
+          cursor_plane_->clearBand();
+          strip(*cursor_hue_plane_, at, cursor_sub_x0_, sub_cols, cursor_color, 0.6f * focus_, cellui::BlendMode::NORMAL);
+        } else {
+          strip(*cursor_plane_, at, cursor_sub_x0_, sub_cols, Color(255, 255, 255), focus_, cellui::BlendMode::DIFFERENCE);
+          strip(*cursor_hue_plane_, at, cursor_sub_x0_, sub_cols, cursor_color, focus_, cellui::BlendMode::COLOR);
+        }
       } else {
         cursor_plane_->clearBand();
         cursor_hue_plane_->clearBand();
@@ -3659,14 +3713,14 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
   // pass being played - its dimming is only the fade into that pass.
   float track_dim = 0.0f;
   auto tintForPlayhead = [&](Color base) -> Color {
-    if (track_marked.has_value()) return *track_marked ? styles.cursorRowTint(base) : base;
-    return track_dim <= 0.0f && highlight && !smooth_cursor_ && (show_cursor || playing_now) ? styles.cursorRowTint(base) : base;
+    if (track_marked.has_value()) return *track_marked ? rowTint(styles, base) : base;
+    return track_dim <= 0.0f && highlight && !smooth_cursor_ && (show_cursor || playing_now) ? rowTint(styles, base) : base;
   };
   // The divider between two tracks belongs to neither, so it takes only
   // the row's own tint, never one track's playhead - none in session
   // mode, where tracks mark their own rows.
   auto tintForRow = [&](Color base) -> Color {
-    return highlight && !isLiveMode() && !smooth_cursor_ && (show_cursor || playing_now) ? styles.cursorRowTint(base) : base;
+    return highlight && !isLiveMode() && !smooth_cursor_ && (show_cursor || playing_now) ? rowTint(styles, base) : base;
   };
 
   // A clip instance's own identifier digit (below) - superscript, not a
@@ -3787,7 +3841,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
                                    sel_bounds.scope != SelectionScope::TRACK && sel_bounds.scope != SelectionScope::EVERYTHING && !isWholeSong(sel_bounds.scope);
     // Unfocused, the region still shows, faintly - it's where edits land.
     Color region_fg = styles.window_fg_color.blend(focus_, styles.highlight_fg_color);
-    Color region_bg = styles.highlight_unfocused_bg_color.blend(focus_, styles.highlight_bg_color);
+    Color region_bg = styles.highlight_unfocused_bg_color.blend(focus_, cursorColor(styles));
     bool in_selection = row_track_in_selection && !column_scoped_selection;
     if (in_selection) {
       fg = region_fg;
@@ -4323,7 +4377,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
           }
           bool cursor_fx = track_info.isTrackFxColumn(current_cursor.col);
           int cursor_note = track_info.getNoteNumber(current_cursor.col);
-          bool under_cursor = cursor_fx || (track_info.getNoteNumber(k) >= cursor_note && track_info.getNoteNumber(k) < cursor_note + cursor_width_);
+          bool under_cursor = cursor_fx || (track_info.getNoteNumber(k) >= cursor_note && track_info.getNoteNumber(k) < cursor_note + cursorWidth());
           if (track_info.isTrackFxColumn(k) == cursor_fx && under_cursor) {
             cursor_x0_ = cursor_x0_ < 0 ? cell_x0 : std::min(cursor_x0_, cell_x0);
             cursor_x1_ = std::max(cursor_x1_, current_pos);
@@ -4513,7 +4567,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
     // further down.
     if (row_fully_filled) {
       setFgColor(styles.highlight_fg_color);
-      setBgColor(styles.highlight_bg_color);
+      setBgColor(cursorColor(styles));
       putstr(display_row, current_pos, string(static_cast<size_t>(cols - current_pos), ' '));
     } else if (highlight) {
       setFgColor(tintForPlayhead(styles.window_fg_color));
@@ -4588,7 +4642,7 @@ void PatternEditor::changeCursorWidth(int delta) {
   auto & song = controller.getSong();
   auto track_ids = trackIds(song);
   if (track_ids.empty() || current_cursor.track < 0 || current_cursor.track >= static_cast<int>(track_ids.size())) return;
-  int width = cursor_width_ + delta;
+  int width = cursorWidth() + delta;
   if (width < 1) {
     controller.log("The cursor is one column wide");
     return;
@@ -4615,7 +4669,7 @@ void PatternEditor::changeCursorWidth(int delta) {
     }
     if (columns > info.num_subtracks_) controller.ensureNoteColumns(track_id, columns);
   }
-  cursor_width_ = width;
+  controller.chordPlayer().setWidth(width);
   force_full_redraw_ = true;
   controller.log(fmt::format("Cursor width: {}", width));
 }
@@ -4645,6 +4699,7 @@ int PatternEditor::freeVoiceColumn(int track_id, int from) const {
       if (note.track_id == track_id && note.note_column == column) return true;
     }
     auto & s = chord_entry_;
+    if (getController().chordPlayer().columnInUse(track_id, column)) return true;
     if (audition_.active && audition_.track_id == track_id && std::find(audition_.columns.begin(), audition_.columns.end(), column) != audition_.columns.end()) return true;
     return std::find(s.voices.begin(), s.voices.end(), column) != s.voices.end() ||
            std::find(s.added_voices.begin(), s.added_voices.end(), column) != s.added_voices.end();
@@ -4674,8 +4729,9 @@ bool PatternEditor::enterChordKey(const cellui::KeyDown & e, int track_id, int m
     s.track_id = track_id;
     s.row = point;
     s.column = note_column;
-    s.width = cursor_width_;
+    s.width = cursorWidth();
     s.delay = delay;
+    s.start = e.timestamp;
   } else if (s.applied) {
     // Another key while keys are held: the chord is worked out again from
     // the held notes, and what the earlier completion added goes.
@@ -4778,10 +4834,21 @@ void PatternEditor::applyChordCompletion(bool released) {
   arpeggio_.track_id = s.track_id;
   arpeggio_.from_column = s.column;
   arpeggio_.audition = released;
-  for (auto value : chord.notes) {
-    if (std::find(s.given.begin(), s.given.end(), value) == s.given.end()) arpeggio_.values.push_back(value);
+  const int rows = cursorRows(s.row);
+  // The row length in seconds: a row is a sixteenth.
+  const auto row_time = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(15.0 / std::max<int>(song.getTempo(), 1)));
+  auto last_time = now;
+  for (int i = 0; i < count; i++) {
+    auto value = chord.notes[static_cast<size_t>(i)];
+    if (std::find(s.given.begin(), s.given.end(), value) != s.given.end()) continue;
+    arpeggio_.values.push_back(value);
+    // With more rows the notes sound as playback will play them: note i in row i.
+    if (rows > 1) {
+      arpeggio_.times.push_back(std::max(now, s.start + row_time * std::min(i, rows - 1)));
+      last_time = std::max(last_time, arpeggio_.times.back());
+    }
   }
-  std::sort(arpeggio_.values.begin(), arpeggio_.values.end());
+  if (rows <= 1) std::sort(arpeggio_.values.begin(), arpeggio_.values.end());
   // A sounding pitch that is not written (a note in another octave is another note) stops now.
   for (auto value : s.given) {
     auto kept = s.voice_of.find(value);
@@ -4796,11 +4863,12 @@ void PatternEditor::applyChordCompletion(bool released) {
     arpeggio_.interval = std::clamp<std::chrono::steady_clock::duration>(down, std::chrono::milliseconds(10), kCompletionInterval);
   }
   arpeggio_.next = now;
+  if (rows > 1) arpeggio_.interval = std::chrono::steady_clock::duration::zero();
   if (released) {
     audition_.active = true;
     audition_.track_id = s.track_id;
     audition_.columns = s.voices;
-    audition_.until = now + arpeggio_.interval * static_cast<int>(arpeggio_.values.size()) + kAuditionTime;
+    audition_.until = (rows > 1 ? last_time : now + arpeggio_.interval * static_cast<int>(arpeggio_.values.size())) + kAuditionTime;
     s.voices.clear();
   }
   playArpeggio(now);
@@ -4808,12 +4876,16 @@ void PatternEditor::applyChordCompletion(bool released) {
 
 void PatternEditor::playArpeggio(std::chrono::steady_clock::time_point now) {
   auto & controller = getController();
-  while (!arpeggio_.values.empty() && now >= arpeggio_.next) {
+  while (!arpeggio_.values.empty() && now >= (arpeggio_.times.empty() ? arpeggio_.next : arpeggio_.times.front())) {
     int column = freeVoiceColumn(arpeggio_.track_id, arpeggio_.from_column);
     controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getActiveBufferName(), arpeggio_.track_id, column,
                                                                               arpeggio_.values.front(), constants::DEFAULT_NOTE_ON_VELOCITY));
     (arpeggio_.audition ? audition_.columns : chord_entry_.added_voices).push_back(column);
     arpeggio_.values.erase(arpeggio_.values.begin());
+    if (!arpeggio_.times.empty()) {
+      arpeggio_.times.erase(arpeggio_.times.begin());
+      continue;
+    }
     // Each gap is half the one before.
     arpeggio_.interval /= 2;
     arpeggio_.next += arpeggio_.interval;
@@ -4913,7 +4985,7 @@ std::vector<int> PatternEditor::chordAt(int track_id, RowAddress row, int column
 void PatternEditor::writeChordCells(int track_id, RowAddress row, int column, int columns, const std::vector<Note> & notes) {
   const int rows = cursorRows(row);
   const int count = static_cast<int>(notes.size());
-  columns = std::max(columns, cursor_width_);
+  columns = std::max(columns, cursorWidth());
   if (rows <= 1) {
     auto target = source_->edit(track_id, row);
     for (int i = 0; i < std::max(columns, count); i++) {
@@ -4985,12 +5057,13 @@ void PatternEditor::stepChordPalette(int direction) {
   chords::ScaleChords scale(song.getScale(), tuning, song.getKey(), song.getBorrowedChords());
   if (!opened.given.empty()) {
     int lowest = *std::min_element(opened.given.begin(), opened.given.end());
-    if (!opened.ratios.count(lowest) && !scale.degreeOf(lowest)) {
+    auto other = scale.otherSide();
+    if (!opened.ratios.count(lowest) && !scale.degreeOf(lowest) && !(other && other->degreeOf(lowest))) {
       controller.log(Note::keyToString(tuning, lowest % std::max(scale.edo(), 1)) + " is not a note of the song's scale");
       return;
     }
   }
-  opened.size = cursor_width_ > 1 ? cursor_width_ : palette_size_;
+  opened.size = cursorWidth() > 1 ? cursorWidth() : palette_size_;
   // Fewer notes than were played is no completion: the size starts above them.
   opened.size = std::clamp(std::max(opened.size, static_cast<int>(opened.given.size()) + 1), 2, kMaxCursorWidth);
   if (!opened.given.empty() && chords::complete(scale, opened.given, opened.size, opened.ratios).status != chords::Status::OK) {
@@ -5123,7 +5196,7 @@ void PatternEditor::closeChordPalette(bool accept) {
     row_edited = true;
   }
   endAudition();
-  if (cursor_width_ == 1) palette_size_ = palette.size;
+  if (cursorWidth() == 1) palette_size_ = palette.size;
   // Opened again with nothing else done, the palette is on the same notes.
   last_entry_ = LastEntry();
   for (auto value : palette.given) {

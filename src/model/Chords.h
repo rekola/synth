@@ -82,6 +82,11 @@ class ScaleChords {
   ScaleChords(Scale scale, Tuning tuning, int key, bool borrowed = false);
 
   bool hasChords() const { return edo_ > 0; }
+  // For otonal and utonal, the other one of the two on the same tuning and key: where a note the
+  // scale lacks gets its chords from. Empty for any other scale.
+  std::optional<ScaleChords> otherSide() const;
+  // The gamut note a note value is: the scale's own, else the other side's (otonal and utonal).
+  std::optional<std::size_t> noteAt(int note_value) const;
   // The scale whose lists these are.
   Scale lists() const { return scale_; }
   int edo() const { return edo_; }
@@ -132,7 +137,8 @@ struct Result {
 };
 
 // Completes the given notes (note values, in any order) to chords of `size`
-// notes. A downward chord is written with a single given note as its top note an
+// notes. A note the otonal or utonal scale lacks (and no `known` ratio names) has the chords of the
+// other of the two, so a played out-of-scale note still completes. A downward chord is written with a single given note as its top note an
 // octave above it, the others added below that (the nearest first when cut to `size`). The lowest given note is the degree; every chord of its list that
 // contains the others, octaves ignored, gives one result: the given notes at
 // their own octaves, and the chord's other notes, from its lowest upward,

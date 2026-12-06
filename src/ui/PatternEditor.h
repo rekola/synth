@@ -20,6 +20,7 @@
 #include <cellui/InlineEditor.h>
 #include "LevelMeter.h"
 #include "../model/Chords.h"
+#include "../playback/KeyboardNotes.h"
 #include "../model/Version.h"
 
 #include <cellui/Fade.h>
@@ -72,13 +73,14 @@ class PatternEditor : public UIElement {
   // A key folded into the Escape that toggled edit arm: it was the prefix of a Meta key, so
   // the toggle is taken back.
   void bareEscapeBecameMeta() override;
-  // Whether a pad writes what it plays (toggle-edit-arm); the cursor is red then. Off at the start, as in a tracker
-  // where entry is a mode. The computer keyboard and a MIDI keyboard write either way.
+  void bareEscapeStood() override;
+  // Whether notes are written (toggle-edit-arm): from the computer keyboard, a MIDI keyboard and the pads. Off at the
+  // start, as in a tracker where entry is a mode: notes then only play. The cursor and the playhead are red while it is on.
   bool isEditArmed() const { return edit_armed_; }
   // A note from a pad controller, entered like a typed note key: at the cursor, then the cursor steps by the
   // edit step. `pad_id` tells the pad's release apart. Returns whether it was taken (not while edit is
   // disarmed or something has the keys; a release only for a press that was taken).
-  bool padNoteInput(int note_value, int velocity, bool press, int pad_id);
+  bool padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio = std::nullopt);
   // The focus level is still easing: the loop keeps drawing frames.
   bool isAnimating() const {
     return fades_.active() || focus_fade_drawn_ || rowsShifted() || flash_decaying_ || chord_entry_.pending || palette_drawn_ != chord_palette_.open || (chord_palette_.open && chord_palette_.window.animating()) || audition_.active || !arpeggio_.values.empty();
@@ -88,7 +90,9 @@ class PatternEditor : public UIElement {
   // rightward (fewer where the track ends); notes played are completed to a
   // chord that wide.
   static constexpr int kMaxCursorWidth = chords::kMaxSize;
-  int getCursorWidth() const { return cursor_width_; }
+  int getCursorWidth() const { return cursorWidth(); }
+  // The chord width is the controller's, not the editor's: any source of notes plays chords of it.
+  int cursorWidth() const;
 
   // Aborts the locator/track-name editor without committing anything -
   // used by StatusLine so opening M-x takes focus away from it rather than
@@ -438,7 +442,6 @@ private:
   // session is never stopped just because a held note key was released.
   bool auto_started_playback_ = false;
 
-  int cursor_width_ = 1;
   void changeCursorWidth(int delta);
   // The track the cursor is in: its empty note columns at the right end go
   // when the cursor leaves it.
@@ -466,8 +469,11 @@ private:
     std::vector<int> voices;       // columns sounding with no release to end them
     std::vector<int> added_voices; // columns where added notes sound with the held keys
     std::chrono::steady_clock::time_point deadline;
+    std::chrono::steady_clock::time_point start; // the first key
   };
   ChordEntry chord_entry_;
+  // A chord played with the cursor wider than a column while disarmed: the notes sound and the completion
+  // is played for a moment, nothing is written.
   // A chord written after its keys were released, sounding for a moment.
   struct Audition {
     bool active = false;
@@ -490,6 +496,8 @@ private:
     std::vector<int> values;  // still to sound, rising
     std::chrono::steady_clock::time_point next;
     std::chrono::steady_clock::duration interval{}; // the gap before the note last played
+    // With a cursor of more rows: when each value sounds, one row apart as in playback (no halving).
+    std::vector<std::chrono::steady_clock::time_point> times;
   };
   Arpeggio arpeggio_;
   void playArpeggio(std::chrono::steady_clock::time_point now);
@@ -595,9 +603,19 @@ private:
   struct PadNote {
     int value;
     int velocity;
+    std::optional<std::size_t> ratio; // the pad's gamut note, where the scale has one
   };
   std::optional<PadNote> pad_note_;
-  void setEditArmed(bool armed);
+  void setEditArmed(bool armed, bool announce = true);
+  void announceEditArm();
+  // The gamut note a note key or a pad enters, if it gives one.
+  std::optional<std::size_t> entryRatio(const std::optional<KeyboardNote> & key_note) const;
+  // The cursor row's tint: the recording red while armed.
+  Color rowTintColor(const StyleProvider & styles) const;
+  // The cursor's colour, the band and the field it holds alike: the recording red while armed.
+  const Color & cursorColor(const StyleProvider & styles) const;
+  Color rowTint(const StyleProvider & styles, Color base) const;
+  // Keys played while disarmed: the track and column of the voice to stop at the key's release.
 
   // Whole-row-replace bookkeeping for a realtime-recording session -
   // mirrors LaunchpadManager's own auto_record_cleared_rows_/

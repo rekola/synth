@@ -15,6 +15,9 @@ using namespace std;
 
 namespace {
 
+// A MIDI note's key for the chord player, clear of the display's key ids and the pads'.
+constexpr int kChordKeyBase = 0x6000000;
+
 // The song-tuning note nearest in pitch to a 12-EDO MIDI note number.
 int nearestNoteValue(Tuning tuning, int midi_note) {
   if (tuning == Tuning::EDO12) return midi_note;
@@ -72,6 +75,10 @@ MidiNoteInput::handle(const MidiEvent & ev, Controller & controller, int track_i
     auto held = held_it->second;
     held_.erase(held_it);
     controller.endNotePressure(held.track_id, held.column);
+    if (controller.chordPlayer().holds(kChordKeyBase + ev.getNote())) {
+      controller.chordPlayer().release(kChordKeyBase + ev.getNote());
+      return false;
+    }
     queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, buffer, held.track_id, held.column));
     if (!options.write) return false;
     auto target = resolve(held.track_id);
@@ -86,6 +93,11 @@ MidiNoteInput::handle(const MidiEvent & ev, Controller & controller, int track_i
     int column = held_it != held_.end() ? held_it->second.column : freeColumn(track_id);
     held_[ev.getNote()] = { column, track_id };
     controller.endNotePressure(track_id, column);
+    // Not written, with a wide chord width: the keys played together are completed to a chord.
+    if (!options.write && controller.chordPlayer().completes(track_id)) {
+      controller.chordPlayer().press(kChordKeyBase + ev.getNote(), track_id, column, note_value, std::nullopt, true);
+      return false;
+    }
     if (controller.isMonitoring(track_id)) {
       queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, buffer, track_id, column, note_value, velocity::from7(ev.getVelocity())));
     }

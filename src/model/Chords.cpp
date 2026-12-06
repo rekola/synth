@@ -627,7 +627,18 @@ string ScaleChords::chordName(const Entry & entry) const {
   return name;
 }
 
-Result complete(const ScaleChords & scale, vector<int> given, int size, const map<int, size_t> & known) {
+optional<ScaleChords> ScaleChords::otherSide() const {
+  if (edo_ <= 0 || (scale_ != Scale::OTONAL && scale_ != Scale::UTONAL)) return nullopt;
+  return ScaleChords(scale_ == Scale::OTONAL ? Scale::UTONAL : Scale::OTONAL, tuning_, key_, borrowed_);
+}
+
+optional<size_t> ScaleChords::noteAt(int note_value) const {
+  if (auto degree = degreeOf(note_value)) return degree;
+  if (auto other = otherSide()) return other->degreeOf(note_value);
+  return nullopt;
+}
+
+static Result completeIn(const ScaleChords & scale, vector<int> given, int size, const map<int, size_t> & known) {
   Result result;
   if (!scale.hasChords()) return result;
   sort(given.begin(), given.end());
@@ -928,6 +939,20 @@ Result complete(const ScaleChords & scale, vector<int> given, int size, const ma
   }
   if (!result.chords.empty()) result.status = Status::OK;
   return result;
+}
+
+Result complete(const ScaleChords & scale, vector<int> given, int size, const map<int, size_t> & known) {
+  auto result = completeIn(scale, given, size, known);
+  if (result.status == Status::OK) return result;
+  auto lacks = [&](const ScaleChords & s, int value) {
+    auto it = known.find(value);
+    return it != known.end() ? !s.holds(it->second) : !s.degreeOf(value);
+  };
+  if (!any_of(given.begin(), given.end(), [&](int value) { return lacks(scale, value); })) return result;
+  auto other = scale.otherSide();
+  if (!other) return result;
+  auto fallback = completeIn(*other, given, size, known);
+  return fallback.status == Status::OK ? fallback : result;
 }
 
 } // namespace chords

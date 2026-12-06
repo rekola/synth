@@ -189,7 +189,7 @@ class LaunchpadManager {
   // input focus and is armed. Called with the note, its 7-bit velocity, press or release and a pad id; returns
   // whether the editor took a press (a release is only offered for a press it took). Only when nothing records
   // and no clip is open for step editing: those paths keep their own writing. Unset where there is no editor.
-  using EditorNoteInput = std::function<bool(int note_value, int velocity, bool press, int pad_id)>;
+  using EditorNoteInput = std::function<bool(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio)>;
   void setEditorNoteInput(EditorNoteInput cb) { editor_note_input_ = std::move(cb); }
 
   // DRAW mode only: registers a touch-down on pad (x,y) - starts (or, for a
@@ -1293,6 +1293,7 @@ class LaunchpadManager {
   // aftertouch go there too, whatever has changed since.
   EditorNoteInput editor_note_input_;
   std::set<std::tuple<int, int, int>> editor_pads_;
+  std::set<std::tuple<int, int, int>> chord_pads_; // pads the chord player holds, until their release
 };
 
 #endif

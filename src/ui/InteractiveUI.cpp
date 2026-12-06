@@ -472,6 +472,12 @@ InteractiveUI::InteractiveUI(cellui::Application & app)
     if (auto taker = escape_taker_.lock()) taker->bareEscapeBecameMeta();
     escape_taker_.reset();
   };
+  // One that stood alone: the widget says what the "ESC-" echo would have covered, so the echo goes first.
+  key_reader_.escapeStood = [this] {
+    app_.clearEscapeEcho();
+    if (auto taker = escape_taker_.lock()) taker->bareEscapeStood();
+    escape_taker_.reset();
+  };
 }
 
 InteractiveUI::~InteractiveUI() {
@@ -1323,6 +1329,7 @@ InteractiveUI::renderComponents(bool refresh) {
   getController().setClipGridFocused(clip_grid_focused);
   getController().syncMonitoring();
   getController().tickNotePressure();
+  getController().chordPlayer().tick();
   if (clip_grid_focused) {
     auto track_ids = song.getPlayableTrackIds();
     auto track_index = clip_grid_->getCursorTrackIndex();
@@ -1966,10 +1973,10 @@ InteractiveUI::wireLaunchpad(LaunchpadManager & launchpad_manager) {
     pattern_editor_->setCursorTrack(new_track_index);
     clip_grid_->setCursorTrackIndex(new_track_index);
   });
-  // A NOTES pad is entered in the pattern editor while that has the input (and is armed, which it checks).
-  launchpad_manager.setEditorNoteInput([this](int note_value, int velocity, bool press, int pad_id) {
-    if (press && (active_element_.lock().get() != pattern_editor_.get() || activeModal() || app_.commandPaletteOpen() || status_line_->isReaderActive())) return false;
-    return pattern_editor_->padNoteInput(note_value, velocity, press, pad_id);
+  // A NOTES pad is entered in the pattern editor whichever widget has the keyboard (armed it writes; disarmed it only plays, chords completed).
+  launchpad_manager.setEditorNoteInput([this](int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio) {
+    if (press && (activeModal() || app_.commandPaletteOpen() || status_line_->isReaderActive())) return false;
+    return pattern_editor_->padNoteInput(note_value, velocity, press, pad_id, ratio);
   });
   // ClipGrid's own Enter key - acts exactly like a Launchpad Live
   // view pad press on the same cell (ClipPlayer::triggerClip(), same as
@@ -2181,7 +2188,7 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     render_pending |= components;
     // A colour still easing needs the next frame even if nothing else wakes
     // the loop.
-    if ((getView() == View::LIVE && (clip_grid_->isAnimating() || outline_view_->isAnimating())) || pattern_editor_->isAnimating() ||
+    if ((getView() == View::LIVE && (clip_grid_->isAnimating() || outline_view_->isAnimating())) || pattern_editor_->isAnimating() || getController().chordPlayer().active() ||
         arrangement_grid_->isAnimating()) backend_.requestFrame();
     if (!render_pending) return false;
     render_pending = false;
