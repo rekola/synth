@@ -107,6 +107,7 @@ commandDescription(std::string_view name) {
       {"position?", "Say the transport position as bar.beat.sixteenth"},
       {"undo", "Undo the last change"},
       {"undo-redo", "Redo the last undone change"},
+      {"set-chord-width", "Set how many note columns played notes are completed to a chord of (1 plays them as played)"},
       {"widen-cursor", "Make the cursor one note column wider, for entering chords"},
       {"yank", "Paste the clipboard at the cursor"},
   };
