@@ -1,6 +1,6 @@
 add_executable(synth_tests
 	test_main.cpp
-	../src/util/RtAuditNew.cpp
+	../src/util/RtHeapNew.cpp
 	DocumentTests.cpp
 	SongEditTests.cpp
 	ContentPublishingTests.cpp
@@ -14,6 +14,7 @@ add_executable(synth_tests
 	TrackClipLatchTests.cpp
 	SpectrumCurveTests.cpp
 	AudioBufferTests.cpp
+	RtHeapTests.cpp
 	ChannelBankTests.cpp
 	ChannelConfigurationTests.cpp
 	TunerTests.cpp

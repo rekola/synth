@@ -1,12 +1,15 @@
 #include "CallbackStats.h"
 
 #include "../util/RtAudit.h"
+#include "../util/RtHeap.h"
 #include "../util/ThreadSupport.h"
 
 #include <cstdlib>
+#include <ctime>
 
 CallbackStats::CallbackStats() {
   if (const char * path = std::getenv("SYNTH_AUDIO_STATS")) file_ = std::fopen(path, "a");
+  measure_cpu_ = file_ != nullptr;
   if (file_) reporter_ = std::thread([this] { reportLoop(); });
 }
 
@@ -21,6 +24,17 @@ CallbackStats::~CallbackStats() {
     std::fprintf(file_, "final %s\n", format(summary()).c_str());
     std::fclose(file_);
   }
+}
+
+int64_t
+CallbackStats::threadCpuNs() {
+#ifdef _WIN32
+  return 0;
+#else
+  timespec ts;
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+  return static_cast<int64_t>(ts.tv_sec) * 1000000000 + ts.tv_nsec;
+#endif
 }
 
 void
@@ -40,21 +54,40 @@ CallbackStats::summary() const {
   s.over_period = over_period_.load(std::memory_order_relaxed);
   s.late_starts = late_starts_.load(std::memory_order_relaxed);
   s.max_gap_ms = static_cast<double>(max_gap_ns_.load(std::memory_order_relaxed)) / 1e6;
+  s.max_cpu_ms = static_cast<double>(max_cpu_ns_.load(std::memory_order_relaxed)) / 1e6;
+  uint64_t fine[kFineBins];
+  uint64_t fine_total = 0;
+  for (size_t i = 0; i < kFineBins; i++) fine_total += fine[i] = fine_[i].load(std::memory_order_relaxed);
+  auto percentile = [&](double fraction) {
+    uint64_t want = static_cast<uint64_t>(std::ceil(fraction * static_cast<double>(fine_total)));
+    uint64_t seen = 0;
+    for (size_t i = 0; i < kFineBins; i++) {
+      seen += fine[i];
+      if (seen >= want && fine_total) return kFineBase * std::pow(2.0, static_cast<double>(i) / 4.0) / 1e6;
+    }
+    return 0.0;
+  };
+  s.p50_ms = percentile(0.5);
+  s.p99_ms = percentile(0.99);
+  s.p999_ms = percentile(0.999);
   s.xruns = xruns_.load(std::memory_order_relaxed);
   s.heap_allocations = rt_audit::counters().allocations.load(std::memory_order_relaxed);
   s.heap_frees = rt_audit::counters().frees.load(std::memory_order_relaxed);
+  s.heap_misses = rt_audit::counters().misses.load(std::memory_order_relaxed);
+  s.foreign_frees = rt_heap::stats().foreign_frees;
   return s;
 }
 
 std::string
 CallbackStats::format(const Summary & s) {
-  char head[512];
+  char head[1024];
   std::snprintf(head, sizeof(head),
-                "callbacks=%llu period_ms=%.3f mean_ms=%.4f max_ms=%.4f (%.1f%% of period) over_half=%llu over_period=%llu late_starts=%llu max_gap_ms=%.3f xruns=%llu heap_allocs=%llu heap_frees=%llu",
-                static_cast<unsigned long long>(s.callbacks), s.period_ms, s.mean_ms, s.max_ms, s.period_ms > 0 ? 100.0 * s.max_ms / s.period_ms : 0.0,
+                "callbacks=%llu period_ms=%.3f mean_ms=%.4f p50_ms=%.3f p99_ms=%.3f p99.9_ms=%.3f max_ms=%.4f (%.1f%% of period) max_cpu_ms=%.3f over_half=%llu over_period=%llu late_starts=%llu max_gap_ms=%.3f xruns=%llu heap_allocs=%llu heap_frees=%llu heap_misses=%llu foreign_frees=%llu",
+                static_cast<unsigned long long>(s.callbacks), s.period_ms, s.mean_ms, s.p50_ms, s.p99_ms, s.p999_ms, s.max_ms, s.period_ms > 0 ? 100.0 * s.max_ms / s.period_ms : 0.0, s.max_cpu_ms,
                 static_cast<unsigned long long>(s.over_half_period), static_cast<unsigned long long>(s.over_period),
                 static_cast<unsigned long long>(s.late_starts), s.max_gap_ms, static_cast<unsigned long long>(s.xruns),
-                static_cast<unsigned long long>(s.heap_allocations), static_cast<unsigned long long>(s.heap_frees));
+                static_cast<unsigned long long>(s.heap_allocations), static_cast<unsigned long long>(s.heap_frees),
+                static_cast<unsigned long long>(s.heap_misses), static_cast<unsigned long long>(s.foreign_frees));
   std::string text = head;
   text += " hist[%period]:";
   char item[64];

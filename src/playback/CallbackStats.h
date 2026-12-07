@@ -3,7 +3,9 @@
 
 #include <array>
 #include <atomic>
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
@@ -29,6 +31,11 @@ class CallbackStats {
   static constexpr std::array<int, 9> kBucketBoundsPercent = {5, 10, 20, 30, 40, 50, 75, 100, 150};
   static constexpr size_t kBuckets = kBucketBoundsPercent.size() + 1;
 
+  // A finer histogram of the duration itself, four bins an octave from 16 us,
+  // for percentiles.
+  static constexpr size_t kFineBins = 56;
+  static constexpr double kFineBase = 16000.0; // ns
+
   struct Summary {
     uint64_t callbacks = 0;
     double period_ms = 0;
@@ -39,9 +46,14 @@ class CallbackStats {
     uint64_t over_period = 0;      // callbacks longer than the whole period
     uint64_t late_starts = 0;      // a callback began more than 1.5 periods after the last one
     double max_gap_ms = 0;         // the longest wait between two callback starts
+    double p50_ms = 0, p99_ms = 0, p999_ms = 0; // percentiles of the wall time (to the fine bin's upper edge)
+    double max_cpu_ms = 0;         // the longest callback in thread CPU time (only with the log on); a
+                                   // wall time far above it is time the thread was not running
     uint64_t xruns = 0;            // as the device backend counts them
-    uint64_t heap_allocations = 0; // inside callbacks (needs util/RtAuditNew.cpp linked in)
+    uint64_t heap_allocations = 0; // inside callbacks (operator new calls; counted by util/RtHeapNew.cpp)
     uint64_t heap_frees = 0;
+    uint64_t heap_misses = 0;      // of those, ones the real-time heap could not serve (malloc did)
+    uint64_t foreign_frees = 0;    // blocks malloc made that the audio thread let go of
   };
 
   CallbackStats();
@@ -64,10 +76,15 @@ class CallbackStats {
     }
     last_start_ns_.store(ns, std::memory_order_relaxed);
     start_ns_ = ns;
+    if (measure_cpu_) start_cpu_ns_ = threadCpuNs();
   }
   void end(uint64_t device_xruns) {
     int64_t spent = toNs(Clock::now()) - start_ns_;
     record(spent);
+    if (measure_cpu_) {
+      int64_t cpu = threadCpuNs() - start_cpu_ns_;
+      if (cpu > max_cpu_ns_.load(std::memory_order_relaxed)) max_cpu_ns_.store(cpu, std::memory_order_relaxed);
+    }
     xruns_.store(device_xruns, std::memory_order_relaxed);
   }
 
@@ -80,6 +97,7 @@ class CallbackStats {
 
  private:
   using Clock = std::chrono::steady_clock;
+  static int64_t threadCpuNs();
   static int64_t toNs(Clock::time_point t) { return std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count(); }
 
   void record(int64_t ns) {
@@ -92,6 +110,9 @@ class CallbackStats {
     size_t bucket = 0;
     while (bucket < kBucketBoundsPercent.size() && percent > kBucketBoundsPercent[bucket]) bucket++;
     histogram_[bucket].fetch_add(1, std::memory_order_relaxed);
+    size_t fine = 0;
+    if (static_cast<double>(ns) > kFineBase) fine = std::min(kFineBins - 1, static_cast<size_t>(std::ceil(4.0 * std::log2(static_cast<double>(ns) / kFineBase))));
+    fine_[fine].fetch_add(1, std::memory_order_relaxed);
     if (percent > 50) over_half_.fetch_add(1, std::memory_order_relaxed);
     if (percent > 100) over_period_.fetch_add(1, std::memory_order_relaxed);
   }
@@ -104,6 +125,10 @@ class CallbackStats {
   std::atomic<uint64_t> callbacks_{0};
   std::atomic<int64_t> total_ns_{0}, max_ns_{0}, window_max_ns_{0}, max_gap_ns_{0};
   std::array<std::atomic<uint64_t>, kBuckets> histogram_{};
+  std::array<std::atomic<uint64_t>, kFineBins> fine_{};
+  std::atomic<int64_t> max_cpu_ns_{0};
+  int64_t start_cpu_ns_ = 0; // audio thread only
+  bool measure_cpu_ = false;
   std::atomic<uint64_t> over_half_{0}, over_period_{0}, late_starts_{0}, xruns_{0};
 
   std::FILE * file_ = nullptr;

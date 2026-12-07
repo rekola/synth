@@ -171,6 +171,7 @@ add_library(synth_engine STATIC
 	src/util/Paths.cpp
 	src/util/ThreadSupport.cpp
 	src/util/RtAudit.cpp
+	src/util/RtHeap.cpp
 	src/util/WaitSet.cpp
 	src/launchpad/LaunchpadIO.cpp
 )
@@ -341,13 +342,9 @@ if(SYNTH_BUILD_INTERACTIVE)
   add_executable(synth src/main.cpp)
   target_include_directories(synth PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
   target_link_libraries(synth synth_ui)
-  # Counts the heap allocations the audio callback makes (util/RtAudit.h) by
-  # replacing the global operator new; the figure is in the SYNTH_AUDIO_STATS
-  # log. Off by default: every allocation of the program then pays a check.
-  option(SYNTH_RT_AUDIT "Count heap allocations made inside audio callbacks" OFF)
-  if(SYNTH_RT_AUDIT)
-    target_sources(synth PRIVATE src/util/RtAuditNew.cpp)
-  endif()
+  # The global operator new/delete: the audio thread's real-time heap and
+  # the callback allocation counters (util/RtHeap.h, util/RtAudit.h).
+  target_sources(synth PRIVATE src/util/RtHeapNew.cpp)
 
   if(NOT WIN32)
     # AudioDevices lists the choices UI's device pickers show.
@@ -400,6 +397,7 @@ else()
   add_executable(synth src/main_render.cpp)
   target_include_directories(synth PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
   target_link_libraries(synth synth_engine)
+  target_sources(synth PRIVATE src/util/RtHeapNew.cpp)
 endif()
 
 install(TARGETS synth RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

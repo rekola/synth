@@ -17,6 +17,9 @@ struct Counters {
   std::atomic<uint64_t> allocations{0};
   std::atomic<uint64_t> frees{0};
   std::atomic<uint64_t> bytes{0};
+  // Allocations inside a callback that the real-time heap could not serve
+  // and malloc did (util/RtHeap.h) - the ones that can actually stall.
+  std::atomic<uint64_t> misses{0};
 };
 
 Counters & counters();
@@ -38,6 +41,8 @@ void setHook(Hook hook);
 Hook currentHook();
 // Called by the counting operators when they are first used.
 void markActive();
+// The real-time heap fell back to malloc for `bytes` inside a callback.
+void noteMiss(size_t bytes);
 
 class Scope {
  public:

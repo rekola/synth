@@ -1,6 +1,10 @@
-// Replacement global allocation functions that count what happens inside an
-// audio callback (see RtAudit.h). Linked only where the audit is wanted.
+// The program's global allocation functions: they count what happens inside an
+// audio callback (RtAudit.h) and give the audio thread the real-time heap
+// (RtHeap.h); every other thread gets malloc. Compiled into synth_engine's
+// users via util/RtHeapNew.cpp, linked into each executable that plays or
+// renders.
 #include "RtAudit.h"
+#include "RtHeap.h"
 
 #include <cstddef>
 #include <cstdlib>
@@ -14,16 +18,8 @@ void * allocate(size_t size, size_t alignment) {
     auto & c = rt_audit::counters();
     c.allocations.fetch_add(1, std::memory_order_relaxed);
     c.bytes.fetch_add(size, std::memory_order_relaxed);
-    if (auto hook = rt_audit::currentHook()) hook(size);
   }
-  void * p = nullptr;
-  if (alignment <= alignof(std::max_align_t)) {
-    p = std::malloc(size ? size : 1);
-  } else {
-    // aligned_alloc wants a multiple of the alignment.
-    size_t rounded = (size + alignment - 1) / alignment * alignment;
-    p = std::aligned_alloc(alignment, rounded ? rounded : alignment);
-  }
+  void * p = rt_heap::allocate(size, alignment);
   if (!p) throw std::bad_alloc();
   return p;
 }
@@ -31,7 +27,7 @@ void * allocate(size_t size, size_t alignment) {
 void release(void * p) noexcept {
   if (!p) return;
   if (rt_audit::inCallback()) rt_audit::counters().frees.fetch_add(1, std::memory_order_relaxed);
-  std::free(p);
+  rt_heap::deallocate(p);
 }
 
 } // namespace

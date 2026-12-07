@@ -37,6 +37,7 @@
 #include "../model/ArrangementOps.h"
 #include "../model/PatternBlockOps.h"
 #include "../playback/LogEvent.h"
+#include "../util/RtHeap.h"
 #include "../playback/MidiEvent.h"
 #include "../playback/VisualizationResultEvent.h"
 #include "../playback/PlaybackEvent.h"
@@ -66,9 +67,11 @@ cellui::Connection subscribe(cellui::Widget & root, F fn) {
 void audio_thread_func(Controller * controller, AudioAPI * audio) {
   setCurrentThreadName("synth-audio");
   AudioThreadPriority priority;
+  rt_heap::enter();
   controller->postToUI(LogEvent(priority.describe()));
   Player player(controller->getChannelConfiguration(), controller);
   player.play(*audio);
+  rt_heap::leave();
 }
 
 void visualization_thread_func(Controller * controller, int sample_rate, int frame_count) {

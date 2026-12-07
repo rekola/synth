@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cassert>
 #include <memory>
+#include <new>
 #include <utility>
 #include <vector>
 
@@ -389,7 +390,10 @@ private:
 #ifdef _WIN32
     return static_cast<float *>(_aligned_malloc(allocationBytes(channels, stride), kAlignment));
 #else
-    return static_cast<float *>(aligned_alloc(kAlignment, allocationBytes(channels, stride)));
+    // Through operator new, so the audio thread's buffers come from its
+    // real-time heap (util/RtHeap.h) like everything else it builds.
+    auto bytes = allocationBytes(channels, stride);
+    return bytes ? static_cast<float *>(::operator new(bytes, std::align_val_t(kAlignment))) : nullptr;
 #endif
   }
 
@@ -397,7 +401,7 @@ private:
 #ifdef _WIN32
     _aligned_free(p);
 #else
-    free(p);
+    ::operator delete(p, std::align_val_t(kAlignment));
 #endif
   }
 
