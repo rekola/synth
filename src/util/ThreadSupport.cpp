@@ -16,7 +16,9 @@
 #include <sys/resource.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#ifdef __linux__
 #include <malloc.h>
+#endif
 #if defined(__SSE__)
 #include <xmmintrin.h>
 #endif
@@ -86,9 +88,11 @@ AudioThreadPriority::AudioThreadPriority() {
   // The heap must not hand memory back to the kernel and ask for it again
   // inside a callback: keep what it has and serve large blocks from the heap
   // too, instead of a fresh mmap each time.
+#ifdef __GLIBC__
   mallopt(M_MMAP_THRESHOLD, 256 * 1024 * 1024);
   mallopt(M_TRIM_THRESHOLD, 1024 * 1024 * 1024);
   mallopt(M_TOP_PAD, 16 * 1024 * 1024);
+#endif
 
   sched_param param{};
   int max_priority = sched_get_priority_max(SCHED_FIFO);

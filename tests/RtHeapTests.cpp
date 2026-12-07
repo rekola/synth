@@ -1,5 +1,7 @@
 #include "TestFramework.h"
 
+#ifndef _WIN32 // the real-time heap is for unix and Apple
+
 #include "../src/audio/AudioBuffer.h"
 #include "../src/util/RtAudit.h"
 #include "../src/util/RtHeap.h"
@@ -145,3 +147,5 @@ TEST(audio_buffers_come_from_the_real_time_heap) {
   CHECK(rt_heap::stats().misses == 0);
   CHECK(rt_heap::stats().pool_allocations >= 200);
 }
+
+#endif

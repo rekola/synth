@@ -236,8 +236,12 @@ allocate(size_t size, size_t alignment) {
   }
 #endif
   if (alignment <= alignof(std::max_align_t)) return std::malloc(size ? size : 1);
+#ifdef _WIN32
+  return nullptr; // RtHeapNew.cpp is empty there: nothing asks for an aligned block
+#else
   size_t rounded = (size + alignment - 1) / alignment * alignment;
-  return std::aligned_alloc(alignment, rounded ? rounded : alignment);
+  return ::aligned_alloc(alignment, rounded ? rounded : alignment);
+#endif
 }
 
 void

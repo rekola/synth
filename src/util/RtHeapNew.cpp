@@ -3,6 +3,7 @@
 // (RtHeap.h); every other thread gets malloc. Compiled into synth_engine's
 // users via util/RtHeapNew.cpp, linked into each executable that plays or
 // renders.
+#ifndef _WIN32 // the pool and the replacement operators are for unix and Apple
 #include "RtAudit.h"
 #include "RtHeap.h"
 
@@ -51,3 +52,5 @@ void operator delete(void * p, std::align_val_t) noexcept { release(p); }
 void operator delete[](void * p, std::align_val_t) noexcept { release(p); }
 void operator delete(void * p, size_t, std::align_val_t) noexcept { release(p); }
 void operator delete[](void * p, size_t, std::align_val_t) noexcept { release(p); }
+
+#endif

@@ -79,7 +79,9 @@ TEST(rendering_a_busy_song_in_steady_state_never_falls_back_to_malloc) {
     pool_allocations = stats.pool_allocations;
     rt_heap::leave();
   }).join();
+#ifndef _WIN32
   CHECK(pool_allocations > 0);
+#endif
   CHECK(misses == 0);
   CHECK(foreign == 0);
 }
