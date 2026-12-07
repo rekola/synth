@@ -3,6 +3,7 @@
 #include <tuple>
 #include <filesystem>
 #include "ChoiceMatch.h"
+#include "SongSettings.h"
 
 #include <charconv>
 #include "ScenePatternSource.h"
@@ -30,6 +31,7 @@
 #include "../model/PercussionTrack.h"
 #include "../model/SampleTrack.h"
 #include "../model/Song.h"
+#include "../model/Note.h"
 #include "../model/TimeSignature.h"
 #include "../bus/BusEffectRegistry.h"
 #include "../model/ArrangementOps.h"
@@ -480,6 +482,8 @@ UI::initializeCommands() {
   // that does need a backend-specific dialog/prompt, or reaches into a
   // concrete widget, stays defined in that backend instead (e.g.
   // InteractiveUI::initializeWidgets()).
+  // Every song-wide setting on one page; the commands below set each alone.
+  commands_.define("song-settings", [this]() { showSongSettings(); });
   commands_.define("about", [this]() { showInfoDialog(kAboutTitle, kAboutMarkdown); });
 
   // The device pickers list what is available right now (read fresh each
@@ -530,7 +534,7 @@ UI::initializeCommands() {
   // ratios of a just scale's notes, so the notes that carry a tuning
   // correction are retuned for it in the same edit.
   commands_.defineWithArgs("set-song-scale", "", [this](const std::string & typed) {
-    static const Scale kScales[] = {Scale::NONE, Scale::MAJOR, Scale::MINOR, Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND, Scale::NIS_TUHRIM, Scale::ISARTUM, Scale::EMBUBUM, Scale::NID_QABLIM, Scale::QABLITUM, Scale::KITMUM, Scale::PITUM, Scale::PHRYGIAN_TONOS, Scale::RAST, Scale::BAYATI, Scale::HIJAZ, Scale::NAHAWAND, Scale::KURD, Scale::AJAM, Scale::SABA, Scale::SIKAH};
+    const auto & kScales = songsettings::kScales;
     std::vector<std::pair<std::string, Scale>> choices;
     int current = -1;
     auto tuning = getController().getSong().getTuning();
@@ -547,15 +551,36 @@ UI::initializeCommands() {
       auto what = scaleGamut(scale).empty() ? "corrections removed" : "tuned notes retuned";
       reply("Scale " + scaleLabel(scale) + (retuned > 0 ? fmt::format(", {} {}", retuned, what) : "")); }, true, typed);
   });
+  // The song's key, a note name of its tuning; empty leaves it as it is. The settings page's own check and apply, with
+  // the other fields as the song has them.
+  auto setKey = [this](const std::string & typed) {
+    if (typed.empty()) return;
+    auto & song = getController().getSong();
+    std::vector<std::string> values;
+    for (auto & field : songsettings::fieldsFor(song)) values.push_back(field.initial);
+    values[songsettings::KEY] = typed;
+    if (auto problem = songsettings::check(values); !problem.empty()) {
+      reply(problem);
+      return;
+    }
+    reply(songsettings::apply(song, values));
+  };
+  commands_.defineWithArgs("set-song-key", "", [this, setKey](const std::string & typed) {
+    if (!typed.empty()) setKey(typed);
+    else {
+      auto & song = getController().getSong();
+      ask({"set-song-key", "a note name (C, F#, Bb ...)", "Key: ", song.getKey() >= 0 ? Note::keyToString(song.getTuning(), song.getKey()) : std::string(), false, {}, setKey});
+    }
+  });
   // Converts the song by pitch: notes move to the nearest step of the new
   // tuning, and tuned notes keep what is left as their correction.
   commands_.defineWithArgs("set-song-tuning", "", [this](const std::string & typed) {
-    static const Tuning kTunings[] = {Tuning::EDO12, Tuning::EDO19, Tuning::EDO24, Tuning::EDO31, Tuning::EDO53};
+    const auto & kTunings = songsettings::kTunings;
     std::vector<std::pair<std::string, Tuning>> choices;
     int current = -1;
     for (auto tuning : kTunings) {
       if (tuning == getController().getSong().getTuning()) current = static_cast<int>(choices.size());
-      choices.push_back({fmt::format("{}-EDO", edoStepsFor(tuning)), tuning});
+      choices.push_back({songsettings::tuningLabel(tuning), tuning});
     }
     choose<Tuning>("Tuning", std::move(choices), current, [this](const Tuning & tuning) {
       auto & song = getController().getSong();

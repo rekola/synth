@@ -72,6 +72,7 @@ class InteractiveUI : public UI {
   void showInfoDialog(const std::string & title, const std::string & markdown) override;
   void showChoiceDialog(const std::string & title, std::vector<std::string> labels, int current,
                         std::function<void(int)> on_choose) override;
+  void showSongSettings() override;
 
   // Checks the active element's registry before UI's own (mirrors Emacs
   // consulting the local keymap before the global one) - this is how

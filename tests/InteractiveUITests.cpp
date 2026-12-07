@@ -6,6 +6,7 @@
 
 #include "../src/instruments/Oscillator.h"
 #include "../src/model/InstrumentTrack.h"
+#include "../src/ui/SongSettings.h"
 
 #include <filesystem>
 #include <fstream>
@@ -517,4 +518,96 @@ TEST(terminal_ui_pattern_editor_track_rename_shows_the_typed_name) {
   CHECK(text.find("abcQz") != std::string::npos);
   CHECK(text.find("T0 abc") == std::string::npos || text.find("T0 abcQz") != std::string::npos);
   f.press(cellui::Key::Escape);
+}
+
+// The settings page shows every song-wide setting; a choice field steps with the arrows and Enter applies what differs, in
+// one edit, saying what changed.
+TEST(terminal_ui_song_settings_shows_every_setting_and_applies_the_choices) {
+  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  auto & song = f.controller->getSong();
+  CHECK(song.getScale() == Scale::NONE);
+  f.inModal([&] {
+    f.ui->step();
+    for (const char * label : {"Song settings", "Key", "Scale", "Tuning system", "Time signature", "Launch quantization", "Tempo"})
+      CHECK(f.text().find(label) != std::string::npos);
+    f.press(cellui::Key::Tab); // the scale
+    f.press(cellui::Key::Right);
+    f.press(cellui::Key::Enter);
+  });
+  f.execute("song-settings");
+  CHECK(song.getScale() == Scale::MAJOR);
+  CHECK(f.text().find("Scale Major") != std::string::npos);
+}
+
+TEST(terminal_ui_song_settings_cancel_changes_nothing) {
+  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  auto & song = f.controller->getSong();
+  f.inModal([&] {
+    f.ui->step();
+    f.press(cellui::Key::Tab);
+    f.press(cellui::Key::Right);
+    f.press(cellui::Key::Escape);
+  });
+  f.execute("song-settings");
+  CHECK(song.getScale() == Scale::NONE);
+}
+
+TEST(song_settings_check_and_apply_the_fields_together) {
+  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  auto & song = f.controller->getSong();
+  auto values = [&] {
+    std::vector<std::string> out;
+    for (auto & field : songsettings::fieldsFor(song)) out.push_back(field.initial);
+    return out;
+  };
+  CHECK(songsettings::check(values()).empty());
+  CHECK(songsettings::apply(song, values()) == "Song settings unchanged");
+
+  auto bad = values();
+  bad[songsettings::TEMPO] = "10";
+  CHECK(!songsettings::check(bad).empty());
+  bad = values();
+  bad[songsettings::TIME_SIGNATURE] = "0/4";
+  CHECK(!songsettings::check(bad).empty());
+  bad = values();
+  bad[songsettings::LAUNCH_QUANTIZATION] = "-1";
+  CHECK(!songsettings::check(bad).empty());
+  bad = values();
+  bad[songsettings::KEY] = "H";
+  CHECK(!songsettings::check(bad).empty());
+  bad = values();
+  bad[songsettings::SCALE] = scaleLabel(Scale::SIKAH); // a Babylonian or Arabic mode out of tune in 12-EDO
+  bad[songsettings::TUNING] = "12-EDO";
+  if (!scaleSupportsTuning(Scale::SIKAH, Tuning::EDO12)) CHECK(!songsettings::check(bad).empty());
+  CHECK(songsettings::apply(song, bad) == "" || scaleSupportsTuning(Scale::SIKAH, Tuning::EDO12));
+
+  auto v = values();
+  v[songsettings::KEY] = "d";
+  v[songsettings::TIME_SIGNATURE] = "3/4";
+  v[songsettings::LAUNCH_QUANTIZATION] = "8";
+  v[songsettings::TEMPO] = "90";
+  CHECK(songsettings::check(v).empty());
+  songsettings::apply(song, v);
+  CHECK(Note::keyToString(song.getTuning(), song.getKey()) == "D");
+  CHECK(song.getTimeSignature().toString() == "3/4");
+  CHECK(song.getLaunchQuantization() == 8);
+  CHECK(song.getTempo() == 90);
+
+  // The key is spelled in the tuning the page asks for, which moves the song there first.
+  v = values();
+  v[songsettings::TUNING] = "31-EDO";
+  v[songsettings::KEY] = "Bb";
+  CHECK(songsettings::check(v).empty());
+  songsettings::apply(song, v);
+  CHECK(edoStepsFor(song.getTuning()) == 31);
+  CHECK(Note::keyToString(song.getTuning(), song.getKey()) == "B♭");
+}
+
+// set-song-key sets the key from its argument, in the song's tuning.
+TEST(terminal_ui_set_song_key_takes_a_note_name) {
+  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  f.execute("set-song-key");
+  f.type("F#");
+  f.press(cellui::Key::Enter);
+  CHECK(Note::keyToString(f.controller->getSong().getTuning(), f.controller->getSong().getKey()) == "F♯");
 }

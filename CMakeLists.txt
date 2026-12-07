@@ -230,7 +230,7 @@ set(CELLUI_ENABLE_GTK ${SYNTH_ENABLE_GTK})
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG 74e4e468994a3b95f83c2fee638b76e773f1cdbc)
+  GIT_TAG 735534e49812d87696af255eaf406c94c11a3f3e)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
@@ -317,6 +317,7 @@ if(SYNTH_BUILD_INTERACTIVE)
   add_library(synth_ui STATIC
   	src/ui/CommandDescriptions.cpp
   	src/ui/UI.cpp
+  	src/ui/SongSettings.cpp
   	src/launchpad/LaunchpadManager.cpp
   	src/ui/HeadlessUI.cpp
   )

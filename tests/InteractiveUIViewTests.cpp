@@ -1190,9 +1190,9 @@ TEST(terminal_ui_command_palette_lists_and_runs_the_controllers_commands) {
   CHECK(f.text().find("switch-to-buffer:") == std::string::npos);
   f.press(cellui::Key::Escape);
   f.meta('x');
-  f.type("set-song-key");
+  f.type("add-filter");
   f.press(cellui::Key::Enter);
-  CHECK(f.text().find("set-song-key: not implemented yet") != std::string::npos);
+  CHECK(f.text().find("add-filter: not implemented yet") != std::string::npos);
 }
 
 TEST(terminal_ui_command_palette_shows_the_desktop_binding_on_a_desktop_display) {

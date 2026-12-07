@@ -69,6 +69,7 @@ commandDescription(std::string_view name) {
       {"set-bus-effect-a", "Choose the effect in the send bus's slot A"},
       {"set-bus-effect-b", "Choose the effect in the send bus's slot B"},
       {"set-mark", "Start a selection at the cursor"},
+      {"song-settings", "Show the song's key, scale, tuning, time signature, launch quantization and tempo on one page"},
       {"set-song-key", "Set the song's key"},
       {"set-song-scale", "Set the song's scale"},
       {"set-song-tuning", "Convert the song to another tuning (12, 19, 31 or 53 notes per octave), each note to its nearest step"},
