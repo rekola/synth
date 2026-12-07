@@ -534,11 +534,10 @@ UI::initializeCommands() {
   // ratios of a just scale's notes, so the notes that carry a tuning
   // correction are retuned for it in the same edit.
   commands_.defineWithArgs("set-song-scale", "", [this](const std::string & typed) {
-    const auto & kScales = kAllScales;
     std::vector<std::pair<std::string, Scale>> choices;
     int current = -1;
     auto tuning = getController().getSong().getTuning();
-    for (auto scale : kScales) {
+    for (auto scale : kAllScales) {
       if (!scaleSupportsTuning(scale, tuning)) continue; // it would play out of tune
       if (scale == getController().getSong().getScale()) current = static_cast<int>(choices.size());
       choices.push_back({scaleLabel(scale), scale});
@@ -575,10 +574,9 @@ UI::initializeCommands() {
   // Converts the song by pitch: notes move to the nearest step of the new
   // tuning, and tuned notes keep what is left as their correction.
   commands_.defineWithArgs("set-song-tuning", "", [this](const std::string & typed) {
-    const auto & kTunings = kPitchedTunings;
     std::vector<std::pair<std::string, Tuning>> choices;
     int current = -1;
-    for (auto tuning : kTunings) {
+    for (auto tuning : kPitchedTunings) {
       if (tuning == getController().getSong().getTuning()) current = static_cast<int>(choices.size());
       choices.push_back({songsettings::tuningLabel(tuning), tuning});
     }
