@@ -1,6 +1,7 @@
 #ifndef _TUNING_H_
 #define _TUNING_H_
 
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -14,6 +15,9 @@ enum class Tuning {
   EDO53,
   EDO24
 };
+
+// The pitched tunings, by steps per octave.
+inline constexpr std::array<Tuning, 5> kPitchedTunings = {Tuning::EDO12, Tuning::EDO19, Tuning::EDO24, Tuning::EDO31, Tuning::EDO53};
 
 static inline std::string to_string(Tuning tuning) {
   switch (tuning) {

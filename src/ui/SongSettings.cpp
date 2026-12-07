@@ -30,13 +30,13 @@ std::optional<int> wholeNumber(const std::string & text) {
 }
 
 std::optional<Tuning> tuningNamed(const std::string & label) {
-  for (auto tuning : kTunings)
+  for (auto tuning : kPitchedTunings)
     if (tuningLabel(tuning) == label) return tuning;
   return std::nullopt;
 }
 
 std::optional<Scale> scaleNamed(const std::string & label) {
-  for (auto scale : kScales)
+  for (auto scale : kAllScales)
     if (scaleLabel(scale) == label) return scale;
   return std::nullopt;
 }
@@ -65,9 +65,9 @@ std::vector<FieldSpec> fieldsFor(const Song & song) {
   std::vector<FieldSpec> fields(kFieldCount);
   fields[KEY] = {"Key", song.getKey() >= 0 ? Note::keyToString(song.getTuning(), song.getKey()) : std::string(), {}, "none, or a note name such as C, F#, Bb"};
   fields[SCALE] = {"Scale", scaleLabel(song.getScale()), {}, ""};
-  for (auto scale : kScales) fields[SCALE].options.push_back(scaleLabel(scale));
+  for (auto scale : kAllScales) fields[SCALE].options.push_back(scaleLabel(scale));
   fields[TUNING] = {"Tuning system", tuningLabel(song.getTuning()), {}, ""};
-  for (auto tuning : kTunings) fields[TUNING].options.push_back(tuningLabel(tuning));
+  for (auto tuning : kPitchedTunings) fields[TUNING].options.push_back(tuningLabel(tuning));
   fields[TIME_SIGNATURE] = {"Time signature", song.getTimeSignature().toString(), {}, "n/d, such as 4/4 or 6/8"};
   fields[LAUNCH_QUANTIZATION] = {"Launch quantization", std::to_string(song.getLaunchQuantization()), {}, "rows, 0 = the next bar"};
   fields[TEMPO] = {"Tempo", std::to_string(song.getTempo()), {}, "beats per minute"};
