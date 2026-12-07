@@ -200,8 +200,19 @@ they are Stage 1.1 work (below), not buffering.
    slack, which today allows up to two blocks), cut the slack to what clock
    drift needs, and put the budget in `docs/low-latency.md` next to the note
    budget.
-4. Trace how a Launchpad clip recording picks its track, to confirm the
-   override.
+4. Launchpad routing, traced (`LaunchpadManager.cpp`, the NOTES-grid press
+   handler; `Controller::armClipTrackRecording()`, `ClipPlayer`): a pad's track is
+   the shared cursor's track (every device follows it); a clip focused for editing
+   (`getFocusedClipTrackId()`) overrides that, and so does any clip take in
+   progress (the lowest track id among `getClipRecordingTrackIds()`), which also
+   fans the note out to the other recording tracks of the same kind. A take's track
+   is the track of the pressed or focused clip slot; a note take can be armed on
+   several tracks at once (each press queues a take that starts on the launch row),
+   an audio take is already a single global target (`triggerSampleCapture()`).
+   Under the one-live-track rule: the live track is the cursor's, overridden by the
+   focused clip's, overridden by the take's; a second take is refused, the fan-out
+   goes. The override must be made when a take is queued (the press), not when it
+   starts on the launch row, or the hand-over would land after the first notes.
 
 ## Transport
 
