@@ -1669,7 +1669,7 @@ void InteractiveUI::showSongSettings() {
   auto & song = getController().getSong();
   std::vector<cellui::FormField> fields;
   for (auto & spec : songsettings::fieldsFor(song)) {
-    cellui::FormField field{spec.label, spec.options.empty() ? cellui::FieldKind::TEXT : cellui::FieldKind::CHOICE, spec.initial, spec.hint};
+    cellui::FormField field{spec.label, spec.options.empty() ? cellui::FieldKind::TEXT : spec.wheel ? cellui::FieldKind::SPINNER : cellui::FieldKind::CHOICE, spec.initial, spec.hint};
     field.options = spec.options;
     fields.push_back(std::move(field));
   }
@@ -1680,7 +1680,15 @@ void InteractiveUI::showSongSettings() {
     backend_.requestFrame();
     cellui::FormModal form(*this, getPlane(), eventLoop(), "Song settings", std::move(fields));
     form.setCheck(songsettings::check);
-    form.setSummary(songsettings::summary);
+    // The key's names follow the tuning chosen in the form.
+    auto key_names = songsettings::keyNames(song.getTuning());
+    form.setSummary([&form, &key_names](const std::vector<std::string> & now) {
+      if (auto names = songsettings::keyNamesFor(now); !names.empty() && names != key_names) {
+        form.setOptions(songsettings::KEY, names);
+        key_names = std::move(names);
+      }
+      return songsettings::summary(now);
+    });
     accepted = form.showModal() == 0;
     values = form.texts();
   }

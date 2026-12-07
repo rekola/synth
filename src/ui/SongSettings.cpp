@@ -59,11 +59,23 @@ std::optional<std::string> keyName(Tuning tuning, const std::string & typed) {
 
 } // namespace
 
+std::vector<std::string> keyNames(Tuning tuning) {
+  std::vector<std::string> names;
+  for (int i = 0; i < edoStepsFor(tuning); i++) names.push_back(Note::keyToString(tuning, i));
+  return names;
+}
+
+std::vector<std::string> keyNamesFor(const std::vector<std::string> & values) {
+  if (values.size() != kFieldCount) return {};
+  auto tuning = tuningNamed(values[TUNING]);
+  return tuning ? keyNames(*tuning) : std::vector<std::string>();
+}
+
 std::string tuningLabel(Tuning tuning) { return fmt::format("{}-EDO", edoStepsFor(tuning)); }
 
 std::vector<FieldSpec> fieldsFor(const Song & song) {
   std::vector<FieldSpec> fields(kFieldCount);
-  fields[KEY] = {"Key", song.getKey() >= 0 ? Note::keyToString(song.getTuning(), song.getKey()) : std::string(), {}, "none, or a note name such as C, F#, Bb"};
+  fields[KEY] = {"Key", Note::keyToString(song.getTuning(), song.getKey()), keyNames(song.getTuning()), "", true};
   fields[SCALE] = {"Scale", scaleLabel(song.getScale()), {}, ""};
   for (auto scale : kAllScales) fields[SCALE].options.push_back(scaleLabel(scale));
   fields[TUNING] = {"Tuning system", tuningLabel(song.getTuning()), {}, ""};
