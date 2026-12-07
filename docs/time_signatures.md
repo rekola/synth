@@ -46,7 +46,8 @@ Nothing is written for 4/4.
 
 `set-time-signature` (also in the Song menu as *Set Time Signature...*) asks
 for it; the prompt is filled with the current one, so Enter alone changes
-nothing. The arrangement counts its bars in it from row 0 (until a change, below): the arrangement
+nothing. The *Song Settings...* page (`song-settings`, Song menu) shows it with the key, scale, tuning,
+launch quantization and tempo, and sets them together. The arrangement counts its bars in it from row 0 (until a change, below): the arrangement
 grid (one row per bar), the bar and beat accents in Arrangement view, where
 clips and stops are placed, how an arrangement recording is rounded to bars,
 copy-to-clip rounding in Arrangement view, and the arrangement's length. The

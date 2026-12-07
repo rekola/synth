@@ -90,6 +90,8 @@ class UI : public UIElement {
   // Motion off (--reduced-motion): colours change at once and nothing pulses.
   virtual void setReducedMotion(bool /*reduced*/) {}
   virtual void showInfoDialog(const std::string & title, const std::string & markdown) = 0;
+  // The page of the song's own settings (songsettings::); a UI with no screen has the commands that set each alone.
+  virtual void showSongSettings() { reply("The song settings need a screen: set each with its own command"); }
 
   // Shows a modal list to pick one entry from. `current` is the entry in
   // use, marked and where the selection starts (-1 for none). Calls

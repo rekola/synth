@@ -1,3 +1,5 @@
+#include "SongSettings.h"
+#include <cellui/FormModal.h>
 #include "InteractiveUI.h"
 
 #include "../playback/InputEvent.h"
@@ -247,6 +249,7 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
                     }},
       // Song-wide settings.
       {"Song", 's', {
+                        {"Song Settings...", "", "song-settings"},
                         {"Toggle Binaural Mixer", "", "toggle-mixer-type"},
                         {nullptr, nullptr, nullptr},
                         {"Set Song Key...", "", "set-song-key"},
@@ -1658,6 +1661,30 @@ void InteractiveUI::showChoiceDialog(const std::string & title, std::vector<std:
   force_next_render_ = true;
   // Called once the dialog is gone: it may report on the status line.
   if (index >= 0 && on_choose) on_choose(index);
+}
+
+void InteractiveUI::showSongSettings() {
+  auto & song = getController().getSong();
+  std::vector<cellui::FormField> fields;
+  for (auto & spec : songsettings::fieldsFor(song)) {
+    cellui::FormField field{spec.label, spec.options.empty() ? cellui::FieldKind::TEXT : cellui::FieldKind::CHOICE, spec.initial, spec.hint};
+    field.options = spec.options;
+    fields.push_back(std::move(field));
+  }
+  bool accepted;
+  std::vector<std::string> values;
+  {
+    redraw_requested_ = true;
+    backend_.requestFrame();
+    cellui::FormModal form(*this, getPlane(), eventLoop(), "Song settings", std::move(fields));
+    form.setCheck(songsettings::check);
+    form.setSummary(songsettings::summary);
+    accepted = form.showModal() == 0;
+    values = form.texts();
+  }
+  force_next_render_ = true;
+  // Applied once the dialog is gone: it reports on the status line.
+  if (accepted) reply(songsettings::apply(song, values));
 }
 
 // How the active widgets bind `command` on this display, the focused one first.

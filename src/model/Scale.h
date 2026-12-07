@@ -52,6 +52,9 @@ enum class Scale {
   SIKAH
 };
 
+// Every scale, in the order the pickers list them.
+inline constexpr std::array<Scale, 22> kAllScales = {Scale::NONE, Scale::MAJOR, Scale::MINOR, Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND, Scale::NIS_TUHRIM, Scale::ISARTUM, Scale::EMBUBUM, Scale::NID_QABLIM, Scale::QABLITUM, Scale::KITMUM, Scale::PITUM, Scale::PHRYGIAN_TONOS, Scale::RAST, Scale::BAYATI, Scale::HIJAZ, Scale::NAHAWAND, Scale::KURD, Scale::AJAM, Scale::SABA, Scale::SIKAH};
+
 static inline std::string to_string(Scale scale) {
   switch (scale) {
   case Scale::NONE: return "";
