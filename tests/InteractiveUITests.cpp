@@ -550,8 +550,8 @@ TEST(terminal_ui_song_settings_key_wheel_turns_from_c) {
   f.inModal([&] {
     f.ui->step();
     CHECK(f.text().find(names[1]) != std::string::npos); // the neighbours show
-    f.press(cellui::Key::Down);
-    f.press(cellui::Key::Down);
+    f.press(cellui::Key::Right);
+    f.press(cellui::Key::Right);
     f.press(cellui::Key::Enter);
   });
   f.execute("song-settings");
