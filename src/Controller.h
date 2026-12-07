@@ -380,39 +380,37 @@ class Controller {
   // clip is sounding. Shared by the clip grid and the Launchpad.
   void deleteClipSlot(int track_id, int clip_index);
 
-  // Live View's own per-track Record Arm - a separate concept from
+  // Live View's own Record Arm - a separate concept from
   // isNoteCaptureArmed() above, not a restriction layered on top of it.
-  // isNoteCaptureArmed()/armNoteCapture()/disarmNoteCapture() still govern
-  // ordinary (non-Live-View) note capture exactly as before, untouched;
-  // Live View has no master switch of its own at all - a track either
-  // is or isn't armed, full stop, and "is anything armed anywhere" is
-  // simply !armed_track_ids_.empty() (see hasAnyTrackArmed() below), not a
-  // separate flag that could disagree with the set. Toggled per-track by
-  // both the Live-View-focused branch of "toggle-record-arm" (the
-  // currently-selected track) and, eventually, the Launchpad track-picker's
-  // own RECORD_ARM purpose (any track, not just the selected one). Arming
-  // itself starts nothing (ClipPlayer::triggerClip()
-  // queues the actual record-start, the same way it already queues a plain
-  // clip launch).
-  void armTrack(int track_id) { armed_track_ids_.insert(track_id); }
+  // At most one track is armed, and the armed track is the one live input
+  // (notes and audio) goes to: arming a track disarms the previous one, which
+  // ends its take. Live View has no master switch of its own - a track either
+  // is or isn't the armed one, and "is anything armed" is just whether there
+  // is one. Arming itself starts nothing (ClipPlayer::triggerClip() queues the
+  // actual record-start, the same way it already queues a plain clip launch).
+  void armTrack(int track_id) {
+    if (armed_track_ && *armed_track_ != track_id) disarmTrack(*armed_track_);
+    armed_track_ = track_id;
+  }
   // Also stops/finalizes whatever this track is currently recording, if
   // anything - trimClipRecordingClip() below is a no-op when there's
   // no in-flight take, so this is safe to call unconditionally. Baked in
   // here, not left to each caller, since "disarming a track always ends
-  // its own take immediately, never queued" (matching the real hardware
-  // behavior this is modeled on) has to hold regardless of which caller -
-  // CC19, the track-picker, or a future control-surface's own arm
+  // its own take immediately, never queued" has to hold regardless of
+  // which caller - the track picker, or a future control-surface's own arm
   // button - actually does the disarming.
   void disarmTrack(int track_id) {
-    armed_track_ids_.erase(track_id);
+    if (armed_track_ == track_id) armed_track_.reset();
     trimClipRecordingClip(track_id);
   }
   void toggleTrackArmed(int track_id) {
-    if (armed_track_ids_.count(track_id)) disarmTrack(track_id);
+    if (isTrackArmed(track_id))
+      disarmTrack(track_id);
     else armTrack(track_id);
   }
-  bool isTrackArmed(int track_id) const { return armed_track_ids_.count(track_id) > 0; }
-  bool hasAnyTrackArmed() const { return !armed_track_ids_.empty(); }
+  bool isTrackArmed(int track_id) const { return armed_track_ == track_id; }
+  bool hasAnyTrackArmed() const { return armed_track_.has_value(); }
+  std::optional<int> getArmedTrack() const { return armed_track_; }
 
   // Which terminal UI element "toggle-record-arm"'s own arm-something-new
   // branch should target - kept current by UI::renderComponents(), every
@@ -1417,7 +1415,7 @@ class Controller {
   bool note_capture_armed_ = false;
   // armTrack()/disarmTrack()/isTrackArmed()'s own backing set - see their
   // shared doc comment.
-  std::unordered_set<int> armed_track_ids_;
+  std::optional<int> armed_track_;
   // syncMonitoring()'s last-sent state.
   std::string monitored_buffer_;
   std::unordered_set<int> monitored_track_ids_;

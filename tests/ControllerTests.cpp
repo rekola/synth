@@ -1391,11 +1391,10 @@ TEST(trim_clip_recording_clip_loops_and_is_reported_exactly_once) {
   CHECK(!controller.takeCompletedClipRecording().has_value()); // consumed, not re-reported
 }
 
-// armTrack()/disarmTrack()/toggleTrackArmed() are pure per-track bookkeeping,
-// with no dependency on Live View focus or any particular track type -
-// the hardware-agnostic foundation a future per-track physical arm button
-// would call directly.
-TEST(track_armed_state_is_independent_per_track) {
+// One track is armed at most: arming another moves the arm, disarming (or
+// toggling the armed track) clears it. Pure bookkeeping, with no dependency on
+// Live View focus or any particular track type.
+TEST(only_one_track_is_armed_at_a_time) {
   ChannelConfiguration config(8000, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
@@ -1407,19 +1406,18 @@ TEST(track_armed_state_is_independent_per_track) {
   auto track_b_id = track_b.getInternalId();
 
   CHECK(!controller.hasAnyTrackArmed());
+  CHECK(!controller.getArmedTrack().has_value());
   controller.armTrack(track_a_id);
   CHECK(controller.isTrackArmed(track_a_id));
   CHECK(!controller.isTrackArmed(track_b_id));
-  CHECK(controller.hasAnyTrackArmed());
+  CHECK(controller.getArmedTrack() == track_a_id);
 
-  controller.toggleTrackArmed(track_b_id); // arms it - not currently armed
-  CHECK(controller.isTrackArmed(track_a_id));
-  CHECK(controller.isTrackArmed(track_b_id));
-
-  controller.disarmTrack(track_a_id);
+  controller.toggleTrackArmed(track_b_id); // arms it, and disarms the other
   CHECK(!controller.isTrackArmed(track_a_id));
   CHECK(controller.isTrackArmed(track_b_id));
-  CHECK(controller.hasAnyTrackArmed()); // track_b still is
+
+  controller.disarmTrack(track_a_id); // not the armed one: nothing changes
+  CHECK(controller.isTrackArmed(track_b_id));
 
   controller.toggleTrackArmed(track_b_id); // disarms it - currently armed
   CHECK(!controller.hasAnyTrackArmed());
@@ -1517,9 +1515,9 @@ TEST(trim_clip_recording_clip_is_a_no_op_for_an_overdub) {
   CHECK(!controller.takeCompletedClipRecording().has_value()); // nothing to hand off
 }
 
-// Several tracks can each have their own in-flight take at once - the
-// per-track map, not a single shared slot.
-TEST(several_tracks_can_record_concurrently) {
+// Arming another track disarms the first, and that ends the first one's take;
+// the new track's own take is untouched.
+TEST(arming_another_track_ends_the_previous_tracks_take) {
   ChannelConfiguration config(8000, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
@@ -1532,23 +1530,17 @@ TEST(several_tracks_can_record_concurrently) {
   auto track_b_id = track_b.getInternalId();
 
   controller.armTrack(track_a_id);
-  controller.armTrack(track_b_id);
   controller.armClipTrackRecording(track_a_id, 0);
-  controller.armClipTrackRecording(track_b_id, 0);
   CHECK(controller.isClipRecording(track_a_id));
-  CHECK(controller.isClipRecording(track_b_id));
-
-  auto ids = controller.getClipRecordingTrackIds();
-  CHECK(ids.size() == 2);
-
   controller.ensureClipRecordingClip(track_a_id, 0);
-  controller.ensureClipRecordingClip(track_b_id, 0);
   CHECK(controller.getClipRecordingClipIndex(track_a_id) == 0);
-  CHECK(controller.getClipRecordingClipIndex(track_b_id) == 0);
 
-  controller.trimClipRecordingClip(track_a_id);
+  controller.armTrack(track_b_id);
   CHECK(!controller.isClipRecording(track_a_id));
-  CHECK(controller.isClipRecording(track_b_id)); // untouched by the other track's own finish
+  CHECK(!controller.isTrackArmed(track_a_id));
+  controller.armClipTrackRecording(track_b_id, 0);
+  CHECK(controller.isClipRecording(track_b_id));
+  CHECK(controller.getClipRecordingTrackIds().size() == 1);
 }
 
 // End-to-end: sendCommand("merge-clip-to-background") resolves its target

@@ -246,9 +246,10 @@ to record, pulsing while recording.
 
 ### Session Record (98)
 
-A tap overdubs the playing clip of each armed track (the followed track's if
-none is armed) from the next bar. While any take is running, a tap stops them
-at the next bar and leaves the clips playing. A long hold is Capture MIDI,
+A tap overdubs the playing clip of the armed track (the followed track's if
+none is armed) from the next bar. Only one track is armed at a time: arming
+another disarms the first and ends its take. While a take is running, a tap stops it
+at the next bar and leaves the clip playing. A long hold is Capture MIDI,
 which is not implemented. Shift + 98 toggles the arrangement's own Record Arm,
 which makes a pad press in Live View write the clip into the arrangement. Its LED
 is bright red while anything records, dim red otherwise.
