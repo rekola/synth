@@ -55,7 +55,7 @@ role of `RenderContext`'s block-relative timelines, now with int64 positions and
 single-producer queues per track), and the track render, which workers run from
 those queues. The callback calls `schedule()` each period, so no new thread owns
 transport state and no lock appears. The cost of `schedule()` alone has not been
-measured; before building, add it to `CallbackStats`. If it is large, a
+measured; before building, add it to `CallbackStats`. Agreed in review: the audio thread. If measurement shows it is large, a
 dedicated sequencer thread is the fallback (it would own `SongState` and the
 callback would own only the sum), at the price of every control event crossing a
 queue to it.
@@ -86,18 +86,16 @@ checkpoint of the block it is playing, so snapshots, the edit cursor, the
 volume meters and the Launchpad see the song as heard. Pause and seek are
 playhead operations, below.
 
-**Quantised launches less than one lead before their row.** Today a launch
-applies on the first row of the next bar the callback has not yet rendered,
-sample-exact. With the sequencer one lead ahead, a bar boundary within the lead
-has already been scheduled. Proposal: a launch applies at the next boundary the
-*sequencer* has not passed, which makes presses within 85 ms of a bar line land
-on the following bar (today's cut-off is one period, 2.7 ms). To keep Live View
-tight, treat a launch like live input: a `QUEUE_LAUNCH` makes its track
-realtime until the boundary has passed, so its change is applied by the callback
-at the boundary (the sequencer is not involved for a realtime track). Open
-question for the reviewer: accept the late-by-a-bar cut-off, or require the
-realtime promotion for launches? The latter costs CPU only while a launch is
-pending.
+**Quantised launches less than one lead before their row.** Decided: no
+exception. A launch applies on the next launch row (`Song::isLaunchRow()`, the
+song's launch quantisation, already settable down to one row, up to 256) that
+the sequencer has not yet passed, and the sequencer is one lead ahead of the
+playhead. So a launch pressed less than a lead before a launch row simply takes
+the next one; the finer the quantisation, the smaller the miss (one row is about
+107 ms at 140 BPM, close to the 85 ms lead; a tick-level grid is not needed
+unless the lead grows past a row). With the default bar quantisation a press in
+the last 85 ms before a bar line lands on the following bar, where today the
+cut-off is one period. The launch needs no realtime promotion.
 
 **Adding or removing tracks, song swaps.** The track tree is rebuilt from
 `PlaybackContent` at a block start (`getState()`); a new track starts realtime
@@ -145,19 +143,22 @@ silence with the fade, not a stall; this is the one risky moment and the
 reason handing over is not done during dense passages (skip the switch if the
 callback's recent worst case is above a threshold).
 
-*Buffered -> realtime*, when a track becomes the target of live input or a
-`PLAY_NOTE`/`STOP_NOTE`/`NOTE_PRESSURE` arrives on it: the callback posts a
-request; the worker finishes the chunk it is on and publishes the position S it
-stopped at; the callback plays FIFO data up to S, then renders the track itself
-from exactly S, with no flush and no crossfade (the state is continuous). The
-live note is held in the track's control queue and applied at S, so the first
-live note on a track not already targeted is up to one lead late. To avoid that
-case the Controller tells the Player which track is the live target whenever
-it changes (cursor to another track, a pad's track, arming, monitoring), so the
-switch is made before the first note; an unarmed note-entry track on the
-cursor is the normal case. An immediate fallback for the late first note:
-none proposed; reviewer to say whether an audible 85 ms late first note on an
-unselected track is acceptable.
+*Buffered -> realtime*: the track that live input goes to is realtime in
+advance, so the switch happens before the first note. That track is the
+**selected track** (the cursor's, or the one a pad controller has selected: the
+user can always audition over it); when a track is armed or being recorded, that
+track is the live-input track instead, and the selected one goes back to the
+lazy path. The Controller sends the Player the live-input track whenever it
+changes (a `SET_LIVE_TRACK` event, applied in order with the notes). At most one
+track at a time is realtime for this reason. The switch itself: the callback
+posts a request; the worker finishes the chunk it is on and publishes the
+position S it stopped at; the callback plays FIFO data up to S, then renders the
+track from exactly S, with no flush and no crossfade (the state is continuous).
+A `PLAY_NOTE`/`STOP_NOTE`/`NOTE_PRESSURE` that still reaches a buffered track
+(a note sent to a track that is neither selected nor armed, for instance by an
+external MIDI channel mapping) triggers the same switch and its note is applied
+at S: up to one lead late. That is the only late live note, and it applies to
+no track the user is playing on.
 
 A monitoring `SampleTrack` (live input monitoring), a track being recorded and a
 track with a take in flight are always realtime: their input exists only now.
