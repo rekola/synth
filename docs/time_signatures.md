@@ -44,7 +44,7 @@ attribute of `<song>`:
 
 Nothing is written for 4/4.
 
-`set-time-signature` (also in the Song menu as *Set Time Signature...*) asks
+`set-time-signature` asks
 for it; the prompt is filled with the current one, so Enter alone changes
 nothing. The *Song Settings...* page (`song-settings`, Song menu) shows it with the key, scale, tuning,
 launch quantization and tempo, and sets them together. The arrangement counts its bars in it from row 0 (until a change, below): the arrangement
