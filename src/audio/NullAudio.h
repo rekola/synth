@@ -10,12 +10,16 @@
 // there is no sound hardware (CI, tests).
 class NullAudio : public AudioAPI {
  public:
-  NullAudio(int sample_rate, short channel_count, size_t block_frames = 1024) : AudioAPI(sample_rate, channel_count), block_frames_(block_frames) { }
+  NullAudio(int sample_rate, short channel_count, size_t block_frames = 1024, int periods = 2) : AudioAPI(sample_rate, channel_count), block_frames_(block_frames), periods_(periods > 1 ? periods : 2) { }
 
   WaitResult wait(Notifier & wake, bool want_capture, int timeout_ms) override;
   void play(const AudioBuffer & data, Logger & logger) override;
   AudioBuffer record(Logger &) override;
   size_t getFrameCount() const override { return block_frames_; }
+  size_t getBufferFrames() const override { return block_frames_ * static_cast<size_t>(periods_); }
+  // A real device's underrun, as the clock models it: a block handed over
+  // after the queue of earlier ones has played out (see play()).
+  uint64_t xrunCount() const override { return xruns_; }
   void startRecording() override { }
   void stopRecording() override { }
 
@@ -36,7 +40,9 @@ class NullAudio : public AudioAPI {
   using Clock = std::chrono::steady_clock;
 
   size_t block_frames_;
+  int periods_;
   size_t blocks_played_ = 0;
+  uint64_t xruns_ = 0;
   // When the next block is due; starts at the first wait().
   Clock::time_point next_block_;
   bool started_ = false;

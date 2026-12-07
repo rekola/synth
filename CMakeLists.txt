@@ -138,6 +138,7 @@ add_library(synth_engine STATIC
 	src/effects/TapeDegradation.cpp
 	src/dsp/TapeTransport.cpp
 	src/playback/Player.cpp
+	src/playback/CallbackStats.cpp
 	src/playback/ClipPlayer.cpp
 	src/playback/MidiNoteInput.cpp
 	src/playback/ChordPlayer.cpp
@@ -154,6 +155,7 @@ add_library(synth_engine STATIC
 	src/model/Chords.cpp
 	src/model/PatternGrid.cpp
 	src/model/ArrangementOps.cpp
+	src/model/SeekIndex.cpp
 	src/ui/PatternScroll.cpp
 	src/ui/ArrangementPatternSource.cpp
 	src/ui/ScenePatternSource.cpp
@@ -169,6 +171,8 @@ add_library(synth_engine STATIC
 	src/util/Notifier.cpp
 	src/util/Paths.cpp
 	src/util/ThreadSupport.cpp
+	src/util/RtAudit.cpp
+	src/util/RtHeap.cpp
 	src/util/WaitSet.cpp
 	src/launchpad/LaunchpadIO.cpp
 )
@@ -339,6 +343,9 @@ if(SYNTH_BUILD_INTERACTIVE)
   add_executable(synth src/main.cpp)
   target_include_directories(synth PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
   target_link_libraries(synth synth_ui)
+  # The global operator new/delete: the audio thread's real-time heap and
+  # the callback allocation counters (util/RtHeap.h, util/RtAudit.h).
+  target_sources(synth PRIVATE src/util/RtHeapNew.cpp)
 
   if(NOT WIN32)
     # AudioDevices lists the choices UI's device pickers show.
@@ -391,6 +398,15 @@ else()
   add_executable(synth src/main_render.cpp)
   target_include_directories(synth PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
   target_link_libraries(synth synth_engine)
+  target_sources(synth PRIVATE src/util/RtHeapNew.cpp)
+endif()
+
+# A block-by-block render benchmark with allocation sites (tools/rtbench).
+option(SYNTH_BUILD_BENCH "Build synth_rtbench, the audio callback benchmark" OFF)
+if(SYNTH_BUILD_BENCH AND NOT WIN32)
+  add_executable(synth_rtbench tools/rtbench/rtbench.cpp src/util/RtHeapNew.cpp)
+  target_link_libraries(synth_rtbench synth_engine)
+  target_link_options(synth_rtbench PRIVATE -rdynamic)
 endif()
 
 install(TARGETS synth RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

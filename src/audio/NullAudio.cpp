@@ -27,6 +27,11 @@ NullAudio::wait(Notifier & wake, bool, int timeout_ms) {
 void
 NullAudio::play(const AudioBuffer &, Logger &) {
   blocks_played_++;
+  // The device plays one block per period and holds `periods_` of them: this
+  // block was due to be written when the queue still held one, so by the time
+  // `next_block_` (when the queued ones run out) has passed, it ran dry.
+  auto period = duration_cast<Clock::duration>(duration<double>(static_cast<double>(block_frames_) / getFrequency()));
+  if (Clock::now() > next_block_ + period * (periods_ - 1)) xruns_++;
   next_block_ += duration_cast<Clock::duration>(duration<double>(static_cast<double>(block_frames_) / getFrequency()));
   // After a stall, resume at the clock instead of catching up in a burst.
   auto now = Clock::now();

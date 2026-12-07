@@ -263,8 +263,13 @@ WasapiAudio::play(const AudioBuffer & data, Logger & logger) {
     this_thread::sleep_for(chrono::microseconds(static_cast<long long>(1000000.0 * static_cast<double>(frames) / getFrequency())));
     return;
   }
-  auto count = min<size_t>(frames, playbackFree());
+  auto free_frames = playbackFree();
+  // An empty device buffer when the next block arrives: it played out and
+  // went silent in between, the underrun WASAPI never reports itself.
+  if (written_once_ && free_frames >= playback_->buffer_frames) xruns_++;
+  auto count = min<size_t>(frames, free_frames);
   if (count == 0) return;
+  written_once_ = true;
   BYTE * out = nullptr;
   HRESULT hr = playback_->render->GetBuffer(static_cast<UINT32>(count), &out);
   if (FAILED(hr)) {

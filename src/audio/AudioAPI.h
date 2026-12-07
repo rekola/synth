@@ -17,6 +17,13 @@ struct WaitResult {
   bool capture = false;  // a block of input is ready (only if asked for)
 };
 
+// The block size asked of a device. A device may settle on something near it;
+// getFrameCount() says what it did.
+struct BufferRequest {
+  size_t period_frames = 256; // frames per callback
+  int periods = 2;            // periods in the device's ring buffer
+};
+
 class AudioAPI {
  public:
   explicit AudioAPI(int _frequency, short _channels) : frequency(_frequency), channels(_channels) { }
@@ -33,6 +40,9 @@ class AudioAPI {
   virtual uint64_t xrunCount() const { return 0; }
   virtual AudioBuffer record(Logger & logger) = 0;
   virtual size_t getFrameCount() const = 0;
+  // Frames the device can hold queued, a whole ring buffer (a backend that
+  // does not know says two blocks).
+  virtual size_t getBufferFrames() const { return 2 * getFrameCount(); }
   virtual void startRecording() = 0;
   virtual void stopRecording() = 0;
 

@@ -1,13 +1,31 @@
 #ifndef _THREADSUPPORT_H_
 #define _THREADSUPPORT_H_
 
+#include <string>
+
 // Names the calling thread for debuggers and process listings (top -H, ps -L
 // show 15 characters at most).
 void setCurrentThreadName(const char * name);
 
+// Flushes denormal floats to zero on the calling thread (FTZ/DAZ on x86, FZ
+// on arm64): a decaying filter or reverb tail otherwise takes the slow
+// microcode path for a few hundred cycles per operation. Returns whether the
+// mode is on afterwards. Affects this thread only; a thread inherits it from
+// the one that created it, which is why -ffast-math builds already have it.
+bool flushDenormalsToZero();
+// Whether the calling thread flushes denormals right now.
+bool denormalsFlushed();
+
 // Asks the system to schedule the calling thread for audio work for as long
 // as the object lives. Where the system has no such facility, or refuses, it
 // does nothing: the thread runs as it would have.
+//
+// On Linux that is SCHED_FIFO (needs RLIMIT_RTPRIO or CAP_SYS_NICE; the
+// program does not talk to rtkit, so a desktop session that only offers
+// rtkit's grant gets a raised nice level at best), plus flushing denormals
+// and, where the memory-lock limit is unlimited, mlockall() so no page of
+// the process is ever faulted in from disk during a callback. describe()
+// says what was and was not obtained.
 class AudioThreadPriority {
  public:
   AudioThreadPriority();
@@ -17,10 +35,14 @@ class AudioThreadPriority {
   AudioThreadPriority & operator=(const AudioThreadPriority &) = delete;
 
   // Whether the system granted it.
-  bool granted() const { return task_ != nullptr; }
+  bool granted() const { return granted_ || task_ != nullptr; }
+  // One line: scheduling class, memory lock, denormal mode.
+  const std::string & describe() const { return description_; }
 
  private:
   void * task_ = nullptr;
+  bool granted_ = false;
+  std::string description_;
 };
 
 #endif

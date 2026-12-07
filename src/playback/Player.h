@@ -3,6 +3,7 @@
 
 #include "PlaybackControlEvent.h"
 #include "PlaybackEvent.h"
+#include "BufferDirectory.h"
 #include "../state/SongState.h"
 #include "../state/VoiceState.h"
 #include "../ambisonic/MixerType.h"
@@ -106,57 +107,67 @@ class Player {
   void feedMonitoredInput(SongState * active_state, const std::string & active_buffer_name, int block_frames);
 
 private:
-  // One live SongState per buffer that's actually made sound (see the
-  // per-buffer editing/playback-state plan's Part B) - not one per open
-  // buffer (a buffer merely opened or switched to but never actually
-  // played/auditioned/edited has no entry at all, see stateFor()'s own
-  // comment), and no longer a single global one either. Every entry here
-  // is rendered and accumulated into the shared Mixer every block,
-  // unconditionally; only playing_buffer_name_ below says which one's own
-  // pattern-scheduler is allowed to auto-advance. Kept alive for as long
-  // as the buffer stays open (never torn down just because it stops being
-  // active or playing - a release tail must keep sounding), dropped only
-  // on BUFFER_KILLED.
-  std::unordered_map<std::string, std::unique_ptr<SongState>> live_states_;
-  // The last snapshot sent per buffer (signature, sent at all).
-  std::unordered_map<std::string, std::pair<uint64_t, bool>> last_snapshot_signature_;
-  // How long the active buffer has been silent by structure, see play().
-  long silent_frames_ = 0;
+ // The open buffers as the UI last published them (Controller::acquireBufferDirectory()):
+ // looked up here without a lock, stable until the next refreshDirectory().
+ void refreshDirectory();
+ Song * songNamed(const std::string & name) const { return directory_ ? directory_->find(name) : nullptr; }
+ const std::string & activeBufferName() const { return directory_ ? directory_->active : empty_name_; }
+ const BufferDirectory * directory_ = nullptr;
+ std::string empty_name_;
 
-  // Which live_states_ entry (empty when nothing is playing) actually has
-  // its pattern position auto-advanced each block. A single name, not a
-  // per-SongState flag each one carries independently - "at most one
-  // playing buffer" is then true by construction (there's exactly one
-  // name to compare against), not something that has to be kept
-  // consistent across N separate flags (see the plan's own reasoning).
-  std::string playing_buffer_name_;
+ // One live SongState per buffer that's actually made sound (see the
+ // per-buffer editing/playback-state plan's Part B) - not one per open
+ // buffer (a buffer merely opened or switched to but never actually
+ // played/auditioned/edited has no entry at all, see stateFor()'s own
+ // comment), and no longer a single global one either. Every entry here
+ // is rendered and accumulated into the shared Mixer every block,
+ // unconditionally; only playing_buffer_name_ below says which one's own
+ // pattern-scheduler is allowed to auto-advance. Kept alive for as long
+ // as the buffer stays open (never torn down just because it stops being
+ // active or playing - a release tail must keep sounding), dropped only
+ // on BUFFER_KILLED.
+ std::unordered_map<std::string, std::unique_ptr<SongState>> live_states_;
+ // The last snapshot sent per buffer (signature, sent at all).
+ std::unordered_map<std::string, std::pair<uint64_t, bool>> last_snapshot_signature_;
+ // How long the active buffer has been silent by structure, see play().
+ long silent_frames_ = 0;
 
-  // Target row (and how many MOVE_POSITION/SET_POSITION events have
-  // contributed to it) for a buffer that has no live_states_ entry yet -
-  // see handlePlaybackControlEvent()'s own comment on why those two event
-  // types deliberately never call stateFor(). Row navigation while
-  // stopped is not a sound-producing event, so it must not be what gives
-  // a buffer its permanent, forever-rendered SongState - the per-buffer
-  // editing/playback-state plan's own stated intent, which this restores
-  // (a real gap between that intent and what the code actually did, not
-  // just a theoretical one - see MOVE_POSITION's own comment). Applied to
-  // the real SongState the moment stateFor() actually constructs one for
-  // this buffer (via some later, genuinely sound-producing event), so
-  // "hit Play after moving the cursor around in a buffer that's never
-  // made a sound yet" still starts from the right row. `edit_seq` counts
-  // every such event while stateless, not just the latest one - stamped
-  // onto the freshly-constructed SongState's own getPositionEditSeq()
-  // (SongState::setPositionWithEditSeq(), not the plain setPosition() a
-  // live buffer's own row navigation uses) so it starts already
-  // reflecting every edit Controller's own per-buffer edit counter
-  // (Controller::local_position_edit_seq_) already knows about, instead
-  // of always resetting to 1 regardless of how many navigation events
-  // actually preceded the buffer's first sound - confirmed as a real
-  // regression (a buffer navigated many times before ever being played
-  // showed a frozen playhead/info line once playback started, since
-  // Controller's own edit counter had already run far ahead of the
-  // freshly-built SongState's).
-  struct PendingPosition { int row; int edit_seq; };
+ // Which live_states_ entry (empty when nothing is playing) actually has
+ // its pattern position auto-advanced each block. A single name, not a
+ // per-SongState flag each one carries independently - "at most one
+ // playing buffer" is then true by construction (there's exactly one
+ // name to compare against), not something that has to be kept
+ // consistent across N separate flags (see the plan's own reasoning).
+ std::string playing_buffer_name_;
+
+ // Target row (and how many MOVE_POSITION/SET_POSITION events have
+ // contributed to it) for a buffer that has no live_states_ entry yet -
+ // see handlePlaybackControlEvent()'s own comment on why those two event
+ // types deliberately never call stateFor(). Row navigation while
+ // stopped is not a sound-producing event, so it must not be what gives
+ // a buffer its permanent, forever-rendered SongState - the per-buffer
+ // editing/playback-state plan's own stated intent, which this restores
+ // (a real gap between that intent and what the code actually did, not
+ // just a theoretical one - see MOVE_POSITION's own comment). Applied to
+ // the real SongState the moment stateFor() actually constructs one for
+ // this buffer (via some later, genuinely sound-producing event), so
+ // "hit Play after moving the cursor around in a buffer that's never
+ // made a sound yet" still starts from the right row. `edit_seq` counts
+ // every such event while stateless, not just the latest one - stamped
+ // onto the freshly-constructed SongState's own getPositionEditSeq()
+ // (SongState::setPositionWithEditSeq(), not the plain setPosition() a
+ // live buffer's own row navigation uses) so it starts already
+ // reflecting every edit Controller's own per-buffer edit counter
+ // (Controller::local_position_edit_seq_) already knows about, instead
+ // of always resetting to 1 regardless of how many navigation events
+ // actually preceded the buffer's first sound - confirmed as a real
+ // regression (a buffer navigated many times before ever being played
+ // showed a frozen playhead/info line once playback started, since
+ // Controller's own edit counter had already run far ahead of the
+ // freshly-built SongState's).
+ struct PendingPosition {
+   int row;
+   int edit_seq; };
   std::unordered_map<std::string, PendingPosition> pending_positions_;
   // Events between a BATCH_BEGIN and its BATCH_END, handled together at the end.
   bool batch_open_ = false;

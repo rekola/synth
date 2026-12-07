@@ -26,6 +26,9 @@
 #include <algorithm>
 #include <functional>
 #include <deque>
+#include "playback/BufferDirectory.h"
+#include "playback/UIForwarder.h"
+#include <atomic>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -95,6 +98,19 @@ class Controller {
   // would race a UI-thread switchToBuffer()/killActiveBuffer()/
   // renameActiveBuffer() reassignment the same way getCurrentSong() would
   // without going through song_mutex_.
+  // The audio thread's way in to the open buffers, in place of the locked
+  // lookups above: the table as of now, valid until the next call from the
+  // same thread (the caller's hazard marker keeps it alive; the UI thread
+  // frees a superseded one only when it is not marked). Never blocks.
+  const BufferDirectory * acquireBufferDirectory() {
+    const BufferDirectory * d;
+    do {
+      d = directory_.load(std::memory_order_acquire);
+      directory_hazard_.store(d, std::memory_order_seq_cst);
+    } while (d != directory_.load(std::memory_order_seq_cst));
+    return d;
+  }
+
   std::string getActiveBufferNameThreadSafe() const {
     std::lock_guard<std::mutex> guard(song_mutex_);
     return active_buffer_name_;
@@ -552,6 +568,14 @@ class Controller {
   void postToUI(E event) {
     std::lock_guard<std::mutex> lock(ui_inbox_mutex_);
     if (ui_inbox_) ui_inbox_->post(std::move(event));
+  }
+
+  // postToUI() for the audio thread: a lock-free hand-off to a thread that
+  // makes the real post, so the callback never waits on the inbox's lock.
+  template <class E>
+  void postToUIFromAudioThread(E event) {
+    auto boxed = std::make_shared<E>(std::move(event));
+    ui_forwarder_.post([this, boxed] { postToUI(std::move(*boxed)); });
   }
 
   MessageQueue<PlaybackControlEvent> & getPlaybackEventQueue() { return playback_event_queue; }
@@ -1275,6 +1299,14 @@ class Controller {
   // their many UI-thread callers) needs no lock of its own: they're never
   // concurrent with a reassignment, which is also always on the UI thread.
   mutable std::mutex song_mutex_;
+  // Builds the BufferDirectory for the audio thread and swaps it in; called
+  // after every change to songs_/active_buffer_name_, on the UI thread.
+  void publishBufferDirectory();
+  std::atomic<const BufferDirectory *> directory_{nullptr};
+  std::atomic<const BufferDirectory *> directory_hazard_{nullptr};
+  std::unique_ptr<const BufferDirectory> current_directory_;
+  std::vector<std::unique_ptr<const BufferDirectory>> retired_directories_;
+
   // Inserts (song, name) as a new songs_ entry and makes it active -
   // openSong()'s own tail once it's read a Song from disk. Never removes
   // any other entry (unlike the single-buffer design this replaced) -
@@ -1335,6 +1367,7 @@ class Controller {
   MessageQueue<AudioBlockEvent> visualization_queue;
   std::mutex ui_inbox_mutex_;
   cellui::ThreadInbox * ui_inbox_ = nullptr;
+  UIForwarder ui_forwarder_; // after what its tasks use, so it stops first
   // playback_info/recording_track_id/local_position_edit_seq_/
   // focused_clip_id_ below are each a live mirror of whichever buffer is
   // currently active; these maps

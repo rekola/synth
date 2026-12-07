@@ -1,0 +1,103 @@
+# Low-latency live playing
+
+How long a played note takes to become sound, what the audio thread does to
+keep that short, and how to measure it. The target is a 128-frame period at
+48 kHz with two periods on ALSA (2.67 ms per period) without underruns.
+
+## Setting the buffer
+
+```sh
+./build/synth --period-frames 128 --periods 2 song.xml
+```
+
+`--period-frames` (16 to 16384, default 256) and `--periods` (2 to 16,
+default 2) are requests: ALSA may round them, and the real values are logged
+at start ("Buffer: N frames x P periods at R Hz"; a mismatch is reported).
+`--null-audio` honours them too, pacing blocks by the clock and counting a
+block that arrives too late as an underrun, so the real `Player` loop can be
+measured without a sound card.
+
+## Where the time goes
+
+From a key or MIDI note-on to sound, on ALSA (frames at 48 kHz, period P):
+
+| Step | Cost | Notes |
+| --- | --- | --- |
+| MIDI device and driver | about 1 ms for USB | Outside this program. |
+| MIDI read on the UI thread | wake-up, then the UI's handler | The UI thread reads MIDI (`midi/`), so a note waits for whatever the UI loop is doing: a redraw delays it. Not measured here. |
+| Hand-off to the audio thread | microseconds | A lock-free push on `MessageQueue` and an eventfd the audio thread polls. |
+| Wait for the next callback | 0 to P (mean P/2) | The audio thread applies the note in the callback that follows (`Player::play()` drains events before it renders), so it sounds in the first block rendered after it arrives. |
+| Render | well under P | See the measurements below. |
+| Device buffer ahead of it | about (periods - 1) x P | The data already queued plays first. |
+
+For 128 x 2 that is roughly 1.5 periods on average and 2 at worst: 4 ms to 5.3 ms,
+plus the MIDI and UI steps. The floor on ALSA is one period of waiting
+plus one of queue, so a smaller period is the only lever, and it is limited by
+the worst callback (below).
+
+PulseAudio and PipeWire are reached through ALSA's plugins (`pw:` devices and
+the default device): this program has no native Pulse backend. Both add their
+own buffering and a mixing stage on top of the numbers above. PipeWire can be
+configured to run at 128 frames; PulseAudio's server buffer is normally tens
+of milliseconds and is not something this program can shrink. If the server
+cannot reach the target quantum, the latency is the server's, and nothing here
+works around that. None of this was measured: the build machine had no sound
+device or audio server.
+
+## What the audio thread does and does not do
+
+- It runs under `SCHED_FIFO` when the system allows it (rtkit is not used),
+  else with a raised nice value; the log says which. Memory is locked only
+  where `RLIMIT_MEMLOCK` is unlimited, and malloc is told not to trim or
+  mmap-and-return memory. Denormals are flushed to zero.
+- `new` and `delete` on that thread are served from the real-time heap
+  (`util/RtHeap.h`): free lists over memory mapped and touched ahead by a
+  janitor thread. A request it cannot serve (larger than 512 KiB, or a burst
+  past what is stocked) falls back to malloc and is counted as a miss.
+- Events from the UI arrive on a lock-free queue. The open buffers are looked
+  up in an immutable directory the UI publishes (`BufferDirectory`), with a
+  hazard pointer, not under the Controller's mutex. Posts to the UI go through a
+  lock-free hand-off to a forwarder thread.
+- A seek asks the content's `SeekIndex` for the pitch offset and tempo at
+  the new position (binary search); only a position past its horizon of 16384
+  rows replays the arrangement from the start.
+
+Still true: a callback allocates (about 530 times per block on the heavy test
+song), served from the pool in constant time; the song's own `Song::Edit`
+publication frees on the UI thread; the first block after a song starts
+builds voices and takes tens of milliseconds (see below).
+
+## Measuring
+
+`SYNTH_AUDIO_STATS=<file>` makes the audio thread record, per callback, its
+wall-time duration against the period, and a reporter thread logs a line a
+second and a final summary: callbacks, mean, p50/p99/p99.9, max, the maximum in
+thread CPU time (a wall time far above it was spent not running), a histogram
+in percent of the period, late starts, underruns as the backend counts them
+(ALSA's `-EPIPE`, `NullAudio`'s modelled one), and the heap counters.
+
+`tools/rtbench/` has a song generator (`make_heavy_song.py`) and
+`synth_rtbench` (`-DSYNTH_BUILD_BENCH=ON`), which renders block by block on a
+registered audio thread with no clock and lists the allocation sites with
+`--sites`.
+
+### Results
+
+Null audio, headless, 40 s each, the build machine (a shared VM whose
+scheduler stalls the process for 10 to 50 ms now and then, so maxima and
+underrun counts are inflated; percentiles are more telling):
+
+| Song | Period | mean | p99 | p99.9 | max | over period |
+| --- | --- | --- | --- | --- | --- | --- |
+| light (1 track) | 128 | 0.13 ms (5%) | 0.26 ms | 1.2 ms | 3.1 ms | 2 of 14911 |
+| heavy12 (12 voices x 6 chords) | 256 | 2.09 ms (39%) | 4.1 ms | 6.9 ms | 31.8 ms | 12 of 7431 |
+| heavy12 | 128 | 1.17 ms (44%) | 2.0 ms | 4.1 ms | 33.1 ms | 33 of 14896 |
+| heavy (24 tracks) | 256 | 3.91 ms (73%) | 6.9 ms | 11.6 ms | 52.8 ms | 391 of 7388 |
+| heavy | 128 | 2.22 ms (83%) | 4.1 ms | 6.9 ms | 26.8 ms | 2478 of 14858 |
+
+The first second of every run has one callback of 25 to 50 ms: the first blocks
+of a song build its voices and fill the heap. After that the worst callback on
+heavy12 at 128 frames is 2.0 to 3.1 ms, 75 to 115 percent of the period.
+`heavy` does not fit the 128-frame period on one core at all; it is a stress
+song, far past what the real songs need (real songs in `songs/` use 2 to 5
+percent of a 128-frame period).

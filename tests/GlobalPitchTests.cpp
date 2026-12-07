@@ -253,6 +253,31 @@ TEST(global_pitch_after_a_seek_is_what_playing_there_gives) {
   CHECK(fabs(rig.state->getGlobalPitchUnits()) < 0.01);
 }
 
+// A pattern shorter than the song repeats its commands; the seek index has to
+// count every repeat.
+TEST(global_pitch_seek_counts_every_repeat_of_a_looping_pattern) {
+  Setup s;
+  s.note_row = -1;
+  s.tracks = 2;
+  s.commands = {{1, 0, "YU10"}, {2, 1, "YU00"}, {4, 0, "YD05"}};
+  for (int target : {0, 1, 5, 6, 9, 10, 13, 14, 22, 29}) {
+    Rig played(s);
+    played.song.getArrangement().patternFor(played.song.getPlayableTrackIds()[0]).setLength(6);
+    played.state->initialize(played.song);
+    played.state->setIsPlaying(true);
+    played.play(target);
+    Rig seeked(s);
+    seeked.song.getArrangement().patternFor(seeked.song.getPlayableTrackIds()[0]).setLength(6);
+    seeked.state->initialize(seeked.song);
+    seeked.state->setIsPlaying(true);
+    seeked.play(2);
+    seeked.state->setPosition(target);
+    seeked.state->renderBlock(1, seeked.song, *seeked.mixer);
+    played.state->renderBlock(1, played.song, *played.mixer);
+    CHECK_NEAR(seeked.state->getGlobalPitchUnits(), played.state->getGlobalPitchUnits(), 1e-6);
+  }
+}
+
 TEST(global_pitch_survives_a_pattern_break) {
   Setup s;
   s.note_row = -1;
