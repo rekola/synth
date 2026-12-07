@@ -424,7 +424,7 @@ covers a command, a key, a pad and autoplay alike.
   (monitor, mute, solo, arm, rename, stop its clips), a populated slot (launch, stop, rename, quantize, arm, cut, copy,
   paste, delete) and an empty one (paste, stop button, arm); the pattern editor the selection (cut, copy, paste,
   transpose; with no selection the cursor first goes to the cell) and, on its heading, the track (monitor, mute, solo,
-  arm, collapse). Every action is a command (`Controller::sendCommand()`), so a menu has no behaviour of its own.
+  arm, collapse). Each action is a command (`Controller::sendCommand()`) or what a key already does (launch, delete clip), so a menu has no behaviour of its own.
 - **Scrolling and the mouse**: the wheel scrolls the widget under the mouse
   without moving focus, and its view, never its cursor (so never the
   transport); Shift or the sideways wheel scrolls tracks, and the next cursor
