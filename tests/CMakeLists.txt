@@ -15,6 +15,7 @@ add_executable(synth_tests
 	SpectrumCurveTests.cpp
 	AudioBufferTests.cpp
 	RtHeapTests.cpp
+	RealtimeTests.cpp
 	ChannelBankTests.cpp
 	ChannelConfigurationTests.cpp
 	TunerTests.cpp
