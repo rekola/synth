@@ -1056,6 +1056,11 @@ class SongState : public TrackState {
       render_context_.setGlobalPitchUnits(units);
       return;
     }
+    if (content.seek.covers(absolute_pos_)) {
+      content.seek.pitchBefore(absolute_pos_, units, last_global_slide_code_);
+      render_context_.setGlobalPitchUnits(units);
+      return;
+    }
     auto & arrangement = content.arrangement;
     std::unordered_set<int> track_ids;
     for (auto & [track_id, pattern] : arrangement.getPatternsByTrack()) track_ids.insert(track_id);
@@ -1086,7 +1091,9 @@ class SongState : public TrackState {
   // Live View are not followed).
   void rescanTempo(const PlaybackContent & content) {
     int bpm = 0;
-    if (content.has_tempo_commands) {
+    if (content.has_tempo_commands && content.seek.covers(absolute_pos_)) {
+      bpm = content.seek.tempoBefore(absolute_pos_);
+    } else if (content.has_tempo_commands) {
       for (int row = 0; row < absolute_pos_; row++)
         if (int at = rowTempo(content, row, false); at > 0) bpm = at;
     }
@@ -1094,12 +1101,7 @@ class SongState : public TrackState {
   }
 
   // The BPM a ZTxx at `row` of `pattern` sets (0: none); the last column wins.
-  static int tempoAt(const Pattern & pattern, int row) {
-    int bpm = 0;
-    for (auto & command : pattern.getCommandsAt(row))
-      if (command.isDefined() && command.isTempoSet() && command.getTempoBpm() > 0) bpm = command.getTempoBpm();
-    return bpm;
-  }
+  static int tempoAt(const Pattern & pattern, int row) { return seek_index::tempoInPattern(pattern, row); }
 
   // The BPM a ZTxx at `row` sets (0: none), read where the row's other
   // commands are: a track's background, then the clip it plays there - a
@@ -1431,14 +1433,7 @@ private:
   bool arrangement_rescan_ = true;
   // The signed amount (sixteenths of a step) a slide command moves by,
   // remembering a nonzero one in `memory`.
-  static int slideCode(const Command & command, int & memory) {
-    int code = command.getPitchSlideCode();
-    if (code > 0)
-      memory = code;
-    else
-      code = memory;
-    return command.isPitchSlideDown() ? -code : code;
-  }
+  static int slideCode(const Command & command, int & memory) { return seek_index::slideAmount(command, memory); }
   // 0Hxx's `code` as a share of the whole change a frame, over a row of
   // `row_samples`.
   static float overtoneSharePerFrame(int code, int row_samples) {

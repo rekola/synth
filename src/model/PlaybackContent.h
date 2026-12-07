@@ -8,6 +8,7 @@
 #include "Clip.h"
 #include "JustIntonation.h"
 #include "SceneFollow.h"
+#include "SeekIndex.h"
 #include "Swing.h"
 #include "TimeSignature.h"
 #include "Tuning.h"
@@ -79,6 +80,7 @@ struct PlaybackContent {
   // and with none of these there is nothing to learn.
   bool has_global_pitch_commands = false;
   bool has_tempo_commands = false;
+  seek_index::Index seek; // answers a seek for the first seek_index::kHorizon rows
   uint64_t generation = 0;
 
   const std::vector<Clip> & getClips(int track_id) const {

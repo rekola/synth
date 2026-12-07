@@ -155,6 +155,7 @@ add_library(synth_engine STATIC
 	src/model/Chords.cpp
 	src/model/PatternGrid.cpp
 	src/model/ArrangementOps.cpp
+	src/model/SeekIndex.cpp
 	src/ui/PatternScroll.cpp
 	src/ui/ArrangementPatternSource.cpp
 	src/ui/ScenePatternSource.cpp

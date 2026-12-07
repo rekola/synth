@@ -1,6 +1,7 @@
 #include "../util/FileOpen.h"
 #include "../util/FloatText.h"
 #include "Song.h"
+#include "SongStructure.h"
 
 #include <charconv>
 #include <cstdlib>
@@ -684,6 +685,7 @@ Song::compileContent() const {
   for (int scene = 0; scene < sceneCount(); scene++) content->scenes.push_back({getSceneTempo(scene), getSceneTimeSignature(scene), getSceneFollowAction(scene)});
   content->playable_track_ids = getPlayableTrackIds();
   noteSeekCommands(*content);
+  if ((content->has_global_pitch_commands || content->has_tempo_commands) && content->tracks && content->tracks->master) content->seek = seek_index::build(*content, SongStructure(*content->tracks->master));
   return content;
 }
 
