@@ -18,6 +18,7 @@ void * allocate(size_t size, size_t alignment) {
     auto & c = rt_audit::counters();
     c.allocations.fetch_add(1, std::memory_order_relaxed);
     c.bytes.fetch_add(size, std::memory_order_relaxed);
+    if (auto hook = rt_audit::currentHook()) hook(size);
   }
   void * p = rt_heap::allocate(size, alignment);
   if (!p) throw std::bad_alloc();

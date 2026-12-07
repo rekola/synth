@@ -653,6 +653,24 @@ Song::publishContent() const {
   content_publisher_->publish(compileContent());
 }
 
+// Sets the content's has_*_commands flags.
+static void
+noteSeekCommands(PlaybackContent & content) {
+  content.has_tempo_commands = !content.arrangement.getTempoChanges().empty();
+  auto scan = [&](const Pattern & pattern) {
+    for (auto & [row, columns] : pattern.getCommandsByRow()) {
+      for (auto & command : columns) {
+        if (!command.isDefined()) continue;
+        if (command.isGlobalPitchSlide()) content.has_global_pitch_commands = true;
+        if (command.isTempoSet()) content.has_tempo_commands = true;
+      }
+    }
+  };
+  for (auto & [track_id, pattern] : content.arrangement.getPatternsByTrack()) scan(pattern);
+  for (auto & [track_id, clips] : content.clips_by_track)
+    for (auto & clip : clips) scan(clip.getLeafPattern());
+}
+
 std::unique_ptr<PlaybackContent>
 Song::compileContent() const {
   auto content = std::make_unique<PlaybackContent>();
@@ -665,6 +683,7 @@ Song::compileContent() const {
   }
   for (int scene = 0; scene < sceneCount(); scene++) content->scenes.push_back({getSceneTempo(scene), getSceneTimeSignature(scene), getSceneFollowAction(scene)});
   content->playable_track_ids = getPlayableTrackIds();
+  noteSeekCommands(*content);
   return content;
 }
 

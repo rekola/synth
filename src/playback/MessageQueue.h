@@ -3,26 +3,33 @@
 
 #include "../util/Notifier.h"
 
-#include <deque>
+#include <atomic>
 #include <memory>
-#include <mutex>
 
 // Unbounded multi-producer/single-consumer queue with a wakeup a consumer can
-// wait on. The deque is the only source of truth; the notifier is just a
-// signal, kept raised exactly while the deque is non-empty (both updated
-// under the same lock). Raising it never blocks, so push() can't stall the
-// producer however far behind the consumer falls.
+// wait on. Producers push onto a lock-free stack; the consumer takes the whole
+// stack at once and reverses it into its own FIFO list, so neither side ever
+// waits on a lock (the consumer may be the audio thread). The notifier is just
+// a signal, raised by every push and cleared by the consumer once it has found
+// nothing left. Only one thread may pop.
 template <class T>
 class MessageQueue {
  public:
   MessageQueue() = default;
+  ~MessageQueue() {
+    while (Node * n = takeAll()) deleteChain(n);
+    deleteChain(local_);
+  }
 
   MessageQueue(const MessageQueue &) = delete;
   MessageQueue & operator=(const MessageQueue &) = delete;
 
   void push(std::unique_ptr<T> message) {
-    std::lock_guard<std::mutex> guard(event_mutex);
-    events.push_front(std::move(message));
+    auto * node = new Node{nullptr, std::move(message)};
+    Node * head = stack_.load(std::memory_order_relaxed);
+    do {
+      node->next = head;
+    } while (!stack_.compare_exchange_weak(head, node, std::memory_order_release, std::memory_order_relaxed));
     notifier_.signal();
   }
 
@@ -38,28 +45,61 @@ class MessageQueue {
   // Blocks until an event is available.
   std::unique_ptr<T> pop() {
     while (true) {
-      {
-        std::lock_guard<std::mutex> guard(event_mutex);
-        if (!events.empty()) {
-          auto e = std::move(events.back());
-          events.pop_back();
-          if (events.empty()) notifier_.clear();
-          return e;
-        }
-      }
+      if (auto e = tryPop()) return e;
       notifier_.wait(-1);
     }
   }
 
-  bool hasEvents() const {
-    std::lock_guard<std::mutex> guard(event_mutex);
-    return !events.empty();
+  bool hasEvents() const { return local_ || stack_.load(std::memory_order_acquire); }
+
+  // The next event, or null; never blocks.
+  std::unique_ptr<T> tryPop() {
+    if (!local_) {
+      Node * chain = takeAll();
+      while (chain) { // newest first: reverse into arrival order
+        Node * next = chain->next;
+        chain->next = local_;
+        local_ = chain;
+        chain = next;
+      }
+    }
+    if (!local_) {
+      // Nothing (a push's signal can arrive after its message was taken): lower it, then look again.
+      notifier_.clear();
+      if (stack_.load(std::memory_order_acquire)) notifier_.signal();
+      return nullptr;
+    }
+    Node * n = local_;
+    local_ = n->next;
+    auto e = std::move(n->value);
+    delete n;
+    if (!local_ && !stack_.load(std::memory_order_acquire)) {
+      // Drained: lower the signal, then look again in case a push slipped in between.
+      notifier_.clear();
+      if (stack_.load(std::memory_order_acquire)) notifier_.signal();
+    }
+    return e;
   }
 
  private:
+  struct Node {
+    Node * next;
+    std::unique_ptr<T> value;
+  };
+
+  Node * takeAll() { return stack_.exchange(nullptr, std::memory_order_acquire); }
+
+  static void deleteChain(Node * n) {
+    while (n) {
+      Node * next = n->next;
+      delete n;
+      n = next;
+    }
+  }
+
   Notifier notifier_;
-  mutable std::mutex event_mutex;
-  std::deque<std::unique_ptr<T> > events;
+  std::atomic<Node *> stack_{nullptr};
+  Node * local_ = nullptr; // consumer only
 };
 
 #endif

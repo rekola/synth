@@ -44,7 +44,7 @@ class EventLogger : public Logger {
   EventLogger(Controller * _controller) : controller(_controller) {}
 
   void log(std::string s) override {
-    controller->postToUI(LogEvent(std::move(s)));
+    controller->postToUIFromAudioThread(LogEvent(std::move(s)));
   }
 
 private:
@@ -105,6 +105,8 @@ Player::stateFor(const string & name, const Song & song) {
   return ref;
 }
 
+void Player::refreshDirectory() { directory_ = controller_->acquireBufferDirectory(); }
+
 void
 Player::startPreviewNote(const Track * instrument, Tuning tuning, int note_value, int velocity) {
   Note note(note_value, velocity);
@@ -128,6 +130,7 @@ Player::startPreviewNote(const Track * instrument, Tuning tuning, int note_value
 
 void
 Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
+  refreshDirectory(); // also entered directly, not only from the loop
   switch (ev.getType()) {
   case PlaybackControlEvent::TERMINATE:
     terminate_ = true;
@@ -173,7 +176,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
       auto & provider = controller_->getInstrumentProvider();
       std::shared_ptr<Track> instrument = provider.tryGetByLiteralName(ev.getBufferName());
       if (!instrument) instrument = provider.resolvePath(ev.getBufferName());
-      auto song = controller_->getCurrentSong();
+      auto * song = songNamed(activeBufferName());
       if (instrument && song) startPreviewNote(instrument.get(), song->readContent()->scalars.tuning, ev.getParameter1(), ev.getParameter2());
     }
     return;
@@ -186,7 +189,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
       // generator overrides/custom Oscillator parameters sound exactly as
       // the song itself would play them, not the provider's generic entry
       // for whatever name that slot happens to be resolved `from`.
-      auto song = controller_->getCurrentSong();
+      auto * song = songNamed(activeBufferName());
       if (!song) return;
       auto content = song->readContent();
       auto instrument = content->tracks->pool->getByIndex(ev.getParameter1());
@@ -294,7 +297,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
       // the target row in pending_positions_ - stateFor() applies it the
       // moment some later, genuinely sound-producing event actually
       // constructs the state.
-      if (!controller_->getSongByName(ev.getBufferName())) return;
+      if (!songNamed(ev.getBufferName())) return;
 
       auto it = live_states_.find(ev.getBufferName());
       int base;
@@ -334,7 +337,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
   // since been killed (a race between this event being pushed and it
   // actually being processed) simply has no Song to resolve any more -
   // drop the event rather than act on a buffer that no longer exists.
-  auto song_ptr = controller_->getSongByName(ev.getBufferName());
+  auto * song_ptr = songNamed(ev.getBufferName());
   if (!song_ptr) return;
   auto & song = *song_ptr;
   auto & state = stateFor(ev.getBufferName(), song);
@@ -688,6 +691,7 @@ Player::renderMetronome(int frames) {
 
 AudioBuffer
 Player::renderPreview(int frames) {
+  refreshDirectory();
   vector<AudioBuffer> rendered;
 
   if (preview_note_voice_) {
@@ -699,7 +703,7 @@ Player::renderPreview(int frames) {
     // Re-derived every block, not cached at PREVIEW_RHYTHM time - so a
     // live tempo change while a rhythm is previewing is reflected
     // immediately, the same as any other tempo-driven playback.
-    auto song = controller_->getCurrentSong();
+    auto * song = songNamed(activeBufferName());
     auto interval = song ? channel_config_.getSampleInterval(song->readContent()->scalars.tempo) : 0;
     auto loop_frames = interval * preview_rhythm_pattern_->length;
     if (loop_frames > 0 && preview_rhythm_instrument_) {
@@ -784,7 +788,7 @@ Player::play(AudioAPI & audio) {
   // stays fresh at the same cadence it always did.
   auto pushSnapshots = [this]() {
     for (auto & [ name, state ] : live_states_) {
-      auto song_ptr = controller_->getSongByName(name);
+      auto * song_ptr = songNamed(name);
       if (!song_ptr) continue; // shouldn't happen - BUFFER_KILLED already drops the entry synchronously; defensive only
       // A snapshot that repeats the last one tells the UI nothing: a paused
       // song with nothing changing sends none.
@@ -793,11 +797,12 @@ Player::play(AudioAPI & audio) {
       auto & last = last_snapshot_signature_[name];
       if (last.second && last.first == signature) continue;
       last = { signature, true };
-      controller_->postToUI(std::move(*event));
+      controller_->postToUIFromAudioThread(std::move(*event));
     }
   };
 
   while ( !terminate_ ) {
+    refreshDirectory();
     bool recording = controller_->isRecording();
     bool threshold_armed = controller_->isThresholdArmed();
     // Captured before either of the two individual edges below update
@@ -807,7 +812,7 @@ Player::play(AudioAPI & audio) {
     // begin while already threshold-armed, or vice versa, without capture
     // itself ever having stopped in between).
     bool capture_was_needed = was_recording_ || was_threshold_armed_ || was_monitoring_;
-    auto monitoring_it = monitoring_.find(controller_->getActiveBufferNameThreadSafe());
+    auto monitoring_it = monitoring_.find(activeBufferName());
     bool monitoring = monitoring_it != monitoring_.end() && !monitoring_it->second.empty();
     if (!monitoring) monitor_fifo_.clear();
     was_monitoring_ = monitoring;
@@ -826,10 +831,10 @@ Player::play(AudioAPI & audio) {
     // getPlaybackInfo() (a UI-thread-owned snapshot this thread has no
     // business reading without synchronization).
     if (recording && !was_recording_) {
-      auto active_it = live_states_.find(controller_->getActiveBufferNameThreadSafe());
+      auto active_it = live_states_.find(activeBufferName());
       if (active_it != live_states_.end() && active_it->second->isPlaying()) {
 	auto latency_frames = audio.getPlaybackDelayFrames() + audio.getCaptureDelayFrames();
-        controller_->postToUI(RecordingLatencyEvent(latency_frames));
+        controller_->postToUIFromAudioThread(RecordingLatencyEvent(latency_frames));
       }
     }
     was_recording_ = recording;
@@ -863,19 +868,19 @@ Player::play(AudioAPI & audio) {
     else if (!capture_needed && capture_was_needed) audio.stopRecording();
 
     auto ready = audio.wait(event_queue.notifier(), capture_needed, 1000);
-          if (ready.woken) {
-            handleQueuedEvent(event_queue.pop());
-            while (event_queue.hasEvents()) handleQueuedEvent(event_queue.pop());
-            if (mixer_changed_) {
-	      mixer = createMixer(controller_->getChannelConfiguration(), controller_->getMixerType(), controller_->getUseLegacyBinaural(), controller_->getHrtf());
-	      mixer_changed_ = false;
-	    }
-	    pushSnapshots();
-            if (devices_changed_) {
-              // What was just reported ready belongs to the old device.
-              devices_changed_ = false;
-              continue;
-            }
+    refreshDirectory(); // the UI publishes a buffer's entry before any event for it
+    if (ready.woken) {
+      while (auto event = event_queue.tryPop()) handleQueuedEvent(std::move(event));
+      if (mixer_changed_) {
+        mixer = createMixer(controller_->getChannelConfiguration(), controller_->getMixerType(), controller_->getUseLegacyBinaural(), controller_->getHrtf());
+        mixer_changed_ = false;
+      }
+      pushSnapshots();
+      if (devices_changed_) {
+        // What was just reported ready belongs to the old device.
+        devices_changed_ = false;
+        continue;
+      }
           }
           if (ready.playback) {
             rt_audit::Scope audit;
@@ -918,7 +923,7 @@ Player::play(AudioAPI & audio) {
             // itself is computed. Structurally empty (but still correctly
             // frame-sized) when the active buffer has no live SongState at
             // all yet.
-            auto active_buffer_name = controller_->getActiveBufferNameThreadSafe();
+            const auto & active_buffer_name = activeBufferName();
             // Structurally empty (no channels, still frame-sized) until the
             // active buffer's mixer accumulated something - see Mixer::getRawBus().
             AudioBuffer active_raw_bus(0, false, false, audio.getFrameCount());
@@ -926,8 +931,8 @@ Player::play(AudioAPI & audio) {
             auto active_it = live_states_.find(active_buffer_name);
 	    feedMonitoredInput(active_it == live_states_.end() ? nullptr : active_it->second.get(), active_buffer_name, audio.getFrameCount());
 	    if (active_it != live_states_.end()) {
-	      auto active_song = controller_->getSongByName(active_buffer_name);
-	      if (active_song) { // defensive only - see pushSnapshots()'s own comment
+              auto * active_song = songNamed(active_buffer_name);
+              if (active_song) { // defensive only - see pushSnapshots()'s own comment
                 scheduleMetronome(*active_it->second, audio.getFrameCount());
                 active_it->second->renderBlock(audio.getFrameCount(), *active_song, *mixer, false);
                 active_raw_bus = mixer->getRawBus();
@@ -938,8 +943,8 @@ Player::play(AudioAPI & audio) {
 
 	    for (auto & [ name, state ] : live_states_) {
 	      if (name == active_buffer_name) continue; // already rendered above
-	      auto song_ptr = controller_->getSongByName(name);
-	      if (!song_ptr) continue; // shouldn't happen - see pushSnapshots()'s own comment
+              auto * song_ptr = songNamed(name);
+              if (!song_ptr) continue; // shouldn't happen - see pushSnapshots()'s own comment
 	      state->renderBlock(audio.getFrameCount(), *song_ptr, *mixer, false);
 	    }
 
@@ -1005,19 +1010,19 @@ Player::play(AudioAPI & audio) {
             // meter shows real input level while armed-and-waiting or
             // actually recording, not just once a voice starts playing back.
             auto updateInputLoudness = [this](const AudioBuffer & data) {
-	      auto buffer_name = controller_->getActiveBufferNameThreadSafe();
-	      auto state_it = live_states_.find(buffer_name);
+              const auto & buffer_name = activeBufferName();
+              auto state_it = live_states_.find(buffer_name);
 	      if (state_it == live_states_.end()) return;
 	      auto * sample_state = dynamic_cast<SampleTrackState *>(state_it->second->getChildByInternalId(controller_->getRecordingTrackId()));
 	      if (sample_state) sample_state->setInputLoudness(data.calculateMainRMS());
-	    };
+            };
 
-	    if (!recording && !threshold_armed && !monitoring) continue;
+            if (!recording && !threshold_armed && !monitoring) continue;
 	    auto data = audio.record(logger);
 	    if (monitoring) pushMonitoredInput(data, audio.getFrameCount());
 	    if (recording) {
 	      updateInputLoudness(data);
-              controller_->postToUI(RecordEvent(data));
+              controller_->postToUIFromAudioThread(RecordEvent(data));
             } else if (threshold_armed) {
 	      updateInputLoudness(data);
 	      threshold_ring_buffer_.push(data);
@@ -1039,13 +1044,13 @@ Player::play(AudioAPI & audio) {
 		// own auto-start already gave it one), stays defensive
 		// rather than assuming.
 		int row = 0;
-		auto state_it = live_states_.find(controller_->getActiveBufferNameThreadSafe());
-		if (state_it != live_states_.end()) {
+                auto state_it = live_states_.find(activeBufferName());
+                if (state_it != live_states_.end()) {
 		  auto & state = *state_it->second;
 		  auto preroll_rows = channel_config_.framesToRows(preroll.numberOfFrames(), state.getTempo());
 		  row = std::max(0, state.getAbsolutePosition() - preroll_rows);
 		}
-                controller_->postToUI(ThresholdRecordingTriggeredEvent(
+                controller_->postToUIFromAudioThread(ThresholdRecordingTriggeredEvent(
                     controller_->getRecordingTrackId(), std::move(preroll), row));
               }
 	    }

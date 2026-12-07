@@ -509,6 +509,22 @@ Controller::toggleDrumClipFocus(int track_id, int clip_index) {
   return true;
 }
 
+void Controller::publishBufferDirectory() {
+  auto next = std::make_unique<BufferDirectory>();
+  {
+    std::lock_guard<std::mutex> guard(song_mutex_);
+    next->active = active_buffer_name_;
+    next->songs = songs_.size() ? std::map<std::string, std::shared_ptr<Song>>(songs_.begin(), songs_.end()) : std::map<std::string, std::shared_ptr<Song>>();
+  }
+  directory_.store(next.get(), std::memory_order_seq_cst);
+  if (current_directory_) retired_directories_.push_back(std::move(current_directory_));
+  current_directory_ = std::move(next);
+  // Superseded tables go once the audio thread no longer marks them (the
+  // songs they hold then die here, never on the audio thread).
+  auto in_use = directory_hazard_.load(std::memory_order_seq_cst);
+  retired_directories_.erase(std::remove_if(retired_directories_.begin(), retired_directories_.end(), [in_use](auto & d) { return d.get() != in_use; }), retired_directories_.end());
+}
+
 void Controller::addBuffer(std::shared_ptr<Song> song, const string & name, Song::SaveMark saved_version) {
   saveActiveBufferState();
   // The real-time player renders this song: it sees only finished edits.
@@ -519,6 +535,7 @@ void Controller::addBuffer(std::shared_ptr<Song> song, const string & name, Song
     songs_[name] = std::move(song);
     active_buffer_name_ = name;
   }
+  publishBufferDirectory();
   loadActiveBufferState(name);
   refreshBufferCommands();
   buffers_changed.emit();
@@ -541,6 +558,7 @@ void Controller::renameActiveBuffer(const string & new_name, Song::SaveMark save
     last_saved_versions_[new_name] = saved_version;
     active_buffer_name_ = new_name;
   }
+  publishBufferDirectory();
   refreshBufferCommands();
   // Rekeys the renamed buffer's own live SongState (if any) rather than
   // dropping and lazily recreating it under the new name - a still-
@@ -695,6 +713,7 @@ Controller::switchToBuffer(const string & name) {
     }
     active_buffer_name_ = name;
   }
+  publishBufferDirectory();
   loadActiveBufferState(song_id);
   if (created) refreshBufferCommands();
   buffers_changed.emit();
@@ -742,6 +761,7 @@ Controller::killActiveBuffer() {
   dropBufferState(song_id);
   auto remaining = getBufferNames(); // already reflects the song_id erase above
   active_buffer_name_ = remaining.front(); // name-sorted first remaining buffer
+  publishBufferDirectory();
   loadActiveBufferState(active_buffer_name_);
   refreshBufferCommands();
   // Drops the killed song's own live SongState, if it had one (Player::

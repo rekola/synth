@@ -73,6 +73,12 @@ struct PlaybackContent {
   std::vector<SceneContent> scenes;
   // Every playable track, so a follow action can launch a scene on all of them.
   std::vector<int> playable_track_ids;
+  // Whether any pattern (a track's own or a clip's) holds a YUxx/YDxx or a
+  // ZTxx, or the arrangement has a tempo change: a seek has to replay the
+  // song up to its new position to learn the pitch offset and tempo there,
+  // and with none of these there is nothing to learn.
+  bool has_global_pitch_commands = false;
+  bool has_tempo_commands = false;
   uint64_t generation = 0;
 
   const std::vector<Clip> & getClips(int track_id) const {

@@ -400,6 +400,14 @@ else()
   target_sources(synth PRIVATE src/util/RtHeapNew.cpp)
 endif()
 
+# A block-by-block render benchmark with allocation sites (tools/rtbench).
+option(SYNTH_BUILD_BENCH "Build synth_rtbench, the audio callback benchmark" OFF)
+if(SYNTH_BUILD_BENCH AND NOT WIN32)
+  add_executable(synth_rtbench tools/rtbench/rtbench.cpp src/util/RtHeapNew.cpp)
+  target_link_libraries(synth_rtbench synth_engine)
+  target_link_options(synth_rtbench PRIVATE -rdynamic)
+endif()
+
 install(TARGETS synth RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES songs/welcome.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/synth/songs)
 
