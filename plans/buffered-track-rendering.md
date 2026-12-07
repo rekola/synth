@@ -143,25 +143,26 @@ silence with the fade, not a stall; this is the one risky moment and the
 reason handing over is not done during dense passages (skip the switch if the
 callback's recent worst case is above a threshold).
 
-*Buffered -> realtime*: the track that live input goes to is realtime in
-advance, so the switch happens before the first note. That track is the
-**selected track** (the cursor's, or the one a pad controller has selected: the
-user can always audition over it); when a track is armed or being recorded, that
-track is the live-input track instead, and the selected one goes back to the
-lazy path. The Controller sends the Player the live-input track whenever it
-changes (a `SET_LIVE_TRACK` event, applied in order with the notes). At most one
-track at a time is realtime for this reason. The switch itself: the callback
-posts a request; the worker finishes the chunk it is on and publishes the
-position S it stopped at; the callback plays FIFO data up to S, then renders the
-track from exactly S, with no flush and no crossfade (the state is continuous).
-A `PLAY_NOTE`/`STOP_NOTE`/`NOTE_PRESSURE` that still reaches a buffered track
-(a note sent to a track that is neither selected nor armed, for instance by an
-external MIDI channel mapping) triggers the same switch and its note is applied
-at S: up to one lead late. That is the only late live note, and it applies to
-no track the user is playing on.
+*Buffered -> realtime*: structural, by the track selection. Exactly one track
+is realtime for live input, and monitoring and recording follow it: the
+**selected track** (`Song::getCurrentTrackId()`), except that when a clip is
+being recorded from a Launchpad the track of the selected clip overrides the
+global selection. Armed tracks, a track's Monitor setting and the Launchpad's
+fan-out to several recording tracks all reduce to that one track (a restriction
+to lift later, when several MIDI devices can be patched to separate tracks; such
+tracks will be realtime from the start). Tracks added later are realtime until
+they are idle and buffered like any other. The Controller sends the Player the
+live-input track whenever it changes (`SET_LIVE_TRACK`, in order with the
+notes). The switch: the callback posts a request; the worker finishes the chunk
+it is on and publishes the position S it stopped at; the callback plays FIFO
+data up to S, then renders the track from exactly S, with no flush and no
+crossfade (the state is continuous). S is about one lead ahead, so a note played
+within one lead (85 ms) of a selection change is late by the remainder; a note
+that reaches any other track is applied one lead late and never promotes it.
 
-A monitoring `SampleTrack` (live input monitoring), a track being recorded and a
-track with a take in flight are always realtime: their input exists only now.
+Input exists only now, so the realtime track is also the only one that hears the
+live audio input (monitoring) or records; a `SampleTrack` that is neither selected
+nor being recorded is buffered like the rest.
 
 ## Transport
 
