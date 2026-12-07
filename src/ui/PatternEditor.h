@@ -345,6 +345,8 @@ private:
  bool keyDown(const cellui::KeyDown & e);
  bool keyUp(const cellui::KeyUp & e);
  bool mouseDown(const cellui::MouseDown & e);
+ // A right press: the menu of what can be done with the selection, or with the track when it is on its heading.
+ bool openContextMenu(const cellui::MouseDown & e);
  bool mouseMove(const cellui::MouseMove & e);
  bool mouseUp(const cellui::MouseUp & e);
  bool wheel(const cellui::Wheel & e);

@@ -1,4 +1,6 @@
 #include "SongSettings.h"
+#include "ContextMenu.h"
+#include <cellui/PopupMenu.h>
 #include <cellui/FormModal.h>
 #include "InteractiveUI.h"
 
@@ -803,10 +805,15 @@ InteractiveUI::initializeWidgets() {
   // A fresh left press makes the widget under it the active one, and ends
   // an octave edit it leaves; the press itself still reaches that widget.
   key_connections_.push_back(on<cellui::MouseDown>([this](const cellui::MouseDown & e, cellui::EventContext &) {
-    if (e.button == 1) activateAt(e.row, e.col);
+    if (e.button == 1 || e.button == 3) activateAt(e.row, e.col);
     return Handled::no;
   },
                                                    cellui::Phase::capture));
+  // A widget's context menu, opened where the pointer is.
+  key_connections_.push_back(on<OpenContextMenu>([this](const OpenContextMenu & e, cellui::EventContext &) {
+    showContextMenu(e);
+    return Handled::yes;
+  }));
 
   // An overview first, not pattern editing - the arrangement grid when
   // starting in Arrangement view; initialize() moves it to the clip grid
@@ -1680,6 +1687,29 @@ void InteractiveUI::showSongSettings() {
   force_next_render_ = true;
   // Applied once the dialog is gone: it reports on the status line.
   if (accepted) reply(songsettings::apply(song, values));
+}
+
+void InteractiveUI::showContextMenu(const OpenContextMenu & request) {
+  std::vector<cellui::PopupMenu::Item> items;
+  int widest = 0;
+  for (auto & item : request.items) {
+    items.push_back({item.label, item.separator, item.enabled});
+    widest = std::max(widest, static_cast<int>(item.label.size()));
+  }
+  if (items.empty()) return;
+  int chosen;
+  {
+    redraw_requested_ = true;
+    backend_.requestFrame();
+    cellui::PopupMenu menu(*this, getPlane(), eventLoop(), std::move(items));
+    // The anchor is the menu's right edge: ask for it far enough right that its left edge is at the pointer.
+    menu.setAnchor(request.row, request.col + widest + 3);
+    chosen = menu.showModal();
+  }
+  force_next_render_ = true;
+  backend_.requestFrame();
+  // Once the menu is gone: the action may open a prompt or report on the status line.
+  if (chosen >= 0 && chosen < static_cast<int>(request.items.size()) && request.items[static_cast<size_t>(chosen)].action) request.items[static_cast<size_t>(chosen)].action();
 }
 
 // How the active widgets bind `command` on this display, the focused one first.

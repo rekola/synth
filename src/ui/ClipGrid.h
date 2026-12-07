@@ -327,6 +327,8 @@ class ClipGrid : public UIElement {
   bool keyDown(const cellui::KeyDown & e);
   bool keyUp(const cellui::KeyUp & e);
   bool mouseDown(const cellui::MouseDown & e);
+  // A right press: the cursor goes to the cell, and the menu of what can be done there opens.
+  bool openContextMenu(const cellui::MouseDown & e);
   bool mouseMove(const cellui::MouseMove & e);
 
   // --- Dragging a clip (window only, cellui/DragDrop.h). A press on a clip

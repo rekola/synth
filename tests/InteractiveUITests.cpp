@@ -611,3 +611,63 @@ TEST(terminal_ui_set_song_key_takes_a_note_name) {
   f.press(cellui::Key::Enter);
   CHECK(Note::keyToString(f.controller->getSong().getTuning(), f.controller->getSong().getKey()) == "F♯");
 }
+
+// A right press opens a context menu where the pointer is; a choice runs once it has closed.
+TEST(terminal_ui_right_click_in_the_pattern_editor_opens_its_menu_and_runs_the_choice) {
+  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  f.otherWindow(); // the pattern editor
+  f.ui->step();
+  const auto before = f.line(10);
+  CHECK(before.find("C-4") != std::string::npos);
+  f.inModal([&] {
+    f.ui->step();
+    for (const char * label : {"Cut", "Copy", "Paste", "Transpose Up", "Transpose Down"}) CHECK(f.text().find(label) != std::string::npos);
+    for (int i = 0; i < 3; i++) f.press(cellui::Key::Down); // past Cut, Copy, Paste: the separator is skipped
+    f.press(cellui::Key::Down);
+    f.press(cellui::Key::Enter);
+  });
+  f.terminal.pushMouse(10, 8, cellui::Key::Button3);
+  f.ui->step();
+  CHECK(f.line(10) != before);
+}
+
+TEST(terminal_ui_right_click_on_a_track_heading_offers_the_track_and_escape_changes_nothing) {
+  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  f.otherWindow();
+  f.ui->step();
+  const auto before = f.line(10);
+  f.inModal([&] {
+    f.ui->step();
+    for (const char * label : {"Monitor", "Mute", "Solo", "Arm for Recording"}) CHECK(f.text().find(label) != std::string::npos);
+    CHECK(f.text().find("Transpose Up") == std::string::npos);
+    f.press(cellui::Key::Escape);
+  });
+  f.terminal.pushMouse(8, 8, cellui::Key::Button3);
+  f.ui->step();
+  CHECK(f.line(10) == before);
+}
+
+TEST(terminal_ui_right_click_in_the_clip_grid_offers_the_track_on_its_header_and_the_slot_on_a_slot) {
+  UIFixture f(fixture("center_note.xml"));
+  f.ui->step();
+  int opened = 0;
+  f.inModal([&] {
+    opened++;
+    f.ui->step();
+    for (const char * label : {"Monitor", "Mute", "Solo", "Rename Track...", "Stop Track Clips"}) CHECK(f.text().find(label) != std::string::npos);
+    f.press(cellui::Key::Escape);
+  });
+  f.terminal.pushMouse(1, 33, cellui::Key::Button3);
+  f.ui->step();
+  CHECK(opened == 1);
+  f.inModal([&] {
+    opened++;
+    f.ui->step();
+    for (const char * label : {"Paste", "Toggle Stop Button"}) CHECK(f.text().find(label) != std::string::npos);
+    CHECK(f.text().find("Rename Clip...") == std::string::npos); // an empty slot has no clip to rename
+    f.press(cellui::Key::Escape);
+  });
+  f.terminal.pushMouse(3, 33, cellui::Key::Button3);
+  f.ui->step();
+  CHECK(opened == 2);
+}
