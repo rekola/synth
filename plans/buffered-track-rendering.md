@@ -164,6 +164,45 @@ Input exists only now, so the realtime track is also the only one that hears the
 live audio input (monitoring) or records; a `SampleTrack` that is neither selected
 nor being recorded is buffered like the rest.
 
+## Audio input
+
+The same rule covers audio recording and input monitoring, and for the same
+reason: live input exists only now. Today one capture stream feeds the Player,
+which hands each block (through the monitor FIFO, one block of slack kept
+within two) to every monitoring `SampleTrack`, and a take is recorded on the one
+recording track (`Controller::getRecordingTrackId()`); threshold arming waits on
+a pre-roll ring in the Player. Under the one-live-track rule only the realtime
+track monitors and records, so a `SampleTrack`'s live-input voice, its position,
+sends and effects always run in the callback; every other sample track plays its
+clips from a FIFO. A running take pins the realtime track: selecting another
+track mid-take changes the selection but not the live track until the take ends
+(the same for a held note on the keyboard). Recording stays aligned with what is
+heard because the buffered tracks come out of the callback at the playhead, so
+the measured round trip (playback delay plus capture delay) is unchanged.
+Position stamps for a take use the playhead's checkpoint, not the sequencer's.
+
+Nothing in this design lowers the input monitoring floor: capture period, the
+monitor FIFO's slack and the playback period all add up in the callback, and
+they are Stage 1.1 work (below), not buffering.
+
+## Stage 1.1 (before Stage 2)
+
+1. The one-live-track rule in the Controller: monitoring, arming and recording
+   follow the selection (a Launchpad clip take uses its clip's track); several
+   armed tracks, the Launchpad fan-out, several monitoring sample tracks go; a
+   take pins the live track; tests and user docs follow.
+2. The capture path under the Stage 1 measures: an overrun counter per backend,
+   capture work inside `CallbackStats`, an allocation audit with a take and
+   monitoring running (the block copies for `RecordEvent`, the threshold ring,
+   `AudioAPI::record()`), and a test that a steady-state take falls back to
+   malloc zero times.
+3. The monitoring latency: measure it end to end (with the monitor FIFO's
+   slack, which today allows up to two blocks), cut the slack to what clock
+   drift needs, and put the budget in `docs/low-latency.md` next to the note
+   budget.
+4. Trace how a Launchpad clip recording picks its track, to confirm the
+   override.
+
 ## Transport
 
 *Pause*: the callback gates the buffered tracks' read with a short fade and holds
