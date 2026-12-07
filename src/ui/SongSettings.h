@@ -20,9 +20,14 @@ struct FieldSpec {
   std::string initial;
   std::vector<std::string> options; // a choice when not empty, else text
   std::string hint;
+  bool wheel = false; // the choice is shown as a spinner wheel (a key: its neighbours matter)
 };
 
 std::string tuningLabel(Tuning tuning);
+// The names of the tuning's pitch classes from C, the choices of the key.
+std::vector<std::string> keyNames(Tuning tuning);
+// The key names of the tuning the fields name, empty where they name none (the key's choices follow the tuning field).
+std::vector<std::string> keyNamesFor(const std::vector<std::string> & values);
 // The fields as the song has them now.
 std::vector<FieldSpec> fieldsFor(const Song & song);
 // What is wrong with the fields together, or an empty string: a key the tuning has no name for, a scale out of tune in it.

@@ -821,6 +821,8 @@ Song::Song(Tuning tuning, short key) {
   doc_->setVerify(verify);
   // The construction arguments are the starting state, not an edit.
   doc::set(*doc_, doc_->root(), songschema::kTuning, static_cast<int>(tuning));
+  // A song always has a key; C unless one is given.
+  if (key < 0) key = static_cast<short>(Note::stringToKey(tuning, "C"));
   doc::set(*doc_, doc_->root(), songschema::kKey, static_cast<int>(key));
   compiler_ = std::make_shared<TrackCompiler>();
   auto master = std::make_shared<MasterTrack>();
@@ -1413,7 +1415,7 @@ Song::loadParameters(const ParameterSource & input) {
   setTuning(song_tuning);
 
   auto key_text = input.get<std::string>("key");
-  if (!key_text.empty()) setKey(Note::stringToKey(song_tuning, key_text));
+  setKey(Note::stringToKey(song_tuning, key_text.empty() ? "C" : key_text));
 
   setScale(scaleFromString(input.get<std::string>("scale")));
 

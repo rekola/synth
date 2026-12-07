@@ -539,6 +539,25 @@ TEST(terminal_ui_song_settings_shows_every_setting_and_applies_the_choices) {
   CHECK(f.text().find("Scale Major") != std::string::npos);
 }
 
+// The key is a wheel: a song with no key of its own is in C, and the arrows turn it to the names of the song's tuning.
+TEST(terminal_ui_song_settings_key_wheel_turns_from_c) {
+  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  auto & song = f.controller->getSong();
+  CHECK(Note::keyToString(song.getTuning(), song.getKey()) == "C");
+  CHECK(Note::keyToString(Song().getTuning(), Song().getKey()) == "C");
+  const auto names = songsettings::keyNames(song.getTuning());
+  CHECK(names.size() > 2 && names[0] == "C");
+  f.inModal([&] {
+    f.ui->step();
+    CHECK(f.text().find(names[1]) != std::string::npos); // the neighbours show
+    f.press(cellui::Key::Down);
+    f.press(cellui::Key::Down);
+    f.press(cellui::Key::Enter);
+  });
+  f.execute("song-settings");
+  CHECK(Note::keyToString(song.getTuning(), song.getKey()) == names[2]);
+}
+
 TEST(terminal_ui_song_settings_cancel_changes_nothing) {
   UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
   auto & song = f.controller->getSong();
@@ -607,6 +626,8 @@ TEST(song_settings_check_and_apply_the_fields_together) {
 TEST(terminal_ui_set_song_key_takes_a_note_name) {
   UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
   f.execute("set-song-key");
+  f.press('a', kModCtrl); // the prompt starts with the key in use
+  f.press('k', kModCtrl);
   f.type("F#");
   f.press(cellui::Key::Enter);
   CHECK(Note::keyToString(f.controller->getSong().getTuning(), f.controller->getSong().getKey()) == "F♯");

@@ -568,7 +568,7 @@ UI::initializeCommands() {
     if (!typed.empty()) setKey(typed);
     else {
       auto & song = getController().getSong();
-      ask({"set-song-key", "a note name (C, F#, Bb ...)", "Key: ", song.getKey() >= 0 ? Note::keyToString(song.getTuning(), song.getKey()) : std::string(), false, {}, setKey});
+      ask({"set-song-key", "a note name (C, F#, Bb ...)", "Key: ", Note::keyToString(song.getTuning(), song.getKey()), false, {}, setKey});
     }
   });
   // Converts the song by pitch: notes move to the nearest step of the new

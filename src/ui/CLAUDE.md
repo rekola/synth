@@ -95,7 +95,7 @@ A command that picks one of a fixed list (`set-song-scale`, `set-song-tuning`, `
 prints the list, one label per line, the one in use marked `*`; with some, the label it names is chosen
 (`matchChoice()`, `ChoiceMatch.h`: the label itself, else a unique prefix, case and accents ignored; the label is the only
 identifier since a label may be a number) or `reply()` says that none or which several match. `song-settings` shows the song's key, scale, tuning, time signature, launch quantization and tempo on one
-page (`InteractiveUI::showSongSettings()`, a cellui `FormModal` with drop-down fields; `ui/SongSettings.h` holds the fields,
+page (`InteractiveUI::showSongSettings()`, a cellui `FormModal` with drop-down fields and the key as a spinner wheel whose names follow the tuning field; `ui/SongSettings.h` holds the fields,
 the check of them together and `apply()`, which does what differs in one edit, tuning first, then scale, then key); the
 commands above still set each alone (`set-song-key` through the same check and apply). What needs a cursor
 (`set-tempo-change`, `set-signature-change`) or the display (`set-link-class`) is not here.
