@@ -332,6 +332,18 @@ heptachord table show. Sources: Kilmer, "Mesopotamian Music Theory Since
 1977" (2014), which gives the Greek octave-species names; Gurney, "Babylonian
 Music Again" (1994); Krispijn (1990). The tuning text is UET VII 74.
 
+**Period (audio)**
+The block of frames the audio thread renders and hands to the device each
+callback (`--period-frames`). The device's ring buffer holds a few of them
+(`--periods`). A callback that takes longer than the period it has to fit in
+is an underrun (xrun): the device ran dry and the listener hears a gap. See
+`docs/low-latency.md`.
+
+**Real-time heap**
+The memory pool the audio thread's `new` and `delete` are served from, so a
+callback never waits on malloc's locks or on the kernel. A request it cannot
+serve falls back to malloc and is counted as a miss. See `docs/low-latency.md`.
+
 **Phrygian tonos**
 The Greek Phrygian key as Athenaeus uses it, diatonic and chromatic mixed: ten
 notes of the Pythagorean gamut (53-EDO only), 1/1 256/243 9/8 32/27 4/3 1024/729
