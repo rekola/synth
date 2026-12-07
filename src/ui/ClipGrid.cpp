@@ -1,4 +1,5 @@
 #include "ClipGrid.h"
+#include "ContextMenu.h"
 
 #include "ClipCard.h"
 #include "LevelMeter.h"
@@ -860,7 +861,56 @@ bool ClipGrid::drop(const cellui::Drop & e) {
   return true;
 }
 
+bool ClipGrid::openContextMenu(const cellui::MouseDown & e) {
+  if (inline_editor_.isOpen() || isDialEditing()) return true;
+  const Song & song = getController().getSong();
+  auto track_ids = song.getPlayableTrackIds();
+  auto num_tracks = static_cast<int>(track_ids.size());
+  auto target = hitTest(e.row, e.col, num_tracks);
+  if (target.column < 0 || target.column >= num_tracks) return false; // the master column has none
+  const bool header = target.logical_row == 0;
+  if (!header && rowKindFor(target.logical_row) != RowKind::CLIP) return false;
+  // The cell under the pointer is the one the menu is about.
+  cursor_track_index_ = target.column;
+  if (!header) cursor_row_ = target.logical_row;
+  view_detached_ = false;
+  auto track_id = track_ids[static_cast<size_t>(target.column)];
+  getController().getSong().setCurrentTrackId(track_id);
+
+  auto command = [this](const char * name) { return [this, name = std::string(name)] { getController().sendCommand(name); }; };
+  OpenContextMenu menu;
+  menu.row = e.row;
+  menu.col = e.col;
+  using Item = ContextMenuItem;
+  if (header) {
+    menu.items = {{"Monitor", command("cycle-monitor")}, {"Mute", command("toggle-mute")}, {"Solo", command("toggle-solo")}, {"Arm for Recording", command("toggle-record-arm")},
+                  Item::line(), {"Rename Track...", command("rename-track")}, {"Stop Track Clips", command("stop-track-clips")}};
+  } else {
+    auto clip_index = physicalFor(target.logical_row);
+    auto clips = song.getClips(track_id);
+    bool populated = clip_index >= 0 && clip_index < static_cast<int>(clips.size()) && !clips[static_cast<size_t>(clip_index)].isEmpty();
+    if (populated) {
+      menu.items = {{"Launch", [this] { activateCell(getController().getSong(), getController().getSong().getPlayableTrackIds()); }},
+                    {"Stop Track Clips", command("stop-track-clips")},
+                    Item::line(),
+                    {"Rename Clip...", command("rename")},
+                    {"Quantize Clip", command("quantize-clip")},
+                    {"Arm for Recording", command("toggle-record-arm")},
+                    Item::line(),
+                    {"Cut", command("kill-region")},
+                    {"Copy", command("kill-ring-save")},
+                    {"Paste", command("yank")},
+                    {"Delete Clip", [this, track_id, clip_index] { getController().getClipPlayer().deleteClip(track_id, clip_index); }}};
+    } else {
+      menu.items = {{"Paste", command("yank")}, {"Toggle Stop Button", command("toggle-stop-button")}, {"Arm for Recording", command("toggle-record-arm")}};
+    }
+  }
+  postToRoot(std::move(menu));
+  return true;
+}
+
 bool ClipGrid::mouseDown(const cellui::MouseDown & e) {
+  if (e.button == 3) return openContextMenu(e);
   if (e.button != 1) return false;
   if (inline_editor_.isOpen()) return true;
   for (auto & [key, dial] : dials_) {

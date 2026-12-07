@@ -417,6 +417,14 @@ covers a command, a key, a pad and autoplay alike.
   the pattern editor's track meters and the scope row's `ChannelMeter`
   (`getChannelLoudness()`, per-channel RMS) share it, and the master's reads
   the master track's `TrackInfo`.
+- **Context menus**: a right press (`MouseDown` button 3) makes the widget under it the active one and opens a menu where
+  the pointer is. A widget builds an `OpenContextMenu` (`ContextMenu.h`: labels and actions, a separator) and posts it to
+  the root; `InteractiveUI::showContextMenu()` shows it as a cellui `PopupMenu` and runs the chosen action once the menu
+  has closed, so a widget names what is on offer and never how it is shown. The clip grid offers the track on its header
+  (monitor, mute, solo, arm, rename, stop its clips), a populated slot (launch, stop, rename, quantize, arm, cut, copy,
+  paste, delete) and an empty one (paste, stop button, arm); the pattern editor the selection (cut, copy, paste,
+  transpose; with no selection the cursor first goes to the cell) and, on its heading, the track (monitor, mute, solo,
+  arm, collapse). Every action is a command (`Controller::sendCommand()`), so a menu has no behaviour of its own.
 - **Scrolling and the mouse**: the wheel scrolls the widget under the mouse
   without moving focus, and its view, never its cursor (so never the
   transport); Shift or the sideways wheel scrolls tracks, and the next cursor

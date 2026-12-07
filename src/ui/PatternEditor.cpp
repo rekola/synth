@@ -1,5 +1,6 @@
 #include "../playback/KeyboardNotes.h"
 #include "PatternEditor.h"
+#include "ContextMenu.h"
 #include "LevelMeter.h"
 #include "TrackNameEdit.h"
 
@@ -2078,7 +2079,41 @@ PatternEditor::commitPendingValue() {
 }
 
 // A left press, the pointer moving with it held, or its release.
+bool PatternEditor::openContextMenu(const cellui::MouseDown & e) {
+  getController().getSong().breakTypingRun();
+  if (inline_editor_.isOpen()) return true;
+  closeChordPalette(true);
+  auto & song = getController().getSong();
+  auto [pos_y, pos_x] = getPosition();
+  auto [rows, cols] = getDim();
+  const int y = e.row - pos_y, x = e.col - pos_x;
+  if (y < 0 || y >= rows || x < 0 || x >= cols) return false;
+  const bool heading = y < song.getMasterTrack().getDepth() + 1;
+  // A click goes to the cell, unless a selection is there to act on: a menu of the heading is about the track.
+  if (heading || !selection_active_) {
+    if (!handleMouse(e.row, e.col, false, false) && heading) return false;
+  }
+  auto command = [this](const char * name) { return [this, name = std::string(name)] { getController().sendCommand(name); }; };
+  OpenContextMenu menu;
+  menu.row = e.row;
+  menu.col = e.col;
+  if (heading) {
+    menu.items = {{"Monitor", command("cycle-monitor")}, {"Mute", command("toggle-mute")}, {"Solo", command("toggle-solo")}, {"Arm for Recording", command("toggle-record-arm")},
+                  ContextMenuItem::line(), {"Collapse Track", command("toggle-track-collapse")}};
+  } else {
+    menu.items = {{"Cut", command("kill-region")},
+                  {"Copy", command("kill-ring-save")},
+                  {"Paste", command("yank")},
+                  ContextMenuItem::line(),
+                  {"Transpose Up", command("transpose-region-up")},
+                  {"Transpose Down", command("transpose-region-down")}};
+  }
+  postToRoot(std::move(menu));
+  return true;
+}
+
 bool PatternEditor::mouseDown(const cellui::MouseDown & e) {
+  if (e.button == 3) return openContextMenu(e);
   if (e.button != 1) return false;
   getController().getSong().breakTypingRun();
   if (inline_editor_.isOpen()) return true;
