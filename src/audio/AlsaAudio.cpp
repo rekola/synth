@@ -86,7 +86,8 @@ AlsaAudio::~AlsaAudio() {
   }
 }
 
-static size_t initialize_alsa_dev(Logger & logger, snd_pcm_t * handle, int rate, short channels, unsigned int * out_negotiated_rate) {
+static size_t initialize_alsa_dev(Logger & logger, snd_pcm_t * handle, int rate, short channels, unsigned int * out_negotiated_rate,
+                                  const BufferRequest & request, size_t * out_buffer_frames = nullptr) {
   int r;
   
   // Allocate parameters object and fill it with default values
@@ -122,46 +123,29 @@ static size_t initialize_alsa_dev(Logger & logger, snd_pcm_t * handle, int rate,
     return 0;
   }
 
-  unsigned int min_periods;
-  int dir;
-
-  r = snd_pcm_hw_params_get_periods_min(hw_params, &min_periods, &dir);
-
-  if (r < 0) {
-    logger.log(string("ERROR: Can't get min periods: ") + snd_strerror(r));
-    return 0;
-  }
-
-  r = snd_pcm_hw_params_set_periods(handle, hw_params, min_periods > 2 ? min_periods : 2, 0);
-
-  if (r < 0) {
-    logger.log(string("ERROR: Failed to set periods: ") + snd_strerror(r));
-    return 0;
-  }
-
-  snd_pcm_uframes_t min_period_size;
-  r = snd_pcm_hw_params_get_period_size_min(hw_params, &min_period_size, &dir);
-  if (r < 0) {
-    logger.log(string("ERROR: Failed to get minimum period size: ") + snd_strerror(r));    
-    return 0;
-  }
-
-  // 256 frames (~5.3ms at 48kHz, ~10.7ms buffered across the 2 periods
-  // set above) rather than the old 1024 (~21ms/~43ms buffered) - that
-  // buffering is the dominant term in live-note (Launchpad/keyboard)
-  // input-to-sound latency, since a freshly-triggered voice only starts
-  // rendering on the next period boundary and then still has to drain
-  // through this many frames of queued-but-unplayed audio. Verified
-  // XRUN-free against this project's "default" PCM (PipeWire's ALSA
-  // compat layer) down to 32 frames with a trivial sine generator: the
-  // real floor here is this process's own per-block render cost (no
-  // realtime thread priority is requested anywhere - see main.cpp), not
-  // the device/driver, so 256 leaves comfortable headroom rather than
-  // chasing the lowest number that merely didn't glitch in that test.
-  snd_pcm_uframes_t wanted_period = 256;
-  r = snd_pcm_hw_params_set_period_size(handle, hw_params, min_period_size > wanted_period ? min_period_size : wanted_period, 0);
+  // The period size first, then how many of them make the ring buffer:
+  // that order lets a device that only offers some sizes settle on the
+  // nearest and still honour the period count.
+  //
+  // The default is 256 frames, two periods (~5.3 ms, ~10.7 ms buffered at
+  // 48 kHz): a freshly-triggered voice only starts rendering on the next
+  // period boundary and then still has to drain through the frames queued
+  // ahead of it, so the buffer is the dominant term in live-note latency
+  // (docs/low-latency.md has the whole budget). --period-frames/--periods
+  // change it.
+  snd_pcm_uframes_t wanted_period = request.period_frames > 0 ? request.period_frames : 256;
+  int dir = 0;
+  r = snd_pcm_hw_params_set_period_size_near(handle, hw_params, &wanted_period, &dir);
   if (r < 0) {
     logger.log(string("ERROR: Failed to set period size: ") + snd_strerror(r));
+    return 0;
+  }
+
+  unsigned int periods = static_cast<unsigned int>(request.periods > 1 ? request.periods : 2);
+  dir = 0;
+  r = snd_pcm_hw_params_set_periods_near(handle, hw_params, &periods, &dir);
+  if (r < 0) {
+    logger.log(string("ERROR: Failed to set periods: ") + snd_strerror(r));
     return 0;
   }
 
@@ -171,6 +155,9 @@ static size_t initialize_alsa_dev(Logger & logger, snd_pcm_t * handle, int rate,
     logger.log(string("ERROR: Can't set hardware parameters: ") + snd_strerror(r));
     return 0;
   }
+
+  snd_pcm_uframes_t frames_for_avail_min = 0;
+  snd_pcm_hw_params_get_period_size(hw_params, &frames_for_avail_min, 0);
 
   // set_rate_near above negotiates rather than requiring an exact match -
   // it can silently settle on something other than what was asked for.
@@ -202,16 +189,22 @@ static size_t initialize_alsa_dev(Logger & logger, snd_pcm_t * handle, int rate,
   snd_pcm_sw_params_t * sw_params;
   snd_pcm_sw_params_alloca(&sw_params);
   snd_pcm_sw_params_current(handle, sw_params);
-  snd_pcm_sw_params_set_avail_min(handle, sw_params, wanted_period);
+  snd_pcm_sw_params_set_avail_min(handle, sw_params, frames_for_avail_min);
   r = snd_pcm_sw_params(handle, sw_params);
   if (r < 0) {
     logger.log(string("ERROR: Failed to set software parameters: ") + snd_strerror(r));
     return 0;
   }
 
-  snd_pcm_uframes_t frames;
+  snd_pcm_uframes_t frames = 0, buffer_frames = 0;
   snd_pcm_hw_params_get_period_size(hw_params, &frames, 0);
-  
+  snd_pcm_hw_params_get_buffer_size(hw_params, &buffer_frames);
+  if (out_buffer_frames) *out_buffer_frames = buffer_frames;
+  if (static_cast<size_t>(frames) != request.period_frames || static_cast<int>(buffer_frames / (frames ? frames : 1)) != request.periods) {
+    logger.log("Audio buffer: asked for " + to_string(request.period_frames) + " x " + to_string(request.periods) + " frames, device gave " +
+               to_string(frames) + " x " + to_string(frames ? buffer_frames / frames : 0));
+  }
+
   return frames;
 }
 
@@ -228,7 +221,7 @@ AlsaAudio::openCapture(const string & name, Logger & logger, snd_pcm_t *& handle
   // negotiating (and potentially adopting) a rate of its own - a second
   // adjustment here could silently pull the whole song's sample rate
   // away from what output_frames/negotiated_rate already settled.
-  auto frames = initialize_alsa_dev(logger, handle, getFrequency(), 1, nullptr);
+  auto frames = initialize_alsa_dev(logger, handle, getFrequency(), 1, nullptr, request_);
   if (!frames) {
     logger.log("WARNING: Can't configure capture device '" + name + "'");
     snd_pcm_close(handle);
@@ -255,7 +248,7 @@ void AlsaAudio::initialize(Logger & logger, const DeviceSettings & devices) {
       return false;
     }
     unsigned int negotiated_rate = 0;
-    output_frames = initialize_alsa_dev(logger, pcm_handle, getFrequency(), numberOfChannels(), &negotiated_rate);
+    output_frames = initialize_alsa_dev(logger, pcm_handle, getFrequency(), numberOfChannels(), &negotiated_rate, request_, &output_buffer_frames_);
     if (!output_frames) {
       snd_pcm_close(pcm_handle);
       pcm_handle = nullptr;
@@ -300,6 +293,7 @@ void AlsaAudio::initialize(Logger & logger, const DeviceSettings & devices) {
   if (capture_handle) {
     status += string(" Capture: name = ") + string(snd_pcm_name(capture_handle)) + string(", state = ") + string(snd_pcm_state_name(snd_pcm_state(capture_handle)));
   }
+  status += " Buffer: " + to_string(output_frames) + " frames x " + to_string(output_frames ? output_buffer_frames_ / output_frames : 0) + " periods at " + to_string(getFrequency()) + " Hz";
   logger.log(status);
 
   playback_fds_ = getPollDescriptors(pcm_handle);
@@ -324,7 +318,8 @@ bool AlsaAudio::setPlaybackDevice(const string & requested, Logger & logger) {
     return false;
   }
   unsigned int negotiated_rate = 0;
-  auto frames = initialize_alsa_dev(logger, handle, getFrequency(), numberOfChannels(), &negotiated_rate);
+  size_t buffer_frames = 0;
+  auto frames = initialize_alsa_dev(logger, handle, getFrequency(), numberOfChannels(), &negotiated_rate, request_, &buffer_frames);
   // The song, the visualization thread and every tempo-derived figure were
   // built for this rate and block size; a device that can't match both can't
   // be switched to while running.
@@ -335,6 +330,7 @@ bool AlsaAudio::setPlaybackDevice(const string & requested, Logger & logger) {
   }
   auto old = pcm_handle;
   pcm_handle = handle;
+  output_buffer_frames_ = buffer_frames;
   playback_device_name_ = name;
   last_play_error_ = 0;
   playback_fds_ = getPollDescriptors(pcm_handle);

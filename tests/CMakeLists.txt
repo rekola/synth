@@ -1,5 +1,6 @@
 add_executable(synth_tests
 	test_main.cpp
+	../src/util/RtAuditNew.cpp
 	DocumentTests.cpp
 	SongEditTests.cpp
 	ContentPublishingTests.cpp

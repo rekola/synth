@@ -25,6 +25,7 @@ class WasapiAudio : public AudioAPI {
   void play(const AudioBuffer & data, Logger & logger) override;
   AudioBuffer record(Logger & logger) override;
   size_t getFrameCount() const override { return block_frames_; }
+  uint64_t xrunCount() const override { return xruns_; }
   void startRecording() override;
   void stopRecording() override;
 
@@ -45,6 +46,8 @@ class WasapiAudio : public AudioAPI {
   size_t block_frames_ = 0;
   bool capture_started_ = false;
   bool playback_failed_ = false, failure_logged_ = false;
+  bool written_once_ = false;
+  uint64_t xruns_ = 0;
   std::string playback_name_, capture_name_;
 };
 

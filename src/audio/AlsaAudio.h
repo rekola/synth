@@ -9,7 +9,7 @@
 
 class AlsaAudio : public AudioAPI {
  public:
-  explicit AlsaAudio(int _freq, short _channels) : AudioAPI(_freq, _channels) { }
+  explicit AlsaAudio(int _freq, short _channels, BufferRequest request = BufferRequest()) : AudioAPI(_freq, _channels), request_(request) { }
   ~AlsaAudio();
 
   uint64_t xrunCount() const override;
@@ -24,6 +24,7 @@ class AlsaAudio : public AudioAPI {
   void play(const AudioBuffer & data, Logger & logger) override;
   AudioBuffer record(Logger & logger) override;
   size_t getFrameCount() const override { return output_frames; }
+  size_t getBufferFrames() const override { return output_buffer_frames_; }
   void startRecording() override;
   void stopRecording() override;
 
@@ -49,6 +50,8 @@ class AlsaAudio : public AudioAPI {
 
   snd_pcm_t * pcm_handle = 0, * capture_handle = 0;
   size_t output_frames = 0, input_frames = 0;
+  size_t output_buffer_frames_ = 0;
+  BufferRequest request_;
   bool recording_started = false;
   // Last playback write error and when it was logged (play()'s own rate limit).
   int last_play_error_ = 0;

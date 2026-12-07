@@ -138,6 +138,7 @@ add_library(synth_engine STATIC
 	src/effects/TapeDegradation.cpp
 	src/dsp/TapeTransport.cpp
 	src/playback/Player.cpp
+	src/playback/CallbackStats.cpp
 	src/playback/ClipPlayer.cpp
 	src/playback/MidiNoteInput.cpp
 	src/playback/ChordPlayer.cpp
@@ -169,6 +170,7 @@ add_library(synth_engine STATIC
 	src/util/Notifier.cpp
 	src/util/Paths.cpp
 	src/util/ThreadSupport.cpp
+	src/util/RtAudit.cpp
 	src/util/WaitSet.cpp
 	src/launchpad/LaunchpadIO.cpp
 )
@@ -339,6 +341,13 @@ if(SYNTH_BUILD_INTERACTIVE)
   add_executable(synth src/main.cpp)
   target_include_directories(synth PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
   target_link_libraries(synth synth_ui)
+  # Counts the heap allocations the audio callback makes (util/RtAudit.h) by
+  # replacing the global operator new; the figure is in the SYNTH_AUDIO_STATS
+  # log. Off by default: every allocation of the program then pays a check.
+  option(SYNTH_RT_AUDIT "Count heap allocations made inside audio callbacks" OFF)
+  if(SYNTH_RT_AUDIT)
+    target_sources(synth PRIVATE src/util/RtAuditNew.cpp)
+  endif()
 
   if(NOT WIN32)
     # AudioDevices lists the choices UI's device pickers show.

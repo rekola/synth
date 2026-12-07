@@ -1,6 +1,7 @@
 #include <cstdio>
 #include "Player.h"
-#include "AudioStats.h"
+#include "CallbackStats.h"
+#include "../util/RtAudit.h"
 #include "../audio/AudioAPI.h"
 #include "../Controller.h"
 #include "../util/Logger.h"
@@ -765,7 +766,8 @@ Player::play(AudioAPI & audio) {
   auto & event_queue = controller_->getPlaybackEventQueue();
 
   audio_ = &audio;
-  AudioStats audio_stats;
+  CallbackStats callback_stats;
+  callback_stats.setPeriod(static_cast<double>(audio.getFrameCount()) / static_cast<double>(channel_config_.getAudioOutSampleRate()));
 
   auto mixer = createMixer(controller_->getChannelConfiguration(), controller_->getMixerType(), controller_->getUseLegacyBinaural(), controller_->getHrtf());
   // No eager SongState construction here (unlike the single-global-state_
@@ -876,7 +878,8 @@ Player::play(AudioAPI & audio) {
             }
           }
           if (ready.playback) {
-            audio_stats.begin(static_cast<double>(audio.getFrameCount()) / static_cast<double>(channel_config_.getAudioOutSampleRate()));
+            rt_audit::Scope audit;
+            callback_stats.begin();
             // Every live buffer's own SongState renders and accumulates into
             // the same shared `mixer` this block - a single mixer->reset()
             // here, not one per renderBlock() call (reset_mixer=false below),
@@ -950,9 +953,7 @@ Player::play(AudioAPI & audio) {
 	    mixer->accumulate(renderMetronome(audio.getFrameCount()));
 
 	    auto master = mixer->encode();
-            audio_stats.rendered();
             audio.play(master, logger);
-            audio_stats.log(audio.xrunCount());
 
             // Measured right after the write, when the playback queue is at
             // its fullest. The playback stream runs continuously (silence
@@ -993,6 +994,7 @@ Player::play(AudioAPI & audio) {
               controller_->getVisualizationQueue().push(make_unique<AudioBlockEvent>(
                   move(master), move(active_raw_bus), move(active_aux_a), move(active_aux_b)));
             }
+            callback_stats.end(audio.xrunCount());
           }
           if (ready.capture) {
             // Only reported while capture is wanted - checking again anyway

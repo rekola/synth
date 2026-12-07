@@ -66,6 +66,7 @@ cellui::Connection subscribe(cellui::Widget & root, F fn) {
 void audio_thread_func(Controller * controller, AudioAPI * audio) {
   setCurrentThreadName("synth-audio");
   AudioThreadPriority priority;
+  controller->postToUI(LogEvent(priority.describe()));
   Player player(controller->getChannelConfiguration(), controller);
   player.play(*audio);
 }

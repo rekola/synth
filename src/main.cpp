@@ -62,6 +62,9 @@ printUsage() {
       "  --midi-input NAME      MIDI source for this run\n"
       "  --list-devices         print the devices that can be selected and exit\n"
       "  --null-audio           no sound device; blocks are paced by the clock\n"
+      "  --period-frames N      frames per audio callback (default 256; 128 at 48 kHz is\n"
+      "                         2.7 ms); the device may settle on a nearby size\n"
+      "  --periods N            periods in the device's ring buffer (default 2)\n"
       "\n"
       "User interface:\n"
       "  --ui MODE              auto, terminal, window, dumb or headless (default auto);\n"
@@ -125,6 +128,7 @@ int main(int argc, char *argv[]) {
   bool fullscreen = false; // --fullscreen: the window fills the screen
   bool daemon = false;   // --daemon: --ui headless, detached from the terminal
   bool autoplay = false; // --autoplay: start the transport once running
+  BufferRequest buffer_request; // --period-frames, --periods
   bool null_audio = false; // --null-audio: no sound device, blocks paced by the clock
   string log_file; // --log-file: where a daemon's stderr goes
   string pid_file; // --pid-file: where a daemon writes its pid
@@ -196,6 +200,16 @@ int main(int argc, char *argv[]) {
       daemon = true;
     } else if (strcmp(argv[i], "--autoplay") == 0) {
       autoplay = true;
+    } else if (strcmp(argv[i], "--period-frames") == 0 || strcmp(argv[i], "--periods") == 0) {
+      bool frames = strcmp(argv[i], "--period-frames") == 0;
+      int value = i + 1 < argc ? atoi(argv[i + 1]) : 0;
+      if (value < (frames ? 16 : 2) || value > (frames ? 16384 : 16)) {
+        fmt::print(stderr, "{} wants {}\n", argv[i], frames ? "a number of frames, 16 to 16384" : "a number of periods, 2 to 16");
+        exit(1);
+      }
+      if (frames) buffer_request.period_frames = static_cast<size_t>(value);
+      else buffer_request.periods = value;
+      i++;
     } else if (strcmp(argv[i], "--null-audio") == 0) {
       null_audio = true;
     } else if (strcmp(argv[i], "--log-file") == 0 || strcmp(argv[i], "--pid-file") == 0) {
@@ -311,12 +325,13 @@ int main(int argc, char *argv[]) {
   // happen first, not be patched up after the fact.
   unique_ptr<AudioAPI> audio_device;
   if (null_audio) {
-    audio_device = make_unique<NullAudio>(channel_config.getAudioOutSampleRate(), channel_config.getDeviceChannels());
+    audio_device = make_unique<NullAudio>(channel_config.getAudioOutSampleRate(), channel_config.getDeviceChannels(), buffer_request.period_frames, buffer_request.periods);
   } else {
 #ifdef _WIN32
     auto device = make_unique<WasapiAudio>(channel_config.getAudioOutSampleRate(), channel_config.getDeviceChannels());
+    (void)buffer_request; // WASAPI shared mode picks its own block size
 #else
-    auto device = make_unique<AlsaAudio>(channel_config.getAudioOutSampleRate(), channel_config.getDeviceChannels());
+    auto device = make_unique<AlsaAudio>(channel_config.getAudioOutSampleRate(), channel_config.getDeviceChannels(), buffer_request);
 #endif
     device->initialize(logger, devices);
     audio_device = std::move(device);
