@@ -1825,7 +1825,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   // Nothing recording and no clip open for step editing: a pad enters its note in the pattern editor
   // when that has the input and is armed, at its cursor like a typed key, and the editor sounds it.
   if (ev.getKind() == LaunchpadPadEvent::PRESS && recording_track_ids.empty() &&
-      controller.getFocusedClipTrackId() < 0 && !deviceState(device_id).capture_enabled) {
+      controller.getFocusedClipTrackId() < 0 && !controller.isArrangementRecordArmed()) {
     auto velocity7 = LaunchpadProtocol::getModelInfo(ev.getModel()).velocity_sensitive ? ev.getVelocity() : 100;
     // The pad's gamut note, so a chord is built on its ratio: the scale's own, or the other side's for a pad out of the scale.
     std::optional<std::size_t> ratio;
@@ -1872,7 +1872,6 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     if (clip_recording_here) {
       row = quantized_row(track_id);
     }
-    auto & state = deviceState(device_id);
 
     PatternView session_pattern;
     int session_row = 0;
@@ -1910,7 +1909,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     // placed a brand new instance here, so it would otherwise still point
     // at the (now superseded) background - the free-slot search and this
     // press's own write below both need the fresh one.
-    if (!clip_recording_here && state.capture_enabled && info.isPlaying()) {
+    if (!clip_recording_here && controller.isArrangementRecordArmed() && info.isPlaying()) {
       controller.ensureNoteRecordingClip(auto_record_clip_ids_, track_id, row);
       edit_target = resolveEditTarget(song, track_id, row, controller.getFocusedClip());
     }
@@ -1923,7 +1922,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     // erased note reads as "taken" and gets skipped past, when the old
     // note is actually gone (or about to be, from this same call) and
     // the new one should be free to land in the very first column.
-    if (state.capture_enabled && auto_started_playback_) controller.ensureRowCleared(auto_record_cleared_rows_, row, track_id);
+    if (controller.isArrangementRecordArmed() && auto_started_playback_) controller.ensureRowCleared(auto_record_cleared_rows_, row, track_id);
 
     // Free-slot search (mirrors Arrangement::pushNote), deliberately not
     // "map size": a column count collides on non-LIFO release order,
@@ -1951,10 +1950,8 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
 
     // clip_recording_here is its own permission to write - an active
     // take is armed independently of the ordinary (non-Live-View)
-    // capture_enabled flag, and must not depend on it (Controller::
-    // isTrackArmed()'s own doc comment: "toggle-record-arm" no longer
-    // touches capture_enabled at all for a clip take).
-    if (clip_recording_here || state.capture_enabled) {
+    // arrangement recording flag, and must not depend on it.
+    if (clip_recording_here || controller.isArrangementRecordArmed()) {
       // A clip take uses take_step's own delay (0 once quantized),
       // not current_delay, which reads the global transport's own delay
       // tracking - meaningless while it never advances during one.
@@ -1985,7 +1982,6 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     if (!held_ptr) return;
     auto held_notes = *held_ptr; // copied out - clearActiveNotes() below invalidates the pointer
     clearActiveNotes(device_id, ev.getX(), ev.getY());
-    auto & state = deviceState(device_id);
 
     // One press can hold several targets at once now (multi-track record
     // fan-out - the PRESS branch's own comment); released together, same
@@ -2008,7 +2004,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
       if (clip_recording_here) {
         any_clip_recording = true;
         // clip_recording_here is its own permission to write,
-        // independent of capture_enabled - see the PRESS branch's own
+        // independent of arrangement recording - see the PRESS branch's own
         // identical reasoning.
         auto release_row = quantized_row(held.track_id);
         auto clips = song.getClips(held.track_id);
@@ -2022,7 +2018,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
           Song::Edit edit(song, "record note release");
           clip.getLeafPattern().setNote(release_row % std::max(1, clip.getLength()), held.note_column, Note::off(constants::NEUTRAL_VELOCITY, static_cast<short>(take_step.delay)));
         }
-      } else if (state.capture_enabled && info.isPlaying()) {
+      } else if (controller.isArrangementRecordArmed() && info.isPlaying()) {
         // Live performance recording: write an explicit OFF at the row the
         // transport has since reached, mirroring handleMidiEvent's NOTE_OFF -
         // UNLESS that's still the same row the note itself is on. In this
@@ -2046,7 +2042,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     // norm whenever Capture is on) and never for a clip take (a
     // live take has no transport position of its own to advance) - a
     // stopped, pure-audition release must not touch the cursor either.
-    if (!any_clip_recording && state.capture_enabled && !info.isPlaying() && !hasAnyActiveNotes(device_id)) {
+    if (!any_clip_recording && controller.isArrangementRecordArmed() && !info.isPlaying() && !hasAnyActiveNotes(device_id)) {
       controller.moveEditPosition(edit_step_size);
     }
 
@@ -2070,7 +2066,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
 
     bool take_held = false;
     for (auto & held : *held_ptr) take_held = take_held || controller.isClipRecording(held.track_id);
-    bool write_pressure = deviceState(device_id).capture_enabled || take_held;
+    bool write_pressure = controller.isArrangementRecordArmed() || take_held;
 
     for (auto & held : *held_ptr) {
       int row = 0;
@@ -3357,7 +3353,6 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
     }
 
     state.connected = true;
-    state.capture_enabled = arrangement_record_armed; // mirrors the one song-wide flag - see its own comment
     state.record_arm_led_on = arrangement_record_armed || controller.isThresholdArmed() || controller.isRecording() || controller.isAnyClipRecording();
     state.tuning = tuning;
     state.key = key_val;
