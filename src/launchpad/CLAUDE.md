@@ -197,7 +197,7 @@ trigger-live (off) vs assign-into-the-arrangement (on). Playback semantics
 - A `SampleTrack` is the exception to the *queued* half: real audio capture
   is a single, immediate, global target (`Controller::armThresholdRecording()`
   via `ClipPlayer::triggerClip()`'s SampleTrack branch), never bar-quantised
-  or fanned out to other armed tracks — there is one input stream. Pressing
+  — there is one input stream. Pressing
   the same pad cancels a still-idle arm (`stopSampleTrackRecording()`). Never
   route a SampleTrack take through `Controller::trimClipRecordingClip()`: it
   reads the take's empty note pattern as "nothing recorded" and resets the

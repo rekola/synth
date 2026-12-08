@@ -1809,31 +1809,9 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     }
   }
 
-  // Multi-track record fan-out: while any track is currently recording a
-  // clip take, it supersedes the assigned track entirely for
-  // ordinary chromatic note entry below - the take's own track and
-  // instrument decide what plays, not whichever track the shared cursor
-  // (or a pinned drum-clip focus) happens to be on. The lowest track_id
-  // among Controller::getClipRecordingTrackIds(), since that set has
-  // no other stable order - refresh()'s own identical override
-  // (pinned_track_id) is this method's LED-rendering counterpart, so the
-  // grid's own coloring always agrees with what a press here actually
-  // does. Once resolved this way, note_value/tuning/percussion-ness below
-  // all naturally follow from this one track, same as the ordinary case.
+  // A running clip take is on the armed track, which is the selected one, and decides what plays.
   auto recording_track_ids = controller.getClipRecordingTrackIds();
-  int recording_reference_track_id = -1;
-  for (auto candidate : recording_track_ids) {
-    if (recording_reference_track_id < 0 || candidate < recording_reference_track_id) recording_reference_track_id = candidate;
-  }
-  // Unconditional once anything is recording, never merely "if numerically
-  // smaller than the assigned track" - the whole point is that recording
-  // supersedes the assigned track entirely, not only when it happens to
-  // sort first; comparing straight against the still-assigned track_id
-  // here missed every case where the recording track's own id was larger
-  // (a very common case - a track armed/selected later in a session
-  // usually has a larger id), silently leaving notes writing into the
-  // assigned track (audible, but never recorded) instead.
-  if (recording_reference_track_id >= 0) track_id = recording_reference_track_id;
+  if (!recording_track_ids.empty()) track_id = recording_track_ids.front();
 
   // The step view's playing rows are the scale in order.
   bool in_step_view = !controller.isAnyClipRecording() && controller.getFocusedClipTrackId() == track_id;
@@ -1866,34 +1844,13 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     }
   }
 
-  // Every other currently-recording track that shares this one's own
-  // percussion-ness (a percussion track's fixed GM-drum pad layout and a
-  // pitched track's isomorphic one can't both be shown - or meaningfully
-  // played - on the same grid at once, so an incompatible one is simply
-  // excluded rather than receiving a nonsensical note) receives this
-  // exact same resolved note alongside the assigned/reference track -
-  // computed once here, reused by both PRESS and RELEASE below.
-  bool track_is_percussion = false;
-  {
-    auto track = song.getMasterTrack().getChildByInternalId(track_id);
-    track_is_percussion = track && track->getType() == TrackType::PERCUSSION_CONTROL;
-  }
-  vector<int> fan_out_track_ids;
-  for (auto candidate : recording_track_ids) {
-    if (candidate == track_id) continue;
-    auto candidate_track = song.getMasterTrack().getChildByInternalId(candidate);
-    bool candidate_is_percussion = candidate_track && candidate_track->getType() == TrackType::PERCUSSION_CONTROL;
-    if (candidate_is_percussion == track_is_percussion) fan_out_track_ids.push_back(candidate);
-  }
-
   auto current_delay = info.getCurrentDelay();
   auto & event_queue = controller.getPlaybackEventQueue();
 
   // Where a live press lands on the Live clock: raw by default, the row
   // it's in plus how far into it (the note's delay), or - with Record
   // Quantise on (Song::getRecordQuantize()) - the nearest row, no delay.
-  // One shared decision for every target track below (the primary and
-  // every fan-out one alike), not recomputed per track.
+  // One shared decision for the take's track, not recomputed per note.
   auto & clip_player = controller.getClipPlayer();
   auto take_step = song.getRecordQuantize() ? clip_player.quantizedStep() : clip_player.rawStep();
   auto quantized_row = [&](int take_track_id) {
@@ -2009,37 +1966,6 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
 
     if (controller.isMonitoring(track_id)) {
       event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getActiveBufferName(), track_id, note_column, note_value, velocity));
-    }
-
-    // Multi-track record fan-out: every other compatible currently-
-    // recording track (fan_out_track_ids, computed once above) receives
-    // this exact same resolved note alongside the primary track - always
-    // written (session recording is its own permission, same reasoning as
-    // just above), always quantized the same way, each independently
-    // finding its own free column and its own take's own current row.
-    for (auto fan_out_track_id : fan_out_track_ids) {
-      auto fan_out_row = quantized_row(fan_out_track_id);
-      if (fan_out_row < 0) continue;
-      auto fan_out_clips = song.getClips(fan_out_track_id);
-      auto fan_out_clip_index = controller.getClipRecordingClipIndex(fan_out_track_id);
-      if (fan_out_clip_index < 0 || fan_out_clip_index >= static_cast<int>(fan_out_clips.size())) continue;
-      auto fan_out_clip = fan_out_clips[static_cast<size_t>(fan_out_clip_index)];
-      auto fan_out_session_row = fan_out_row % std::max(1, fan_out_clip.getLength());
-      auto fan_out_pattern = fan_out_clip.getLeafPattern();
-      auto fan_out_notes = fan_out_pattern.getNotes(fan_out_session_row);
-      int fan_out_column = 0;
-      while ((fan_out_column < static_cast<int>(fan_out_notes.size()) && fan_out_notes[static_cast<size_t>(fan_out_column)].isDefined()) ||
-             isColumnLiveHeld(fan_out_track_id, fan_out_column)) {
-        fan_out_column++;
-      }
-      Song::Edit edit(song, "record note");
-      Note fan_out_note(note_value, velocity, static_cast<short>(take_step.delay));
-      tuneNewNote(song, fan_out_track_id, fan_out_note);
-      fan_out_pattern.setNote(fan_out_session_row, fan_out_column, fan_out_note);
-      if (controller.isMonitoring(fan_out_track_id)) {
-        event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getActiveBufferName(), fan_out_track_id, fan_out_column, note_value, velocity));
-      }
-      recordActiveNote(device_id, ev.getX(), ev.getY(), {fan_out_column, fan_out_row, fan_out_track_id});
     }
 
     // Deliberately NOT auto-advancing here (unlike single-note keyboard
@@ -3364,13 +3290,10 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
     // override for why (this is its LED-rendering counterpart); a device
     // that's since switched to a different GridMode (Send A, say, opened
     // temporarily on top) is unaffected and keeps following the shared
-    // cursor for whatever that mode shows instead. Multi-track record
-    // fan-out takes priority over even that: while any track is
-    // recording, this device's own display always reflects one of the
-    // recording tracks (the lowest track_id, same tie-break as
-    // handlePadEvent()'s own identical override), not a pinned drum-clip
-    // focus or the shared cursor - a press here already writes into that
-    // track regardless of what's pinned, so the grid has to agree.
+    // cursor for whatever that mode shows instead. A running take
+    // takes priority over even that: this device's display reflects the take's
+    // track, not a pinned drum-clip focus - a press here already writes into
+    // it, so the grid has to agree.
     int recording_reference_track_id = -1;
     if (state.grid_mode == GridMode::NOTES || state.grid_mode == GridMode::CUSTOM) {
       for (auto candidate : controller.getClipRecordingTrackIds()) {
