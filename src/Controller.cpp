@@ -1087,7 +1087,7 @@ void Controller::disarmNoteCapture() {
 }
 
 void Controller::syncTrackPin() {
-  if (auto song = getCurrentSong()) song->setTrackPinned(isAnyClipRecording());
+  if (auto song = getCurrentSong()) song->setTrackPinned(isAnyClipRecording() || clip_player_.hasQueuedTake());
 }
 
 std::optional<int>

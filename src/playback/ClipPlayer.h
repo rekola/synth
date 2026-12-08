@@ -27,6 +27,9 @@ class ClipPlayer {
  public:
   explicit ClipPlayer(Controller & controller) : controller_(controller) { }
 
+  // Whether a take, or the stop of one, waits for its bar.
+  bool hasQueuedTake() const { return !queued_recording_.empty(); }
+
   // A Live View pad press on (track_id, clip_index). With Record Arm
   // off, a populated slot queues the clip to launch at the next bar,
   // starting the transport if it's stopped; on an armed track an empty
@@ -168,6 +171,8 @@ class ClipPlayer {
   // clip to record into without restarting it.
   struct QueuedRecording { enum Kind { STOP, FRESH_TAKE, OVERDUB } kind; int clip_index = 0; };
   std::unordered_map<int, QueuedRecording> queued_recording_;
+  // Selects the track of a take just queued and pins the selection to it until the take ends.
+  void holdTakeTrack(int track_id);
 
   // Sends a launched scene's tempo and time signature (or `clear_running`)
   // to the audio thread, which applies them on the bar - see
