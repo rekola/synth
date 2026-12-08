@@ -158,7 +158,7 @@ TEST(a_song_renders_the_same_signal_in_whatever_block_size) {
     state.initialize(song);
     state.setIsPlaying(true);
     vector<float> left;
-    for (int done = 0; done < 48000; done += block) {
+    for (int done = 0; done < 49152; done += block) {
       state.renderBlock(block, song, *mixer);
       auto out = mixer->encode();
       left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + block);
