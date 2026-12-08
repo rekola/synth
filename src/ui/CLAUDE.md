@@ -489,7 +489,7 @@ pad or MIDI key, with or without an editor, a modal open or not) goes to the pla
 chord that sounds as a quick arpeggio; it is ticked once per UI frame by `InteractiveUI` and `HeadlessUI`, and `isAnimating` asks it
 for frames. Armed writing (`ChordEntry`) stays in the editor and does not use the player yet.
 
-`PatternEditor::edit_armed_` (off at the start, per editor) gates every note write: a note key (`keyDown()`'s
+The edit arm is `Controller`'s one armed track (`isEditArmed()` is whether any track is armed; `toggle-edit-arm` arms the selected track or disarms). It starts off, follows the cursor from track to track while notes are only being entered, and a running clip take pins the selection (the cursor snaps back; disarming ends the take). It gates every note write: a note key (`keyDown()`'s
 note branch, chord entry included: a disarmed key only plays through the chord player, never written), a
 MIDI key (`MidiNoteInput::Options::write`) and a pad (`padNoteInput()`, also the Launchpad's offer through
 `LaunchpadManager::setEditorNoteInput()`). Delete, Backspace and the non-note columns are not gated. Armed, the

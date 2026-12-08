@@ -76,7 +76,7 @@ class PatternEditor : public UIElement {
   void bareEscapeStood() override;
   // Whether notes are written (toggle-edit-arm): from the computer keyboard, a MIDI keyboard and the pads. Off at the
   // start, as in a tracker where entry is a mode: notes then only play. The cursor and the playhead are red while it is on.
-  bool isEditArmed() const { return edit_armed_; }
+  bool isEditArmed() const;
   // A note from a pad controller, entered like a typed note key: at the cursor, then the cursor steps by the
   // edit step. `pad_id` tells the pad's release apart. Returns whether it was taken (not while edit is
   // disarmed or something has the keys; a release only for a press that was taken).
@@ -597,7 +597,7 @@ private:
   // chord's keys all land on one row, and the cursor steps once the last
   // one is released.
   int pending_step_ = 0;
-  bool edit_armed_ = false;
+  bool seen_armed_ = false; // the arm last drawn
   // The Escape key's own toggle, which a Meta key that follows takes back.
   bool last_key_was_escape_ = false;
   bool arm_toggled_by_escape_ = false;

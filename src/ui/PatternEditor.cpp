@@ -392,7 +392,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   commands_.define("toggle-edit-arm", [this]() {
     // On the terminal an Escape's own toggle is said once the Escape is known to stand alone.
     arm_toggled_by_escape_ = last_key_was_escape_ && keymapProfile() == cellui::KeymapProfile::TERMINAL;
-    setEditArmed(!edit_armed_, !arm_toggled_by_escape_);
+    setEditArmed(!isEditArmed(), !arm_toggled_by_escape_);
   });
   commands_.define("keyboard-quit", [this]() {
     if (whole_song_) {
@@ -1588,6 +1588,18 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
   bool takes_current_track = cursor_changed || (focused && !current_focused_) || !current_track_valid;
   if (takes_current_track && !track_ids.empty() && current_cursor.track >= 0 && current_cursor.track < static_cast<int>(track_ids.size())) {
     song.setCurrentTrackId(track_ids[static_cast<size_t>(current_cursor.track)]);
+    // The arm follows the cursor; a running take pins the selection, so the cursor goes back to it.
+    auto selected = std::find(track_ids.begin(), track_ids.end(), song.getCurrentTrackId());
+    if (selected != track_ids.end() && static_cast<int>(selected - track_ids.begin()) != current_cursor.track) {
+      current_cursor.track = static_cast<int>(selected - track_ids.begin());
+      force_full_redraw_ = true;
+    } else if (getController().hasAnyTrackArmed() && !getController().isTrackArmed(song.getCurrentTrackId())) {
+      getController().armTrack(song.getCurrentTrackId());
+    }
+  }
+  if (isEditArmed() != seen_armed_) {
+    seen_armed_ = isEditArmed();
+    force_full_redraw_ = true;
   }
 
   // Always something to highlight - degenerates to just the note under the
@@ -1779,7 +1791,7 @@ void PatternEditor::handleMidiEvent(const MidiEvent & ev) {
   int track_id = track_ids[static_cast<size_t>(new_cursor.track)];
 
   MidiNoteInput::Options options;
-  options.write = edit_armed_;
+  options.write = isEditArmed();
   options.pressure_follows_transport = source_->cursorFollowsTransport();
   // A cursor that neither follows the transport nor a playing clip's
   // playhead isn't on the transport's row, so its sub-row position says
@@ -2237,33 +2249,45 @@ void PatternEditor::stepInstrument(int delta) {
 }
 
 const Color & PatternEditor::cursorColor(const StyleProvider & styles) const {
-  return edit_armed_ ? styles.clip_recording_color : styles.highlight_bg_color;
+  return isEditArmed() ? styles.clip_recording_color : styles.highlight_bg_color;
 }
 
 Color PatternEditor::rowTintColor(const StyleProvider & styles) const {
-  return edit_armed_ ? styles.clip_recording_color : styles.cursor_row_tint_color;
+  return isEditArmed() ? styles.clip_recording_color : styles.cursor_row_tint_color;
 }
 
 Color PatternEditor::rowTint(const StyleProvider & styles, Color base) const {
   return base.blend(StyleProvider::kRowTintAlpha, rowTintColor(styles));
 }
 
+bool PatternEditor::isEditArmed() const {
+  return getController().hasAnyTrackArmed();
+}
+
 void PatternEditor::setEditArmed(bool armed, bool announce) {
-  if (edit_armed_ == armed) return;
-  edit_armed_ = armed;
+  auto & controller = getController();
+  if (armed == isEditArmed()) return;
+  if (armed) {
+    auto track_id = controller.getSong().getCurrentTrackId();
+    if (track_id < 0) return;
+    controller.armTrack(track_id);
+  } else {
+    if (auto armed_track = controller.getArmedTrack()) controller.disarmTrack(*armed_track);
+  }
+  seen_armed_ = armed;
   force_full_redraw_ = true; // the cursor and the playhead change colour now
   if (announce) announceEditArm();
 }
 
 void PatternEditor::announceEditArm() {
-  getController().log(edit_armed_ ? "Edit armed: notes are written" : "Edit disarmed: notes only play");
+  getController().log(isEditArmed() ? "Edit armed: notes are written" : "Edit disarmed: notes only play");
 }
 
 // The Escape's toggle waits to say so: the "ESC-" echo would cover it until the wait is over.
 void PatternEditor::bareEscapeBecameMeta() {
   if (!arm_toggled_by_escape_) return;
   arm_toggled_by_escape_ = false;
-  setEditArmed(!edit_armed_, false);
+  setEditArmed(!isEditArmed(), false);
 }
 
 void PatternEditor::bareEscapeStood() {
@@ -2283,7 +2307,7 @@ bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int p
     if (active_keyboard_notes_.find(key) == active_keyboard_notes_.end() && !getController().chordPlayer().holds(key)) return false;
     return keyUp(cellui::KeyUp{key, {}});
   }
-  if (!edit_armed_ || isReaderActive() || pending_.valid) return false; // disarmed, the pad only plays, which is not the editor's
+  if (!isEditArmed() || isReaderActive() || pending_.valid) return false; // disarmed, the pad only plays, which is not the editor's
   cellui::KeyDown e;
   e.key = key;
   e.release_reported = true; // a pad reports its release
@@ -2743,7 +2767,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
         if (is_repeat && midi_note >= 0) return true; // already sounding - nothing to redo
 
         // Disarmed, a note key only plays (completed to a chord at a wide cursor): nothing is written and the cursor stays.
-        if (!edit_armed_ && (midi_note >= 0 || is_off || is_lost || is_lacuna)) {
+        if (!isEditArmed() && (midi_note >= 0 || is_off || is_lost || is_lacuna)) {
           if (pad_note_) return false; // a pad is the Launchpad's own to play
           if (midi_note >= 0) getController().chordPlayer().press(e.key, track_id, note_column, midi_note, entryRatio(key_note), e.release_reported);
           return true;
@@ -2989,7 +3013,7 @@ void PatternEditor::updateCursorBands(const StyleProvider & styles, const std::v
         strip(*cursor_border_plane_, at, cursor_x0_, cursor_x1_ - cursor_x0_, cursor_color, 0.25f, cellui::BlendMode::NORMAL, 0.0, 0.0, 0.0, lines);
       if (sub && focus_ > 0.01f) {
         // The inversion fades in with the focus.
-        if (edit_armed_) {
+        if (isEditArmed()) {
           // The inversion keeps the backdrop's brightness, so a red hue over it never matches the band: armed, the field is the band's red itself.
           cursor_plane_->clearBand();
           strip(*cursor_hue_plane_, at, cursor_sub_x0_, sub_cols, cursor_color, 0.6f * focus_, cellui::BlendMode::NORMAL);
