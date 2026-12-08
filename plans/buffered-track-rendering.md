@@ -237,8 +237,11 @@ the audit of a whole take (`RecordEvent` copies, the threshold ring,
    encoder's anti-click ramp), so the shape right after the onset depends on
    where the chunk ends; fixed by nothing here, noted for the lead-offset step.
    The song fixtures and `demo3`/`disco_test` use none of these commands.
-4. Then: the split itself, the lead offset, then the workers and the
-   hand-over.
+4. The split (done): `SongState::renderBlock()` reads the content, calls
+   `scheduleBlock()` (rows to queued events, no audio), then
+   `renderScheduled()` (tracks, send bus, mixer, frame-offset carry). Behaviour
+   unchanged; the suite passes as is.
+5. Then: the lead offset, then the workers and the hand-over.
 
 ## Transport
 

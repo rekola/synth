@@ -267,18 +267,25 @@ class SongState : public TrackState {
   // would wipe out an earlier one's.
   void renderBlock(int frames, const Song & song, Mixer & mixer, bool reset_mixer = true) {
     if (reset_mixer) mixer.reset();
+    // The arrangement, clips and song-level values as of the last finished
+    // edit, held for this whole block (Song::readContent()). Nothing here may
+    // keep a pointer into it past the block.
+    auto content_reader = song.readContent();
+    const PlaybackContent & content = *content_reader;
+    scheduleBlock(frames, song, content);
+    renderScheduled(frames, content, mixer);
+  }
 
+  // Walks the rows this block covers and queues what they hold: note and
+  // sample events and the control timelines in render_context_, the
+  // scheduler's own state (tempo, scenes, launches). Touches no audio.
+  void scheduleBlock(int frames, const Song & song, const PlaybackContent & content) {
     // Rebuilt whenever song.getMajorVersion() has moved on since the last
     // build, not just once in initialize() - adding/removing/reordering a
     // track while this SongState is already playing, or between a stop
     // and a resume, is ordinary usage, not an edge case. Keyed on
     // getMajorVersion() specifically, not getMinorVersion() - a note/command
     // edit alone must not trigger this.
-    // The arrangement, clips and song-level values as of the last finished
-    // edit, held for this whole block (Song::readContent()). Nothing here may
-    // keep a pointer into it past the block.
-    auto content_reader = song.readContent();
-    const PlaybackContent & content = *content_reader;
 
     if (song_structure_version_ != song.getMajorVersion() || structure_tracks_generation_ != content.tracks->generation) {
       structure_tracks_generation_ = content.tracks->generation;
@@ -790,7 +797,11 @@ class SongState : public TrackState {
 	}
       }
     }
-    
+  }
+
+  // Renders the tracks from what scheduleBlock() queued, runs the send bus and
+  // accumulates into `mixer`, then carries unconsumed events to the next block.
+  void renderScheduled(int frames, const PlaybackContent & content, Mixer & mixer) {
     // Unconditional, regardless of whether the song currently has any
     // instruments loaded (not guarded behind
     // !song.getInstrumentPool().getInstruments().empty() -
