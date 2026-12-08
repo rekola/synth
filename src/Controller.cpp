@@ -1028,8 +1028,22 @@ Controller::cycleTrackMonitor(int track_id) {
   if (!leaf_track) return;
   using Monitor = LeafTrack::Monitor;
   auto m = leaf_track->getMonitor();
-  m = m == Monitor::AUTO ? Monitor::IN : m == Monitor::IN ? Monitor::OFF : Monitor::AUTO;
+  // A note track is Auto or Off; In is the one audio track that always hears the input.
+  bool is_sample = leaf_track->getType() == TrackType::SAMPLE;
+  if (is_sample)
+    m = m == Monitor::AUTO ? Monitor::IN : m == Monitor::IN ? Monitor::OFF
+                                                            : Monitor::AUTO;
+  else
+    m = m == Monitor::OFF ? Monitor::AUTO : Monitor::OFF;
   Song::Edit edit(*song, "cycle monitor");
+  if (m == Monitor::IN) {
+    for (auto other_id : song->getPlayableTrackIds()) {
+      auto other = asLeafTrack(song->getMasterTrack().getChildByInternalId(other_id));
+      if (other_id != track_id && other && other->getType() == TrackType::SAMPLE && other->getMonitor() == Monitor::IN) {
+        song->editTrack(other_id, [&](Track & track) { leafOf(track).setMonitor(Monitor::AUTO); });
+      }
+    }
+  }
   song->editTrack(track_id, [&](Track & track) { leafOf(track).setMonitor(m); });
   log(m == Monitor::IN ? "Monitor: In" : m == Monitor::OFF ? "Monitor: Off"
                                                            : "Monitor: Auto");
@@ -1103,8 +1117,8 @@ Controller::isMonitoring(int track_id) const {
   auto leaf_track = asLeafTrack(song->getMasterTrack().getChildByInternalId(track_id));
   if (!leaf_track) return true;
   if (leaf_track->getMonitor() == LeafTrack::Monitor::OFF) return false;
-  if (leaf_track->getMonitor() == LeafTrack::Monitor::IN) return true;
-  // Auto: a sample track hears the input while it records or is armed; a
+  if (leaf_track->getMonitor() == LeafTrack::Monitor::IN && leaf_track->getType() == TrackType::SAMPLE) return true;
+  // Auto (a note track's In counts as Auto): a sample track hears the input while it records or is armed; a
   // note track hears its notes while it is the live track.
   if (leaf_track->getType() == TrackType::SAMPLE) return isTrackArmed(track_id) || (isThresholdArmed() && track_id == getRecordingTrackId());
   return getLiveTrackId() == track_id;

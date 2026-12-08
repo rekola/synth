@@ -2025,28 +2025,40 @@ TEST(monitor_auto_hears_a_sample_track_only_while_armed) {
   CHECK(controller.isMonitoring(track.getInternalId()));
 }
 
-TEST(monitor_in_and_off_override_arming_and_cycle_in_order) {
+TEST(monitor_of_a_note_track_cycles_auto_and_off) {
   ChannelConfiguration config(8000, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
   auto & song = controller.getSong();
   auto & a = song.addTrack(std::make_unique<InstrumentTrack>(0));
-  auto & b = song.addTrack(std::make_unique<InstrumentTrack>(0));
   auto a_id = a.getInternalId();
-  controller.armTrack(b.getInternalId());
+  song.setCurrentTrackId(a_id);
 
   CHECK(leafNow(controller, a_id).getMonitor() == LeafTrack::Monitor::AUTO);
-  controller.cycleTrackMonitor(a_id);
-  CHECK(leafNow(controller, a_id).getMonitor() == LeafTrack::Monitor::IN);
-  CHECK(controller.isMonitoring(a_id)); // not armed, heard anyway
-
+  CHECK(controller.isMonitoring(a_id));
   controller.cycleTrackMonitor(a_id);
   CHECK(leafNow(controller, a_id).getMonitor() == LeafTrack::Monitor::OFF);
   controller.armTrack(a_id);
-  CHECK(!controller.isMonitoring(a_id)); // armed, never heard
-
+  CHECK(!controller.isMonitoring(a_id)); // selected and armed, never heard
   controller.cycleTrackMonitor(a_id);
   CHECK(leafNow(controller, a_id).getMonitor() == LeafTrack::Monitor::AUTO);
+}
+
+TEST(only_one_sample_track_is_the_always_monitored_input) {
+  ChannelConfiguration config(8000, 1);
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  auto & song = controller.getSong();
+  auto a_id = song.addTrack(std::make_unique<SampleTrack>()).getInternalId();
+  auto b_id = song.addTrack(std::make_unique<SampleTrack>()).getInternalId();
+
+  controller.cycleTrackMonitor(a_id);
+  CHECK(leafNow(controller, a_id).getMonitor() == LeafTrack::Monitor::IN);
+  CHECK(controller.isMonitoring(a_id));
+  controller.cycleTrackMonitor(b_id);
+  CHECK(leafNow(controller, b_id).getMonitor() == LeafTrack::Monitor::IN);
+  CHECK(leafNow(controller, a_id).getMonitor() == LeafTrack::Monitor::AUTO);
+  CHECK(!controller.isMonitoring(a_id));
 }
 
 TEST(monitor_setting_round_trips_through_the_song_file) {
@@ -2061,16 +2073,16 @@ TEST(monitor_setting_round_trips_through_the_song_file) {
     CHECK(controller.openSong(scratch_path.string()));
     auto track_ids = controller.getSong().getPlayableTrackIds();
     CHECK(!track_ids.empty());
-    controller.cycleTrackMonitor(track_ids.front()); // In
+    controller.cycleTrackMonitor(track_ids.front()); // Off
     CHECK(controller.sendCommand("save-buffer"));
   }
-  CHECK(readFile(scratch_path.string()).find("monitor=\"in\"") != std::string::npos);
+  CHECK(readFile(scratch_path.string()).find("monitor=\"off\"") != std::string::npos);
 
   Controller reopened(config);
   CHECK(reopened.openSong(scratch_path.string()));
   auto track_ids = reopened.getSong().getPlayableTrackIds();
   auto * leaf = dynamic_cast<const LeafTrack *>(reopened.getSong().getMasterTrack().getChildByInternalId(track_ids.front()));
-  CHECK(leaf && leaf->getMonitor() == LeafTrack::Monitor::IN);
+  CHECK(leaf && leaf->getMonitor() == LeafTrack::Monitor::OFF);
   fs::remove(scratch_path);
 }
 

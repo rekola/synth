@@ -149,10 +149,12 @@ paths:
   at the next boundary; a scene launch restarts a playing scene the same
   way. A stop releases voices through their natural `stopNote()` tail
   (`InstrumentTrackState::stopAllVoices()`), never hard-cut.
-- Monitoring (`LeafTrack::Monitor`, `cycle-monitor`): In always, Off never,
-  Auto while armed (and for a note track while nothing is armed, which is
-  how pad/MIDI/keyboard entry sound by default). Only live note-ons are
-  gated, never clip playback, edit auditions or releases. A monitoring
+- Monitoring (`LeafTrack::Monitor`, `cycle-monitor`): a note track is Auto or
+  Off; Auto hears live notes while it is the live track (the selection, pinned
+  during a take). A sample track is Auto (heard while armed or recording), Off
+  or In, and In is the one audio track that always hears the input (setting it
+  clears any other). Only live note-ons are gated, never clip playback, edit
+  auditions or releases. A monitoring
   SampleTrack hears the live input: `Controller::syncMonitoring()` sends
   `SET_TRACK_MONITORING`, `Player` passes each captured block through a
   `dsp::MonoFifo` to the next playback block, and `SampleTrackState` plays it
