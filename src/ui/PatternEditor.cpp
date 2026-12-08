@@ -3315,10 +3315,12 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
     // takes its place instead, so there's still a border to see.
     auto draw_edge = [&](int row, int col, const Color & left_color, const Color & right_color) {
       // The new look has elevation, so no half block: the groove between
-      // boxes is a whole cell of the window.
+      // boxes is a whole cell of the window, carrying the body's divider line
+      // up through the heading.
       if (styles.track_chips) {
+	setFgColor(styles.window_border_color);
 	setBgColor(styles.window_bg_color);
-	putstr(row, col, " ");
+	putstr(row, col, "│");
 	return;
       }
       bool same = left_color.toSrgb8() == right_color.toSrgb8();
