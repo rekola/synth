@@ -265,6 +265,9 @@ class SongState : public TrackState {
   // editing/playback-state plan's Part B), so only the caller's own single
   // reset() before the whole loop may run, or a later buffer's render
   // would wipe out an earlier one's.
+  // See RenderContext::setScheduleLead().
+  void setScheduleLead(int frames) { render_context_.setScheduleLead(frames); }
+
   void renderBlock(int frames, const Song & song, Mixer & mixer, bool reset_mixer = true) {
     if (reset_mixer) mixer.reset();
     // The arrangement, clips and song-level values as of the last finished

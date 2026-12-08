@@ -139,16 +139,25 @@ class RenderContext {
  public:
   RenderContext(ChannelConfiguration config) : channel_config_(config) { }
 
+  // The sequencer runs this many frames ahead of what is being rendered: every
+  // event it queues lands that much later in the render, so the output is the
+  // song delayed by the lead. 0 (the default) is the unbuffered behaviour.
+  void setScheduleLead(int frames) { schedule_lead_ = frames; }
+  int getScheduleLead() const { return schedule_lead_; }
+
   void addPendingEvent(int track_id, int frame, short id, Tuning tuning, float velocity, int note_value = -1, const NoteCoordinate & note_coord = {}, const NoteOverride & note_override = {}) {
+    frame += schedule_lead_;
     pending_events_[track_id][frame].push_back(TrackEvent(id, tuning, velocity, note_value, note_coord, note_override));
   }
 
   // The release of column `id`'s voices at `frame`; `lift` is the OFF's release
   // velocity as a level in [0,1].
   void addPendingOff(int track_id, int frame, short id, Tuning tuning, float lift) {
+    frame += schedule_lead_;
     pending_events_[track_id][frame].push_back(TrackEvent(id, tuning, lift, -1, {}, {}, TrackEvent::Kind::OFF));
   }
   void addPendingAftertouch(int track_id, int frame, short id, Tuning tuning, float pressure) {
+    frame += schedule_lead_;
     pending_events_[track_id][frame].push_back(TrackEvent(id, tuning, pressure, -1, {}, {}, TrackEvent::Kind::AFTERTOUCH));
   }
 
@@ -158,6 +167,7 @@ class RenderContext {
   // circuits straight to stopAllVoices() before anything looks at it) -
   // any valid value works; EDO31 is just this engine's own default.
   void addPendingStopAll(int track_id, int frame) {
+    frame += schedule_lead_;
     pending_events_[track_id][frame].push_back(TrackEvent(TrackEvent::kStopAll, Tuning::EDO31, 0.0f));
   }
 
@@ -173,6 +183,7 @@ class RenderContext {
   // row split across constants::TICKS_PER_ROW steps) should just sum
   // rather than needing to be replayed individually.
   void addPendingAzimuthTick(int track_id, int frame, float delta) {
+    frame += schedule_lead_;
     pending_azimuth_ticks_[track_id][frame] += delta;
   }
 
@@ -196,6 +207,7 @@ class RenderContext {
     int frames = 0; // a glide's length
   };
   void addPendingControl(int track_id, int frame, TrackControl::Kind kind, float value, int frames = 0) {
+    frame += schedule_lead_;
     pending_controls_[track_id][frame].push_back({kind, value, frames});
   }
   std::map<int, std::vector<TrackControl> > & getPendingControls(int track_id) {
@@ -209,6 +221,7 @@ class RenderContext {
     int frames;
   };
   void addPendingPitchSlide(int track_id, int frame, float cents, int frames) {
+    frame += schedule_lead_;
     pending_pitch_slides_[track_id][frame].push_back({cents, frames});
   }
   std::map<int, std::vector<PitchSlide> > & getPendingPitchSlides(int track_id) {
@@ -225,6 +238,7 @@ class RenderContext {
     bool instant;
   };
   void addPendingPitchGlide(int track_id, int frame, int column, float cents_per_frame, int frames, bool instant) {
+    frame += schedule_lead_;
     pending_pitch_glides_[track_id][frame].push_back({column, cents_per_frame, frames, instant});
   }
   std::map<int, std::vector<PitchGlide> > & getPendingPitchGlides(int track_id) {
@@ -236,6 +250,7 @@ class RenderContext {
   // frame for `frames` frames (instantly when `instant`). The same shape as a
   // pitch glide's, `cents_per_frame` holding the share.
   void addPendingOvertoneGlide(int track_id, int frame, int column, float per_frame, int frames, bool instant) {
+    frame += schedule_lead_;
     pending_overtone_glides_[track_id][frame].push_back({column, per_frame, frames, instant});
   }
   std::map<int, std::vector<PitchGlide> > & getPendingOvertoneGlides(int track_id) {
@@ -278,6 +293,7 @@ class RenderContext {
   // YUxx/YDxx: from `frame`, move the offset by `units` sixteenths of a step
   // in all, linearly over `frames` frames.
   void addGlobalPitchSlide(int frame, double units, int frames) {
+    frame += schedule_lead_;
     if (frames > 0 && units != 0.0) global_slides_.push_back({units, frame, frames});
   }
   // The offset (sixteenths of a step) at block-relative `frame`.
@@ -324,6 +340,7 @@ class RenderContext {
   // actually calls it, precisely at this frame, the same way a pattern
   // note's own chunked render already does.
   void addPendingSampleStart(int track_id, int frame, const SampleContent & content, int start_offset_frames = 0, bool is_background = false) {
+    frame += schedule_lead_;
     pending_sample_events_[track_id][frame].push_back(SampleTrackEvent{SampleTrackEvent::START, std::make_shared<const SampleContent>(content), start_offset_frames, is_background});
   }
 
@@ -336,6 +353,7 @@ class RenderContext {
   // instead, at the exact frame it's actually due, not be approximated
   // by a caller.
   void addPendingSampleStop(int track_id, int frame, bool is_background = false) {
+    frame += schedule_lead_;
     pending_sample_events_[track_id][frame].push_back(SampleTrackEvent{SampleTrackEvent::STOP, nullptr, 0, is_background});
   }
 
@@ -451,6 +469,7 @@ class RenderContext {
   std::unordered_map<int, std::map<int, std::vector<PitchGlide> > > pending_pitch_glides_;
   std::unordered_map<int, std::map<int, std::vector<PitchGlide> > > pending_overtone_glides_;
   std::unordered_map<int, std::map<int, std::vector<TrackControl> > > pending_controls_;
+  int schedule_lead_ = 0;
   just_intonation::ScaleCorrections scale_corrections_;
   std::unordered_map<int, std::map<int, std::vector<SampleTrackEvent> > > pending_sample_events_;
   float bpm_ = 0.0f;

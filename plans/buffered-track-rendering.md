@@ -241,7 +241,16 @@ the audit of a whole take (`RecordEvent` copies, the threshold ring,
    `scheduleBlock()` (rows to queued events, no audio), then
    `renderScheduled()` (tracks, send bus, mixer, frame-offset carry). Behaviour
    unchanged; the suite passes as is.
-5. Then: the lead offset, then the workers and the hand-over.
+5. Lead offset (done): `RenderContext::setScheduleLead()` adds the lead to
+   the frame of everything the sequencer queues, so the output is the song
+   delayed by the lead; test: a three-track song with a 4133-frame lead equals
+   the unbuffered render shifted by it, silent before. Not yet covered: a
+   level command (0Lxx etc.) differs slightly, because the voice's level ramp
+   spans the render chunk it lands in and the chunk ends move with the lead -
+   the ramp needs a fixed length before the buffered path ships; and the
+   scheduler's synchronous track calls (transition stops, live launches) are
+   not shifted by the lead yet.
+6. Then: the workers and the hand-over.
 
 ## Transport
 

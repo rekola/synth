@@ -214,3 +214,39 @@ TEST(a_level_command_lands_on_its_own_frame_in_whatever_block_size) {
   CHECK(small == large);
   CHECK(small % 128 != 0 && small % 512 != 0);
 }
+
+TEST(a_sequencer_one_lead_ahead_gives_the_output_shifted_by_the_lead) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+  auto arrangement = song.getArrangement();
+  for (int t = 0; t < 3; t++) {
+    int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+    for (int row = 0; row < 24; row += 2) arrangement.setNote(row, id, 0, Note(48 + t * 3 + row % 5, 100));
+  }
+  auto render = [&](int lead) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setScheduleLead(lead);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int done = 0; done < 49152; done += 128) {
+      state.renderBlock(128, song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + 128);
+    }
+    return left;
+  };
+  const int lead = 4096 + 37;
+  auto plain = render(0), ahead = render(lead);
+  float worst = 0, loudest = 0, early = 0;
+  for (int i = 0; i < lead; i++) early = max(early, fabsf(ahead[static_cast<size_t>(i)]));
+  for (size_t i = 0; i + lead < plain.size(); i++) {
+    worst = max(worst, fabsf(plain[i] - ahead[i + lead]));
+    loudest = max(loudest, fabsf(plain[i]));
+  }
+  CHECK(loudest > 0.01f);
+  CHECK(early == 0.0f);
+  CHECK(worst < 1e-6f);
+}
