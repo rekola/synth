@@ -1992,6 +1992,26 @@ TEST(monitor_auto_hears_only_the_live_note_track) {
   CHECK(controller.getLiveTrackId() == b.getInternalId());
 }
 
+TEST(note_capture_arms_the_selected_track_and_disarming_either_ends_both) {
+  ChannelConfiguration config(8000, 1);
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  auto & song = controller.getSong();
+  auto & a = song.addTrack(std::make_unique<InstrumentTrack>(0));
+  song.setCurrentTrackId(a.getInternalId());
+
+  controller.armNoteCapture();
+  CHECK(controller.isNoteCaptureArmed());
+  CHECK(controller.isTrackArmed(a.getInternalId()));
+  controller.disarmTrack(a.getInternalId());
+  CHECK(!controller.isNoteCaptureArmed());
+
+  controller.armTrack(a.getInternalId());
+  controller.armNoteCapture();
+  controller.disarmNoteCapture();
+  CHECK(!controller.hasAnyTrackArmed());
+}
+
 TEST(monitor_auto_hears_a_sample_track_only_while_armed) {
   ChannelConfiguration config(8000, 1);
   Controller controller(config);

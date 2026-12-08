@@ -1073,6 +1073,19 @@ void Controller::armTrack(int track_id) {
   if (auto song = getCurrentSong()) song->setCurrentTrackId(track_id);
 }
 
+void Controller::armNoteCapture() {
+  note_capture_armed_ = true;
+  if (armed_track_) return;
+  if (auto song = getCurrentSong()) {
+    if (song->getCurrentTrackId() >= 0) armTrack(song->getCurrentTrackId());
+  }
+}
+
+void Controller::disarmNoteCapture() {
+  note_capture_armed_ = false;
+  if (armed_track_) disarmTrack(*armed_track_);
+}
+
 void Controller::syncTrackPin() {
   if (auto song = getCurrentSong()) song->setTrackPinned(isAnyClipRecording());
 }

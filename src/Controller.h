@@ -358,8 +358,10 @@ class Controller {
   // (Live-View assign-recording) - their arm/disarm side effects
   // (starting/stopping the transport, clearing launched clips) react to
   // this flag's own rising/falling edge once per frame, not here.
-  void armNoteCapture() { note_capture_armed_ = true; }
-  void disarmNoteCapture() { note_capture_armed_ = false; }
+  // Capture needs the one armed track: arming it arms the selected track
+  // (kept when one is armed already), and disarming either ends both.
+  void armNoteCapture();
+  void disarmNoteCapture();
   bool isNoteCaptureArmed() const { return note_capture_armed_; }
   // Metronome ("toggle-metronome"): a click on every beat while the
   // transport plays, mixed in by the Player and never saved with the song.
@@ -398,7 +400,10 @@ class Controller {
   // which caller - the track picker, or a future control-surface's own arm
   // button - actually does the disarming.
   void disarmTrack(int track_id) {
-    if (armed_track_ == track_id) armed_track_.reset();
+    if (armed_track_ == track_id) {
+      armed_track_.reset();
+      note_capture_armed_ = false;
+    }
     trimClipRecordingClip(track_id);
   }
   void toggleTrackArmed(int track_id) {
