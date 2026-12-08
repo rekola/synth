@@ -18,6 +18,7 @@
 #include "../playback/PerformanceEffect.h"
 #include "PerformanceAudio.h"
 
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -27,6 +28,13 @@
 
 class SongState : public TrackState {
  public:
+  // Where a block's time goes, for the benchmark; unset (no clock reads) otherwise.
+  struct RenderPhaseTimes {
+    int64_t tracks_ns = 0; // rendering every track and summing them
+    int64_t bus_ns = 0;    // the send bus
+  };
+  void setPhaseTimes(RenderPhaseTimes * times) { phase_times_ = times; }
+
   explicit SongState(ChannelConfiguration channel_config) : TrackState(channel_config), render_context_(channel_config), send_bus_(channel_config) { }
 
   // Load-time slot instantiation: for each of Song's two slots (Song.h's
@@ -859,7 +867,9 @@ class SongState : public TrackState {
     // enforced *across* top-level tracks - an old per-track loop here
     // once accumulated every one of them into `mixer` unconditionally,
     // bypassing renderChildren()'s solo handling entirely.
+    auto phase_start = phase_times_ ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
     auto data = renderChildren(frames, *content.tracks->pool, render_context_, getChannelConfiguration());
+    if (phase_times_) phase_times_->tracks_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - phase_start).count();
     // The master's Send Main scales the dry mix, not the aux sends feeding
     // the send bus - its returns have their own levels (below).
     scaleRegularChannels(data, master_sends_.main);
@@ -894,7 +904,9 @@ class SongState : public TrackState {
       // Always processed, even when both sums are silent, so the shared
       // reverb tail/chorus modulation stay continuous across blocks (see
       // SendBusProcessor.h).
+      auto bus_start = phase_times_ ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
       send_bus_.process(aux_a_sum_, aux_b_sum_, frames, master_sends_.a, master_sends_.b);
+      if (phase_times_) phase_times_->bus_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - bus_start).count();
       if (send_bus_.isAudible() && !master_effects) mixer.accumulate(send_bus_.getBusAmbisonic());
     }
 
@@ -1458,6 +1470,7 @@ private:
   int pending_break_row_ = 0;
   RenderContext render_context_;
   SendBusProcessor send_bus_;
+  RenderPhaseTimes * phase_times_ = nullptr;
   AudioBuffer aux_a_sum_, aux_b_sum_; // always mono, zeros unless *_used_
   bool aux_a_used_ = false, aux_b_used_ = false;
   AudioBuffer empty_aux_;

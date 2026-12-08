@@ -12,8 +12,10 @@ goal was a worst case under half the period. Separately, with the same song
 under `synth_rtbench` (one block at a time, no clock), removing the send bus
 takes 1.04 ms to 0.80 ms and silencing the sends 1.04 to 0.77 ms: the bus is
 about a quarter, the tracks and their effects most of the rest. Moving the
-tracks off the callback is where the margin is. (Mixer decode is not yet
-measured separately: first thing to do, since it stays on the callback.)
+tracks off the callback is where the margin is. (Measured since, `docs/low-latency.md` "Where a block's time goes": the tracks
+are 97 to 98 % of the mean block, the bus `process()` 1 %, the cardioid decode
+nothing, the sequencer under half a percent; the binaural decoders are still to
+measure.)
 
 ## Model
 
@@ -54,8 +56,7 @@ playhead by the lead* and writes each track's events as absolute positions (the
 role of `RenderContext`'s block-relative timelines, now with int64 positions and
 single-producer queues per track), and the track render, which workers run from
 those queues. The callback calls `schedule()` each period, so no new thread owns
-transport state and no lock appears. The cost of `schedule()` alone has not been
-measured; before building, add it to `CallbackStats`. Agreed in review: the audio thread. If measurement shows it is large, a
+transport state and no lock appears. The cost of the sequencer alone is under half a percent of the period on the heavy songs (`docs/low-latency.md`). Agreed in review: the audio thread. If measurement shows it is large, a
 dedicated sequencer thread is the fallback (it would own `SongState` and the
 callback would own only the sum), at the price of every control event crossing a
 queue to it.
