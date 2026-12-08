@@ -1067,21 +1067,25 @@ Controller::setMidiInput(const std::string & spec) {
   return {true, saveDeviceSettings()};
 }
 
+std::optional<int>
+Controller::getLiveTrackId() const {
+  if (armed_track_) return armed_track_;
+  auto song = getCurrentSong();
+  if (!song) return std::nullopt;
+  return song->getCurrentTrackId();
+}
+
 bool
 Controller::isMonitoring(int track_id) const {
   auto song = getCurrentSong();
   auto leaf_track = asLeafTrack(song->getMasterTrack().getChildByInternalId(track_id));
   if (!leaf_track) return true;
-  switch (leaf_track->getMonitor()) {
-  case LeafTrack::Monitor::IN: return true;
-  case LeafTrack::Monitor::OFF: return false;
-  case LeafTrack::Monitor::AUTO: break;
-  }
-  bool capture_armed_here = isNoteCaptureArmed() && track_id == song->getCurrentTrackId();
-  bool threshold_armed_here = isThresholdArmed() && track_id == getRecordingTrackId();
-  if (isTrackArmed(track_id) || capture_armed_here || threshold_armed_here) return true;
-  bool anything_armed = hasAnyTrackArmed() || isNoteCaptureArmed() || isThresholdArmed();
-  return !anything_armed && leaf_track->getType() != TrackType::SAMPLE;
+  if (leaf_track->getMonitor() == LeafTrack::Monitor::OFF) return false;
+  if (leaf_track->getMonitor() == LeafTrack::Monitor::IN) return true;
+  // Auto: a sample track hears the input while it records or is armed; a
+  // note track hears its notes while it is the live track.
+  if (leaf_track->getType() == TrackType::SAMPLE) return isTrackArmed(track_id) || (isThresholdArmed() && track_id == getRecordingTrackId());
+  return getLiveTrackId() == track_id;
 }
 
 void

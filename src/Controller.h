@@ -836,6 +836,9 @@ class Controller {
   // for a note track, also while nothing at all is armed, so playing
   // into the current track is heard as usual. Only the note-on is gated;
   // callers always send the release.
+  // The track live input (notes) goes to: the armed track, else the selected
+  // one (Song::getCurrentTrackId()).
+  std::optional<int> getLiveTrackId() const;
   bool isMonitoring(int track_id) const;
   // Tells the audio thread which SampleTracks of the active buffer hear
   // the live audio input now, sending only what changed. Called once per

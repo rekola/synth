@@ -1957,7 +1957,7 @@ TEST(apply_note_pressure_writes_aftertouch_into_a_recording_clip) {
   CHECK(note.getVelocity() == 90);
 }
 
-TEST(monitor_auto_hears_a_note_track_only_while_nothing_else_is_armed) {
+TEST(monitor_auto_hears_only_the_live_note_track) {
   ChannelConfiguration config(8000, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
@@ -1966,20 +1966,23 @@ TEST(monitor_auto_hears_a_note_track_only_while_nothing_else_is_armed) {
   auto & b = song.addTrack(std::make_unique<InstrumentTrack>(0));
   song.setCurrentTrackId(a.getInternalId());
 
-  // Nothing armed: live input is heard, today's behaviour.
-  CHECK(controller.isMonitoring(a.getInternalId()));
-  CHECK(controller.isMonitoring(b.getInternalId()));
-
-  // Once a track is armed, only it is.
-  controller.armTrack(b.getInternalId());
-  CHECK(!controller.isMonitoring(a.getInternalId()));
-  CHECK(controller.isMonitoring(b.getInternalId()));
-  controller.disarmTrack(b.getInternalId());
-
-  // Note capture arms the current track.
-  controller.armNoteCapture();
+  // Nothing armed: the selected track is the live one.
+  CHECK(controller.getLiveTrackId() == a.getInternalId());
   CHECK(controller.isMonitoring(a.getInternalId()));
   CHECK(!controller.isMonitoring(b.getInternalId()));
+
+  // The selection moves, and so does the live track.
+  song.setCurrentTrackId(b.getInternalId());
+  CHECK(!controller.isMonitoring(a.getInternalId()));
+  CHECK(controller.isMonitoring(b.getInternalId()));
+
+  // An armed track is live whatever is selected.
+  controller.armTrack(a.getInternalId());
+  CHECK(controller.getLiveTrackId() == a.getInternalId());
+  CHECK(controller.isMonitoring(a.getInternalId()));
+  CHECK(!controller.isMonitoring(b.getInternalId()));
+  controller.disarmTrack(a.getInternalId());
+  CHECK(controller.getLiveTrackId() == b.getInternalId());
 }
 
 TEST(monitor_auto_hears_a_sample_track_only_while_armed) {

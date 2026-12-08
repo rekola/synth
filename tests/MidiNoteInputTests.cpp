@@ -23,6 +23,7 @@ struct Fixture {
   Fixture() {
     controller.switchToBuffer(controller.freshBufferName());
     track_id = controller.getSong().addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+    controller.getSong().setCurrentTrackId(track_id); // the live track is the selected one
   }
 
   // Drains the playback queue into (type, column) pairs.
