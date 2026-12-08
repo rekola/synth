@@ -24,6 +24,12 @@ signal that changes while the note sounds (a pattern row of it carries the
 pressure as its velocity). Not the aftersound: that is a property of the
 sound of a piano note, aftertouch is something the player does.
 
+**Arrangement recording**
+The mode that builds the arrangement from what is played while the transport runs: launched clips and scenes are
+placed as instances, stops and scene tempo and signature changes written, fader moves recorded as commands, and the
+armed track's notes written at the playhead. It needs the one armed track, and ends with it. Not a clip take, which
+records into one clip of the armed track.
+
 **Chord**
 Three or more notes sounding together, such as a triad (a root with its third
 and fifth, like C E G). Not to be confused with a keyboard

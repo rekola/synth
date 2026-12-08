@@ -354,13 +354,15 @@ class Controller {
   // plain global flag, not per-buffer-mirrored, same reasoning
   // threshold_armed_ already has: Record Arm is a single "what's
   // currently being captured" concept, not a per-song one. Consulted by
-  // LaunchpadManager (Launchpad-grid note capture) and ClipPlayer
+  // LaunchpadManager (Launchpad arrangement recording) and ClipPlayer
   // (Live-View assign-recording) - their arm/disarm side effects
   // (starting/stopping the transport, clearing launched clips) react to
   // this flag's own rising/falling edge once per frame, not here.
-  void armNoteCapture() { note_capture_armed_ = true; }
-  void disarmNoteCapture() { note_capture_armed_ = false; }
-  bool isNoteCaptureArmed() const { return note_capture_armed_; }
+  // Capture needs the one armed track: arming it arms the selected track
+  // (kept when one is armed already), and disarming either ends both.
+  void armArrangementRecord();
+  void disarmArrangementRecord();
+  bool isArrangementRecordArmed() const { return arrangement_record_armed_; }
   // Metronome ("toggle-metronome"): a click on every beat while the
   // transport plays, mixed in by the Player and never saved with the song.
   bool isMetronomeOn() const { return metronome_on_; }
@@ -380,39 +382,38 @@ class Controller {
   // clip is sounding. Shared by the clip grid and the Launchpad.
   void deleteClipSlot(int track_id, int clip_index);
 
-  // Live View's own per-track Record Arm - a separate concept from
-  // isNoteCaptureArmed() above, not a restriction layered on top of it.
-  // isNoteCaptureArmed()/armNoteCapture()/disarmNoteCapture() still govern
-  // ordinary (non-Live-View) note capture exactly as before, untouched;
-  // Live View has no master switch of its own at all - a track either
-  // is or isn't armed, full stop, and "is anything armed anywhere" is
-  // simply !armed_track_ids_.empty() (see hasAnyTrackArmed() below), not a
-  // separate flag that could disagree with the set. Toggled per-track by
-  // both the Live-View-focused branch of "toggle-record-arm" (the
-  // currently-selected track) and, eventually, the Launchpad track-picker's
-  // own RECORD_ARM purpose (any track, not just the selected one). Arming
-  // itself starts nothing (ClipPlayer::triggerClip()
-  // queues the actual record-start, the same way it already queues a plain
-  // clip launch).
-  void armTrack(int track_id) { armed_track_ids_.insert(track_id); }
+  // Live View's own Record Arm - a separate concept from
+  // isArrangementRecordArmed() above, not a restriction layered on top of it.
+  // At most one track is armed, and the armed track is the one live input
+  // (notes and audio) goes to: arming a track disarms the previous one, which
+  // ends its take. Live View has no master switch of its own - a track either
+  // is or isn't the armed one, and "is anything armed" is just whether there
+  // is one. Arming itself starts nothing (ClipPlayer::triggerClip() queues the
+  // actual record-start, the same way it already queues a plain clip launch).
+  // The armed track is also the selected one.
+  void armTrack(int track_id);
   // Also stops/finalizes whatever this track is currently recording, if
   // anything - trimClipRecordingClip() below is a no-op when there's
   // no in-flight take, so this is safe to call unconditionally. Baked in
   // here, not left to each caller, since "disarming a track always ends
-  // its own take immediately, never queued" (matching the real hardware
-  // behavior this is modeled on) has to hold regardless of which caller -
-  // CC19, the track-picker, or a future control-surface's own arm
+  // its own take immediately, never queued" has to hold regardless of
+  // which caller - the track picker, or a future control-surface's own arm
   // button - actually does the disarming.
   void disarmTrack(int track_id) {
-    armed_track_ids_.erase(track_id);
+    if (armed_track_ == track_id) {
+      armed_track_.reset();
+      arrangement_record_armed_ = false;
+    }
     trimClipRecordingClip(track_id);
   }
   void toggleTrackArmed(int track_id) {
-    if (armed_track_ids_.count(track_id)) disarmTrack(track_id);
+    if (isTrackArmed(track_id))
+      disarmTrack(track_id);
     else armTrack(track_id);
   }
-  bool isTrackArmed(int track_id) const { return armed_track_ids_.count(track_id) > 0; }
-  bool hasAnyTrackArmed() const { return !armed_track_ids_.empty(); }
+  bool isTrackArmed(int track_id) const { return armed_track_ == track_id; }
+  bool hasAnyTrackArmed() const { return armed_track_.has_value(); }
+  std::optional<int> getArmedTrack() const { return armed_track_; }
 
   // Which terminal UI element "toggle-record-arm"'s own arm-something-new
   // branch should target - kept current by UI::renderComponents(), every
@@ -443,6 +444,7 @@ class Controller {
   // arrives).
   void armClipTrackRecording(int track_id, int clip_index) {
     clip_recording_takes_[track_id] = ClipRecordingTake{ clip_index, false, -1 };
+    syncTrackPin();
     updateUndoGroup();
   }
   bool isClipRecording(int track_id) const { return clip_recording_takes_.count(track_id) > 0; }
@@ -838,7 +840,13 @@ class Controller {
   // for a note track, also while nothing at all is armed, so playing
   // into the current track is heard as usual. Only the note-on is gated;
   // callers always send the release.
+  // The track live input (notes) goes to: the selected one
+  // (Song::getCurrentTrackId()). A running take pins the selection, so the
+  // take's track stays the live one until it is disarmed.
+  std::optional<int> getLiveTrackId() const;
   bool isMonitoring(int track_id) const;
+  // Pins the active song's selection while any clip take runs.
+  void syncTrackPin();
   // Tells the audio thread which SampleTracks of the active buffer hear
   // the live audio input now, sending only what changed. Called once per
   // UI frame, so arming, a Monitor change or a buffer switch all take
@@ -1067,6 +1075,7 @@ class Controller {
   // take-in-progress bookkeeping either way.
   void clearClipRecordingTake(int track_id) {
     clip_recording_takes_.erase(track_id);
+    syncTrackPin();
     updateUndoGroup();
   }
 
@@ -1411,13 +1420,13 @@ class Controller {
   // armThresholdRecording()/isThresholdArmed()'s own flag - see their
   // shared doc comment.
   bool threshold_armed_ = false;
-  // armNoteCapture()/isNoteCaptureArmed()'s own flag - see their shared
+  // armArrangementRecord()/isArrangementRecordArmed()'s own flag - see their shared
   // doc comment.
   bool metronome_on_ = false;
-  bool note_capture_armed_ = false;
+  bool arrangement_record_armed_ = false;
   // armTrack()/disarmTrack()/isTrackArmed()'s own backing set - see their
   // shared doc comment.
-  std::unordered_set<int> armed_track_ids_;
+  std::optional<int> armed_track_;
   // syncMonitoring()'s last-sent state.
   std::string monitored_buffer_;
   std::unordered_set<int> monitored_track_ids_;
@@ -1431,7 +1440,7 @@ class Controller {
   // is in flight, `undo_group_song_`'s document holds an undo group open
   // (Document::beginGroup), so the notes still land one by one but undo as a
   // whole - and undo itself waits until the take ends. updateUndoGroup()
-  // opens or closes it from those two facts, or from note capture being armed
+  // opens or closes it from those two facts, or from arrangement recording being armed
   // while the transport rolls.
   void updateUndoGroup();
   // The audio thread keeps its own live copy of each track's sends, mute, solo

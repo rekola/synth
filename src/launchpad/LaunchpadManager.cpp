@@ -727,7 +727,7 @@ LaunchpadManager::recordFaderAutomationIfArmed(Controller & controller, FaderSta
     // note entry gates on - armed and genuinely playing, not just
     // armed-while-stopped.
     auto & playback_info = controller.getPlaybackInfo();
-    if (!controller.isNoteCaptureArmed() || !playback_info.isPlaying()) return;
+    if (!controller.isArrangementRecordArmed() || !playback_info.isPlaying()) return;
     pattern = song.getArrangement().patternFor(track_id);
     row = playback_info.getAbsolutePosition();
   }
@@ -957,16 +957,16 @@ LaunchpadManager::handleRawButton(int cc_number, int device_id, Controller & con
     }
     // Note entry: Record Arm starts and stops capturing what's played. A
     // sample take or threshold arm is ended through the shared command,
-    // which doesn't depend on terminal focus; note capture is toggled
+    // which doesn't depend on terminal focus; arrangement recording is toggled
     // directly, since the command would arm the clip grid's track instead
     // while that has focus.
     if (cc_number == 19 && state.grid_mode == GridMode::NOTES && !state.show_step_grid) {
       if (controller.isRecording() || controller.isThresholdArmed()) {
         controller.sendCommand("toggle-record-arm");
-      } else if (controller.isNoteCaptureArmed()) {
-        controller.disarmNoteCapture();
+      } else if (controller.isArrangementRecordArmed()) {
+        controller.disarmArrangementRecord();
       } else {
-        controller.armNoteCapture();
+        controller.armArrangementRecord();
       }
       return true;
     }
@@ -1809,31 +1809,9 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     }
   }
 
-  // Multi-track record fan-out: while any track is currently recording a
-  // clip take, it supersedes the assigned track entirely for
-  // ordinary chromatic note entry below - the take's own track and
-  // instrument decide what plays, not whichever track the shared cursor
-  // (or a pinned drum-clip focus) happens to be on. The lowest track_id
-  // among Controller::getClipRecordingTrackIds(), since that set has
-  // no other stable order - refresh()'s own identical override
-  // (pinned_track_id) is this method's LED-rendering counterpart, so the
-  // grid's own coloring always agrees with what a press here actually
-  // does. Once resolved this way, note_value/tuning/percussion-ness below
-  // all naturally follow from this one track, same as the ordinary case.
+  // A running clip take is on the armed track, which is the selected one, and decides what plays.
   auto recording_track_ids = controller.getClipRecordingTrackIds();
-  int recording_reference_track_id = -1;
-  for (auto candidate : recording_track_ids) {
-    if (recording_reference_track_id < 0 || candidate < recording_reference_track_id) recording_reference_track_id = candidate;
-  }
-  // Unconditional once anything is recording, never merely "if numerically
-  // smaller than the assigned track" - the whole point is that recording
-  // supersedes the assigned track entirely, not only when it happens to
-  // sort first; comparing straight against the still-assigned track_id
-  // here missed every case where the recording track's own id was larger
-  // (a very common case - a track armed/selected later in a session
-  // usually has a larger id), silently leaving notes writing into the
-  // assigned track (audible, but never recorded) instead.
-  if (recording_reference_track_id >= 0) track_id = recording_reference_track_id;
+  if (!recording_track_ids.empty()) track_id = recording_track_ids.front();
 
   // The step view's playing rows are the scale in order.
   bool in_step_view = !controller.isAnyClipRecording() && controller.getFocusedClipTrackId() == track_id;
@@ -1847,7 +1825,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   // Nothing recording and no clip open for step editing: a pad enters its note in the pattern editor
   // when that has the input and is armed, at its cursor like a typed key, and the editor sounds it.
   if (ev.getKind() == LaunchpadPadEvent::PRESS && recording_track_ids.empty() &&
-      controller.getFocusedClipTrackId() < 0 && !deviceState(device_id).capture_enabled) {
+      controller.getFocusedClipTrackId() < 0 && !controller.isArrangementRecordArmed()) {
     auto velocity7 = LaunchpadProtocol::getModelInfo(ev.getModel()).velocity_sensitive ? ev.getVelocity() : 100;
     // The pad's gamut note, so a chord is built on its ratio: the scale's own, or the other side's for a pad out of the scale.
     std::optional<std::size_t> ratio;
@@ -1866,34 +1844,13 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     }
   }
 
-  // Every other currently-recording track that shares this one's own
-  // percussion-ness (a percussion track's fixed GM-drum pad layout and a
-  // pitched track's isomorphic one can't both be shown - or meaningfully
-  // played - on the same grid at once, so an incompatible one is simply
-  // excluded rather than receiving a nonsensical note) receives this
-  // exact same resolved note alongside the assigned/reference track -
-  // computed once here, reused by both PRESS and RELEASE below.
-  bool track_is_percussion = false;
-  {
-    auto track = song.getMasterTrack().getChildByInternalId(track_id);
-    track_is_percussion = track && track->getType() == TrackType::PERCUSSION_CONTROL;
-  }
-  vector<int> fan_out_track_ids;
-  for (auto candidate : recording_track_ids) {
-    if (candidate == track_id) continue;
-    auto candidate_track = song.getMasterTrack().getChildByInternalId(candidate);
-    bool candidate_is_percussion = candidate_track && candidate_track->getType() == TrackType::PERCUSSION_CONTROL;
-    if (candidate_is_percussion == track_is_percussion) fan_out_track_ids.push_back(candidate);
-  }
-
   auto current_delay = info.getCurrentDelay();
   auto & event_queue = controller.getPlaybackEventQueue();
 
   // Where a live press lands on the Live clock: raw by default, the row
   // it's in plus how far into it (the note's delay), or - with Record
   // Quantise on (Song::getRecordQuantize()) - the nearest row, no delay.
-  // One shared decision for every target track below (the primary and
-  // every fan-out one alike), not recomputed per track.
+  // One shared decision for the take's track, not recomputed per note.
   auto & clip_player = controller.getClipPlayer();
   auto take_step = song.getRecordQuantize() ? clip_player.quantizedStep() : clip_player.rawStep();
   auto quantized_row = [&](int take_track_id) {
@@ -1915,7 +1872,6 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     if (clip_recording_here) {
       row = quantized_row(track_id);
     }
-    auto & state = deviceState(device_id);
 
     PatternView session_pattern;
     int session_row = 0;
@@ -1953,7 +1909,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     // placed a brand new instance here, so it would otherwise still point
     // at the (now superseded) background - the free-slot search and this
     // press's own write below both need the fresh one.
-    if (!clip_recording_here && state.capture_enabled && info.isPlaying()) {
+    if (!clip_recording_here && controller.isArrangementRecordArmed() && info.isPlaying()) {
       controller.ensureNoteRecordingClip(auto_record_clip_ids_, track_id, row);
       edit_target = resolveEditTarget(song, track_id, row, controller.getFocusedClip());
     }
@@ -1966,7 +1922,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     // erased note reads as "taken" and gets skipped past, when the old
     // note is actually gone (or about to be, from this same call) and
     // the new one should be free to land in the very first column.
-    if (state.capture_enabled && auto_started_playback_) controller.ensureRowCleared(auto_record_cleared_rows_, row, track_id);
+    if (controller.isArrangementRecordArmed() && auto_started_playback_) controller.ensureRowCleared(auto_record_cleared_rows_, row, track_id);
 
     // Free-slot search (mirrors Arrangement::pushNote), deliberately not
     // "map size": a column count collides on non-LIFO release order,
@@ -1994,10 +1950,8 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
 
     // clip_recording_here is its own permission to write - an active
     // take is armed independently of the ordinary (non-Live-View)
-    // capture_enabled flag, and must not depend on it (Controller::
-    // isTrackArmed()'s own doc comment: "toggle-record-arm" no longer
-    // touches capture_enabled at all for a clip take).
-    if (clip_recording_here || state.capture_enabled) {
+    // arrangement recording flag, and must not depend on it.
+    if (clip_recording_here || controller.isArrangementRecordArmed()) {
       // A clip take uses take_step's own delay (0 once quantized),
       // not current_delay, which reads the global transport's own delay
       // tracking - meaningless while it never advances during one.
@@ -2009,37 +1963,6 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
 
     if (controller.isMonitoring(track_id)) {
       event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getActiveBufferName(), track_id, note_column, note_value, velocity));
-    }
-
-    // Multi-track record fan-out: every other compatible currently-
-    // recording track (fan_out_track_ids, computed once above) receives
-    // this exact same resolved note alongside the primary track - always
-    // written (session recording is its own permission, same reasoning as
-    // just above), always quantized the same way, each independently
-    // finding its own free column and its own take's own current row.
-    for (auto fan_out_track_id : fan_out_track_ids) {
-      auto fan_out_row = quantized_row(fan_out_track_id);
-      if (fan_out_row < 0) continue;
-      auto fan_out_clips = song.getClips(fan_out_track_id);
-      auto fan_out_clip_index = controller.getClipRecordingClipIndex(fan_out_track_id);
-      if (fan_out_clip_index < 0 || fan_out_clip_index >= static_cast<int>(fan_out_clips.size())) continue;
-      auto fan_out_clip = fan_out_clips[static_cast<size_t>(fan_out_clip_index)];
-      auto fan_out_session_row = fan_out_row % std::max(1, fan_out_clip.getLength());
-      auto fan_out_pattern = fan_out_clip.getLeafPattern();
-      auto fan_out_notes = fan_out_pattern.getNotes(fan_out_session_row);
-      int fan_out_column = 0;
-      while ((fan_out_column < static_cast<int>(fan_out_notes.size()) && fan_out_notes[static_cast<size_t>(fan_out_column)].isDefined()) ||
-             isColumnLiveHeld(fan_out_track_id, fan_out_column)) {
-        fan_out_column++;
-      }
-      Song::Edit edit(song, "record note");
-      Note fan_out_note(note_value, velocity, static_cast<short>(take_step.delay));
-      tuneNewNote(song, fan_out_track_id, fan_out_note);
-      fan_out_pattern.setNote(fan_out_session_row, fan_out_column, fan_out_note);
-      if (controller.isMonitoring(fan_out_track_id)) {
-        event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getActiveBufferName(), fan_out_track_id, fan_out_column, note_value, velocity));
-      }
-      recordActiveNote(device_id, ev.getX(), ev.getY(), {fan_out_column, fan_out_row, fan_out_track_id});
     }
 
     // Deliberately NOT auto-advancing here (unlike single-note keyboard
@@ -2059,7 +1982,6 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     if (!held_ptr) return;
     auto held_notes = *held_ptr; // copied out - clearActiveNotes() below invalidates the pointer
     clearActiveNotes(device_id, ev.getX(), ev.getY());
-    auto & state = deviceState(device_id);
 
     // One press can hold several targets at once now (multi-track record
     // fan-out - the PRESS branch's own comment); released together, same
@@ -2082,7 +2004,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
       if (clip_recording_here) {
         any_clip_recording = true;
         // clip_recording_here is its own permission to write,
-        // independent of capture_enabled - see the PRESS branch's own
+        // independent of arrangement recording - see the PRESS branch's own
         // identical reasoning.
         auto release_row = quantized_row(held.track_id);
         auto clips = song.getClips(held.track_id);
@@ -2096,7 +2018,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
           Song::Edit edit(song, "record note release");
           clip.getLeafPattern().setNote(release_row % std::max(1, clip.getLength()), held.note_column, Note::off(constants::NEUTRAL_VELOCITY, static_cast<short>(take_step.delay)));
         }
-      } else if (state.capture_enabled && info.isPlaying()) {
+      } else if (controller.isArrangementRecordArmed() && info.isPlaying()) {
         // Live performance recording: write an explicit OFF at the row the
         // transport has since reached, mirroring handleMidiEvent's NOTE_OFF -
         // UNLESS that's still the same row the note itself is on. In this
@@ -2120,7 +2042,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     // norm whenever Capture is on) and never for a clip take (a
     // live take has no transport position of its own to advance) - a
     // stopped, pure-audition release must not touch the cursor either.
-    if (!any_clip_recording && state.capture_enabled && !info.isPlaying() && !hasAnyActiveNotes(device_id)) {
+    if (!any_clip_recording && controller.isArrangementRecordArmed() && !info.isPlaying() && !hasAnyActiveNotes(device_id)) {
       controller.moveEditPosition(edit_step_size);
     }
 
@@ -2144,7 +2066,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
 
     bool take_held = false;
     for (auto & held : *held_ptr) take_held = take_held || controller.isClipRecording(held.track_id);
-    bool write_pressure = deviceState(device_id).capture_enabled || take_held;
+    bool write_pressure = controller.isArrangementRecordArmed() || take_held;
 
     for (auto & held : *held_ptr) {
       int row = 0;
@@ -3076,11 +2998,11 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
   // class's own auto-started-transport tracking, not reachable from
   // Controller directly), but
   // the flag itself can now flip from anywhere - M-x, a keybinding, a
-  // Launchpad press alike (see was_note_capture_armed_'s own comment) -
+  // Launchpad press alike (see was_arrangement_record_armed_'s own comment) -
   // so they react here, to the flag's own rising/falling edge each frame,
   // rather than inline in a button handler.
-  bool note_capture_armed = controller.isNoteCaptureArmed();
-  if (note_capture_armed && !was_note_capture_armed_) {
+  bool arrangement_record_armed = controller.isArrangementRecordArmed();
+  if (arrangement_record_armed && !was_arrangement_record_armed_) {
     // Starts the transport immediately, the same as SampleTrack's own
     // Record Arm - not deferred to the first actually-captured note/step
     // - so both branches behave alike; the clip itself still only gets
@@ -3096,7 +3018,7 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
     if (!controller.isAnyClipRecording() && !playback_info.isPlaying()) {
       controller.startAutoRecordSession(auto_started_playback_, auto_record_cleared_rows_, last_cleared_row_, auto_record_clip_ids_);
     }
-  } else if (!note_capture_armed && was_note_capture_armed_ && auto_started_playback_) {
+  } else if (!arrangement_record_armed && was_arrangement_record_armed_ && auto_started_playback_) {
     // Disarming while a recording session this class itself auto-started
     // is still running stops the transport too - a live take with Record
     // Arm off has nothing left to record into, so "stop recording" is
@@ -3117,7 +3039,7 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
       controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_ALL_NOTES, controller.getActiveBufferName(), playable_track_id));
     }
   }
-  was_note_capture_armed_ = note_capture_armed;
+  was_arrangement_record_armed_ = arrangement_record_armed;
 
   auto ready_ids = launchpad_io_->readySessionIds();
 
@@ -3158,7 +3080,7 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
   // audition_step is this frame's step for the per-device playhead
   // display below, or -1 when the clock isn't running at all.
   int audition_step = -1;
-  bool audition_active = !playback_info.isPlaying() && (!note_capture_armed || controller.isAnyClipRecording());
+  bool audition_active = !playback_info.isPlaying() && (!arrangement_record_armed || controller.isAnyClipRecording());
   if (audition_active) {
     auto now = chrono::steady_clock::now();
     if (!preview_clock_.isRunning()) {
@@ -3364,13 +3286,10 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
     // override for why (this is its LED-rendering counterpart); a device
     // that's since switched to a different GridMode (Send A, say, opened
     // temporarily on top) is unaffected and keeps following the shared
-    // cursor for whatever that mode shows instead. Multi-track record
-    // fan-out takes priority over even that: while any track is
-    // recording, this device's own display always reflects one of the
-    // recording tracks (the lowest track_id, same tie-break as
-    // handlePadEvent()'s own identical override), not a pinned drum-clip
-    // focus or the shared cursor - a press here already writes into that
-    // track regardless of what's pinned, so the grid has to agree.
+    // cursor for whatever that mode shows instead. A running take
+    // takes priority over even that: this device's display reflects the take's
+    // track, not a pinned drum-clip focus - a press here already writes into
+    // it, so the grid has to agree.
     int recording_reference_track_id = -1;
     if (state.grid_mode == GridMode::NOTES || state.grid_mode == GridMode::CUSTOM) {
       for (auto candidate : controller.getClipRecordingTrackIds()) {
@@ -3434,8 +3353,7 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
     }
 
     state.connected = true;
-    state.capture_enabled = note_capture_armed; // mirrors the one song-wide flag - see its own comment
-    state.record_arm_led_on = note_capture_armed || controller.isThresholdArmed() || controller.isRecording() || controller.isAnyClipRecording();
+    state.record_arm_led_on = arrangement_record_armed || controller.isThresholdArmed() || controller.isRecording() || controller.isAnyClipRecording();
     state.tuning = tuning;
     state.key = key_val;
     state.utonal = song.getScale() == Scale::UTONAL;

@@ -303,6 +303,7 @@ WasapiAudio::record(Logger & logger) {
     UINT32 frames = 0;
     DWORD flags = 0;
     if (FAILED(capture_->capture->GetBuffer(&in, &frames, &flags, nullptr, nullptr))) break;
+    if (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) capture_overruns_++;
     auto at = samples.size();
     samples.resize(at + frames);
     if (!(flags & AUDCLNT_BUFFERFLAGS_SILENT)) memcpy(samples.data() + at, in, frames * sizeof(float));

@@ -71,6 +71,9 @@ CallbackStats::summary() const {
   s.p99_ms = percentile(0.99);
   s.p999_ms = percentile(0.999);
   s.xruns = xruns_.load(std::memory_order_relaxed);
+  s.capture_reads = capture_reads_.load(std::memory_order_relaxed);
+  s.capture_max_ms = static_cast<double>(capture_max_ns_.load(std::memory_order_relaxed)) / 1e6;
+  s.capture_overruns = capture_overruns_.load(std::memory_order_relaxed);
   s.heap_allocations = rt_audit::counters().allocations.load(std::memory_order_relaxed);
   s.heap_frees = rt_audit::counters().frees.load(std::memory_order_relaxed);
   s.heap_misses = rt_audit::counters().misses.load(std::memory_order_relaxed);
@@ -89,6 +92,12 @@ CallbackStats::format(const Summary & s) {
                 static_cast<unsigned long long>(s.heap_allocations), static_cast<unsigned long long>(s.heap_frees),
                 static_cast<unsigned long long>(s.heap_misses), static_cast<unsigned long long>(s.foreign_frees));
   std::string text = head;
+  if (s.capture_reads > 0) {
+    char capture[160];
+    std::snprintf(capture, sizeof(capture), " capture_reads=%llu capture_max_ms=%.4f capture_overruns=%llu",
+                  static_cast<unsigned long long>(s.capture_reads), s.capture_max_ms, static_cast<unsigned long long>(s.capture_overruns));
+    text += capture;
+  }
   text += " hist[%period]:";
   char item[64];
   for (size_t i = 0; i < kBuckets; i++) {

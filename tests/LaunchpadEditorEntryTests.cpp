@@ -61,6 +61,8 @@ TEST(an_untaken_pad_plays_a_chord_at_a_wide_chord_width) {
   controller.getSong().setScale(Scale::OTONAL);
   controller.getSong().setBorrowedChords(false);
   controller.chordPlayer().setWidth(3);
+  // The pad plays the first track, which is the selected (live) one.
+  controller.getSong().setCurrentTrackId(controller.getSong().getPlayableTrackIds()[0]);
   LaunchpadManager manager;
   manager.handleRawButton(96, 0, controller);
   auto count_starts = [&] {

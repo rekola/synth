@@ -328,7 +328,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
     if (isRecording()) {
       // A SampleTrack take, Live View target or not - see the
       // "arm something new" section below for why this is still a single-
-      // target flow, unlike per-track Live View note capture.
+      // target flow, unlike per-track Live View recording.
       // getRecordingTrackId() has to be captured before finishSampleCapture()
       // runs, not after - nothing guarantees it's still meaningful once
       // that's done.
@@ -345,13 +345,13 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
       clearClipRecordingTake(sample_track_id);
       return;
     }
-    if (isNoteCaptureArmed()) {
-      // Ordinary (non-Live-View) note capture only - Live View's own
+    if (isArrangementRecordArmed()) {
+      // Ordinary (non-Live-View) arrangement recording only - Live View's own
       // per-track recording no longer touches this flag at all (see
       // armed_track_ids_' own doc comment). LaunchpadManager's own
       // refresh() reacts to this falling edge for its own bookkeeping
       // (stopping an auto-started transport).
-      disarmNoteCapture();
+      disarmArrangementRecord();
       return;
     }
 
@@ -399,7 +399,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
       // rising-edge detection (startAutoRecordSession()'s own
       // by-reference bookkeeping is LaunchpadManager-private) for the
       // ordinary (non-Live-View) case - nothing else to do here.
-      armNoteCapture();
+      armArrangementRecord();
     }
   });
   // Placeholder: it says so, as the UI's own unbuilt commands do.
@@ -846,7 +846,7 @@ Controller::stopAnyActiveRecordArm() {
     record_arm_auto_started_playback_ = false;
     return;
   }
-  if (isNoteCaptureArmed()) disarmNoteCapture();
+  if (isArrangementRecordArmed()) disarmArrangementRecord();
 }
 
 void
@@ -932,7 +932,7 @@ void Controller::mirrorSceneChange(const string & buffer_name, const PlaybackInf
   song->setRunningBars(info.getRunningBars());
   // Recording an arrangement, the scene's tempo is a tempo change in the
   // arrangement (ClipPlayer::recordSceneChange()), not the song's starting tempo.
-  if (info.getSceneTempo() > 0 && info.getSceneTempo() != song->getTempo() && !note_capture_armed_) {
+  if (info.getSceneTempo() > 0 && info.getSceneTempo() != song->getTempo() && !arrangement_record_armed_) {
     Song::Edit edit(*song, "scene tempo", Song::Edit::Kind::STRUCTURE, Song::Edit::Origin::SYNC);
     song->setTempo(static_cast<short>(info.getSceneTempo()));
     if (buffer_name == active_buffer_name_) log("Tempo " + to_string(song->getTempo()));
@@ -1028,8 +1028,22 @@ Controller::cycleTrackMonitor(int track_id) {
   if (!leaf_track) return;
   using Monitor = LeafTrack::Monitor;
   auto m = leaf_track->getMonitor();
-  m = m == Monitor::AUTO ? Monitor::IN : m == Monitor::IN ? Monitor::OFF : Monitor::AUTO;
+  // A note track is Auto or Off; In is the one audio track that always hears the input.
+  bool is_sample = leaf_track->getType() == TrackType::SAMPLE;
+  if (is_sample)
+    m = m == Monitor::AUTO ? Monitor::IN : m == Monitor::IN ? Monitor::OFF
+                                                            : Monitor::AUTO;
+  else
+    m = m == Monitor::OFF ? Monitor::AUTO : Monitor::OFF;
   Song::Edit edit(*song, "cycle monitor");
+  if (m == Monitor::IN) {
+    for (auto other_id : song->getPlayableTrackIds()) {
+      auto other = asLeafTrack(song->getMasterTrack().getChildByInternalId(other_id));
+      if (other_id != track_id && other && other->getType() == TrackType::SAMPLE && other->getMonitor() == Monitor::IN) {
+        song->editTrack(other_id, [&](Track & track) { leafOf(track).setMonitor(Monitor::AUTO); });
+      }
+    }
+  }
   song->editTrack(track_id, [&](Track & track) { leafOf(track).setMonitor(m); });
   log(m == Monitor::IN ? "Monitor: In" : m == Monitor::OFF ? "Monitor: Off"
                                                            : "Monitor: Auto");
@@ -1067,21 +1081,47 @@ Controller::setMidiInput(const std::string & spec) {
   return {true, saveDeviceSettings()};
 }
 
+void Controller::armTrack(int track_id) {
+  if (armed_track_ && *armed_track_ != track_id) disarmTrack(*armed_track_);
+  armed_track_ = track_id;
+  if (auto song = getCurrentSong()) song->setCurrentTrackId(track_id);
+}
+
+void Controller::armArrangementRecord() {
+  arrangement_record_armed_ = true;
+  if (armed_track_) return;
+  if (auto song = getCurrentSong()) {
+    if (song->getCurrentTrackId() >= 0) armTrack(song->getCurrentTrackId());
+  }
+}
+
+void Controller::disarmArrangementRecord() {
+  arrangement_record_armed_ = false;
+  if (armed_track_) disarmTrack(*armed_track_);
+}
+
+void Controller::syncTrackPin() {
+  if (auto song = getCurrentSong()) song->setTrackPinned(isAnyClipRecording() || clip_player_.hasQueuedTake());
+}
+
+std::optional<int>
+Controller::getLiveTrackId() const {
+  auto song = getCurrentSong();
+  if (!song) return std::nullopt;
+  return song->getCurrentTrackId();
+}
+
 bool
 Controller::isMonitoring(int track_id) const {
   auto song = getCurrentSong();
   auto leaf_track = asLeafTrack(song->getMasterTrack().getChildByInternalId(track_id));
   if (!leaf_track) return true;
-  switch (leaf_track->getMonitor()) {
-  case LeafTrack::Monitor::IN: return true;
-  case LeafTrack::Monitor::OFF: return false;
-  case LeafTrack::Monitor::AUTO: break;
-  }
-  bool capture_armed_here = isNoteCaptureArmed() && track_id == song->getCurrentTrackId();
-  bool threshold_armed_here = isThresholdArmed() && track_id == getRecordingTrackId();
-  if (isTrackArmed(track_id) || capture_armed_here || threshold_armed_here) return true;
-  bool anything_armed = hasAnyTrackArmed() || isNoteCaptureArmed() || isThresholdArmed();
-  return !anything_armed && leaf_track->getType() != TrackType::SAMPLE;
+  if (leaf_track->getMonitor() == LeafTrack::Monitor::OFF) return false;
+  if (leaf_track->getMonitor() == LeafTrack::Monitor::IN && leaf_track->getType() == TrackType::SAMPLE) return true;
+  // Auto (a note track's In counts as Auto): a sample track hears the input while it records or is armed; a
+  // note track hears its notes while it is the live track.
+  if (leaf_track->getType() == TrackType::SAMPLE) return isTrackArmed(track_id) || (isThresholdArmed() && track_id == getRecordingTrackId());
+  return getLiveTrackId() == track_id;
 }
 
 void
@@ -1543,15 +1583,15 @@ Controller::extendClipRecordingClipIfNeeded(int track_id, int absolute_step) {
 
 void
 Controller::updateUndoGroup() {
-  bool want = isAnyClipRecording() || auto_record_sessions_ > 0 || note_held_ || (isNoteCaptureArmed() && getPlaybackInfo().isPlaying());
-  if (undo_group_song_ && (isAnyClipRecording() || auto_record_sessions_ > 0 || (isNoteCaptureArmed() && getPlaybackInfo().isPlaying()))) undo_group_chord_only_ = false;
+  bool want = isAnyClipRecording() || auto_record_sessions_ > 0 || note_held_ || (isArrangementRecordArmed() && getPlaybackInfo().isPlaying());
+  if (undo_group_song_ && (isAnyClipRecording() || auto_record_sessions_ > 0 || (isArrangementRecordArmed() && getPlaybackInfo().isPlaying()))) undo_group_chord_only_ = false;
   if (want == (undo_group_song_ != nullptr)) return;
   if (want) {
     auto song = getCurrentSong();
     if (!song || song->inEdit() || song->document().inGroup()) return;
     song->document().beginGroup("record take");
     undo_group_song_ = song;
-    undo_group_chord_only_ = !isAnyClipRecording() && auto_record_sessions_ == 0 && !(isNoteCaptureArmed() && getPlaybackInfo().isPlaying());
+    undo_group_chord_only_ = !isAnyClipRecording() && auto_record_sessions_ == 0 && !(isArrangementRecordArmed() && getPlaybackInfo().isPlaying());
   } else {
     if (undo_group_song_->inEdit()) return; // closed by the next call, from the frame loop
     // The notes of a chord are one step of the run of typed notes; a take is a step of its own.
@@ -1593,6 +1633,7 @@ Controller::trimClipRecordingClip(int track_id) {
   if (it == clip_recording_takes_.end()) return;
   auto take = it->second; // copied out - the map entry itself is gone below
   clip_recording_takes_.erase(it);
+  syncTrackPin();
   trimTakenClip(track_id, take);
   updateUndoGroup(); // after the trim, which is part of the take
 }

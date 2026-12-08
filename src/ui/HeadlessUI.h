@@ -37,7 +37,7 @@ class HeadlessUI : public UI {
                         std::function<void(int)> on_choose) override;
 
   void handlePlaybackEvent(const PlaybackEvent & ev) override;
-  // Plays incoming MIDI live on the current track; while note capture is
+  // Plays incoming MIDI live on the current track; while arrangement recording is
   // armed and the transport plays, also records it at the playhead.
   void handleMidiEvent(const MidiEvent & ev) override;
   void handleVisualizationResultEvent(const VisualizationResultEvent &) override {}

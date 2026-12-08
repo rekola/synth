@@ -463,7 +463,13 @@ class Song : public SongObject {
   // editing concern, same as version_ itself. -1 means unset (no track
   // selected yet, e.g. a brand new Song).
   int getCurrentTrackId() const { return current_track_id_; }
-  void setCurrentTrackId(int track_id) { current_track_id_ = track_id; }
+  // Ignored while the selection is pinned (a running take: the track can't
+  // be switched away from until the take ends).
+  void setCurrentTrackId(int track_id) {
+    if (!pinned_track_) current_track_id_ = track_id;
+  }
+  void setTrackPinned(bool pinned) { pinned_track_ = pinned; }
+  bool isTrackPinned() const { return pinned_track_; }
 
   // The one timeline every track's arrangement content lives on.
   // A handle on the document's arrangement (see ArrangementView.h).
@@ -706,6 +712,7 @@ private:
   const char * edit_label_ = "";
   Edit::Kind edit_kind_ = Edit::Kind::STRUCTURE;
   bool edit_wrote_ = false;
+  bool pinned_track_ = false;
   int current_track_id_ = -1;
 
   // The tracks, instrument pool and bus live in the document as nodes

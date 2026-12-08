@@ -107,6 +107,7 @@ ClipPlayer::triggerClip(int track_id, int clip_index) {
     if (!has_clip) {
       // A fresh take silences whatever the track was playing.
       queued_recording_[track_id] = QueuedRecording{QueuedRecording::FRESH_TAKE, clip_index};
+      holdTakeTrack(track_id);
       queueChange(track_id, LiveTrackInfo::kSilent);
       startTransport();
       return;
@@ -114,7 +115,7 @@ ClipPlayer::triggerClip(int track_id, int clip_index) {
     // A populated slot only launches, below.
   }
 
-  if (!controller_.isNoteCaptureArmed()) {
+  if (!controller_.isArrangementRecordArmed()) {
     if (!has_clip) {
       queueChange(track_id, LiveTrackInfo::kSilent);
       return;
@@ -196,7 +197,10 @@ ClipPlayer::toggleOverdub(int fallback_track_id) {
   if (!any_armed && isLaunched(fallback_track_id)) targets.push_back(fallback_track_id);
   for (auto track_id : targets) {
     auto clip_index = liveTrack(track_id)->clip_index;
-    if (!triggerSampleCapture(track_id, clip_index)) queued_recording_[track_id] = QueuedRecording{QueuedRecording::OVERDUB, clip_index};
+    if (!triggerSampleCapture(track_id, clip_index)) {
+      queued_recording_[track_id] = QueuedRecording{QueuedRecording::OVERDUB, clip_index};
+      holdTakeTrack(track_id);
+    }
   }
   return !targets.empty();
 }
@@ -217,13 +221,13 @@ ClipPlayer::launchScene(int clip_index, const vector<int> & track_ids) {
   }
   for (auto track_id : track_ids) triggerClip(track_id, clip_index);
   // A scene starts the transport even when every slot in it is empty.
-  if (!track_ids.empty() && !controller_.isNoteCaptureArmed()) startTransport();
+  if (!track_ids.empty() && !controller_.isArrangementRecordArmed()) startTransport();
   if (!track_ids.empty()) recordSceneChange(clip_index);
   events.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::BATCH_END, controller_.getActiveBufferName()));
 }
 
 void ClipPlayer::recordSceneChange(int clip_index) {
-  if (!controller_.isNoteCaptureArmed()) return;
+  if (!controller_.isArrangementRecordArmed()) return;
   auto & song = controller_.getSong();
   auto tempo = song.getSceneTempo(clip_index);
   auto signature = song.getSceneTimeSignature(clip_index);
@@ -247,7 +251,7 @@ ClipPlayer::stopTrack(int track_id) {
     return;
   }
   // Recording an arrangement, a stop has to be song data.
-  if (controller_.isNoteCaptureArmed()) {
+  if (controller_.isArrangementRecordArmed()) {
     placeRecordingStop(track_id);
     return;
   }
@@ -270,6 +274,12 @@ ClipPlayer::silenceAll() {
   info.setLiveSeq(seq_);
   controller_.setPlaybackInfo(info);
   queued_recording_.clear();
+  controller_.syncTrackPin();
+}
+
+void ClipPlayer::holdTakeTrack(int track_id) {
+  controller_.getSong().setCurrentTrackId(track_id);
+  controller_.syncTrackPin();
 }
 
 void
@@ -385,6 +395,7 @@ ClipPlayer::advanceToRow(int step, int row) {
   if (song.isLaunchRow(row)) {
     auto queued = move(queued_recording_);
     queued_recording_.clear();
+    controller_.syncTrackPin(); // the takes below pin it again as they begin
     for (auto & [ track_id, queued_value ] : queued) {
       if (queued_value.kind == QueuedRecording::STOP) {
         controller_.trimClipRecordingClip(track_id);

@@ -7,7 +7,10 @@
 #include "../src/instruments/Oscillator.h"
 #include "../src/instruments/WaveformType.h"
 #include "../src/model/InstrumentTrack.h"
+#include "../src/dsp/MonoFifo.h"
+#include "../src/model/SampleTrack.h"
 #include "../src/model/Song.h"
+#include "../src/state/SampleTrackState.h"
 #include "../src/playback/Player.h"
 #include "../src/playback/PlaybackControlEvent.h"
 #include "../src/state/SongState.h"
@@ -84,4 +87,54 @@ TEST(rendering_a_busy_song_in_steady_state_never_falls_back_to_malloc) {
 #endif
   CHECK(misses == 0);
   CHECK(foreign == 0);
+}
+
+// Live input monitoring: each block the captured input goes through the FIFO into the
+// sample track, which plays it as a voice; none of that may reach malloc once warm.
+TEST(monitoring_live_input_in_steady_state_never_falls_back_to_malloc) {
+  rt_heap::initialize();
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  auto track_id = song.addTrack(make_unique<SampleTrack>()).getInternalId();
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(song);
+  state.setIsPlaying(true);
+  state.renderBlock(128, song, *mixer); // builds the track states
+  auto * sample_state = dynamic_cast<SampleTrackState *>(state.getChildByInternalId(track_id));
+  CHECK(sample_state != nullptr);
+  if (!sample_state) return;
+
+  constexpr int kBlock = 128;
+  vector<float> input(kBlock), block(kBlock);
+  for (int i = 0; i < kBlock; i++) input[static_cast<size_t>(i)] = 0.2f * sinf(0.05f * static_cast<float>(i));
+  dsp::MonoFifo fifo;
+  fifo.setCapacity(8 * kBlock);
+
+  uint64_t misses = 1, foreign = 1;
+  float heard = 0;
+  thread([&] {
+    rt_heap::enter();
+    auto run = [&](int blocks) {
+      for (int b = 0; b < blocks; b++) {
+        fifo.push(input.data(), input.size());
+        fifo.trimTo(2 * kBlock);
+        fifo.pull(block.data(), block.size());
+        sample_state->setMonitorInput(block.data(), kBlock);
+        state.renderBlock(kBlock, song, *mixer);
+        auto out = mixer->encode();
+        heard = max(heard, out.calculateMainRMS());
+      }
+    };
+    run(600);
+    rt_heap::resetStats();
+    run(1500);
+    auto stats = rt_heap::stats();
+    misses = stats.misses;
+    foreign = stats.foreign_frees;
+    rt_heap::leave();
+  }).join();
+  CHECK(misses == 0);
+  CHECK(foreign == 0);
+  CHECK(heard > 0.0f); // the input really did sound
 }

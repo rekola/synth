@@ -148,8 +148,8 @@ class LaunchpadManager {
   // The Launchpad's own Live View - rows are a
   // track's own available clips (Song::getClips()), columns are tracks,
   // same layout ArrangementGrid's own terminal grid uses. Which of two
-  // things a press does is gated by Record Arm (DeviceState::
-  // capture_enabled), not a Live-specific toggle of its own (see
+  // things a press does is gated by Record Arm (Controller::
+  // isArrangementRecordArmed()), not a Live-specific toggle of its own (see
   // handleLivePadEvent()'s own comment): armed, it places an instance
   // of that clip into the pressed column's track (ClipPlayer::
   // triggerClip()); disarmed, it instead launches the clip live for that
@@ -447,7 +447,7 @@ class LaunchpadManager {
   // press-only convention). Needs Controller (unlike DRAW/the old plain
   // navigation this replaces) to reach the Song and the playback event
   // queue. Which of two things a press does is exactly Record Arm
-  // (DeviceState::capture_enabled) - the same "just play" vs. "store into
+  // (Controller::isArrangementRecordArmed()) - the same "just play" vs. "store into
   // the pattern" choice it already makes for ordinary note entry, one
   // level up: off launches/queues the clip for live playback
   // (ClipPlayer::triggerClip()) without touching the song at all; on
@@ -556,36 +556,15 @@ class LaunchpadManager {
     // sounding notes, used to brighten pads above LAUNCHPAD_IDLE_BRIGHTNESS.
     std::unordered_map<int, float> active_note_loudness;
 
-    // Record-arm state, mirrored here from Controller::isNoteCaptureArmed()
-    // (see was_note_capture_armed_'s own comment) every refresh() call -
-    // reading it per-device like this keeps every other use site
-    // (handlePadEvent, refreshLeds()) unchanged even though there's really
-    // only one flag for the whole session, not one per Launchpad. Defaults
-    // off: a freshly connected
-    // Launchpad is just an instrument until the player deliberately arms
-    // recording, not a silent trap that overwrites pattern data the
-    // moment you start experimenting. Gates pattern mutation only (Note
-    // writes, song version bumps, the not-playing step-advance
-    // MOVE_POSITION) - live PLAY_NOTE/STOP_NOTE/NOTE_PRESSURE audition
-    // events fire regardless, so every device is always audible whether
-    // or not recording is armed. Reachable from a Launchpad only as shift +
-    // CC98 (handleRecordButton()) - CC19 always means scene-launch/the
-    // RECORD_ARM picker (handleRawButton()'s own comment). Also gates
-    // whether "free playing" (ordinary note entry) is captured, per the
-    // drum-machine step grid's own rule that the step grid and drum
-    // picker write in *both* arm states - only free playing is gated.
-    bool capture_enabled = false;
-
     // What CC98's own LED shows - "is anything recording right now": a
     // clip take in flight, or any of the three mutually-exclusive
-    // things "toggle-record-arm" can arm: note capture
-    // (capture_enabled above), or a SampleTrack's own threshold-armed/
+    // things "toggle-record-arm" can arm: arrangement recording
+    // (isArrangementRecordArmed()), or a SampleTrack's own threshold-armed/
     // already-recording state (Controller::isThresholdArmed()/
-    // isRecording(), neither of which capture_enabled ever reflects - a
+    // isRecording(), neither of which arrangement recording ever reflects - a
     // SampleTrack's own arm cycle doesn't touch that flag at all). A
-    // separate field rather than folding this into capture_enabled itself
-    // since capture_enabled's own real job (gating note-track pattern
-    // mutation, see its own comment) must stay scoped to note capture only -
+    // separate field rather than folding this into the arrangement recording flag
+    // itself, which must stay scoped to arrangement recording only -
     // widening it to include SampleTrack recording would wrongly gate note
     // writes on other tracks while a SampleTrack is recording.
     bool record_arm_led_on = false;
@@ -1214,18 +1193,13 @@ class LaunchpadManager {
   void cycleStopSoloMute(int device_id);
 
   // Record Arm (CC19) is one shared, song-wide flag - Controller::
-  // isNoteCaptureArmed() for every track type but SampleTrack (its own
+  // isArrangementRecordArmed() for every track type but SampleTrack (its own
   // isThresholdArmed()/isRecording() cover that one), flipped by the
   // single, track-type-dispatching "toggle-record-arm" command
   // (Controller.cpp) rather than by anything in this file directly, so it
-  // stays reachable without a Launchpad connected at all. refresh() still
-  // copies it into every connected device's own DeviceState::
-  // capture_enabled every frame (see that field's own comment) so the
-  // rest of this file - handlePadEvent's capture-gated writes,
-  // refreshLeds()'s CC19 LED, Live View's own audition-vs-assign split
-  // (handleLivePadEvent()) - keeps
-  // reading the per-device mirror unchanged, and every connected
-  // Launchpad's Record Arm LED shows the same lit/unlit state.
+  // stays reachable without a Launchpad connected at all. The pad handlers
+  // read it from the Controller, and every connected Launchpad's Record Arm
+  // LED shows the same lit/unlit state.
   //
   // This file's own arm/disarm *side effects* (clearing Live-View
   // audition state on arm; stopping an auto-started transport + unmuting
@@ -1233,13 +1207,13 @@ class LaunchpadManager {
   // flag itself can now flip from anywhere - M-x, a keybinding, a
   // Launchpad press alike. refresh() instead reacts to this flag's own
   // rising/falling edge each call, comparing it against
-  // was_note_capture_armed_ (this frame's own remembered previous value) -
+  // was_arrangement_record_armed_ (this frame's own remembered previous value) -
   // the same shape Player.cpp's own was_threshold_armed_ already
   // established for the SampleTrack side of Record Arm.
-  bool was_note_capture_armed_ = false;
+  bool was_arrangement_record_armed_ = false;
 
   // Controller::getGlobalOctave(), mirrored here once per refresh() call
-  // (same once-per-frame pattern as DeviceState::capture_enabled above)
+  // (a once-per-frame mirror)
   // rather than threading Controller into octave()/resolveNote()/
   // refreshLeds(), none of which otherwise need it. See octave()'s own
   // comment.

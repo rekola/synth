@@ -193,7 +193,7 @@ for the full picture, or run `synth --licenses` to print it.
 The major things that are missing are the following:
 
 * A proper name
-* MIDI patching: several MIDI devices routed to separate tracks. Until it exists, live input is limited to one track, the selected one (a Launchpad clip recording uses the selected clip's track): monitoring and recording of several tracks at once (several armed tracks, the Launchpad's fan-out to several recording tracks, several monitoring sample tracks) will go, so that one track can be rendered in real time while the rest are rendered ahead (see `plans/buffered-track-rendering.md`)
+* MIDI patching: several MIDI devices routed to separate tracks. Until it exists, live input is limited to one track, the selected one, which is also the one armed track: monitoring and recording of several tracks at once is not possible, so that one track can be rendered in real time while the rest are rendered ahead (see `plans/buffered-track-rendering.md`)
 * Lighting control (DMX/ArtNet)
 * Continuous MIDI recording with retroactive capture
 * Collaborative Editing

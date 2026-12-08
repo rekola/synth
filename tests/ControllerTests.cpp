@@ -814,13 +814,13 @@ TEST(toggle_record_arm_arms_and_disarms_an_instrument_track) {
   auto & track = song.addTrack(std::make_unique<InstrumentTrack>(0));
   song.setCurrentTrackId(track.getInternalId());
 
-  CHECK(!controller.isNoteCaptureArmed());
+  CHECK(!controller.isArrangementRecordArmed());
   controller.sendCommand("toggle-record-arm");
-  CHECK(controller.isNoteCaptureArmed());
+  CHECK(controller.isArrangementRecordArmed());
   CHECK(!controller.isThresholdArmed()); // the other track type's flag is untouched
 
   controller.sendCommand("toggle-record-arm");
-  CHECK(!controller.isNoteCaptureArmed());
+  CHECK(!controller.isArrangementRecordArmed());
 }
 
 // Record Arm is one global state: whatever is already armed/recording
@@ -846,7 +846,7 @@ TEST(toggle_record_arm_disarms_whatever_is_active_regardless_of_current_track) {
   song.setCurrentTrackId(instrument_track.getInternalId());
   controller.sendCommand("toggle-record-arm");
   CHECK(!controller.isThresholdArmed()); // disarmed the SampleTrack take...
-  CHECK(!controller.isNoteCaptureArmed()); // ...not armed the instrument track instead
+  CHECK(!controller.isArrangementRecordArmed()); // ...not armed the instrument track instead
 }
 
 TEST(toggle_record_arm_is_a_noop_with_no_current_track_set) {
@@ -857,7 +857,7 @@ TEST(toggle_record_arm_is_a_noop_with_no_current_track_set) {
   CHECK(controller.getSong().getCurrentTrackId() == -1); // never set
   controller.sendCommand("toggle-record-arm");
   CHECK(!controller.isThresholdArmed());
-  CHECK(!controller.isNoteCaptureArmed());
+  CHECK(!controller.isArrangementRecordArmed());
 }
 
 // A real bug report: stopping the transport left an in-progress take just
@@ -912,7 +912,7 @@ TEST(toggle_playing_disarms_threshold_recording_when_transport_stops) {
 }
 
 // Same bug, the note-capture-armed case.
-TEST(toggle_playing_disarms_note_capture_when_transport_stops) {
+TEST(toggle_playing_disarms_arrangement_record_when_transport_stops) {
   ChannelConfiguration config(8000, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
@@ -922,13 +922,13 @@ TEST(toggle_playing_disarms_note_capture_when_transport_stops) {
   song.setCurrentTrackId(track.getInternalId());
 
   controller.sendCommand("toggle-record-arm");
-  CHECK(controller.isNoteCaptureArmed());
+  CHECK(controller.isArrangementRecordArmed());
   controller.togglePlaying(); // starts playing (arming a note track doesn't do this itself here - that's LaunchpadManager's own job)
   CHECK(controller.getPlaybackInfo().isPlaying());
 
   controller.togglePlaying(); // Space - stops the transport
   CHECK(!controller.getPlaybackInfo().isPlaying());
-  CHECK(!controller.isNoteCaptureArmed());
+  CHECK(!controller.isArrangementRecordArmed());
 }
 
 // Live View recording: arming with isClipGridFocused() true targets
@@ -1391,11 +1391,10 @@ TEST(trim_clip_recording_clip_loops_and_is_reported_exactly_once) {
   CHECK(!controller.takeCompletedClipRecording().has_value()); // consumed, not re-reported
 }
 
-// armTrack()/disarmTrack()/toggleTrackArmed() are pure per-track bookkeeping,
-// with no dependency on Live View focus or any particular track type -
-// the hardware-agnostic foundation a future per-track physical arm button
-// would call directly.
-TEST(track_armed_state_is_independent_per_track) {
+// One track is armed at most: arming another moves the arm, disarming (or
+// toggling the armed track) clears it. Pure bookkeeping, with no dependency on
+// Live View focus or any particular track type.
+TEST(only_one_track_is_armed_at_a_time) {
   ChannelConfiguration config(8000, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
@@ -1407,19 +1406,18 @@ TEST(track_armed_state_is_independent_per_track) {
   auto track_b_id = track_b.getInternalId();
 
   CHECK(!controller.hasAnyTrackArmed());
+  CHECK(!controller.getArmedTrack().has_value());
   controller.armTrack(track_a_id);
   CHECK(controller.isTrackArmed(track_a_id));
   CHECK(!controller.isTrackArmed(track_b_id));
-  CHECK(controller.hasAnyTrackArmed());
+  CHECK(controller.getArmedTrack() == track_a_id);
 
-  controller.toggleTrackArmed(track_b_id); // arms it - not currently armed
-  CHECK(controller.isTrackArmed(track_a_id));
-  CHECK(controller.isTrackArmed(track_b_id));
-
-  controller.disarmTrack(track_a_id);
+  controller.toggleTrackArmed(track_b_id); // arms it, and disarms the other
   CHECK(!controller.isTrackArmed(track_a_id));
   CHECK(controller.isTrackArmed(track_b_id));
-  CHECK(controller.hasAnyTrackArmed()); // track_b still is
+
+  controller.disarmTrack(track_a_id); // not the armed one: nothing changes
+  CHECK(controller.isTrackArmed(track_b_id));
 
   controller.toggleTrackArmed(track_b_id); // disarms it - currently armed
   CHECK(!controller.hasAnyTrackArmed());
@@ -1517,9 +1515,9 @@ TEST(trim_clip_recording_clip_is_a_no_op_for_an_overdub) {
   CHECK(!controller.takeCompletedClipRecording().has_value()); // nothing to hand off
 }
 
-// Several tracks can each have their own in-flight take at once - the
-// per-track map, not a single shared slot.
-TEST(several_tracks_can_record_concurrently) {
+// Arming another track disarms the first, and that ends the first one's take;
+// the new track's own take is untouched.
+TEST(arming_another_track_ends_the_previous_tracks_take) {
   ChannelConfiguration config(8000, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
@@ -1532,23 +1530,17 @@ TEST(several_tracks_can_record_concurrently) {
   auto track_b_id = track_b.getInternalId();
 
   controller.armTrack(track_a_id);
-  controller.armTrack(track_b_id);
   controller.armClipTrackRecording(track_a_id, 0);
-  controller.armClipTrackRecording(track_b_id, 0);
   CHECK(controller.isClipRecording(track_a_id));
-  CHECK(controller.isClipRecording(track_b_id));
-
-  auto ids = controller.getClipRecordingTrackIds();
-  CHECK(ids.size() == 2);
-
   controller.ensureClipRecordingClip(track_a_id, 0);
-  controller.ensureClipRecordingClip(track_b_id, 0);
   CHECK(controller.getClipRecordingClipIndex(track_a_id) == 0);
-  CHECK(controller.getClipRecordingClipIndex(track_b_id) == 0);
 
-  controller.trimClipRecordingClip(track_a_id);
+  controller.armTrack(track_b_id);
   CHECK(!controller.isClipRecording(track_a_id));
-  CHECK(controller.isClipRecording(track_b_id)); // untouched by the other track's own finish
+  CHECK(!controller.isTrackArmed(track_a_id));
+  controller.armClipTrackRecording(track_b_id, 0);
+  CHECK(controller.isClipRecording(track_b_id));
+  CHECK(controller.getClipRecordingTrackIds().size() == 1);
 }
 
 // End-to-end: sendCommand("merge-clip-to-background") resolves its target
@@ -1965,7 +1957,7 @@ TEST(apply_note_pressure_writes_aftertouch_into_a_recording_clip) {
   CHECK(note.getVelocity() == 90);
 }
 
-TEST(monitor_auto_hears_a_note_track_only_while_nothing_else_is_armed) {
+TEST(monitor_auto_hears_only_the_live_note_track) {
   ChannelConfiguration config(8000, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
@@ -1974,20 +1966,50 @@ TEST(monitor_auto_hears_a_note_track_only_while_nothing_else_is_armed) {
   auto & b = song.addTrack(std::make_unique<InstrumentTrack>(0));
   song.setCurrentTrackId(a.getInternalId());
 
-  // Nothing armed: live input is heard, today's behaviour.
-  CHECK(controller.isMonitoring(a.getInternalId()));
-  CHECK(controller.isMonitoring(b.getInternalId()));
-
-  // Once a track is armed, only it is.
-  controller.armTrack(b.getInternalId());
-  CHECK(!controller.isMonitoring(a.getInternalId()));
-  CHECK(controller.isMonitoring(b.getInternalId()));
-  controller.disarmTrack(b.getInternalId());
-
-  // Note capture arms the current track.
-  controller.armNoteCapture();
+  // Nothing armed: the selected track is the live one.
+  CHECK(controller.getLiveTrackId() == a.getInternalId());
   CHECK(controller.isMonitoring(a.getInternalId()));
   CHECK(!controller.isMonitoring(b.getInternalId()));
+
+  // The selection moves, and so does the live track.
+  song.setCurrentTrackId(b.getInternalId());
+  CHECK(!controller.isMonitoring(a.getInternalId()));
+  CHECK(controller.isMonitoring(b.getInternalId()));
+
+  // Arming selects the track.
+  controller.armTrack(a.getInternalId());
+  CHECK(song.getCurrentTrackId() == a.getInternalId());
+  CHECK(controller.isMonitoring(a.getInternalId()));
+  CHECK(!controller.isMonitoring(b.getInternalId()));
+
+  // A running take pins the selection until the track is disarmed.
+  controller.armClipTrackRecording(a.getInternalId(), 0);
+  song.setCurrentTrackId(b.getInternalId());
+  CHECK(song.getCurrentTrackId() == a.getInternalId());
+  CHECK(controller.getLiveTrackId() == a.getInternalId());
+  controller.disarmTrack(a.getInternalId());
+  song.setCurrentTrackId(b.getInternalId());
+  CHECK(controller.getLiveTrackId() == b.getInternalId());
+}
+
+TEST(arrangement_record_arms_the_selected_track_and_disarming_either_ends_both) {
+  ChannelConfiguration config(8000, 1);
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  auto & song = controller.getSong();
+  auto & a = song.addTrack(std::make_unique<InstrumentTrack>(0));
+  song.setCurrentTrackId(a.getInternalId());
+
+  controller.armArrangementRecord();
+  CHECK(controller.isArrangementRecordArmed());
+  CHECK(controller.isTrackArmed(a.getInternalId()));
+  controller.disarmTrack(a.getInternalId());
+  CHECK(!controller.isArrangementRecordArmed());
+
+  controller.armTrack(a.getInternalId());
+  controller.armArrangementRecord();
+  controller.disarmArrangementRecord();
+  CHECK(!controller.hasAnyTrackArmed());
 }
 
 TEST(monitor_auto_hears_a_sample_track_only_while_armed) {
@@ -2003,28 +2025,40 @@ TEST(monitor_auto_hears_a_sample_track_only_while_armed) {
   CHECK(controller.isMonitoring(track.getInternalId()));
 }
 
-TEST(monitor_in_and_off_override_arming_and_cycle_in_order) {
+TEST(monitor_of_a_note_track_cycles_auto_and_off) {
   ChannelConfiguration config(8000, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
   auto & song = controller.getSong();
   auto & a = song.addTrack(std::make_unique<InstrumentTrack>(0));
-  auto & b = song.addTrack(std::make_unique<InstrumentTrack>(0));
   auto a_id = a.getInternalId();
-  controller.armTrack(b.getInternalId());
+  song.setCurrentTrackId(a_id);
 
   CHECK(leafNow(controller, a_id).getMonitor() == LeafTrack::Monitor::AUTO);
-  controller.cycleTrackMonitor(a_id);
-  CHECK(leafNow(controller, a_id).getMonitor() == LeafTrack::Monitor::IN);
-  CHECK(controller.isMonitoring(a_id)); // not armed, heard anyway
-
+  CHECK(controller.isMonitoring(a_id));
   controller.cycleTrackMonitor(a_id);
   CHECK(leafNow(controller, a_id).getMonitor() == LeafTrack::Monitor::OFF);
   controller.armTrack(a_id);
-  CHECK(!controller.isMonitoring(a_id)); // armed, never heard
-
+  CHECK(!controller.isMonitoring(a_id)); // selected and armed, never heard
   controller.cycleTrackMonitor(a_id);
   CHECK(leafNow(controller, a_id).getMonitor() == LeafTrack::Monitor::AUTO);
+}
+
+TEST(only_one_sample_track_is_the_always_monitored_input) {
+  ChannelConfiguration config(8000, 1);
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  auto & song = controller.getSong();
+  auto a_id = song.addTrack(std::make_unique<SampleTrack>()).getInternalId();
+  auto b_id = song.addTrack(std::make_unique<SampleTrack>()).getInternalId();
+
+  controller.cycleTrackMonitor(a_id);
+  CHECK(leafNow(controller, a_id).getMonitor() == LeafTrack::Monitor::IN);
+  CHECK(controller.isMonitoring(a_id));
+  controller.cycleTrackMonitor(b_id);
+  CHECK(leafNow(controller, b_id).getMonitor() == LeafTrack::Monitor::IN);
+  CHECK(leafNow(controller, a_id).getMonitor() == LeafTrack::Monitor::AUTO);
+  CHECK(!controller.isMonitoring(a_id));
 }
 
 TEST(monitor_setting_round_trips_through_the_song_file) {
@@ -2039,16 +2073,16 @@ TEST(monitor_setting_round_trips_through_the_song_file) {
     CHECK(controller.openSong(scratch_path.string()));
     auto track_ids = controller.getSong().getPlayableTrackIds();
     CHECK(!track_ids.empty());
-    controller.cycleTrackMonitor(track_ids.front()); // In
+    controller.cycleTrackMonitor(track_ids.front()); // Off
     CHECK(controller.sendCommand("save-buffer"));
   }
-  CHECK(readFile(scratch_path.string()).find("monitor=\"in\"") != std::string::npos);
+  CHECK(readFile(scratch_path.string()).find("monitor=\"off\"") != std::string::npos);
 
   Controller reopened(config);
   CHECK(reopened.openSong(scratch_path.string()));
   auto track_ids = reopened.getSong().getPlayableTrackIds();
   auto * leaf = dynamic_cast<const LeafTrack *>(reopened.getSong().getMasterTrack().getChildByInternalId(track_ids.front()));
-  CHECK(leaf && leaf->getMonitor() == LeafTrack::Monitor::IN);
+  CHECK(leaf && leaf->getMonitor() == LeafTrack::Monitor::OFF);
   fs::remove(scratch_path);
 }
 

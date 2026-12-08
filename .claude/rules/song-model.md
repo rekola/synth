@@ -62,7 +62,7 @@ paths:
   are not edits); `SYNC` entries are passed over. Undo does nothing while an
   undo group is open, which is how a live take is one step
   (`Controller::updateUndoGroup()` holds a group open while any clip take or
-  auto-record is in flight; note capture armed with the transport rolling
+  auto-record is in flight; arrangement recording armed with the transport rolling
   counts). Held note keys keep a group open too, so a chord is one step.
   Typing edits amalgamate (`Song::Edit`'s `typing` flag) until a non-typing
   key, an idle gap or `kTypingRunLimit` breaks the run. After an undo/redo
@@ -149,10 +149,12 @@ paths:
   at the next boundary; a scene launch restarts a playing scene the same
   way. A stop releases voices through their natural `stopNote()` tail
   (`InstrumentTrackState::stopAllVoices()`), never hard-cut.
-- Monitoring (`LeafTrack::Monitor`, `cycle-monitor`): In always, Off never,
-  Auto while armed (and for a note track while nothing is armed, which is
-  how pad/MIDI/keyboard entry sound by default). Only live note-ons are
-  gated, never clip playback, edit auditions or releases. A monitoring
+- Monitoring (`LeafTrack::Monitor`, `cycle-monitor`): a note track is Auto or
+  Off; Auto hears live notes while it is the live track (the selection, pinned
+  during a take). A sample track is Auto (heard while armed or recording), Off
+  or In, and In is the one audio track that always hears the input (setting it
+  clears any other). Only live note-ons are gated, never clip playback, edit
+  auditions or releases. A monitoring
   SampleTrack hears the live input: `Controller::syncMonitoring()` sends
   `SET_TRACK_MONITORING`, `Player` passes each captured block through a
   `dsp::MonoFifo` to the next playback block, and `SampleTrackState` plays it

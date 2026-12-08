@@ -239,6 +239,11 @@ wide cursor makes a chord of notes played together; and a Launchpad in Note mode
 Backspace and the other columns are not entry and work either way. The cursor (its band and the field it marks) and
 the playhead are drawn in the recording red while it is on, from the moment it is toggled.
 
+Edit arm is the one **armed track**, the same arm the Launchpad's track picker and Live View use: arming selects the
+track, only one track is armed, and a Launchpad shows it armed too. While you only enter notes the arm follows the
+cursor from track to track. A clip take on the Launchpad pins it: the cursor cannot leave the take's track, and
+disarming (Escape) is how the take ends. Live input, monitoring and recording all go to the selected track.
+
 | Shortcut | Keymap |
 |---|---|
 | Escape | terminal and desktop (on the desktop `keyboard-quit` takes it first while there is a selection or a chord palette to cancel) |
