@@ -1,5 +1,7 @@
 #include "AlsaAudio.h"
 
+#include <string_view>
+
 #include <chrono>
 
 #include "../util/Logger.h"
@@ -26,11 +28,13 @@ using namespace std;
 // successful recovery, the negative error code otherwise - callers must not
 // assume the stream is usable again without checking this.
 static std::atomic<uint64_t> g_xruns{0};
+static std::atomic<uint64_t> g_capture_overruns{0};
 
 static int
 recoverFromPcmError(Logger & logger, snd_pcm_t * handle, int err, const char * what) {
   if (err == -EPIPE) {
     g_xruns++;
+    if (std::string_view(what) == "capture") g_capture_overruns++;
     logger.log(string("XRUN (") + what + ").");
     err = snd_pcm_prepare(handle);
     if (err < 0) logger.log(string("ERROR: Can't recover from XRUN on ") + what + ": " + snd_strerror(err));
@@ -559,3 +563,4 @@ AlsaAudio::getCaptureDelayFrames() const {
 }
 
 uint64_t AlsaAudio::xrunCount() const { return g_xruns; }
+uint64_t AlsaAudio::captureOverrunCount() const { return g_capture_overruns; }

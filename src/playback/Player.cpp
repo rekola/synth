@@ -1018,7 +1018,8 @@ Player::play(AudioAPI & audio) {
             };
 
             if (!recording && !threshold_armed && !monitoring) continue;
-	    auto data = audio.record(logger);
+            callback_stats.captureBegin();
+            auto data = audio.record(logger);
 	    if (monitoring) pushMonitoredInput(data, audio.getFrameCount());
 	    if (recording) {
 	      updateInputLoudness(data);
@@ -1054,6 +1055,7 @@ Player::play(AudioAPI & audio) {
                     controller_->getRecordingTrackId(), std::move(preroll), row));
               }
 	    }
+            callback_stats.captureEnd(audio.captureOverrunCount());
           }
   }
 }

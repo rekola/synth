@@ -13,6 +13,7 @@ class AlsaAudio : public AudioAPI {
   ~AlsaAudio();
 
   uint64_t xrunCount() const override;
+  uint64_t captureOverrunCount() const override;
 
   // `devices` says what to open (see DeviceSettings.h); "default" otherwise.
   // A named device that can't be opened or isn't there falls back to the

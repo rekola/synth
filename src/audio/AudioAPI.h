@@ -38,6 +38,8 @@ class AudioAPI {
   virtual void play(const AudioBuffer & data, Logger & logger) = 0;
   // Underruns and overruns the device has had so far (0 for a backend that does not count them).
   virtual uint64_t xrunCount() const { return 0; }
+  // Of those, input the device lost because it was not read in time (0 for a backend that does not count them).
+  virtual uint64_t captureOverrunCount() const { return 0; }
   virtual AudioBuffer record(Logger & logger) = 0;
   virtual size_t getFrameCount() const = 0;
   // Frames the device can hold queued, a whole ring buffer (a backend that

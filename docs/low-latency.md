@@ -76,10 +76,28 @@ thread CPU time (a wall time far above it was spent not running), a histogram
 in percent of the period, late starts, underruns as the backend counts them
 (ALSA's `-EPIPE`, `NullAudio`'s modelled one), and the heap counters.
 
+While input is wanted (a take, a threshold arm or a monitoring sample track)
+the summary also counts the reads of the input (`capture_reads`), the longest
+one with what is done with it (`capture_max_ms`) and the input the device lost
+because it was not read in time (`capture_overruns`: ALSA's `-EPIPE` on the
+capture stream, WASAPI's data discontinuity flag; `NullAudio` has no input).
+
 `tools/rtbench/` has a song generator (`make_heavy_song.py`) and
 `synth_rtbench` (`-DSYNTH_BUILD_BENCH=ON`), which renders block by block on a
 registered audio thread with no clock and lists the allocation sites with
 `--sites`.
+
+### Monitoring the input
+
+A monitored input goes capture device -> `Player::pushMonitoredInput()` -> a
+`dsp::MonoFifo` -> the sample track's monitor voice -> the output, so what you
+hear is late by the capture device's delay, the FIFO's slack, one block of
+rendering and the playback device's queue. The FIFO is trimmed to two blocks
+after each push and one block is pulled per render, so it adds between one
+and two blocks (at 128 frames and 48 kHz, 2.7 to 5.3 ms). This has not been
+measured end to end on hardware; the figure above is the design's, not a
+measurement. `tests/RealtimeTests.cpp` checks that, once warm, a monitored
+input never reaches `malloc`.
 
 ### Results
 

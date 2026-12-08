@@ -54,12 +54,24 @@ class CallbackStats {
     uint64_t heap_frees = 0;
     uint64_t heap_misses = 0;      // of those, ones the real-time heap could not serve (malloc did)
     uint64_t foreign_frees = 0;    // blocks malloc made that the audio thread let go of
+    uint64_t capture_reads = 0;    // times the input was read (only while it is wanted)
+    double capture_max_ms = 0;     // the longest of those reads, with what is done with the input
+    uint64_t capture_overruns = 0; // input the device lost for want of a read, as the backend counts them
   };
 
   CallbackStats();
   ~CallbackStats();
   CallbackStats(const CallbackStats &) = delete;
   CallbackStats & operator=(const CallbackStats &) = delete;
+
+  // Audio thread: around one read of the input and what is done with it.
+  void captureBegin() { capture_start_ns_ = toNs(Clock::now()); }
+  void captureEnd(uint64_t device_overruns) {
+    int64_t spent = toNs(Clock::now()) - capture_start_ns_;
+    capture_reads_.fetch_add(1, std::memory_order_relaxed);
+    if (spent > capture_max_ns_.load(std::memory_order_relaxed)) capture_max_ns_.store(spent, std::memory_order_relaxed);
+    capture_overruns_.store(device_overruns, std::memory_order_relaxed);
+  }
 
   // The block period; call again if it changes (a new device).
   void setPeriod(double seconds);
@@ -121,6 +133,9 @@ class CallbackStats {
 
   std::atomic<double> period_ns_{0};
   int64_t start_ns_ = 0; // audio thread only
+  int64_t capture_start_ns_ = 0; // audio thread only
+  std::atomic<uint64_t> capture_reads_{0}, capture_overruns_{0};
+  std::atomic<int64_t> capture_max_ns_{0};
   std::atomic<int64_t> last_start_ns_{0};
   std::atomic<uint64_t> callbacks_{0};
   std::atomic<int64_t> total_ns_{0}, max_ns_{0}, window_max_ns_{0}, max_gap_ns_{0};
