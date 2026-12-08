@@ -1976,12 +1976,19 @@ TEST(monitor_auto_hears_only_the_live_note_track) {
   CHECK(!controller.isMonitoring(a.getInternalId()));
   CHECK(controller.isMonitoring(b.getInternalId()));
 
-  // An armed track is live whatever is selected.
+  // Arming selects the track.
   controller.armTrack(a.getInternalId());
-  CHECK(controller.getLiveTrackId() == a.getInternalId());
+  CHECK(song.getCurrentTrackId() == a.getInternalId());
   CHECK(controller.isMonitoring(a.getInternalId()));
   CHECK(!controller.isMonitoring(b.getInternalId()));
+
+  // A running take pins the selection until the track is disarmed.
+  controller.armClipTrackRecording(a.getInternalId(), 0);
+  song.setCurrentTrackId(b.getInternalId());
+  CHECK(song.getCurrentTrackId() == a.getInternalId());
+  CHECK(controller.getLiveTrackId() == a.getInternalId());
   controller.disarmTrack(a.getInternalId());
+  song.setCurrentTrackId(b.getInternalId());
   CHECK(controller.getLiveTrackId() == b.getInternalId());
 }
 

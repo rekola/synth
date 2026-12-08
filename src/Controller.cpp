@@ -1067,9 +1067,18 @@ Controller::setMidiInput(const std::string & spec) {
   return {true, saveDeviceSettings()};
 }
 
+void Controller::armTrack(int track_id) {
+  if (armed_track_ && *armed_track_ != track_id) disarmTrack(*armed_track_);
+  armed_track_ = track_id;
+  if (auto song = getCurrentSong()) song->setCurrentTrackId(track_id);
+}
+
+void Controller::syncTrackPin() {
+  if (auto song = getCurrentSong()) song->setTrackPinned(isAnyClipRecording());
+}
+
 std::optional<int>
 Controller::getLiveTrackId() const {
-  if (armed_track_) return armed_track_;
   auto song = getCurrentSong();
   if (!song) return std::nullopt;
   return song->getCurrentTrackId();
@@ -1597,6 +1606,7 @@ Controller::trimClipRecordingClip(int track_id) {
   if (it == clip_recording_takes_.end()) return;
   auto take = it->second; // copied out - the map entry itself is gone below
   clip_recording_takes_.erase(it);
+  syncTrackPin();
   trimTakenClip(track_id, take);
   updateUndoGroup(); // after the trim, which is part of the take
 }

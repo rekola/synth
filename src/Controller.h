@@ -388,10 +388,8 @@ class Controller {
   // is or isn't the armed one, and "is anything armed" is just whether there
   // is one. Arming itself starts nothing (ClipPlayer::triggerClip() queues the
   // actual record-start, the same way it already queues a plain clip launch).
-  void armTrack(int track_id) {
-    if (armed_track_ && *armed_track_ != track_id) disarmTrack(*armed_track_);
-    armed_track_ = track_id;
-  }
+  // The armed track is also the selected one.
+  void armTrack(int track_id);
   // Also stops/finalizes whatever this track is currently recording, if
   // anything - trimClipRecordingClip() below is a no-op when there's
   // no in-flight take, so this is safe to call unconditionally. Baked in
@@ -441,6 +439,7 @@ class Controller {
   // arrives).
   void armClipTrackRecording(int track_id, int clip_index) {
     clip_recording_takes_[track_id] = ClipRecordingTake{ clip_index, false, -1 };
+    syncTrackPin();
     updateUndoGroup();
   }
   bool isClipRecording(int track_id) const { return clip_recording_takes_.count(track_id) > 0; }
@@ -836,10 +835,13 @@ class Controller {
   // for a note track, also while nothing at all is armed, so playing
   // into the current track is heard as usual. Only the note-on is gated;
   // callers always send the release.
-  // The track live input (notes) goes to: the armed track, else the selected
-  // one (Song::getCurrentTrackId()).
+  // The track live input (notes) goes to: the selected one
+  // (Song::getCurrentTrackId()). A running take pins the selection, so the
+  // take's track stays the live one until it is disarmed.
   std::optional<int> getLiveTrackId() const;
   bool isMonitoring(int track_id) const;
+  // Pins the active song's selection while any clip take runs.
+  void syncTrackPin();
   // Tells the audio thread which SampleTracks of the active buffer hear
   // the live audio input now, sending only what changed. Called once per
   // UI frame, so arming, a Monitor change or a buffer switch all take
@@ -1068,6 +1070,7 @@ class Controller {
   // take-in-progress bookkeeping either way.
   void clearClipRecordingTake(int track_id) {
     clip_recording_takes_.erase(track_id);
+    syncTrackPin();
     updateUndoGroup();
   }
 
