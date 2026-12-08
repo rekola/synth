@@ -69,6 +69,7 @@ class SongState : public TrackState {
     arrangement_bars_ = ArrangementBars(scalars.time_signature, content_reader->arrangement.getSignatureChanges());
     running_bars_ = scalars.running_bars;
     launch_quantization_ = scalars.launch_quantization;
+    limiter_ = scalars.limiter;
     swing_ = scalars.swing;
     auto & tracks = *content_reader->tracks;
     master_sends_ = tracks.master->getSends();
@@ -300,6 +301,7 @@ class SongState : public TrackState {
       song_structure_version_ = song.getMajorVersion();
       swing_ = content.scalars.swing;
       launch_quantization_ = content.scalars.launch_quantization;
+      limiter_ = content.scalars.limiter;
       arrangement_bars_ = ArrangementBars(content.scalars.time_signature, content.arrangement.getSignatureChanges());
       // Only a tempo the song itself changed is applied: a scene launch has
       // set this one ahead of the song's copy (queueSceneChange()), and an
@@ -1277,6 +1279,8 @@ class SongState : public TrackState {
   // raw-channel volume meter to show AuxA/AuxB levels before they're
   // folded into the shared reverb/chorus wet signal. Structurally empty (no
   // channels, still frame-sized) when no track sent anything this block.
+  // Whether the song asks for the master limiter (the active buffer's decides, as the mix is one).
+  bool limiterEnabled() const { return limiter_; }
   const AudioBuffer & getAuxASum() const { return aux_a_used_ ? aux_a_sum_ : empty_aux_; }
   const AudioBuffer & getAuxBSum() const { return aux_b_used_ ? aux_b_sum_ : empty_aux_; }
 
@@ -1609,6 +1613,7 @@ private:
   // Whether queued changes apply on the row being played (the song's launch quantization).
   bool isLaunchRow() const { return barsAt(absolute_pos_).isLaunchRow(absolute_pos_, launch_quantization_); }
   int launch_quantization_ = 0;
+  bool limiter_ = true;
   int live_clock_ = 0;
   int live_start_clock_ = 0;
   int live_seq_ = 0;

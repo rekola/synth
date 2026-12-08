@@ -1669,7 +1669,7 @@ void InteractiveUI::showSongSettings() {
   auto & song = getController().getSong();
   std::vector<cellui::FormField> fields;
   for (auto & spec : songsettings::fieldsFor(song)) {
-    cellui::FormField field{spec.label, spec.options.empty() ? cellui::FieldKind::TEXT : spec.wheel ? cellui::FieldKind::SPINNER : cellui::FieldKind::CHOICE, spec.initial, spec.hint};
+    cellui::FormField field{spec.label, spec.checkbox ? cellui::FieldKind::CHECKBOX : spec.options.empty() ? cellui::FieldKind::TEXT : spec.wheel ? cellui::FieldKind::SPINNER : cellui::FieldKind::CHOICE, spec.initial, spec.hint};
     field.options = spec.options;
     fields.push_back(std::move(field));
   }

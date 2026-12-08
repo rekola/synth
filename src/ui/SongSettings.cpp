@@ -83,6 +83,7 @@ std::vector<FieldSpec> fieldsFor(const Song & song) {
   fields[TIME_SIGNATURE] = {"Time signature", song.getTimeSignature().toString(), {}, "n/d, such as 4/4 or 6/8"};
   fields[LAUNCH_QUANTIZATION] = {"Launch quantization", std::to_string(song.getLaunchQuantization()), {}, "rows, 0 = the next bar"};
   fields[TEMPO] = {"Tempo", std::to_string(song.getTempo()), {}, "beats per minute"};
+  fields[LIMITER] = {"Limiter", song.getLimiter() ? "1" : "0", {}, "", false, true};
   return fields;
 }
 
@@ -117,6 +118,7 @@ std::string apply(Song & song, const std::vector<std::string> & values) {
   int quantization = *wholeNumber(values[LAUNCH_QUANTIZATION]);
   int tempo = *wholeNumber(values[TEMPO]);
 
+  const bool limiter = values[LIMITER] == "1";
   std::vector<std::string> done;
   Song::Edit edit(song, "song settings");
   // The tuning first, which moves the notes and the key; then the scale, which retunes against both; then the key, spelled in the tuning.
@@ -148,6 +150,10 @@ std::string apply(Song & song, const std::vector<std::string> & values) {
   if (tempo != song.getTempo()) {
     song.setTempo(static_cast<short>(tempo));
     done.push_back(fmt::format("Tempo {}", tempo));
+  }
+  if (limiter != song.getLimiter()) {
+    song.setLimiter(limiter);
+    done.push_back(limiter ? "Limiter on" : "Limiter off");
   }
   if (done.empty()) return "Song settings unchanged";
   std::string out;

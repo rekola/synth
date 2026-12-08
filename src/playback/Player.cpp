@@ -957,6 +957,7 @@ Player::play(AudioAPI & audio) {
 	    mixer->accumulate(renderPreview(audio.getFrameCount()));
 	    mixer->accumulate(renderMetronome(audio.getFrameCount()));
 
+	    mixer->setLimiterEnabled(active_it == live_states_.end() || active_it->second->limiterEnabled());
 	    auto master = mixer->encode();
             audio.play(master, logger);
 
