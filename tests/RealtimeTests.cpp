@@ -138,3 +138,41 @@ TEST(monitoring_live_input_in_steady_state_never_falls_back_to_malloc) {
   CHECK(foreign == 0);
   CHECK(heard > 0.0f); // the input really did sound
 }
+
+// Chunked rendering needs a track to render the same signal whatever block size it is cut
+// into. It is not bit-exact (the float sums and per-block recurrences round differently), but
+// the difference stays at rounding level, far below anything audible.
+TEST(a_song_renders_the_same_signal_in_whatever_block_size) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+  auto arrangement = song.getArrangement();
+  for (int t = 0; t < 4; t++) {
+    int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+    for (int row = 0; row < 64; row += 2) arrangement.setNote(row, id, 0, Note(48 + t * 3 + row % 5, 100));
+  }
+
+  auto render = [&](int block) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int done = 0; done < 48000; done += block) {
+      state.renderBlock(block, song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + block);
+    }
+    return left;
+  };
+  auto small = render(128);
+  auto large = render(512);
+  CHECK(small.size() == large.size());
+  float worst = 0, loudest = 0;
+  for (size_t i = 0; i < min(small.size(), large.size()); i++) {
+    worst = max(worst, fabsf(small[i] - large[i]));
+    loudest = max(loudest, fabsf(small[i]));
+  }
+  CHECK(loudest > 0.01f);
+  CHECK(worst < 1e-6f); // under -120 dBFS
+}

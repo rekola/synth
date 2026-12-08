@@ -16,6 +16,7 @@ add_executable(synth_tests
 	AudioBufferTests.cpp
 	RtHeapTests.cpp
 	RealtimeTests.cpp
+	TrackFifoTests.cpp
 	ChannelBankTests.cpp
 	ChannelConfigurationTests.cpp
 	TunerTests.cpp

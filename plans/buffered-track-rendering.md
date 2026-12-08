@@ -203,6 +203,18 @@ FIFO's slack cut to what clock drift needs (it holds one to two blocks today);
 the audit of a whole take (`RecordEvent` copies, the threshold ring,
 `AudioAPI::record()`) under a fake input device.
 
+## Implementation progress
+
+1. `TrackFifo` (`src/playback/TrackFifo.h`): chunks addressed by absolute
+   position, one producer and one consumer without locks, silence with fades
+   over a gap, slots released as the playhead passes them, `flush(origin)` for
+   when the producer is idle (the epoch handshake with a running worker comes
+   with the workers). A chunk is allocated and freed by the producer only.
+   Measured on the way: block-size independence of a render is to rounding
+   level, not bit-exact (see Verification).
+2. Next: split `SongState::renderBlock()` into scheduling and rendering, then
+   the workers and the hand-over.
+
 ## Transport
 
 *Pause*: the callback gates the buffered tracks' read with a short fade and holds
@@ -219,8 +231,14 @@ edit.
 
 - A buffered-versus-unbuffered test: the same song and events rendered with all
   tracks realtime and with all buffered, the worker driven synchronously (a
-  test hook that runs a track's chunks on the calling thread, in order), must
-  match sample for sample (floating-point order of the sum is kept identical).
+  test hook that runs a track's chunks on the calling thread, in order). With
+  the chunk equal to the callback block this is sample for sample (the float
+  order of the sum is kept identical). Measured: a song rendered in 512-frame
+  blocks differs from the same song in 128-frame blocks in about 1 sample in
+  100 by at most 6e-8 (a few float ulps, -144 dBFS), so with a larger chunk
+  the comparison is to a tolerance of 1e-6, and a live buffered render is not
+  bit-identical to `--render`'s (which keeps its own block size) - inaudible,
+  but not zero.
 - Both switch directions: output equal to the all-realtime render across the
   hand-over, at several positions, including a switch mid-note and mid-release.
 - Underrun: a worker held back (hook) gives silence with fades, advances the
