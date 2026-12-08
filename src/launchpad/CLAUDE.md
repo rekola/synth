@@ -106,9 +106,9 @@ entry. Defaults to `LIVE`.
   goes through the same path (after copying to its clipboard; the pad never
   copies). No undo or confirmation.
 - **Session Record (CC98)** needs press and release. A tap is
-  `ClipPlayer::toggleOverdub()`: from the next bar each armed track's playing
+  `ClipPlayer::toggleOverdub()`: from the next bar the armed track's playing
   clip (the followed track's if none is armed) is overdubbed in place; while
-  any take is in flight a tap stops them at the next bar. A pad press never
+  a take is in flight a tap stops it at the next bar. A pad press never
   overdubs by accident: on an armed track a populated slot only launches, an
   empty one starts a fresh take. Takes record raw sub-row timing into each
   note's delay unless `Song::getRecordQuantize()` snaps them. A long hold is

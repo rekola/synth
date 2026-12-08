@@ -67,8 +67,8 @@ is untested.
 Record Arm (19), Volume (89), Pan (79), Send A (69), Send B (59), Stop Clip
 (49), Mute (39) and Solo (29) share one dispatch.
 
-In Note mode, Record Arm (19) instead starts and stops capturing what is
-played into the arrangement; its LED is bright red while capturing, dim red
+In Note mode, Record Arm (19) instead starts and stops recording the arrangement
+(arming the selected track too); its LED is bright red while capturing, dim red
 otherwise.
 
 | Button | Mixer submode off (default) | Mixer submode on |
@@ -247,8 +247,9 @@ to record, pulsing while recording.
 ### Session Record (98)
 
 A tap overdubs the playing clip of the armed track (the followed track's if
-none is armed) from the next bar. Only one track is armed at a time: arming
-another disarms the first and ends its take. While a take is running, a tap stops it
+none is armed) from the next bar. Only one track is armed at a time, and it is the selected one: arming
+another disarms the first and ends its take, and while a take runs the selection stays on its track
+(disarm to leave it). While a take is running, a tap stops it
 at the next bar and leaves the clip playing. A long hold is Capture MIDI,
 which is not implemented. Shift + 98 toggles the arrangement's own Record Arm,
 which makes a pad press in Live View write the clip into the arrangement. Its LED

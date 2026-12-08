@@ -145,13 +145,16 @@ callback's recent worst case is above a threshold).
 
 *Buffered -> realtime*: structural, by the track selection. Exactly one track
 is realtime for live input, and monitoring and recording follow it: the
-**selected track** (`Song::getCurrentTrackId()`), except that when a clip is
-being recorded from a Launchpad the track of the selected clip overrides the
-global selection. Armed tracks, a track's Monitor setting and the Launchpad's
-fan-out to several recording tracks all reduce to that one track (a restriction
-to lift later, when several MIDI devices can be patched to separate tracks; such
-tracks will be realtime from the start). Tracks added later are realtime until
-they are idle and buffered like any other. The Controller sends the Player the
+**selected track** (`Song::getCurrentTrackId()`, `Controller::getLiveTrackId()`).
+Arming a track selects it; there is one armed track (`optional<int>`), and
+disarming it ends its take. A running or queued take pins the selection
+(`Song::setTrackPinned()`: the cursor cannot leave the take's track, and the
+editor's cursor snaps back), so the live track cannot change during a take
+and a Launchpad press that queues a take pins it at the press, before the launch
+row. The arm follows the cursor while notes are only being entered. Several
+tracks at once is a restriction to lift later, when several MIDI devices can be
+patched to separate tracks; such tracks will be realtime from the start. Tracks
+added later are realtime until they are idle and buffered like any other. The Controller sends the Player the
 live-input track whenever it changes (`SET_LIVE_TRACK`, in order with the
 notes). The switch: the callback posts a request; the worker finishes the chunk
 it is on and publishes the position S it stopped at; the callback plays FIFO
@@ -168,15 +171,14 @@ nor being recorded is buffered like the rest.
 
 The same rule covers audio recording and input monitoring, and for the same
 reason: live input exists only now. Today one capture stream feeds the Player,
-which hands each block (through the monitor FIFO, one block of slack kept
-within two) to every monitoring `SampleTrack`, and a take is recorded on the one
+which hands each block (through the monitor FIFO, one to two blocks of slack)
+to the one monitoring `SampleTrack`, and a take is recorded on the one
 recording track (`Controller::getRecordingTrackId()`); threshold arming waits on
 a pre-roll ring in the Player. Under the one-live-track rule only the realtime
-track monitors and records, so a `SampleTrack`'s live-input voice, its position,
+track monitors and records (a note track's Monitor is Auto or Off; a sample track's
+Auto, In or Off, with at most one In), so a `SampleTrack`'s live-input voice, its position,
 sends and effects always run in the callback; every other sample track plays its
-clips from a FIFO. A running take pins the realtime track: selecting another
-track mid-take changes the selection but not the live track until the take ends
-(the same for a held note on the keyboard). Recording stays aligned with what is
+clips from a FIFO. A running take pins the realtime track (see above). Recording stays aligned with what is
 heard because the buffered tracks come out of the callback at the playhead, so
 the measured round trip (playback delay plus capture delay) is unchanged.
 Position stamps for a take use the playhead's checkpoint, not the sequencer's.
@@ -187,32 +189,18 @@ they are Stage 1.1 work (below), not buffering.
 
 ## Stage 1.1 (before Stage 2)
 
-1. The one-live-track rule in the Controller: monitoring, arming and recording
-   follow the selection (a Launchpad clip take uses its clip's track); several
-   armed tracks, the Launchpad fan-out, several monitoring sample tracks go; a
-   take pins the live track; tests and user docs follow.
-2. The capture path under the Stage 1 measures: an overrun counter per backend,
-   capture work inside `CallbackStats`, an allocation audit with a take and
-   monitoring running (the block copies for `RecordEvent`, the threshold ring,
-   `AudioAPI::record()`), and a test that a steady-state take falls back to
-   malloc zero times.
-3. The monitoring latency: measure it end to end (with the monitor FIFO's
-   slack, which today allows up to two blocks), cut the slack to what clock
-   drift needs, and put the budget in `docs/low-latency.md` next to the note
-   budget.
-4. Launchpad routing, traced (`LaunchpadManager.cpp`, the NOTES-grid press
-   handler; `Controller::armClipTrackRecording()`, `ClipPlayer`): a pad's track is
-   the shared cursor's track (every device follows it); a clip focused for editing
-   (`getFocusedClipTrackId()`) overrides that, and so does any clip take in
-   progress (the lowest track id among `getClipRecordingTrackIds()`), which also
-   fans the note out to the other recording tracks of the same kind. A take's track
-   is the track of the pressed or focused clip slot; a note take can be armed on
-   several tracks at once (each press queues a take that starts on the launch row),
-   an audio take is already a single global target (`triggerSampleCapture()`).
-   Under the one-live-track rule: the live track is the cursor's, overridden by the
-   focused clip's, overridden by the take's; a second take is refused, the fan-out
-   goes. The override must be made when a take is queued (the press), not when it
-   starts on the launch row, or the hand-over would land after the first notes.
+Done: the one-live-track rule (selection is the live track, arming selects it
+and one track is armed, a take pins the selection and a queued one pins at the
+press, the edit arm and the Launchpad's arrangement recording use the one arm,
+the Launchpad fan-out is gone, Monitor is Auto/Off for note tracks and one In
+for sample tracks); the capture path's measures (a capture overrun counter per
+backend, capture work in `CallbackStats`, a test that monitoring never reaches
+`malloc`).
+
+Left: the monitoring latency measured end to end on hardware, and the monitor
+FIFO's slack cut to what clock drift needs (it holds one to two blocks today);
+the audit of a whole take (`RecordEvent` copies, the threshold ring,
+`AudioAPI::record()`) under a fake input device.
 
 ## Transport
 
