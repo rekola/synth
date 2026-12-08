@@ -228,9 +228,17 @@ the audit of a whole take (`RecordEvent` copies, the threshold ring,
    more), so making them sample-accurate changes the output of songs that use
    them, slightly, including `--render`. Songs without those commands render
    unchanged.
-3. Then: the split itself, the timed control events (at a lead of zero they
-   move the effect from the block start to the command's frame), the lead
-   offset, then the workers and the hand-over.
+3. Timed control events (done): `RenderContext::TrackControl` timeline per
+   track; `0Lxx`/`0Pxx`, the extent set and the `Y` glides are queued with the
+   row's frame and applied by the track at exactly that frame
+   (`LeafTrackState::applyDueControls()`, before notes starting on the same
+   frame). The onset is now block-size independent (test). A voice still
+   smooths a level change over the rest of the render chunk it lands in (the
+   encoder's anti-click ramp), so the shape right after the onset depends on
+   where the chunk ends; fixed by nothing here, noted for the lead-offset step.
+   The song fixtures and `demo3`/`disco_test` use none of these commands.
+4. Then: the split itself, the lead offset, then the workers and the
+   hand-over.
 
 ## Transport
 

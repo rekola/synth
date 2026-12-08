@@ -180,6 +180,28 @@ class RenderContext {
     return pending_azimuth_ticks_[track_id];
   }
 
+  // A track's own level, position or extent changing at a frame: 0Lxx/0Pxx
+  // sets, the extent set and the YMxy/YAxy/YBxy/YZxy glides, applied by the
+  // track at exactly that frame (LeafTrackState::applyDueControls()).
+  struct TrackControl {
+    enum class Kind { SET_SEND_MAIN,
+                      SET_AZIMUTH,
+                      SET_EXTENT,
+                      GLIDE_SEND_MAIN,
+                      GLIDE_SEND_A,
+                      GLIDE_SEND_B,
+                      GLIDE_AZIMUTH };
+    Kind kind;
+    float value;    // linear gain, degrees, meters, or the glide's target (dB, degrees)
+    int frames = 0; // a glide's length
+  };
+  void addPendingControl(int track_id, int frame, TrackControl::Kind kind, float value, int frames = 0) {
+    pending_controls_[track_id][frame].push_back({kind, value, frames});
+  }
+  std::map<int, std::vector<TrackControl> > & getPendingControls(int track_id) {
+    return pending_controls_[track_id];
+  }
+
   // 0Uxx/0Dxx: from `frame`, raise every sounding voice of the track by
   // `cents` in all, linearly over `frames` frames.
   struct PitchSlide {
@@ -347,6 +369,9 @@ class RenderContext {
     for (auto & td : pending_sample_events_) {
       if (!td.second.empty()) return false;
     }
+    for (auto & td : pending_controls_) {
+      if (!td.second.empty()) return false;
+    }
     return true;
   }
 
@@ -394,6 +419,15 @@ class RenderContext {
       }
     }
 
+    for (auto & [track_id, controls] : pending_controls_) {
+      auto old_controls = controls;
+      controls.clear();
+      for (auto & [frame, list] : old_controls) {
+        auto new_frame = frame + offset;
+        if (new_frame >= 0) controls[new_frame] = list;
+      }
+    }
+
     for (auto & [ track_id, events ] : pending_sample_events_) {
       auto old_events = events;
       events.clear();
@@ -416,6 +450,7 @@ class RenderContext {
   std::unordered_map<int, std::map<int, std::vector<PitchSlide> > > pending_pitch_slides_;
   std::unordered_map<int, std::map<int, std::vector<PitchGlide> > > pending_pitch_glides_;
   std::unordered_map<int, std::map<int, std::vector<PitchGlide> > > pending_overtone_glides_;
+  std::unordered_map<int, std::map<int, std::vector<TrackControl> > > pending_controls_;
   just_intonation::ScaleCorrections scale_corrections_;
   std::unordered_map<int, std::map<int, std::vector<SampleTrackEvent> > > pending_sample_events_;
   float bpm_ = 0.0f;

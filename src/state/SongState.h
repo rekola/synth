@@ -225,52 +225,30 @@ class SongState : public TrackState {
         } else if (command.isAzimuthSlide()) {
           scheduleAzimuthSlide(track_id, frame_offset, command.getAzimuthSlidePerTick());
         } else if (command.isExtentSet()) {
-          if (auto * leaf_state = dynamic_cast<LeafTrackState *>(getChildByInternalId(track_id))) leaf_state->setExtent(command.getExtentSetMeters());
-        } else if (command.isVolumeSet() || command.isAzimuthSet()) {
-          // 0Lxx/0Pxx - an absolute set, applied the instant
-	  // this row starts (unlike the slide commands above, there's
-	  // no per-tick ramp to schedule - see Command::
-	  // getSendSetLinear()/getAzimuthSetDegrees()'s own comments on
-	  // why these are a Set, not a Slide). setSendMain()/setSendA()/
-	  // setSendB()/setAzimuth() already reach every already-active
-	  // voice too, the same live-knob path Controller::
-	  // setTrackSendA()/setTrackAzimuth()/etc. use - a recorded
-	  // automation move and a live Launchpad press land on the
-	  // exact same mechanism.
-	  auto * leaf_state = dynamic_cast<LeafTrackState *>(getChildByInternalId(track_id));
-	  if (leaf_state) {
-	    if (command.isVolumeSet()) leaf_state->setSendMain(command.getSendSetLinear());
-	    else leaf_state->setAzimuth(command.getAzimuthSetDegrees());
-	  }
-        } else if (command.isVolumeGlide() || command.isSendAGlide() || command.isSendBGlide()) {
-          // YMxy/YAxy/YBxy - reproduces a recorded Launchpad fader press's
-	  // own real (wall-clock) glide, not just its final value - the
-	  // same LeafTrackState::glideSendMain()/A()/B() ramp a live press
-	  // starts server-side now (Controller::glideTrackSendA()/etc.),
-	  // just started here at this row instead of from a live event.
-	  // getGlideDurationSeconds() is real seconds regardless of
-	  // tempo_, converted to frames via this buffer's own actual
-	  // sample rate, same as Player.cpp's own GLIDE_TRACK_SEND_*
-	  // handling does for a live press.
-	  auto * leaf_state = dynamic_cast<LeafTrackState *>(getChildByInternalId(track_id));
-	  if (leaf_state) {
-	    int glide_frames = static_cast<int>(std::lround(command.getGlideDurationSeconds() * getChannelConfiguration().getAudioOutSampleRate()));
-	    if (command.isVolumeGlide()) leaf_state->glideSendMain(command.getGlideTargetDb(), glide_frames);
-	    else if (command.isSendAGlide()) leaf_state->glideSendA(command.getGlideTargetDb(), glide_frames);
-	    else leaf_state->glideSendB(command.getGlideTargetDb(), glide_frames);
-	  }
-        } else if (command.isAzimuthGlide()) {
-          // YZxy - azimuth's own equivalent of the three above, started
-	  // through LeafTrackState::glideAzimuth() (which picks its own
-	  // travel direction - see that method's own comment) rather
-	  // than glideSendMain()/A()/B().
-	  auto * leaf_state = dynamic_cast<LeafTrackState *>(getChildByInternalId(track_id));
-	  if (leaf_state) {
-	    int glide_frames = static_cast<int>(std::lround(command.getGlideDurationSeconds() * getChannelConfiguration().getAudioOutSampleRate()));
-	    leaf_state->glideAzimuth(command.getAzimuthGlideTargetDegrees(), glide_frames);
-	  }
+          queueControl(track_id, frame_offset, RenderContext::TrackControl::Kind::SET_EXTENT, command.getExtentSetMeters());
+        } else if (command.isVolumeSet()) {
+          // 0Lxx/0Pxx: an absolute set on this row's own frame, reaching voices already sounding.
+          queueControl(track_id, frame_offset, RenderContext::TrackControl::Kind::SET_SEND_MAIN, command.getSendSetLinear());
+        } else if (command.isAzimuthSet()) {
+          queueControl(track_id, frame_offset, RenderContext::TrackControl::Kind::SET_AZIMUTH, command.getAzimuthSetDegrees());
+        } else if (command.isVolumeGlide() || command.isSendAGlide() || command.isSendBGlide() || command.isAzimuthGlide()) {
+          // YMxy/YAxy/YBxy/YZxy: a recorded fader press's own wall-clock glide, started at this row's frame.
+          using Kind = RenderContext::TrackControl::Kind;
+          int glide_frames = static_cast<int>(std::lround(command.getGlideDurationSeconds() * getChannelConfiguration().getAudioOutSampleRate()));
+          if (command.isVolumeGlide())
+            queueControl(track_id, frame_offset, Kind::GLIDE_SEND_MAIN, command.getGlideTargetDb(), glide_frames);
+          else if (command.isSendAGlide())
+            queueControl(track_id, frame_offset, Kind::GLIDE_SEND_A, command.getGlideTargetDb(), glide_frames);
+          else if (command.isSendBGlide())
+            queueControl(track_id, frame_offset, Kind::GLIDE_SEND_B, command.getGlideTargetDb(), glide_frames);
+          else
+            queueControl(track_id, frame_offset, Kind::GLIDE_AZIMUTH, command.getAzimuthGlideTargetDegrees(), glide_frames);
         }
       }
+  }
+
+  void queueControl(int track_id, int frame, RenderContext::TrackControl::Kind kind, float value, int frames = 0) {
+    if (dynamic_cast<LeafTrackState *>(getChildByInternalId(track_id))) render_context_.addPendingControl(track_id, frame, kind, value, frames);
   }
 
   // Named distinctly from TrackState::render's 3-arg overload (rather than

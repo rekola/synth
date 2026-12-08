@@ -77,6 +77,8 @@
                             int render_size = frames - i;
                             // The song's pitch here: a note started in this chunk starts at it.
                             global_cents_ = context.globalPitchCents(i);
+                            // Level/position commands first, so a note starting on this frame sees them.
+                            render_size = applyDueControls(context, i, render_size);
                             // Note events and azimuth-slide ticks are two independent timelines
                             // (see RenderContext.h) that can land on different frames within
                             // the same block, so each only asserts that `i` never overshoots
@@ -189,6 +191,8 @@
                             chunks.emplace_back(i, renderVoices(render_size));
                             i += render_size;
                           }
+                        } else {
+                          applyAllControls(context, frames);
                         }
 
                         bool has_main = false, has_aux_a = false, has_aux_b = false;
