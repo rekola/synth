@@ -115,7 +115,7 @@ ClipPlayer::triggerClip(int track_id, int clip_index) {
     // A populated slot only launches, below.
   }
 
-  if (!controller_.isNoteCaptureArmed()) {
+  if (!controller_.isArrangementRecordArmed()) {
     if (!has_clip) {
       queueChange(track_id, LiveTrackInfo::kSilent);
       return;
@@ -221,13 +221,13 @@ ClipPlayer::launchScene(int clip_index, const vector<int> & track_ids) {
   }
   for (auto track_id : track_ids) triggerClip(track_id, clip_index);
   // A scene starts the transport even when every slot in it is empty.
-  if (!track_ids.empty() && !controller_.isNoteCaptureArmed()) startTransport();
+  if (!track_ids.empty() && !controller_.isArrangementRecordArmed()) startTransport();
   if (!track_ids.empty()) recordSceneChange(clip_index);
   events.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::BATCH_END, controller_.getActiveBufferName()));
 }
 
 void ClipPlayer::recordSceneChange(int clip_index) {
-  if (!controller_.isNoteCaptureArmed()) return;
+  if (!controller_.isArrangementRecordArmed()) return;
   auto & song = controller_.getSong();
   auto tempo = song.getSceneTempo(clip_index);
   auto signature = song.getSceneTimeSignature(clip_index);
@@ -251,7 +251,7 @@ ClipPlayer::stopTrack(int track_id) {
     return;
   }
   // Recording an arrangement, a stop has to be song data.
-  if (controller_.isNoteCaptureArmed()) {
+  if (controller_.isArrangementRecordArmed()) {
     placeRecordingStop(track_id);
     return;
   }

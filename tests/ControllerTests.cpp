@@ -814,13 +814,13 @@ TEST(toggle_record_arm_arms_and_disarms_an_instrument_track) {
   auto & track = song.addTrack(std::make_unique<InstrumentTrack>(0));
   song.setCurrentTrackId(track.getInternalId());
 
-  CHECK(!controller.isNoteCaptureArmed());
+  CHECK(!controller.isArrangementRecordArmed());
   controller.sendCommand("toggle-record-arm");
-  CHECK(controller.isNoteCaptureArmed());
+  CHECK(controller.isArrangementRecordArmed());
   CHECK(!controller.isThresholdArmed()); // the other track type's flag is untouched
 
   controller.sendCommand("toggle-record-arm");
-  CHECK(!controller.isNoteCaptureArmed());
+  CHECK(!controller.isArrangementRecordArmed());
 }
 
 // Record Arm is one global state: whatever is already armed/recording
@@ -846,7 +846,7 @@ TEST(toggle_record_arm_disarms_whatever_is_active_regardless_of_current_track) {
   song.setCurrentTrackId(instrument_track.getInternalId());
   controller.sendCommand("toggle-record-arm");
   CHECK(!controller.isThresholdArmed()); // disarmed the SampleTrack take...
-  CHECK(!controller.isNoteCaptureArmed()); // ...not armed the instrument track instead
+  CHECK(!controller.isArrangementRecordArmed()); // ...not armed the instrument track instead
 }
 
 TEST(toggle_record_arm_is_a_noop_with_no_current_track_set) {
@@ -857,7 +857,7 @@ TEST(toggle_record_arm_is_a_noop_with_no_current_track_set) {
   CHECK(controller.getSong().getCurrentTrackId() == -1); // never set
   controller.sendCommand("toggle-record-arm");
   CHECK(!controller.isThresholdArmed());
-  CHECK(!controller.isNoteCaptureArmed());
+  CHECK(!controller.isArrangementRecordArmed());
 }
 
 // A real bug report: stopping the transport left an in-progress take just
@@ -912,7 +912,7 @@ TEST(toggle_playing_disarms_threshold_recording_when_transport_stops) {
 }
 
 // Same bug, the note-capture-armed case.
-TEST(toggle_playing_disarms_note_capture_when_transport_stops) {
+TEST(toggle_playing_disarms_arrangement_record_when_transport_stops) {
   ChannelConfiguration config(8000, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
@@ -922,13 +922,13 @@ TEST(toggle_playing_disarms_note_capture_when_transport_stops) {
   song.setCurrentTrackId(track.getInternalId());
 
   controller.sendCommand("toggle-record-arm");
-  CHECK(controller.isNoteCaptureArmed());
+  CHECK(controller.isArrangementRecordArmed());
   controller.togglePlaying(); // starts playing (arming a note track doesn't do this itself here - that's LaunchpadManager's own job)
   CHECK(controller.getPlaybackInfo().isPlaying());
 
   controller.togglePlaying(); // Space - stops the transport
   CHECK(!controller.getPlaybackInfo().isPlaying());
-  CHECK(!controller.isNoteCaptureArmed());
+  CHECK(!controller.isArrangementRecordArmed());
 }
 
 // Live View recording: arming with isClipGridFocused() true targets
@@ -1992,7 +1992,7 @@ TEST(monitor_auto_hears_only_the_live_note_track) {
   CHECK(controller.getLiveTrackId() == b.getInternalId());
 }
 
-TEST(note_capture_arms_the_selected_track_and_disarming_either_ends_both) {
+TEST(arrangement_record_arms_the_selected_track_and_disarming_either_ends_both) {
   ChannelConfiguration config(8000, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
@@ -2000,15 +2000,15 @@ TEST(note_capture_arms_the_selected_track_and_disarming_either_ends_both) {
   auto & a = song.addTrack(std::make_unique<InstrumentTrack>(0));
   song.setCurrentTrackId(a.getInternalId());
 
-  controller.armNoteCapture();
-  CHECK(controller.isNoteCaptureArmed());
+  controller.armArrangementRecord();
+  CHECK(controller.isArrangementRecordArmed());
   CHECK(controller.isTrackArmed(a.getInternalId()));
   controller.disarmTrack(a.getInternalId());
-  CHECK(!controller.isNoteCaptureArmed());
+  CHECK(!controller.isArrangementRecordArmed());
 
   controller.armTrack(a.getInternalId());
-  controller.armNoteCapture();
-  controller.disarmNoteCapture();
+  controller.armArrangementRecord();
+  controller.disarmArrangementRecord();
   CHECK(!controller.hasAnyTrackArmed());
 }
 

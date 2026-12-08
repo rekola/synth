@@ -328,7 +328,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
     if (isRecording()) {
       // A SampleTrack take, Live View target or not - see the
       // "arm something new" section below for why this is still a single-
-      // target flow, unlike per-track Live View note capture.
+      // target flow, unlike per-track Live View recording.
       // getRecordingTrackId() has to be captured before finishSampleCapture()
       // runs, not after - nothing guarantees it's still meaningful once
       // that's done.
@@ -345,13 +345,13 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
       clearClipRecordingTake(sample_track_id);
       return;
     }
-    if (isNoteCaptureArmed()) {
-      // Ordinary (non-Live-View) note capture only - Live View's own
+    if (isArrangementRecordArmed()) {
+      // Ordinary (non-Live-View) arrangement recording only - Live View's own
       // per-track recording no longer touches this flag at all (see
       // armed_track_ids_' own doc comment). LaunchpadManager's own
       // refresh() reacts to this falling edge for its own bookkeeping
       // (stopping an auto-started transport).
-      disarmNoteCapture();
+      disarmArrangementRecord();
       return;
     }
 
@@ -399,7 +399,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
       // rising-edge detection (startAutoRecordSession()'s own
       // by-reference bookkeeping is LaunchpadManager-private) for the
       // ordinary (non-Live-View) case - nothing else to do here.
-      armNoteCapture();
+      armArrangementRecord();
     }
   });
   // Placeholder: it says so, as the UI's own unbuilt commands do.
@@ -846,7 +846,7 @@ Controller::stopAnyActiveRecordArm() {
     record_arm_auto_started_playback_ = false;
     return;
   }
-  if (isNoteCaptureArmed()) disarmNoteCapture();
+  if (isArrangementRecordArmed()) disarmArrangementRecord();
 }
 
 void
@@ -932,7 +932,7 @@ void Controller::mirrorSceneChange(const string & buffer_name, const PlaybackInf
   song->setRunningBars(info.getRunningBars());
   // Recording an arrangement, the scene's tempo is a tempo change in the
   // arrangement (ClipPlayer::recordSceneChange()), not the song's starting tempo.
-  if (info.getSceneTempo() > 0 && info.getSceneTempo() != song->getTempo() && !note_capture_armed_) {
+  if (info.getSceneTempo() > 0 && info.getSceneTempo() != song->getTempo() && !arrangement_record_armed_) {
     Song::Edit edit(*song, "scene tempo", Song::Edit::Kind::STRUCTURE, Song::Edit::Origin::SYNC);
     song->setTempo(static_cast<short>(info.getSceneTempo()));
     if (buffer_name == active_buffer_name_) log("Tempo " + to_string(song->getTempo()));
@@ -1073,16 +1073,16 @@ void Controller::armTrack(int track_id) {
   if (auto song = getCurrentSong()) song->setCurrentTrackId(track_id);
 }
 
-void Controller::armNoteCapture() {
-  note_capture_armed_ = true;
+void Controller::armArrangementRecord() {
+  arrangement_record_armed_ = true;
   if (armed_track_) return;
   if (auto song = getCurrentSong()) {
     if (song->getCurrentTrackId() >= 0) armTrack(song->getCurrentTrackId());
   }
 }
 
-void Controller::disarmNoteCapture() {
-  note_capture_armed_ = false;
+void Controller::disarmArrangementRecord() {
+  arrangement_record_armed_ = false;
   if (armed_track_) disarmTrack(*armed_track_);
 }
 
@@ -1569,15 +1569,15 @@ Controller::extendClipRecordingClipIfNeeded(int track_id, int absolute_step) {
 
 void
 Controller::updateUndoGroup() {
-  bool want = isAnyClipRecording() || auto_record_sessions_ > 0 || note_held_ || (isNoteCaptureArmed() && getPlaybackInfo().isPlaying());
-  if (undo_group_song_ && (isAnyClipRecording() || auto_record_sessions_ > 0 || (isNoteCaptureArmed() && getPlaybackInfo().isPlaying()))) undo_group_chord_only_ = false;
+  bool want = isAnyClipRecording() || auto_record_sessions_ > 0 || note_held_ || (isArrangementRecordArmed() && getPlaybackInfo().isPlaying());
+  if (undo_group_song_ && (isAnyClipRecording() || auto_record_sessions_ > 0 || (isArrangementRecordArmed() && getPlaybackInfo().isPlaying()))) undo_group_chord_only_ = false;
   if (want == (undo_group_song_ != nullptr)) return;
   if (want) {
     auto song = getCurrentSong();
     if (!song || song->inEdit() || song->document().inGroup()) return;
     song->document().beginGroup("record take");
     undo_group_song_ = song;
-    undo_group_chord_only_ = !isAnyClipRecording() && auto_record_sessions_ == 0 && !(isNoteCaptureArmed() && getPlaybackInfo().isPlaying());
+    undo_group_chord_only_ = !isAnyClipRecording() && auto_record_sessions_ == 0 && !(isArrangementRecordArmed() && getPlaybackInfo().isPlaying());
   } else {
     if (undo_group_song_->inEdit()) return; // closed by the next call, from the frame loop
     // The notes of a chord are one step of the run of typed notes; a take is a step of its own.

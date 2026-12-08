@@ -537,7 +537,7 @@ TEST(a_scene_launched_while_recording_writes_tempo_and_signature_changes_to_the_
   auto track = f.addTrack(2);
   f.song().setSceneFromText(1, "Waltz 3/4 150 BPM");
   auto start_tempo = f.song().getTempo();
-  f.controller.armNoteCapture();
+  f.controller.armArrangementRecord();
   f.controller.togglePlaying();
   f.playRows(1);
   f.player().launchScene(1, {track});
@@ -564,7 +564,7 @@ TEST(a_scene_that_matches_the_arrangement_writes_no_change_while_recording) {
   LiveFixture f;
   auto track = f.addTrack(2);
   f.song().setSceneFromText(1, "1/4");
-  f.controller.armNoteCapture();
+  f.controller.armArrangementRecord();
   f.controller.togglePlaying();
   f.playRows(1);
   f.player().launchScene(1, {track});

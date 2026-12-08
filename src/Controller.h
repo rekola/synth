@@ -354,15 +354,15 @@ class Controller {
   // plain global flag, not per-buffer-mirrored, same reasoning
   // threshold_armed_ already has: Record Arm is a single "what's
   // currently being captured" concept, not a per-song one. Consulted by
-  // LaunchpadManager (Launchpad-grid note capture) and ClipPlayer
+  // LaunchpadManager (Launchpad arrangement recording) and ClipPlayer
   // (Live-View assign-recording) - their arm/disarm side effects
   // (starting/stopping the transport, clearing launched clips) react to
   // this flag's own rising/falling edge once per frame, not here.
   // Capture needs the one armed track: arming it arms the selected track
   // (kept when one is armed already), and disarming either ends both.
-  void armNoteCapture();
-  void disarmNoteCapture();
-  bool isNoteCaptureArmed() const { return note_capture_armed_; }
+  void armArrangementRecord();
+  void disarmArrangementRecord();
+  bool isArrangementRecordArmed() const { return arrangement_record_armed_; }
   // Metronome ("toggle-metronome"): a click on every beat while the
   // transport plays, mixed in by the Player and never saved with the song.
   bool isMetronomeOn() const { return metronome_on_; }
@@ -383,7 +383,7 @@ class Controller {
   void deleteClipSlot(int track_id, int clip_index);
 
   // Live View's own Record Arm - a separate concept from
-  // isNoteCaptureArmed() above, not a restriction layered on top of it.
+  // isArrangementRecordArmed() above, not a restriction layered on top of it.
   // At most one track is armed, and the armed track is the one live input
   // (notes and audio) goes to: arming a track disarms the previous one, which
   // ends its take. Live View has no master switch of its own - a track either
@@ -402,7 +402,7 @@ class Controller {
   void disarmTrack(int track_id) {
     if (armed_track_ == track_id) {
       armed_track_.reset();
-      note_capture_armed_ = false;
+      arrangement_record_armed_ = false;
     }
     trimClipRecordingClip(track_id);
   }
@@ -1420,10 +1420,10 @@ class Controller {
   // armThresholdRecording()/isThresholdArmed()'s own flag - see their
   // shared doc comment.
   bool threshold_armed_ = false;
-  // armNoteCapture()/isNoteCaptureArmed()'s own flag - see their shared
+  // armArrangementRecord()/isArrangementRecordArmed()'s own flag - see their shared
   // doc comment.
   bool metronome_on_ = false;
-  bool note_capture_armed_ = false;
+  bool arrangement_record_armed_ = false;
   // armTrack()/disarmTrack()/isTrackArmed()'s own backing set - see their
   // shared doc comment.
   std::optional<int> armed_track_;
@@ -1440,7 +1440,7 @@ class Controller {
   // is in flight, `undo_group_song_`'s document holds an undo group open
   // (Document::beginGroup), so the notes still land one by one but undo as a
   // whole - and undo itself waits until the take ends. updateUndoGroup()
-  // opens or closes it from those two facts, or from note capture being armed
+  // opens or closes it from those two facts, or from arrangement recording being armed
   // while the transport rolls.
   void updateUndoGroup();
   // The audio thread keeps its own live copy of each track's sends, mute, solo

@@ -69,7 +69,7 @@ entry. Defaults to `LIVE`.
   directly; `toggle-mute`/`toggle-solo` (`PatternEditor` commands) and the
   global `toggle-record-arm` are keyboard/M-x only, the latter reachable on the
   pad as shift + CC98. In `NOTES` (no step grid showing) CC19 starts/stops
-  note capture instead (red LED, bright while capturing; also ends a sample
+  arrangement recording instead (red LED, bright while recording; also ends a sample
   take).
 
 ## Buttons and shift

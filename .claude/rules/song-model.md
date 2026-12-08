@@ -62,7 +62,7 @@ paths:
   are not edits); `SYNC` entries are passed over. Undo does nothing while an
   undo group is open, which is how a live take is one step
   (`Controller::updateUndoGroup()` holds a group open while any clip take or
-  auto-record is in flight; note capture armed with the transport rolling
+  auto-record is in flight; arrangement recording armed with the transport rolling
   counts). Held note keys keep a group open too, so a chord is one step.
   Typing edits amalgamate (`Song::Edit`'s `typing` flag) until a non-typing
   key, an idle gap or `kTypingRunLimit` breaks the run. After an undo/redo

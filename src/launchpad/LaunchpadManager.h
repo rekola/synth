@@ -556,8 +556,8 @@ class LaunchpadManager {
     // sounding notes, used to brighten pads above LAUNCHPAD_IDLE_BRIGHTNESS.
     std::unordered_map<int, float> active_note_loudness;
 
-    // Record-arm state, mirrored here from Controller::isNoteCaptureArmed()
-    // (see was_note_capture_armed_'s own comment) every refresh() call -
+    // Record-arm state, mirrored here from Controller::isArrangementRecordArmed()
+    // (see was_arrangement_record_armed_'s own comment) every refresh() call -
     // reading it per-device like this keeps every other use site
     // (handlePadEvent, refreshLeds()) unchanged even though there's really
     // only one flag for the whole session, not one per Launchpad. Defaults
@@ -578,14 +578,14 @@ class LaunchpadManager {
 
     // What CC98's own LED shows - "is anything recording right now": a
     // clip take in flight, or any of the three mutually-exclusive
-    // things "toggle-record-arm" can arm: note capture
+    // things "toggle-record-arm" can arm: arrangement recording
     // (capture_enabled above), or a SampleTrack's own threshold-armed/
     // already-recording state (Controller::isThresholdArmed()/
     // isRecording(), neither of which capture_enabled ever reflects - a
     // SampleTrack's own arm cycle doesn't touch that flag at all). A
     // separate field rather than folding this into capture_enabled itself
     // since capture_enabled's own real job (gating note-track pattern
-    // mutation, see its own comment) must stay scoped to note capture only -
+    // mutation, see its own comment) must stay scoped to arrangement recording only -
     // widening it to include SampleTrack recording would wrongly gate note
     // writes on other tracks while a SampleTrack is recording.
     bool record_arm_led_on = false;
@@ -1214,7 +1214,7 @@ class LaunchpadManager {
   void cycleStopSoloMute(int device_id);
 
   // Record Arm (CC19) is one shared, song-wide flag - Controller::
-  // isNoteCaptureArmed() for every track type but SampleTrack (its own
+  // isArrangementRecordArmed() for every track type but SampleTrack (its own
   // isThresholdArmed()/isRecording() cover that one), flipped by the
   // single, track-type-dispatching "toggle-record-arm" command
   // (Controller.cpp) rather than by anything in this file directly, so it
@@ -1233,10 +1233,10 @@ class LaunchpadManager {
   // flag itself can now flip from anywhere - M-x, a keybinding, a
   // Launchpad press alike. refresh() instead reacts to this flag's own
   // rising/falling edge each call, comparing it against
-  // was_note_capture_armed_ (this frame's own remembered previous value) -
+  // was_arrangement_record_armed_ (this frame's own remembered previous value) -
   // the same shape Player.cpp's own was_threshold_armed_ already
   // established for the SampleTrack side of Record Arm.
-  bool was_note_capture_armed_ = false;
+  bool was_arrangement_record_armed_ = false;
 
   // Controller::getGlobalOctave(), mirrored here once per refresh() call
   // (same once-per-frame pattern as DeviceState::capture_enabled above)

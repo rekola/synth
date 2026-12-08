@@ -727,7 +727,7 @@ LaunchpadManager::recordFaderAutomationIfArmed(Controller & controller, FaderSta
     // note entry gates on - armed and genuinely playing, not just
     // armed-while-stopped.
     auto & playback_info = controller.getPlaybackInfo();
-    if (!controller.isNoteCaptureArmed() || !playback_info.isPlaying()) return;
+    if (!controller.isArrangementRecordArmed() || !playback_info.isPlaying()) return;
     pattern = song.getArrangement().patternFor(track_id);
     row = playback_info.getAbsolutePosition();
   }
@@ -957,16 +957,16 @@ LaunchpadManager::handleRawButton(int cc_number, int device_id, Controller & con
     }
     // Note entry: Record Arm starts and stops capturing what's played. A
     // sample take or threshold arm is ended through the shared command,
-    // which doesn't depend on terminal focus; note capture is toggled
+    // which doesn't depend on terminal focus; arrangement recording is toggled
     // directly, since the command would arm the clip grid's track instead
     // while that has focus.
     if (cc_number == 19 && state.grid_mode == GridMode::NOTES && !state.show_step_grid) {
       if (controller.isRecording() || controller.isThresholdArmed()) {
         controller.sendCommand("toggle-record-arm");
-      } else if (controller.isNoteCaptureArmed()) {
-        controller.disarmNoteCapture();
+      } else if (controller.isArrangementRecordArmed()) {
+        controller.disarmArrangementRecord();
       } else {
-        controller.armNoteCapture();
+        controller.armArrangementRecord();
       }
       return true;
     }
@@ -3002,11 +3002,11 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
   // class's own auto-started-transport tracking, not reachable from
   // Controller directly), but
   // the flag itself can now flip from anywhere - M-x, a keybinding, a
-  // Launchpad press alike (see was_note_capture_armed_'s own comment) -
+  // Launchpad press alike (see was_arrangement_record_armed_'s own comment) -
   // so they react here, to the flag's own rising/falling edge each frame,
   // rather than inline in a button handler.
-  bool note_capture_armed = controller.isNoteCaptureArmed();
-  if (note_capture_armed && !was_note_capture_armed_) {
+  bool arrangement_record_armed = controller.isArrangementRecordArmed();
+  if (arrangement_record_armed && !was_arrangement_record_armed_) {
     // Starts the transport immediately, the same as SampleTrack's own
     // Record Arm - not deferred to the first actually-captured note/step
     // - so both branches behave alike; the clip itself still only gets
@@ -3022,7 +3022,7 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
     if (!controller.isAnyClipRecording() && !playback_info.isPlaying()) {
       controller.startAutoRecordSession(auto_started_playback_, auto_record_cleared_rows_, last_cleared_row_, auto_record_clip_ids_);
     }
-  } else if (!note_capture_armed && was_note_capture_armed_ && auto_started_playback_) {
+  } else if (!arrangement_record_armed && was_arrangement_record_armed_ && auto_started_playback_) {
     // Disarming while a recording session this class itself auto-started
     // is still running stops the transport too - a live take with Record
     // Arm off has nothing left to record into, so "stop recording" is
@@ -3043,7 +3043,7 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
       controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_ALL_NOTES, controller.getActiveBufferName(), playable_track_id));
     }
   }
-  was_note_capture_armed_ = note_capture_armed;
+  was_arrangement_record_armed_ = arrangement_record_armed;
 
   auto ready_ids = launchpad_io_->readySessionIds();
 
@@ -3084,7 +3084,7 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
   // audition_step is this frame's step for the per-device playhead
   // display below, or -1 when the clock isn't running at all.
   int audition_step = -1;
-  bool audition_active = !playback_info.isPlaying() && (!note_capture_armed || controller.isAnyClipRecording());
+  bool audition_active = !playback_info.isPlaying() && (!arrangement_record_armed || controller.isAnyClipRecording());
   if (audition_active) {
     auto now = chrono::steady_clock::now();
     if (!preview_clock_.isRunning()) {
@@ -3357,8 +3357,8 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
     }
 
     state.connected = true;
-    state.capture_enabled = note_capture_armed; // mirrors the one song-wide flag - see its own comment
-    state.record_arm_led_on = note_capture_armed || controller.isThresholdArmed() || controller.isRecording() || controller.isAnyClipRecording();
+    state.capture_enabled = arrangement_record_armed; // mirrors the one song-wide flag - see its own comment
+    state.record_arm_led_on = arrangement_record_armed || controller.isThresholdArmed() || controller.isRecording() || controller.isAnyClipRecording();
     state.tuning = tuning;
     state.key = key_val;
     state.utonal = song.getScale() == Scale::UTONAL;

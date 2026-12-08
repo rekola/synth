@@ -154,7 +154,7 @@ void HeadlessUI::handleMidiEvent(const MidiEvent & ev) {
   // The same rule as a Launchpad note take: capture armed, transport
   // running; the note lands at the playhead.
   MidiNoteInput::Options options;
-  options.write = controller.isNoteCaptureArmed() && controller.getPlaybackInfo().isPlaying();
+  options.write = controller.isArrangementRecordArmed() && controller.getPlaybackInfo().isPlaying();
   options.pressure_follows_transport = options.write;
   options.delay = controller.getPlaybackInfo().getCurrentDelay();
   midi_input_.handle(ev, controller, track_id, options, [&](int id) {
