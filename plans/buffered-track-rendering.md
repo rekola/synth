@@ -212,8 +212,25 @@ the audit of a whole take (`RecordEvent` copies, the threshold ring,
    with the workers). A chunk is allocated and freed by the producer only.
    Measured on the way: block-size independence of a render is to rounding
    level, not bit-exact (see Verification).
-2. Next: split `SongState::renderBlock()` into scheduling and rendering, then
-   the workers and the hand-over.
+2. Read before splitting `SongState::renderBlock()`: the scheduling loop does
+   not only queue timed events. `RenderContext` already carries events across
+   blocks (`updateFrameOffset()`), so notes, offs, aftertouch, stop-all, pitch
+   slides and glides, azimuth ticks, global pitch slides and sample starts and
+   stops can be queued ahead by adding the lead to their frame. But
+   `applyRowCommands()` also changes track state directly, at schedule time:
+   `0Lxx`/`0Pxx` (`setSendMain()`/`setAzimuth()`), `0E` extent (`setExtent()`)
+   and the `YMxy`/`YAxy`/`YBxy`/`YZxy` glides (`glideSendMain()`/`glideSendA()`/
+   `glideSendB()`/`glideAzimuth()`), and `applyTempo()`. With the sequencer one
+   lead ahead those would be heard one lead early, before the notes they belong
+   with, so each has to become a timed event on the track's queue. Today they
+   take effect at the start of the block that holds their row (a row in a
+   128-frame block: up to 2.7 ms off; in an offline render's larger block
+   more), so making them sample-accurate changes the output of songs that use
+   them, slightly, including `--render`. Songs without those commands render
+   unchanged.
+3. Then: the split itself, the timed control events (at a lead of zero they
+   move the effect from the block start to the command's frame), the lead
+   offset, then the workers and the hand-over.
 
 ## Transport
 
