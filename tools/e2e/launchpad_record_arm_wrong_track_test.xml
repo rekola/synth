@@ -7,13 +7,10 @@
      not step-sequenced - ordinary NOTE-mode note entry still reaches it),
      track "1" a plain pitched InstrumentTrack - deliberately different
      percussion-ness, so a note landing on the wrong track can never be
-     silently "rescued" by handlePadEvent()'s own multi-track record
-     fan-out (which only duplicates a note to another currently-recording
-     track whose percussion-ness matches the primary one it actually
-     resolved against) the way it would if both tracks were plain pitched
-     ones - a first draft of this fixture had exactly that shape, and
-     happened to pass even with the underlying bug still present, entirely
-     via the fan-out side channel. -->
+     silently "rescued" by the recording take's track override the way it
+     would if both tracks were plain pitched ones - a first draft of this
+     fixture had exactly that shape, and happened to pass even with the
+     underlying bug still present. -->
 <song temperament="12edo" tempo="120" patternRows="16">
   <instruments>
     <instrument id="i1" from="string.bowed.ensemble.pizzicato" />

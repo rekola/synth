@@ -302,10 +302,10 @@ you're changing.
   makes track 0 a `PercussionTrack` and track 1 a plain pitched
   track (different percussion-ness) - an earlier draft used two plain
   pitched tracks and passed even with the bug still present, since the
-  multi-track record fan-out mechanism ended up writing the note into the
+  recording take's own track override could write the note into the
   recording track anyway as a side effect, masking the actual bug
-  entirely; only a percussion-vs-pitched mismatch (fan-out's own
-  compatibility filter) makes the fixture actually prove the fix matters.
+  entirely; the percussion-vs-pitched mismatch keeps the fixture proving
+  the fix matters.
 - **`launchpad_record_arm_percussion_test.xml` / `fake_launchpad_record_
   arm_percussion.c` / `verify_launchpad_record_arm_percussion.py`** -
   regression test for a real bug: recording a clip take into a
