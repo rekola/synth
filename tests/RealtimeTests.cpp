@@ -549,6 +549,45 @@ TEST(tracks_rendered_by_worker_threads_give_the_synchronous_buffered_output) {
   }
 }
 
+TEST(the_realtime_track_can_change_while_playing_without_a_gap_or_a_repeat) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  const int lead = 2048, frames = 128;
+  // Nobody makes a live call, so whichever track is realtime, the song heard is the same.
+  auto render = [&](int workers, vector<pair<int, optional<int>>> switches) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(fixture.song);
+    state.setBuffered(true);
+    state.setRenderAhead(lead);
+    state.setRenderWorkers(workers);
+    state.setWorkersLockstep(true);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int block = 0; block < 400; block++) {
+      for (auto & [at, track] : switches)
+        if (at == block) state.setRealtimeTrack(track);
+      state.renderBlock(frames, fixture.song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + frames);
+    }
+    return left;
+  };
+  auto steady = render(0, {});
+  for (int workers : {0, 2}) {
+    // Becomes realtime, moves to another, and goes back to none.
+    auto switched = render(workers, {{60, fixture.ids[0]}, {150, fixture.ids[1]}, {250, nullopt}, {300, fixture.ids[2]}});
+    CHECK(switched.size() == steady.size());
+    float worst = 0, loud = 0;
+    for (size_t i = 0; i < steady.size(); i++) {
+      worst = max(worst, fabsf(steady[i] - switched[i]));
+      loud = max(loud, fabsf(steady[i]));
+    }
+    CHECK(loud > 0.01f);
+    CHECK(worst < 1e-6f);
+  }
+}
+
 TEST(worker_threads_running_free_survive_seeks_calls_and_tree_changes) {
   ChannelConfiguration config(48000, 1);
   ThreeTrackSong fixture;
