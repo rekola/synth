@@ -363,8 +363,8 @@ the audit of a whole take (`RecordEvent` copies, the threshold ring,
     under ThreadSanitizer, which also found a song-wide change capturing a
     local by reference (fixed: captured by value; it was already a dangling
     reference on one thread).
-15. `Player` (done, opt-in): `--render-threads N` (0, the default, is the old
-    callback-only path) and `--render-lead FRAMES` (default 2048, rounded up to
+15. `Player` (done, on by default): `--render-threads N` (`auto` by default,
+    picked from the core count; 0 is the old callback-only path) and `--render-lead FRAMES` (default 2048, rounded up to
     whole blocks) turn buffering on for every buffer's `SongState` (each gets
     its own N workers). A `SET_LIVE_TRACK` event, sent by
     `Controller::syncMonitoring()` when the selection or buffer changes, makes

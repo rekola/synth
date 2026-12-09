@@ -69,8 +69,8 @@ printUsage() {
       "  --periods N            periods in the device's ring buffer (default 2)\n"
       "  --render-threads N     render the tracks ahead of the playhead on N worker threads,\n"
       "                         all but the selected one; the song is then heard one lead\n"
-      "                         late and live playing keeps its short latency (default 0: off);\n"
-      "                         'auto' picks N from the cores this process may use\n"
+      "                         late and live playing keeps its short latency. Default auto,\n"
+      "                         picked from the cores this process may use; 0 turns it off\n"
       "  --render-lead FRAMES   how far ahead (default 2048, rounded up to whole blocks)\n"
       "\n"
       "User interface:\n"
@@ -137,6 +137,7 @@ int main(int argc, char *argv[]) {
   bool autoplay = false; // --autoplay: start the transport once running
   BufferRequest buffer_request; // --period-frames, --periods
   Controller::RenderBuffering render_buffering; // --render-threads/--render-lead
+  render_buffering.threads = suggestedRenderWorkers(cellui::availableCoreCount());
   bool null_audio = false; // --null-audio: no sound device, blocks paced by the clock
   string log_file; // --log-file: where a daemon's stderr goes
   string pid_file; // --pid-file: where a daemon writes its pid

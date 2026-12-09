@@ -17,13 +17,13 @@ at start ("Buffer: N frames x P periods at R Hz"; a mismatch is reported).
 block that arrives too late as an underrun, so the real `Player` loop can be
 measured without a sound card.
 
-## Rendering ahead (experimental)
+## Rendering ahead
 
 ```sh
 ./build/synth --render-threads 2 --render-lead 2048 song.xml
 ```
 
-With `--render-threads N` (default 0: off) every track but the selected one is
+With `--render-threads N` (on by default, see below) every track but the selected one is
 rendered by N worker threads a *lead* (`--render-lead`, in frames, rounded up to
 whole blocks) ahead of the playhead and played from a buffer; the selected
 track is rendered in the callback as before. Notes played live on the selected
@@ -31,12 +31,12 @@ track keep the short latency above, and the rest of the song is heard one lead
 late (2048 frames is 43 ms at 48 kHz), which also keeps a busy track from
 causing an underrun. Selecting another track moves the work over without a
 gap. Changes to a track other than the selected one (a Launchpad control, a
-note on another track) are heard a lead later too. `--render-threads auto` picks the count from the cores the process may use
+note on another track) are heard a lead later too. The default is `--render-threads auto` (`--render-threads 0` turns it off): it picks the count from the cores the process may use
 (affinity and container limits count): two cores stay free for the callback and the UI,
 at most four workers, none on a single core (`suggestedRenderWorkers()`). A track is never
 split between workers, so more threads than heavy tracks gain nothing; if gaps remain, a
-longer `--render-lead` helps more than more threads. Off by default while the
-lead and thread priorities are tuned; `docs/glossary.md` has the terms.
+longer `--render-lead` helps more than more threads. The lead and thread
+priorities are still being tuned; `docs/glossary.md` has the terms.
 
 ## Where the time goes
 
