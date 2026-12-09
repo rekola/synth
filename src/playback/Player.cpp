@@ -57,6 +57,14 @@ Player::stateFor(const string & name, const Song & song) {
   if (it != live_states_.end()) return *it->second;
   auto state = std::make_unique<SongState>(channel_config_);
   state->initialize(song);
+  const auto buffering = controller_->getRenderBuffering();
+  if (buffering.threads > 0 && block_frames_ > 0) {
+    // The lead is a whole number of blocks: the tracks are rendered a block at a time.
+    const int lead = (std::max(buffering.lead_frames, block_frames_) + block_frames_ - 1) / block_frames_ * block_frames_;
+    state->setBuffered(true);
+    state->setRenderAhead(lead);
+    state->setRenderWorkers(buffering.threads);
+  }
 
   // Eagerly builds the whole TrackState tree (Track::getState() creates a
   // track's own state - and, recursively, its descendants' - the first
@@ -446,6 +454,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     break;
 
   case PlaybackControlEvent::CLEAR_VOICES:
+    state.quiesceWorkers(); // the track tree changes
     state.removeChild(ev.getParameter1());
     break;
 
@@ -497,8 +506,11 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     }
     break;
 
-  case PlaybackControlEvent::SET_TRACK_MONITORING:
-    {
+    case PlaybackControlEvent::SET_LIVE_TRACK:
+      state.setRealtimeTrack(ev.getParameter1() < 0 ? std::nullopt : std::optional<int>(ev.getParameter1()));
+      break;
+
+    case PlaybackControlEvent::SET_TRACK_MONITORING: {
       auto & tracks = monitoring_[ev.getBufferName()];
       if (ev.getParameter2() != 0) {
         tracks.insert(ev.getParameter1());
@@ -620,18 +632,19 @@ Player::feedMonitoredInput(SongState * active_state, const std::string & active_
       // One block of input, shared by every monitoring track.
       monitor_fifo_.pull(monitor_block_.data(), monitor_block_.size());
       for (auto track_id : tracks) {
-	auto track_state = dynamic_cast<SampleTrackState*>(active_state->getChildByInternalId(track_id));
-	if (track_state) track_state->setMonitorInput(monitor_block_.data(), static_cast<int>(monitor_block_.size()));
+        if (active_state->runsInCallback(track_id)) {
+          active_state->onTrack<SampleTrackState>(track_id, [this](SampleTrackState & t) { t.setMonitorInput(monitor_block_.data(), static_cast<int>(monitor_block_.size())); });
+        } else {
+          // The renderer runs later, on its own thread: it gets its own copy.
+          active_state->onTrack<SampleTrackState>(track_id, [block = monitor_block_](SampleTrackState & t) { t.setMonitorInput(block.data(), static_cast<int>(block.size())); });
+        }
       }
     } else {
       // Only the active buffer hears the input; another buffer's tracks
       // fade out until it's active again.
       auto state_it = live_states_.find(name);
       if (state_it == live_states_.end()) continue;
-      for (auto track_id : tracks) {
-	auto track_state = dynamic_cast<SampleTrackState*>(state_it->second->getChildByInternalId(track_id));
-	if (track_state) track_state->stopMonitoring();
-      }
+      for (auto track_id : tracks) state_it->second->onTrack<SampleTrackState>(track_id, [](SampleTrackState & t) { t.stopMonitoring(); });
     }
   }
 }
@@ -748,6 +761,7 @@ Player::play(AudioAPI & audio) {
   auto & event_queue = controller_->getPlaybackEventQueue();
 
   audio_ = &audio;
+  block_frames_ = static_cast<int>(audio.getFrameCount());
   CallbackStats callback_stats;
   callback_stats.setPeriod(static_cast<double>(audio.getFrameCount()) / static_cast<double>(channel_config_.getAudioOutSampleRate()));
 
@@ -992,8 +1006,7 @@ Player::play(AudioAPI & audio) {
               const auto & buffer_name = activeBufferName();
               auto state_it = live_states_.find(buffer_name);
 	      if (state_it == live_states_.end()) return;
-	      auto * sample_state = dynamic_cast<SampleTrackState *>(state_it->second->getChildByInternalId(controller_->getRecordingTrackId()));
-	      if (sample_state) sample_state->setInputLoudness(data.calculateMainRMS());
+              state_it->second->onTrack<SampleTrackState>(controller_->getRecordingTrackId(), [rms = data.calculateMainRMS()](SampleTrackState & t) { t.setInputLoudness(rms); });
             };
 
             if (!recording && !threshold_armed && !monitoring) continue;

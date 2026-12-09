@@ -111,20 +111,24 @@ TEST(track_fifo_flush_starts_again_at_a_new_origin_without_a_fade_in) {
   CHECK(fifo.contiguousEnd(10000) == 10256);
 }
 
-TEST(track_fifo_drop_from_keeps_what_began_earlier_and_fades_the_next_push_in) {
+TEST(track_fifo_cut_ignores_what_an_earlier_epoch_made_for_after_it_and_fades_the_next_in) {
   TrackFifo fifo;
-  for (int64_t start = 0; start < 1024; start += 256) CHECK(fifo.push(start, ramp(start, 256)));
-  fifo.dropFrom(512);
-  CHECK(fifo.pushedEnd() == 511); // the kept chunks end at 512; the next push is after a gap
+  for (int64_t start = 0; start < 1024; start += 256) CHECK(fifo.push(start, ramp(start, 256), 0));
+  fifo.cut(512, 1);
   bool gap = false;
   auto kept = fifo.read(256, 256, kConfig, &gap);
   CHECK(!gap);
   CHECK(kept.getChannelData(0)[0] == 257.0f);
-  auto dropped = fifo.read(512, 128, kConfig, &gap);
+  auto ignored = fifo.read(512, 128, kConfig, &gap);
   CHECK(gap);
-  CHECK(dropped.numberOfChannels() == 0 || dropped.getChannelData(0)[100] == 0.0f);
-  CHECK(fifo.push(2000, ramp(2000, 256)));
-  auto later = fifo.read(2000, 256, kConfig, &gap);
-  CHECK(later.getChannelData(0)[0] < 0.1f * 2001.0f); // faded in
-  CHECK(later.getChannelData(0)[255] == 2256.0f);
+  CHECK(ignored.numberOfChannels() == 0 || ignored.getChannelData(0)[100] == 0.0f);
+  // The new epoch's chunk is heard, faded in, even over the span the old ones covered.
+  CHECK(fifo.push(640, ramp(640, 256), 1));
+  auto later = fifo.read(640, 256, kConfig, &gap);
+  CHECK(later.getChannelData(0)[0] < 0.1f * 641.0f);
+  CHECK(later.getChannelData(0)[255] == 896.0f);
+  // An old-epoch chunk that arrives late for a span after the cut stays out.
+  CHECK(fifo.push(1000, ramp(1000, 64), 0));
+  auto stale = fifo.read(1000, 64, kConfig, &gap);
+  CHECK(stale.numberOfChannels() == 0 || stale.getChannelData(0)[10] == 0.0f);
 }

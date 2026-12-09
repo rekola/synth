@@ -345,6 +345,16 @@ callback (`--period-frames`). The device's ring buffer holds a few of them
 is an underrun (xrun): the device ran dry and the listener hears a gap. See
 `docs/low-latency.md`.
 
+**Lead (render)**
+How far ahead of the playhead the buffered tracks are rendered (`--render-lead`):
+the song is heard that much later than it is scheduled, and a track that is
+slow to render has that long to catch up before the listener hears a gap.
+
+**Realtime track**
+With `--render-threads`, the one track (the selection) rendered in the audio
+callback at the playhead, because live notes reach it; every other track is a
+*buffered track*, rendered a lead ahead by a worker thread into its own FIFO.
+
 **Real-time heap**
 The memory pool the audio thread's `new` and `delete` are served from, so a
 callback never waits on malloc's locks or on the kernel. A request it cannot

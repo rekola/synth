@@ -141,6 +141,7 @@ add_library(synth_engine STATIC
 	src/playback/CallbackStats.cpp
 	src/playback/ClipPlayer.cpp
 	src/playback/TrackFifo.cpp
+	src/playback/RenderWorkers.cpp
 	src/playback/MidiNoteInput.cpp
 	src/playback/ChordPlayer.cpp
 	src/playback/VisualizationThread.cpp

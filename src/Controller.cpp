@@ -1160,6 +1160,16 @@ Controller::syncMonitoring() {
     monitored_buffer_ = buffer;
   }
 
+  // The track live input reaches is the one rendered at the playhead.
+  if (render_buffering_.threads > 0) {
+    const int live = getLiveTrackId().value_or(-1);
+    if (buffer != live_track_buffer_ || live != live_track_sent_) {
+      queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_LIVE_TRACK, buffer, live, 0));
+      live_track_buffer_ = buffer;
+      live_track_sent_ = live;
+    }
+  }
+
   auto & song = getSong();
   std::unordered_set<int> now;
   for (auto track_id : song.getPlayableTrackIds()) {

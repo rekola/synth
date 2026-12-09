@@ -339,58 +339,45 @@ the audit of a whole take (`RecordEvent` copies, the threshold ring,
     output as unbuffered (a seek fades the new position in over 64 frames).
     What a worker thread gets is exactly this: the ops, the entries, the
     chunk size.
-14. Then: the worker threads (timer-driven; the epoch handshake for
-    `dropFrom()` and `flush()`), the owner hand-over, per-thread real-time heaps.
-
-## Transport
-
-*Pause*: the callback gates the buffered tracks' read with a short fade and holds
-the playhead; workers and the sequencer stop where they are, FIFOs keep their
-data, and resuming plays it with no gap (realtime tracks pause as today).
-*Stop/seek/restart*: the callback bumps the epoch (chunks of an older epoch are
-ignored), flushes the FIFOs, the sequencer is repositioned at the playhead and
-refills; buffered tracks are silent for about one chunk after a seek (sounding
-voices cut with the fade), realtime tracks respond at once. This is the one
-place a buffered track is invalidated, because a transport jump is not an
-edit.
-
-## Verification
-
-- A buffered-versus-unbuffered test: the same song and events rendered with all
-  tracks realtime and with all buffered, the worker driven synchronously (a
-  test hook that runs a track's chunks on the calling thread, in order). With
-  the chunk equal to the callback block this is sample for sample (the float
-  order of the sum is kept identical). Measured: a song rendered in 512-frame
-  blocks differs from the same song in 128-frame blocks in about 1 sample in
-  100 by at most 6e-8 (a few float ulps, -144 dBFS), so with a larger chunk
-  the comparison is to a tolerance of 1e-6, and a live buffered render is not
-  bit-identical to `--render`'s (which keeps its own block size) - inaudible,
-  but not zero.
-- Both switch directions: output equal to the all-realtime render across the
-  hand-over, at several positions, including a switch mid-note and mid-release.
-- Underrun: a worker held back (hook) gives silence with fades, advances the
-  position, and the next chunk lands at its absolute position (no drift).
-- Start/stop/seek: pause-resume continuity; a seek discards stale chunks; a
-  buffer kill drops FIFOs and never reads an old generation.
-- Transport and `schedule()` unit tests: the sequencer's events at lead L equal
-  today's block-relative ones shifted by L.
-- Instrumentation: per-track FIFO fill (min/mean), underrun count and chunk
-  render time, logged with `SYNTH_AUDIO_STATS` off the audio thread; the
-  callback's worst case and underruns before and after, from the Stage 1
-  tables in `docs/low-latency.md` on the same songs.
-
-## Risks
-
-- The sequencer ahead of the playhead changes every control path's latency from
-  "next block" to "one lead" for buffered tracks; the realtime promotion is
-  what keeps live playing at one period.
-- The send bus, master performance effects and the decode stay on the callback.
-  They are about a quarter of the heavy song's cost, so the best case is a
-  callback near 10 to 20 % of the period, not zero.
-- `rt_heap` is built around one real-time thread; workers need their own lists
-  (or use plain `malloc` after warm-up, since a late worker costs a gap, not an
-  xrun: worth deciding).
-- A buffered track's voices are born on the worker, so voice start times round
-  to a chunk's start unless the sub-chunk offset is kept (it is: events carry
-  absolute positions and the worker renders from the chunk start with the
-  existing in-block offsets).
+14. Worker threads (done, in `SongState`; `Player` does not use them yet):
+    `setRenderWorkers(n)` starts `RenderWorkers` (n threads, each with a
+    single-producer job queue, a track assigned by id modulo n, so one thread
+    ever touches a track's state; workers use the ordinary heap, not the
+    real-time one). Each block the audio thread moves a track's queued
+    entries out of the sequencer's context into a job with the song-wide
+    changes and what the render needs (the compiled tracks, which keep the
+    instrument pool alive), and posts it; the worker drains the track's
+    control queue, applies the changes, takes the entries, renders, shifts its
+    context, pushes the chunk with the transport epoch and publishes the
+    summary. The callback reads the FIFO at the playhead as before. A seek is
+    now an epoch (`TrackFifo::cut()`, consumer side only): chunks of an
+    earlier epoch that begin at or after the cut are ignored wherever the
+    worker is, the first of the new epoch fades in; the FIFO holds both for a
+    lead. The audio thread waits for the workers only where the track tree
+    changes (`quiesceWorkers()`: a structure rebuild, `setBuffered(false)`,
+    `setRenderWorkers()`); a full FIFO makes the worker wait, never drop.
+    Tests: with the workers in lockstep (a test hook) the output is sample for
+    sample the synchronous buffered output, with and without a realtime track,
+    across a seek, a pitch slide, tempo changes and a queued call; a free-
+    running test (3 workers, seeks, calls, a track added) completes. Both pass
+    under ThreadSanitizer, which also found a song-wide change capturing a
+    local by reference (fixed: captured by value; it was already a dangling
+    reference on one thread).
+15. `Player` (done, opt-in): `--render-threads N` (0, the default, is the old
+    callback-only path) and `--render-lead FRAMES` (default 2048, rounded up to
+    whole blocks) turn buffering on for every buffer's `SongState` (each gets
+    its own N workers). A `SET_LIVE_TRACK` event, sent by
+    `Controller::syncMonitoring()` when the selection or buffer changes, makes
+    the selected track the realtime one (any track id: the top-level track it
+    sits under is it). The switch is exact: each track has an "ahead" distance
+    (render position minus playhead) moving toward its target a block at a
+    time - no render for a lead's worth of blocks when it becomes realtime,
+    extra chunks when it stops being so - and its pattern events are
+    scheduled with lead `R - ahead`; a test shows a mid-song switch gives the
+    unswitched output. Direct calls (monitor feed, performance targets, input
+    loudness) go through `onTrack`; `CLEAR_VOICES` quiesces first; the callback
+    drains control queues only for tracks it renders.
+16. Left: worker priority and per-thread real-time heaps; a pacing model (jobs
+    are one per callback, so a worker that is behind shows as a gap; measure and
+    tune the lead and the default); readiness guard for a worker that is late;
+    monitoring on hardware; ThreadSanitizer over the switch and the Player loop.

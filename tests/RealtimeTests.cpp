@@ -508,3 +508,113 @@ TEST(buffered_tracks_hear_tempo_pitch_and_seek_changes_as_unbuffered_ones_do) {
   CHECK(loud > 0.01f);
   CHECK(worst == 0.0f);
 }
+
+TEST(tracks_rendered_by_worker_threads_give_the_synchronous_buffered_output) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto arrangement = fixture.song.getArrangement();
+  arrangement.setCommand(4, fixture.ids[0], Command("ZT60"));
+  arrangement.setCommand(8, fixture.ids[1], Command("YU20"));
+  arrangement.setCommand(6, fixture.ids[2], Command("0LA0"));
+  auto render = [&](int workers, optional<int> realtime) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(fixture.song);
+    state.setBuffered(true);
+    state.setRenderAhead(4096);
+    state.setRealtimeTrack(realtime);
+    state.setRenderWorkers(workers);
+    state.setWorkersLockstep(true);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int block = 0; block < 500; block++) {
+      if (block == 250) state.setPosition(5);
+      if (block == 120) state.onTrack<LeafTrackState>(fixture.ids[1], [](LeafTrackState & t) { t.setSendMain(0.25f); });
+      state.renderBlock(128, fixture.song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + 128);
+    }
+    return left;
+  };
+  for (auto realtime : {optional<int>(), optional<int>(fixture.ids[0])}) {
+    auto sync = render(0, realtime), threaded = render(2, realtime);
+    CHECK(sync.size() == threaded.size());
+    float worst = 0, loud = 0;
+    for (size_t i = 0; i < sync.size(); i++) {
+      worst = max(worst, fabsf(sync[i] - threaded[i]));
+      loud = max(loud, fabsf(sync[i]));
+    }
+    CHECK(loud > 0.01f);
+    CHECK(worst == 0.0f);
+  }
+}
+
+TEST(the_realtime_track_can_change_while_playing_without_a_gap_or_a_repeat) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  const int lead = 2048, frames = 128;
+  // Nobody makes a live call, so whichever track is realtime, the song heard is the same.
+  auto render = [&](int workers, vector<pair<int, optional<int>>> switches) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(fixture.song);
+    state.setBuffered(true);
+    state.setRenderAhead(lead);
+    state.setRenderWorkers(workers);
+    state.setWorkersLockstep(true);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int block = 0; block < 400; block++) {
+      for (auto & [at, track] : switches)
+        if (at == block) state.setRealtimeTrack(track);
+      state.renderBlock(frames, fixture.song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + frames);
+    }
+    return left;
+  };
+  auto steady = render(0, {});
+  for (int workers : {0, 2}) {
+    // Becomes realtime, moves to another, and goes back to none.
+    auto switched = render(workers, {{60, fixture.ids[0]}, {150, fixture.ids[1]}, {250, nullopt}, {300, fixture.ids[2]}});
+    CHECK(switched.size() == steady.size());
+    float worst = 0, loud = 0;
+    for (size_t i = 0; i < steady.size(); i++) {
+      worst = max(worst, fabsf(steady[i] - switched[i]));
+      loud = max(loud, fabsf(steady[i]));
+    }
+    CHECK(loud > 0.01f);
+    CHECK(worst < 1e-6f);
+  }
+}
+
+TEST(worker_threads_running_free_survive_seeks_calls_and_tree_changes) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(1024);
+  state.setRenderWorkers(3);
+  state.setIsPlaying(true);
+  bool finite = true;
+  float loudest = 0;
+  for (int block = 0; block < 3000; block++) {
+    if (block % 400 == 399) state.setPosition(block % 7);
+    if (block % 97 == 0) state.onTrack<LeafTrackState>(fixture.ids[static_cast<size_t>(block % 3)], [](LeafTrackState & t) { t.setMuted(false); });
+    if (block == 1500) {
+      // A new track: the tree changes while workers run.
+      fixture.song.addTrack(make_unique<InstrumentTrack>(0));
+    }
+    state.renderBlock(128, fixture.song, *mixer);
+    auto out = mixer->encode();
+    for (int i = 0; i < 128; i++) {
+      finite = finite && std::isfinite(out.getChannelData(0)[i]);
+      loudest = max(loudest, fabsf(out.getChannelData(0)[i]));
+    }
+  }
+  state.quiesceWorkers();
+  CHECK(finite);
+  CHECK(loudest > 0.0f);
+}

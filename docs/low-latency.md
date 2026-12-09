@@ -17,6 +17,23 @@ at start ("Buffer: N frames x P periods at R Hz"; a mismatch is reported).
 block that arrives too late as an underrun, so the real `Player` loop can be
 measured without a sound card.
 
+## Rendering ahead (experimental)
+
+```sh
+./build/synth --render-threads 2 --render-lead 2048 song.xml
+```
+
+With `--render-threads N` (default 0: off) every track but the selected one is
+rendered by N worker threads a *lead* (`--render-lead`, in frames, rounded up to
+whole blocks) ahead of the playhead and played from a buffer; the selected
+track is rendered in the callback as before. Notes played live on the selected
+track keep the short latency above, and the rest of the song is heard one lead
+late (2048 frames is 43 ms at 48 kHz), which also keeps a busy track from
+causing an underrun. Selecting another track moves the work over without a
+gap. Changes to a track other than the selected one (a Launchpad control, a
+note on another track) are heard a lead later too. Off by default while the
+lead and thread priorities are tuned; `docs/glossary.md` has the terms.
+
 ## Where the time goes
 
 From a key or MIDI note-on to sound, on ALSA (frames at 48 kHz, period P):
