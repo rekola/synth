@@ -9,6 +9,7 @@
 #include "../src/ui/SongSettings.h"
 
 #include <filesystem>
+#include <functional>
 #include <fstream>
 
 using namespace terminal_ui_test;
@@ -150,9 +151,12 @@ TEST(terminal_ui_modal_dialog_shows_the_screen_behind_it_through_a_backdrop) {
   CHECK(menu != std::string::npos);
   auto sharp = f.terminal.frame().at(0, 0);
   auto hasScrim = [&] {
-    for (auto & plane : f.terminal.info().planes.children)
-      if (plane.name == "scrim") return true;
-    return false;
+    std::function<bool(const cellui::PlaneInfo &)> find = [&](const cellui::PlaneInfo & node) {
+      for (auto & plane : node.children)
+        if (plane.name == "scrim" || find(plane)) return true;
+      return false;
+    };
+    return find(f.terminal.info().planes);
   };
   CHECK(!hasScrim());
 
@@ -556,6 +560,40 @@ TEST(terminal_ui_song_settings_key_wheel_turns_from_c) {
   });
   f.execute("song-settings");
   CHECK(Note::keyToString(song.getTuning(), song.getKey()) == names[2]);
+}
+
+// A drop-down opened near the dialog's lower edge is not cut off by it: the list reaches past the dialog's rim.
+TEST(terminal_ui_song_settings_drop_down_may_cross_the_dialog_boundary) {
+  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  auto fields = songsettings::fieldsFor(f.controller->getSong());
+  const auto & scales = fields[songsettings::SCALE].options;
+  CHECK(scales.size() > 4);
+  f.inModal([&] {
+    f.ui->step();
+    auto row_of = [&](const std::string & text) {
+      auto lines = f.lines();
+      for (size_t y = 0; y < lines.size(); y++)
+        if (lines[y].find(text) != std::string::npos) return static_cast<int>(y);
+      return -1;
+    };
+    int tempo_row = row_of("Tempo");
+    CHECK(tempo_row >= 0);
+    f.press(cellui::Key::Tab); // the scale
+    // The list is a loop of its own inside the key that opens it: look at it there.
+    std::string listed;
+    int last_row = -1;
+    f.inModal([&] {
+      f.ui->step();
+      listed = f.text();
+      last_row = row_of(scales.back());
+    });
+    f.press(' ');
+    // Every entry is shown, the last of them below the dialog's last field.
+    for (auto & name : scales) CHECK(listed.find(name) != std::string::npos);
+    CHECK(last_row > tempo_row);
+    f.press(cellui::Key::Escape);
+  });
+  f.execute("song-settings");
 }
 
 TEST(terminal_ui_song_settings_cancel_changes_nothing) {

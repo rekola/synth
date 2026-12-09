@@ -56,17 +56,20 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
     details_dirty_ = true;
   }
 
-  // The tree is a plane of its own, under the panel's: the heading and the
-  // button bar are drawn on the panel's plane over it, and only the tree
+  // The tree is a plane of its own, under the overlay's: the heading and the
+  // button bar are drawn on the overlay over it, and only the tree
   // scrolls by parts of a row.
   if (!panel_ready_) {
     panel_ready_ = true;
     getPlane().setMouseCursor(cellui::MouseCursor::POINTER);
     getPlane().makeTransparent();
     getPlane().moveToTop();
+    overlay_ = getPlane().createChild();
+    overlay_->makeTransparent();
   }
-  auto [pos_y, pos_x] = getPosition();
-  tree_.setArea(pos_y + kTreeTop, pos_x, treeRows(), getDim().second);
+  placeChild(*overlay_, 0, 0);
+  if (overlay_->getDim() != getDim()) overlay_->resize(getDim().first, getDim().second);
+  tree_.setArea(kTreeTop, 0, treeRows(), getDim().second);
   tree_.setVisible(true);
   // Focusing the panel puts the cursor on the first row in view - unless
   // a click did, which picks its own row.
@@ -83,9 +86,11 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
   // picker committing a choice, the popup opening or closing) or the view
   // changed.
   if (render_all || cursor_changed || details_dirty_ || tree_changed) {
-    getPlane().erase();
+    swapPlane(overlay_);
+    erase();
     renderHeading(styles);
     renderButtonBar(styles);
+    swapPlane(overlay_);
     renderInfoPopup(styles);
     need_refresh = true;
   }
@@ -328,9 +333,8 @@ OutlineView::renderInfoPopup(const StyleProvider & styles) {
     return;
   }
 
-  // A modal box centered on the screen (createChild() places a plane in
-  // screen coordinates).
-  info_popup_.show(getPlane(), "Details", text, std::min(kInfoPopupWidth, screen_cols_), screen_rows_);
+  // A modal box centered on the screen, made from the plane that holds the widget so the panel's edge does not clip it.
+  info_popup_.show(overlayParent(), "Details", text, std::min(kInfoPopupWidth, screen_cols_), screen_rows_);
   info_popup_.center(screen_rows_, screen_cols_);
 }
 
@@ -594,7 +598,7 @@ bool OutlineView::handleClick(int screen_y, int screen_x, bool release) {
 OutlineView::ClickTarget
 OutlineView::hitTest(int screen_y, int screen_x) const {
   ClickTarget target;
-  auto [pos_y, pos_x] = getPosition();
+  auto [pos_y, pos_x] = screenPosition();
   auto [rows, cols] = getDim();
   auto y = screen_y - pos_y, x = screen_x - pos_x;
   if (y < kTreeTop || y >= rows || x < 0 || x >= cols) return target; // outside, or the heading row

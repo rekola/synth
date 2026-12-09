@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <regex>
@@ -58,6 +59,26 @@ std::vector<int> rowsOf(const UIFixture & f) {
 // The wheel scrolls the widget under the mouse without moving focus, scrolls
 // its view and never its cursor (or the transport); Shift scrolls tracks
 // sideways; the next cursor move brings the view back.
+namespace {
+// The planes named `name`, wherever they are in the tree, with their screen
+// position (a plane's own is relative to its parent's).
+std::vector<cellui::PlaneInfo> planesNamed(const cellui::PlaneInfo & root, const std::string & name) {
+  std::vector<cellui::PlaneInfo> found;
+  std::function<void(const cellui::PlaneInfo &, int, int)> walk = [&](const cellui::PlaneInfo & node, int y, int x) {
+    for (auto & child : node.children) {
+      if (child.name == name) {
+        found.push_back(child);
+        found.back().y = y + child.y;
+        found.back().x = x + child.x;
+      }
+      walk(child, y + child.y, x + child.x);
+    }
+  };
+  walk(root, 0, 0);
+  return found;
+}
+} // namespace
+
 TEST(terminal_ui_wheel_scrolls_the_view_not_the_cursor_or_focus) {
   UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT);
   f.otherWindow();  // the pattern editor
@@ -1231,10 +1252,8 @@ TEST(terminal_ui_command_palette_tab_completes_a_prefix) {
 TEST(terminal_ui_switching_views_hides_the_clip_grid_in_arrangement_view) {
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
   auto clip_grid_visible = [&]() {
-    for (auto & plane : f.terminal.info().planes.children) {
-      if (plane.name == "clip-grid") return plane.visible;
-    }
-    return false;
+    auto planes = planesNamed(f.terminal.info().planes, "clip-grid");
+    return !planes.empty() && planes[0].visible;
   };
   CHECK(clip_grid_visible());
   for (int i = 0; i < 4; i++) {
@@ -1507,8 +1526,8 @@ TEST(terminal_ui_arrangement_grid_cursor_is_hidden_while_the_window_is_not_focus
   for (int i = 0; i < 5; i++) f.ui->step();
   auto grid_cells = [&]() {
     std::vector<std::string> out;
-    for (auto & plane : f.terminal.info().planes.children) {
-      if (plane.name != "arrangement-grid" || !plane.visible) continue;
+    for (auto & plane : planesNamed(f.terminal.info().planes, "arrangement-grid")) {
+      if (!plane.visible) continue;
       const auto & frame = f.terminal.frame();
       for (int r = plane.y; r < plane.y + plane.rows; r++) {
         for (int c = plane.x; c < plane.x + plane.cols; c++) {

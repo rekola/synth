@@ -463,7 +463,7 @@ ClipGrid::activateCell(const Song & song, const std::vector<int> & track_ids) {
 ClipGrid::Pressed
 ClipGrid::hitTest(int screen_y, int screen_x, int num_tracks) const {
   Pressed hit;
-  auto [ pos_y, pos_x ] = getPosition();
+  auto [pos_y, pos_x] = screenPosition();
   auto [ rows, cols ] = getDim();
   auto y = screen_y - pos_y, x = screen_x - pos_x;
   if (y < 0 || y >= rows || x < 0 || x >= cols) return hit;
@@ -623,7 +623,7 @@ bool ClipGrid::handleMouse(int row, int col, float fy, bool shift, bool release)
   // A press, and each drag while held (another press), shows the cell under
   // the mouse as pressed; the release picks it.
   if (!release) {
-    auto [ pos_y, pos_x ] = getPosition();
+    auto [pos_y, pos_x] = screenPosition();
     auto [ rows, cols ] = getDim();
     auto y = row - pos_y, x = col - pos_x;
     if (y < 0 || y >= rows || x < 0 || x >= cols) return false;
@@ -727,7 +727,7 @@ void ClipGrid::startClipDrag(const cellui::MouseMove & e) {
   auto & styles = synthStyles();
   Color track_color = structure.getBaselineInfo(track_id).getColor(styles.tracks);
   // Where in the slot the pointer took hold of it.
-  auto cell = contentCell(e.col - getPosition().second);
+  auto cell = contentCell(e.col - screenPosition().second);
   float grab_x = static_cast<float>(cell % (kColWidth + 1)) + (e.x - static_cast<float>(e.col));
   float grab_y = e.y - static_cast<float>(e.row);
   // The grid hands the pointer to the session: its own press is over. A
@@ -739,7 +739,7 @@ void ClipGrid::startClipDrag(const cellui::MouseMove & e) {
   drag_looping_ = looping;
   drag_copy_ = e.mods.ctrl;
   drag_version_++;
-  ghost_ = std::make_unique<cellui::DragGhost>(getPlane(), 1, kColWidth, grab_y, grab_x, [name, looping, track_color](cellui::Plane & plane, int y, int x, bool) {
+  ghost_ = std::make_unique<cellui::DragGhost>(overlayParent(), 1, kColWidth, grab_y, grab_x, [name, looping, track_color](cellui::Plane & plane, int y, int x, bool) {
     // The same wherever it is; the pointer says whether it can land.
     clip_card::lift(plane, plane.getStyles());
     putClipSlot(plane, y, x, " ▸ ", name, kColWidth - 3 - std::max(2, looping ? 2 : 0), looping, false, ::synthStyles(plane).clip_text_color, track_color);
@@ -765,14 +765,14 @@ void ClipGrid::startTrackDrag(const DragCandidate & candidate, const cellui::Mou
   auto & styles = synthStyles();
   SongStructure structure(getController().getSong());
   Color chip = styles.trackChipColor(structure.getBaselineInfo(track_id).color_ordinal_);
-  auto cell = contentCell(e.col - getPosition().second);
+  auto cell = contentCell(e.col - screenPosition().second);
   float grab_x = static_cast<float>(cell % (kColWidth + 1)) + (e.x - static_cast<float>(e.col));
   float grab_y = e.y - static_cast<float>(e.row);
   if (postToRoot(cellui::StartDrag{this, cellui::DragPayload{"track", TrackDrag{track_id}}}) != cellui::Handled::yes) return;
   pressed_ = Pressed();
   track_drag_source_ = candidate.track_index;
   drag_version_++;
-  ghost_ = std::make_unique<cellui::DragGhost>(getPlane(), 1, kColWidth, grab_y, grab_x, [label, chip](cellui::Plane & plane, int y, int x, bool) {
+  ghost_ = std::make_unique<cellui::DragGhost>(overlayParent(), 1, kColWidth, grab_y, grab_x, [label, chip](cellui::Plane & plane, int y, int x, bool) {
     auto & st = ::synthStyles(plane);
     const int chip_width = st.track_chips ? 1 : 0;
     plane.setLift(st.theme.elevation.card);
@@ -1212,9 +1212,8 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   // stopping early - see its own render()).
   fill();
 
-  auto [pos_y, pos_x] = getPosition();
   auto & body_plane = body();
-  body_plane.move(pos_y + 1, pos_x);
+  placeChild(body_plane, 1, 0);
   body_plane.resize(visible_rows, cols);
   body_plane.setScrollOffset(row_axis_.fraction(), col_axis_.fraction());
   body_plane.setFgColor(styles.window_fg_color);
@@ -1222,7 +1221,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   body_plane.erase();
   for (auto i = 0; i < drawn_rows; i++) body_plane.putstr(i, 0, string(static_cast<size_t>(cols + 1), ' '));
   auto & header_plane = header();
-  header_plane.move(pos_y, pos_x);
+  placeChild(header_plane, 0, 0);
   header_plane.resize(1, cols);
   header_plane.setScrollOffset(0, col_axis_.fraction());
   header_plane.setFgColor(styles.window_fg_color);
