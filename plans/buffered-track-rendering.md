@@ -117,12 +117,113 @@ path) and `--render-lead` turn buffering on for every buffer's `SongState`
 render into the one shared mixer as before. `docs/low-latency.md` has the user's
 view.
 
-**Audio input.** Only the realtime track monitors and records; a sample track
-that is neither selected nor being recorded plays its clips from a FIFO. The
-monitor feed to a track that a worker renders is queued with a copy of the
-block. Recording stays aligned with what is heard because the callback's output
-is at the playhead. Position stamps for a take use the sequencer's position
-today (see limits).
+The arming, monitoring and capture system, and how it meets all this, is in the next section.
+
+## Arming, monitoring and capture
+
+These are five separate things that share words. Each has one owner; this is
+what they are today.
+
+**1. The selected track is the live track.** `Song::getCurrentTrackId()`;
+`Controller::getLiveTrackId()` reads it. Live notes (MIDI, the computer keyboard,
+chords, pad presses, auditions) go to it, and it is the realtime track of the
+renderer above (`SET_LIVE_TRACK`). It is not an arm: nothing records because a
+track is selected.
+
+**2. The armed track is where a take goes.** `Controller::armed_track_`, an
+`optional<int>`: at most one. `armTrack(id)` disarms the previous one (which
+ends its take) and selects the new one; `disarmTrack(id)` ends its take at once,
+never queued. Arming starts nothing: a *note take* begins later, on a pad press
+or a clip launch (`ClipPlayer::triggerClip()`), quantised to the launch row. A
+running or queued take **pins** the selection (`Controller::syncTrackPin()` ->
+`Song::setTrackPinned()`): the cursor cannot leave the take's track, so the live
+track, the armed track and the recording track stay one track for the whole
+take.
+
+**3. `toggle-record-arm` is one command with a priority list.** Whatever is in
+progress is stopped first, whichever track is selected: a running sample take
+(finish it), a threshold-armed sample take (cancel it), arrangement record arm
+(disarm it). Only if none is, it arms something new, by what the target is
+(the selected track, or the clip grid's cursor track when the clip grid has
+focus):
+- a **sample track**: threshold arm (below), and in the clip grid also arm the
+  clip slot; no transport needed;
+- a **note track in the clip grid**: `toggleTrackArmed()`, the Live View arm;
+- a **note track elsewhere**: `armArrangementRecord()`, which sets
+  `arrangement_record_armed_` and arms the selected track if none is armed (the
+  transport then starts from the Launchpad manager's edge detection); disarming
+  either ends both.
+
+The confusing part: a sample track's arm is **not** `armed_track_`. It is
+`threshold_armed_` plus `recording_track_id` (a take in progress is
+`isRecording()`), kept per buffer. `isMonitoring()` is what ties them together.
+
+**4. Monitoring is what is heard of live input.** `LeafTrack::Monitor`, set by
+`cycle-monitor`:
+- a **note track**: Auto or Off. Auto hears live notes while it is the live
+  track. Only a live note-on is gated (at the call sites, before `PLAY_NOTE`:
+  MIDI input, the chord player, the pattern editor's audition, the Launchpad),
+  never clip playback, edit auditions or releases;
+- a **sample track**: Auto (heard while it is armed or recording:
+  `isTrackArmed(id)` or threshold-armed with it as the recording track), In
+  (always hears the input; at most one track, setting it clears the other) or
+  Off.
+
+`Controller::isMonitoring(id)` answers it. For sample tracks
+`Controller::syncMonitoring()` (every UI frame) sends `SET_TRACK_MONITORING` for
+each sample track whose answer changed, per buffer, and the Player keeps a set
+(`monitoring_`) of them.
+
+**5. Capture is the audio input stream, and `Player` owns it.** It runs while
+`capture_needed = recording || threshold_armed || monitoring` (monitoring here
+meaning the active buffer has a monitored sample track), started and stopped on
+the edges. Each block read (`audio.record()`) goes to:
+- the **monitor path**, if monitoring: `pushMonitoredInput()` puts it in a mono
+  FIFO (trimmed to two blocks) and the next block's `feedMonitoredInput()` hands
+  one block to every monitoring sample track of the active buffer
+  (`SampleTrackState::setMonitorInput()`), where it plays as the track's third
+  voice (`kMonitorVoiceId`) through its position, sends and effects. A track in
+  another buffer gets `stopMonitoring()` (it fades out): only the active buffer
+  hears the input;
+- a **take**, if recording: a `RecordEvent` to the UI thread, which appends to
+  the take (`Controller::addToSample()`). Once per take, on the edge, the Player
+  measures the round trip (`getPlaybackDelayFrames() + getCaptureDelayFrames()`,
+  only while the transport plays) and sends `RecordingLatencyEvent`;
+  `beginSampleCapture(track, latency)` then creates the clip, trimmed and placed
+  with that compensation;
+- the **threshold arm**, if armed and not yet recording: the pre-roll ring
+  buffer. When a block's RMS crosses `kThresholdRecordTriggerDB` (once per arm
+  cycle) the Player sends `ThresholdRecordingTriggeredEvent` with the pre-roll
+  and a *backdated row* (the transport row now, minus the pre-roll's length in
+  rows). The UI starts the take as if it had been recording all along: a clip
+  take has no placement; an arrangement take starts on the bar before the row,
+  with real silence filling the gap, then the pre-roll.
+
+The input loudness (the VU while armed) is set on the recording track as well.
+
+**How this meets the renderer today.**
+- Live notes reach the realtime track at once and every other track a lead
+  late (`onTrack`). The live track is the armed track during a take (pinned), so
+  a take is always on the realtime track.
+- A monitoring sample track is the live track when armed; one that is `In` but
+  not selected gets the input a lead late, queued with a copy of the block.
+- Capture and the monitor FIFO are in the callback and unchanged; nothing in the
+  buffering lowers the monitoring floor (capture period, the FIFO's slack, the
+  playback period).
+- **Positions are the problem.** A take's placement, the pre-roll's backdated
+  row, and the row a live note is written to all come from the sequencer
+  (`SongState::getAbsolutePosition()`, reported in `PlaybackInfo`), which is a
+  lead ahead of what is heard. A performer plays to the heard song, so with
+  buffering a take is stamped a lead too late (43 ms at the defaults) on top of
+  the device latency the Player already compensates. The fix is the heard
+  position (the checkpoint item below) used by everything that stamps input.
+
+**What changes in the next design.** The live track stays the selection (cursor,
+chords, where pad presses go), but it stops deciding which track can sound live:
+every track has a live part. Monitoring of a sample track becomes its live part
+(the input voice runs in the callback whether or not the track is selected). The
+armed track, the pin, the take flow and `toggle-record-arm` keep their meaning;
+the pin is still needed to keep a take's track and its clip placement stable.
 
 ## Known limits
 
@@ -138,6 +239,8 @@ today (see limits).
   real hardware; a late worker is silent in the log (a gap of one track).
 - Workers run at normal priority.
 - `Controller::syncMonitoring()` sends `SET_LIVE_TRACK` only when buffering is on.
+- **Recording is stamped a lead late** (see the arming section): positions used
+  for takes, pre-roll backdating and live-written notes are the sequencer's.
 
 ## Left, small
 
@@ -150,7 +253,9 @@ today (see limits).
    the worker tests).
 4. Measure on hardware: worker time per chunk against the lead, and how much of
    a track's cost is voices and how much effects (decides the next design).
-5. A checkpoint per scheduled block so snapshots report the song as heard.
+5. A checkpoint per scheduled block so snapshots report the song as heard, and
+   use it for every position that stamps input (takes, pre-roll, live notes).
+   This is the one that is a defect today, not a polish item: do it first.
 
 ## Next: realtime-ness per node
 
