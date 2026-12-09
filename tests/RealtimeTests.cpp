@@ -474,3 +474,37 @@ TEST(a_call_on_a_buffered_track_is_heard_a_lead_later_and_the_realtime_track_sta
     CHECK(worst < 1e-6f);
   }
 }
+
+TEST(buffered_tracks_hear_tempo_pitch_and_seek_changes_as_unbuffered_ones_do) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto arrangement = fixture.song.getArrangement();
+  arrangement.setCommand(4, fixture.ids[0], Command("ZT60"));
+  arrangement.setCommand(8, fixture.ids[1], Command("YU20"));
+  arrangement.setCommand(14, fixture.ids[2], Command("ZT90"));
+  auto render = [&](bool buffered) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(fixture.song);
+    state.setBuffered(buffered);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int block = 0; block < 600; block++) {
+      if (block == 250) state.setPosition(5);
+      state.renderBlock(128, fixture.song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + 128);
+    }
+    return left;
+  };
+  auto plain = render(false), buffered = render(true);
+  float worst = 0, loud = 0;
+  // A seek fades the new position in over a few frames; leave those out.
+  for (size_t i = 0; i < plain.size(); i++) {
+    loud = max(loud, fabsf(plain[i]));
+    if (i >= 250 * 128 && i < 250 * 128 + 256) continue;
+    worst = max(worst, fabsf(plain[i] - buffered[i]));
+  }
+  CHECK(loud > 0.01f);
+  CHECK(worst == 0.0f);
+}

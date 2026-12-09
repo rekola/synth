@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <unordered_map>
@@ -454,6 +455,52 @@ class RenderContext {
 	if (new_frame >= 0) events[new_frame] = event;
       }
     }
+  }
+
+  // Takes over everything `from` has queued (events, controls, slides, tempo
+  // changes, the song's pitch slides), at the same frames: both are at the
+  // start of the same block. `from` is left empty. A sequencer queues into one
+  // context and hands it over, block by block, to the one the renderer owns.
+  void takeQueuedFrom(RenderContext & from) {
+    auto take = [](auto & into, auto & source) {
+      for (auto & [track_id, timeline] : source) {
+        auto & target = into[track_id];
+        for (auto & [frame, list] : timeline) {
+          auto & slot = target[frame];
+          slot.insert(slot.end(), std::make_move_iterator(list.begin()), std::make_move_iterator(list.end()));
+        }
+      }
+      source.clear();
+    };
+    take(pending_events_, from.pending_events_);
+    take(pending_pitch_slides_, from.pending_pitch_slides_);
+    take(pending_pitch_glides_, from.pending_pitch_glides_);
+    take(pending_overtone_glides_, from.pending_overtone_glides_);
+    take(pending_controls_, from.pending_controls_);
+    take(pending_sample_events_, from.pending_sample_events_);
+    for (auto & [track_id, ticks] : from.pending_azimuth_ticks_)
+      for (auto & [frame, delta] : ticks) pending_azimuth_ticks_[track_id][frame] += delta;
+    from.pending_azimuth_ticks_.clear();
+    for (auto & [frame, bpm] : from.pending_bpm_) pending_bpm_[frame] = bpm;
+    from.pending_bpm_.clear();
+    global_slides_.insert(global_slides_.end(), from.global_slides_.begin(), from.global_slides_.end());
+    from.global_slides_.clear();
+  }
+
+  // A copy with the song-wide state but nothing queued: for a context that
+  // will collect what the sequencer queues from now on.
+  RenderContext withoutQueued() const {
+    RenderContext copy(*this);
+    copy.pending_events_.clear();
+    copy.pending_azimuth_ticks_.clear();
+    copy.pending_pitch_slides_.clear();
+    copy.pending_pitch_glides_.clear();
+    copy.pending_overtone_glides_.clear();
+    copy.pending_controls_.clear();
+    copy.pending_sample_events_.clear();
+    copy.pending_bpm_.clear();
+    copy.global_slides_.clear();
+    return copy;
   }
 
   const ChannelConfiguration & getChannelConfiguration() const { return channel_config_; }

@@ -24,6 +24,7 @@
 #include <chrono>
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <map>
@@ -84,7 +85,7 @@ class SongState : public TrackState {
     swing_ = scalars.swing;
     auto & tracks = *content_reader->tracks;
     master_sends_ = tracks.master->getSends();
-    forEachContext([&](RenderContext & c) { c.setBpm(tempo_); });
+    globalOp([&](RenderContext & c) { c.setBpm(tempo_); });
     song_structure_ = SongStructure(*tracks.master);
     structure_tracks_generation_ = tracks.generation;
     song_structure_version_ = song.getMajorVersion();
@@ -281,6 +282,8 @@ class SongState : public TrackState {
     if (!on) {
       fifos_.clear();
       control_queues_.clear();
+      render_contexts_.clear();
+      block_ops_.clear();
     }
   }
   bool isBuffered() const { return buffered_; }
@@ -401,6 +404,8 @@ class SongState : public TrackState {
       }
     }
 
+    ensureContexts();
+
     // The tracks are those of the content read above: a track added after
     // it was published isn't heard until the next block, and the objects stay
     // valid for the whole block (the publisher frees displaced content on the
@@ -423,10 +428,22 @@ class SongState : public TrackState {
     // renders, so neither cares when its child was actually created); a
     // track whose state doesn't exist yet at that lookup point would
     // otherwise silently skip the stop entirely.
-    forEachContext([&](RenderContext & c) {
-      c.setGlobalPitchTuning(content.scalars.standard_pitch, edoStepsFor(content.scalars.tuning));
-      c.setScaleCorrections(content.scalars.scale_corrections);
-    });
+    {
+      const float standard_pitch = content.scalars.standard_pitch;
+      const int edo_steps = edoStepsFor(content.scalars.tuning);
+      // Every block, but a worker only needs to hear of a change.
+      if (!buffered_ || !tuning_sent_ || standard_pitch != sent_standard_pitch_ || edo_steps != sent_edo_steps_ || !(content.scalars.scale_corrections == sent_scale_corrections_)) {
+        tuning_sent_ = true;
+        sent_standard_pitch_ = standard_pitch;
+        sent_edo_steps_ = edo_steps;
+        sent_scale_corrections_ = content.scalars.scale_corrections;
+        auto scale = content.scalars.scale_corrections;
+        globalOp([=](RenderContext & c) {
+          c.setGlobalPitchTuning(standard_pitch, edo_steps);
+          c.setScaleCorrections(scale);
+        });
+      }
+    }
     if (arrangement_rescan_) {
       arrangement_rescan_ = false;
       rescanGlobalPitch(content);
@@ -1024,7 +1041,10 @@ class SongState : public TrackState {
     } else {
       measureMasterOutput(data, frames, true);
     }
-    forEachContext([&](RenderContext & c) { c.updateFrameOffset(-frames); });
+    if (buffered_)
+      render_context_.updateFrameOffset(-frames); // the queued entries went to the renderers' contexts
+    else
+      forEachContext([&](RenderContext & c) { c.updateFrameOffset(-frames); });
   }
 
 #if 0
@@ -1035,7 +1055,7 @@ class SongState : public TrackState {
   
   bool isPlaying() const { return is_playing_; }
   void setIsPlaying(bool b) {
-    if (is_playing_ && !b) forEachContext([](RenderContext & c) { c.noteTransportJump(); });
+    if (is_playing_ && !b) globalOp([](RenderContext & c) { c.noteTransportJump(); });
     last_glide_codes_.clear();
     last_overtone_codes_.clear();
     last_slide_codes_.clear();
@@ -1108,7 +1128,7 @@ class SongState : public TrackState {
   // auto-stop-after-recording code for the concrete case this fixed.
   void setPosition(int absolute_row) {
     dropRenderedAhead();
-    forEachContext([](RenderContext & c) { c.noteTransportJump(); });
+    globalOp([](RenderContext & c) { c.noteTransportJump(); });
     last_glide_codes_.clear();
     last_overtone_codes_.clear();
     last_slide_codes_.clear();
@@ -1129,7 +1149,7 @@ class SongState : public TrackState {
   // already was.
   void setPositionWithEditSeq(int absolute_row, int edit_seq) {
     dropRenderedAhead();
-    forEachContext([](RenderContext & c) { c.noteTransportJump(); });
+    globalOp([](RenderContext & c) { c.noteTransportJump(); });
     last_glide_codes_.clear();
     last_overtone_codes_.clear();
     last_slide_codes_.clear();
@@ -1147,7 +1167,7 @@ class SongState : public TrackState {
   void jumpToNextBar(int row_in_bar) {
     auto next_bar = barsAt(absolute_pos_).nextBarStart(absolute_pos_);
     bool rescan = arrangement_rescan_;
-    forEachContext([](RenderContext & c) { c.keepGlobalPitchThroughJump(); });
+    globalOp([](RenderContext & c) { c.keepGlobalPitchThroughJump(); });
     setPosition(next_bar + std::min(row_in_bar, barsAt(next_bar).barRows() - 1));
     arrangement_rescan_ = rescan;
   }
@@ -1159,12 +1179,12 @@ class SongState : public TrackState {
     last_global_slide_code_ = 0;
     double units = 0.0;
     if (!content.has_global_pitch_commands) {
-      forEachContext([&](RenderContext & c) { c.setGlobalPitchUnits(units); });
+      globalOp([&](RenderContext & c) { c.setGlobalPitchUnits(units); });
       return;
     }
     if (content.seek.covers(absolute_pos_)) {
       content.seek.pitchBefore(absolute_pos_, units, last_global_slide_code_);
-      forEachContext([&](RenderContext & c) { c.setGlobalPitchUnits(units); });
+      globalOp([&](RenderContext & c) { c.setGlobalPitchUnits(units); });
       return;
     }
     auto & arrangement = content.arrangement;
@@ -1189,7 +1209,7 @@ class SongState : public TrackState {
         scan(pattern, pattern.getEffectiveRow(row - active.start_row, clip.getLength() > 0 ? clip.getLength() : 1));
       }
     }
-    forEachContext([&](RenderContext & c) { c.setGlobalPitchUnits(units); });
+    globalOp([&](RenderContext & c) { c.setGlobalPitchUnits(units); });
   }
 
   // The tempo playing the arrangement from row 0 to absolute_pos_ would
@@ -1600,6 +1620,13 @@ private:
     for (auto & [id, context] : track_contexts_) context.setScheduleLead(realtime_track_ && *realtime_track_ == id ? render_ahead_ : 0);
   }
 
+  AudioBuffer renderFed(TrackState & child, int id, int frames, const InstrumentPool & pool) {
+    auto & context = feedRenderContext(id);
+    auto data = child.render(frames, pool, context);
+    context.updateFrameOffset(-frames);
+    return data;
+  }
+
   AudioBuffer renderBuffered(int frames, const InstrumentPool & pool) {
     std::vector<AudioBuffer> heard;
     for (auto it = summaries_.begin(); it != summaries_.end();) {
@@ -1623,7 +1650,7 @@ private:
     for (auto & [id, child] : getChildren()) {
       if (auto queue = control_queues_.find(id); queue != control_queues_.end()) queue->second->drain(*child, pool);
       if (realtime_track_ && *realtime_track_ == id) {
-        heard.push_back(child->render(frames, pool, contextFor(id)));
+        heard.push_back(renderFed(*child, id, frames, pool));
         summaries_[id].publish(child->summarize(id));
         continue;
       }
@@ -1632,10 +1659,11 @@ private:
         fifo = std::make_unique<TrackFifo>(static_cast<size_t>(render_ahead_ / std::max(1, frames) + 4));
         fifo->flush(play_position_ + render_ahead_);
       }
-      fifo->push(play_position_ + render_ahead_, child->render(frames, pool, contextFor(id)));
+      fifo->push(play_position_ + render_ahead_, renderFed(*child, id, frames, pool));
       summaries_[id].publish(child->summarize(id));
       heard.push_back(fifo->read(play_position_, frames, getChannelConfiguration()));
     }
+    block_ops_.clear();
     play_position_ += frames;
     return sumChildren(heard, frames, getChannelConfiguration());
   }
@@ -1643,6 +1671,38 @@ private:
   RenderContext render_context_;
   std::unordered_map<int, RenderContext> track_contexts_;
   std::unordered_map<int, int> context_owner_; // internal id of any track -> its top-level track's
+
+  // Changes to the song-wide state (not queued entries): applied to the
+  // reference context at once; with buffered tracks also kept, in order, for
+  // the renderers' contexts, which apply them before taking the next block's
+  // entries.
+  template <typename F>
+  void globalOp(F f) {
+    if (!buffered_) {
+      forEachContext(f);
+      return;
+    }
+    f(render_context_);
+    block_ops_.push_back(std::move(f));
+  }
+  std::vector<std::function<void(RenderContext &)>> block_ops_;
+  std::unordered_map<int, RenderContext> render_contexts_; // the renderers' own, by top-level track
+  bool tuning_sent_ = false;
+  float sent_standard_pitch_ = 0;
+  int sent_edo_steps_ = 0;
+  just_intonation::ScaleCorrections sent_scale_corrections_;
+
+  // The context a track is rendered with. Not the one the sequencer queues
+  // into: this one is the renderer's, fed block by block with the ops and the
+  // entries the sequencer made for it.
+  RenderContext & feedRenderContext(int track_id) {
+    auto it = render_contexts_.find(track_id);
+    if (it == render_contexts_.end()) it = render_contexts_.emplace(track_id, render_context_.withoutQueued()).first;
+    auto & context = it->second;
+    for (auto & op : block_ops_) op(context);
+    context.takeQueuedFrom(contextFor(track_id));
+    return context;
+  }
 
   template <typename F>
   void forEachContext(F && f) {
@@ -1655,16 +1715,34 @@ private:
     int key = owner == context_owner_.end() ? track_id : owner->second;
     auto it = track_contexts_.find(key);
     if (it == track_contexts_.end()) {
-      it = track_contexts_.emplace(key, render_context_).first;
+      it = track_contexts_.emplace(key, buffered_ ? render_context_.withoutQueued() : render_context_).first;
       if (buffered_) it->second.setScheduleLead(realtime_track_ && *realtime_track_ == key ? render_ahead_ : 0);
     }
     return it->second;
   }
+  // With buffered tracks, every top-level track has both contexts before the
+  // sequencer queues anything, so a song-wide change made while scheduling
+  // reaches all of them, and a track added mid-song starts from the reference
+  // state (a slide in flight included).
+  void ensureContexts() {
+    if (!buffered_) return;
+    for (int id : top_level_ids_) {
+      if (!track_contexts_.count(id)) {
+        auto it = track_contexts_.emplace(id, render_context_.withoutQueued()).first;
+        it->second.setScheduleLead(realtime_track_ && *realtime_track_ == id ? render_ahead_ : 0);
+      }
+      if (!render_contexts_.count(id)) render_contexts_.emplace(id, render_context_);
+    }
+  }
+  std::vector<int> top_level_ids_;
+
   void rebuildContextOwners(const PlaybackContent & content) {
     context_owner_.clear();
+    top_level_ids_.clear();
     std::unordered_set<int> top_level;
     for (auto & track : content.tracks->master->getChildren()) {
       top_level.insert(track->getInternalId());
+      top_level_ids_.push_back(track->getInternalId());
       mapContextOwner(*track, track->getInternalId());
     }
     for (auto it = track_contexts_.begin(); it != track_contexts_.end();) {
@@ -1672,6 +1750,12 @@ private:
         ++it;
       else
         it = track_contexts_.erase(it);
+    }
+    for (auto it = render_contexts_.begin(); it != render_contexts_.end();) {
+      if (top_level.count(it->first))
+        ++it;
+      else
+        it = render_contexts_.erase(it);
     }
   }
   void mapContextOwner(const Track & track, int owner) {
