@@ -1,0 +1,61 @@
+#ifndef _TRACKSUMMARY_H_
+#define _TRACKSUMMARY_H_
+
+#include "ActiveVoiceInfo.h"
+#include "TrackInfo.h"
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+// What a snapshot needs to know about one top-level track and everything
+// under it, copied out of the track's state by whoever renders it, so the
+// thread that takes snapshots never reads state another thread is rendering.
+struct TrackSummary {
+  bool active = false;
+  int voices = 0;
+  int allocated_voices = 0;
+  std::unordered_map<int, TrackInfo> infos; // by track id, nested tracks included
+  std::unordered_map<int, std::vector<ActiveVoiceInfo> > active_voices;
+};
+
+// A published TrackSummary: the renderer replaces it, the snapshot thread reads
+// the latest. A reader that holds one keeps it alive, so neither side waits.
+// Clipping is reported once per read: the renderer keeps a track's clipping
+// flag set until a read has happened (`take()` is that read).
+class TrackSummaryBoard {
+ public:
+  // Renderer: publishes `summary`, whose infos say whether any block clipped
+  // since the last publish; the board holds those flags until a read.
+  void publish(TrackSummary summary) {
+    auto taken = taken_.load(std::memory_order_acquire);
+    if (taken != seen_taken_) {
+      seen_taken_ = taken;
+      sticky_clipping_.clear();
+    }
+    for (auto & [id, info] : summary.infos) {
+      if (info.isClipping()) sticky_clipping_[id] = true;
+      auto it = sticky_clipping_.find(id);
+      if (it != sticky_clipping_.end()) info = info.withClipping(true);
+    }
+    latest_.store(std::make_shared<const TrackSummary>(std::move(summary)), std::memory_order_release);
+  }
+
+  // Reader: the latest summary (null before the first), and a note that the
+  // clipping it reports has been seen.
+  std::shared_ptr<const TrackSummary> take() {
+    auto summary = latest_.load(std::memory_order_acquire);
+    taken_.fetch_add(1, std::memory_order_acq_rel);
+    return summary;
+  }
+
+ private:
+  std::atomic<std::shared_ptr<const TrackSummary> > latest_;
+  std::atomic<uint64_t> taken_{0};
+  uint64_t seen_taken_ = 0;                       // renderer only
+  std::unordered_map<int, bool> sticky_clipping_; // renderer only
+};
+
+#endif

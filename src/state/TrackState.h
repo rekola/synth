@@ -4,6 +4,7 @@
 #include "../model/TreeNode.h"
 #include "TrackInfo.h"
 #include "ActiveVoiceInfo.h"
+#include "TrackSummary.h"
 #include "../audio/AudioBuffer.h"
 #include "../ambisonic/ChannelConfiguration.h"
 #include "../ambisonic/SphericalPosition.h"
@@ -122,6 +123,19 @@ public:
     for (auto & [ id, child ] : getChildren()) {
       child->getAllActiveVoices(voices);
     }
+  }
+
+  // A copy of this subtree's snapshot data, for whoever takes snapshots on
+  // another thread. Reading the clipping flags clears them, as a snapshot does.
+  TrackSummary summarize(int own_id) const {
+    TrackSummary summary;
+    summary.infos[own_id] = snapshotTrackInfo();
+    summary.active = isActive();
+    summary.voices = getVoiceCount();
+    summary.allocated_voices = getAllocatedVoiceCount();
+    getAllTrackInfo(summary.infos);
+    getAllActiveVoices(summary.active_voices);
+    return summary;
   }
 
 protected:

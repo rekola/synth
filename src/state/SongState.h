@@ -4,6 +4,8 @@
 #include "../model/Song.h"
 #include "../model/ArrangementOps.h"
 #include "TrackState.h"
+#include "TrackSummary.h"
+#include "ControlQueue.h"
 #include "InstrumentTrackState.h"
 #include "SampleTrackState.h"
 #include "RenderContext.h"
@@ -23,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <map>
 #include <unordered_map>
 #include <unordered_set>
@@ -275,13 +278,84 @@ class SongState : public TrackState {
   // the workers will render a lead ahead instead.
   void setBuffered(bool on) {
     buffered_ = on;
-    if (!on) fifos_.clear();
+    if (!on) {
+      fifos_.clear();
+      control_queues_.clear();
+    }
   }
   bool isBuffered() const { return buffered_; }
+
+  // What a snapshot reports. With buffered tracks these come from what each
+  // track's renderer last published, never from track state it may be
+  // rendering; otherwise from the tracks themselves.
+  int getVoiceCount() const override {
+    if (!buffered_) return TrackState::getVoiceCount();
+    int n = 0;
+    bool any = false;
+    for (auto & summary : latestSummaries()) {
+      n += summary->voices;
+      any = any || summary->active;
+    }
+    return n + (any ? 1 : 0);
+  }
+  int getAllocatedVoiceCount() const override {
+    if (!buffered_) return TrackState::getAllocatedVoiceCount();
+    int n = 1;
+    for (auto & summary : latestSummaries()) n += summary->allocated_voices;
+    return n;
+  }
+  void getAllActiveVoices(std::unordered_map<int, std::vector<ActiveVoiceInfo>> & out) const override {
+    if (!buffered_) return TrackState::getAllActiveVoices(out);
+    for (auto & summary : latestSummaries())
+      for (auto & [id, voices] : summary->active_voices) out[id] = voices;
+  }
+  // Not an override (TrackState's is not virtual): the Player calls this one.
+  void readTrackInfo(std::unordered_map<int, TrackInfo> & info) const {
+    if (!buffered_) return getAllTrackInfo(info);
+    for (auto & summary : latestSummaries())
+      for (auto & [id, track_info] : summary->infos) info[id] = track_info;
+  }
   // How far ahead of the playhead the tracks are rendered (the lead): the
   // output is the song delayed by it. Silence for the first `frames`.
-  void setRenderAhead(int frames) { render_ahead_ = frames; }
+  void setRenderAhead(int frames) {
+    render_ahead_ = frames;
+    refreshLeads();
+  }
   int getRenderAhead() const { return render_ahead_; }
+
+  // The one track rendered in the callback, at the playhead, because live
+  // input reaches it (the others are rendered ahead into FIFOs). Its own
+  // pattern events are scheduled a lead later, so it stays in time with the
+  // rest; live notes reach it at once.
+  void setRealtimeTrack(std::optional<int> track_id) {
+    realtime_track_ = track_id;
+    refreshLeads();
+  }
+  std::optional<int> getRealtimeTrack() const { return realtime_track_; }
+
+  // Runs `f(T&, pool)` on the state of track `track_id`: now when its tracks
+  // are not buffered or it is the realtime track, else at the start of its
+  // next chunk, by whoever renders it (so it is heard a lead later).
+  // `f(T&, pool)`: `pool` is null where it is not at hand (the simple overload).
+  template <typename T, typename F>
+  void onTrack(int track_id, const InstrumentPool * pool, F f) {
+    if (!buffered_ || isRealtimeTrack(track_id)) {
+      if (auto * t = dynamic_cast<T *>(getChildByInternalId(track_id))) f(*t, pool);
+      return;
+    }
+    auto owner = context_owner_.find(track_id);
+    int top = owner == context_owner_.end() ? track_id : owner->second;
+    auto & queue = control_queues_[top];
+    if (!queue) queue = std::make_unique<ControlQueue>();
+    queue->post([track_id, top, f](TrackState & top_state, const InstrumentPool * render_pool) {
+      TrackState * state = track_id == top ? &top_state : top_state.getChildByInternalId(track_id);
+      if (auto * t = dynamic_cast<T *>(state)) f(*t, render_pool);
+    });
+  }
+  template <typename T, typename F>
+  void onTrack(int track_id, F f) {
+    onTrack<T>(track_id, nullptr, [f](T & t, const InstrumentPool *) { f(t); });
+  }
 
   // See RenderContext::setScheduleLead().
   void setScheduleLead(int frames) {
@@ -1493,6 +1567,13 @@ private:
   // own position. render_context_ is the template: it holds the song-wide
   // values (tempo, tuning, the song's pitch) and every change to them is
   // broadcast to all of the track contexts (forEachContext()).
+  std::vector<std::shared_ptr<const TrackSummary>> latestSummaries() const {
+    std::vector<std::shared_ptr<const TrackSummary>> out;
+    for (auto & [id, board] : summaries_) {
+      if (auto summary = const_cast<TrackSummaryBoard &>(board).take()) out.push_back(std::move(summary));
+    }
+    return out;
+  }
   bool buffered_ = false;
   int render_ahead_ = 0;
   // A seek: what was rendered ahead for the old position is dropped, the
@@ -1502,9 +1583,37 @@ private:
   }
   int64_t play_position_ = 0; // absolute sample position of the block being rendered
   std::unordered_map<int, std::unique_ptr<TrackFifo>> fifos_;
+  std::unordered_map<int, TrackSummaryBoard> summaries_;
+  std::unordered_map<int, std::unique_ptr<ControlQueue>> control_queues_;
+  std::optional<int> realtime_track_;
+
+  bool isRealtimeTrack(int track_id) const {
+    if (!realtime_track_) return false;
+    auto owner = context_owner_.find(track_id);
+    return (owner == context_owner_.end() ? track_id : owner->second) == *realtime_track_;
+  }
+  // Buffered tracks are rendered at the moment the playhead is a lead before
+  // where they sound; the realtime track is rendered at the playhead, so its
+  // own events are scheduled a lead later to match.
+  void refreshLeads() {
+    if (!buffered_) return;
+    for (auto & [id, context] : track_contexts_) context.setScheduleLead(realtime_track_ && *realtime_track_ == id ? render_ahead_ : 0);
+  }
 
   AudioBuffer renderBuffered(int frames, const InstrumentPool & pool) {
     std::vector<AudioBuffer> heard;
+    for (auto it = summaries_.begin(); it != summaries_.end();) {
+      if (std::any_of(getChildren().begin(), getChildren().end(), [&](auto & c) { return c.first == it->first; }))
+        ++it;
+      else
+        it = summaries_.erase(it);
+    }
+    for (auto it = control_queues_.begin(); it != control_queues_.end();) {
+      if (std::any_of(getChildren().begin(), getChildren().end(), [&](auto & c) { return c.first == it->first; }))
+        ++it;
+      else
+        it = control_queues_.erase(it);
+    }
     for (auto it = fifos_.begin(); it != fifos_.end();) {
       if (std::any_of(getChildren().begin(), getChildren().end(), [&](auto & c) { return c.first == it->first; }))
         ++it;
@@ -1512,12 +1621,19 @@ private:
         it = fifos_.erase(it);
     }
     for (auto & [id, child] : getChildren()) {
+      if (auto queue = control_queues_.find(id); queue != control_queues_.end()) queue->second->drain(*child, pool);
+      if (realtime_track_ && *realtime_track_ == id) {
+        heard.push_back(child->render(frames, pool, contextFor(id)));
+        summaries_[id].publish(child->summarize(id));
+        continue;
+      }
       auto & fifo = fifos_[id];
       if (!fifo) {
         fifo = std::make_unique<TrackFifo>(static_cast<size_t>(render_ahead_ / std::max(1, frames) + 4));
         fifo->flush(play_position_ + render_ahead_);
       }
       fifo->push(play_position_ + render_ahead_, child->render(frames, pool, contextFor(id)));
+      summaries_[id].publish(child->summarize(id));
       heard.push_back(fifo->read(play_position_, frames, getChannelConfiguration()));
     }
     play_position_ += frames;
@@ -1538,7 +1654,10 @@ private:
     auto owner = context_owner_.find(track_id);
     int key = owner == context_owner_.end() ? track_id : owner->second;
     auto it = track_contexts_.find(key);
-    if (it == track_contexts_.end()) it = track_contexts_.emplace(key, render_context_).first;
+    if (it == track_contexts_.end()) {
+      it = track_contexts_.emplace(key, render_context_).first;
+      if (buffered_) it->second.setScheduleLead(realtime_track_ && *realtime_track_ == key ? render_ahead_ : 0);
+    }
     return it->second;
   }
   void rebuildContextOwners(const PlaybackContent & content) {
