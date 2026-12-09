@@ -26,7 +26,8 @@ class TrackFifo {
 
   // Producer: appends a chunk starting at `start`, which must not precede the
   // end of the last one. False when every slot is full.
-  bool push(int64_t start, AudioBuffer chunk);
+  // `epoch` is the transport epoch the chunk was rendered in (see cut()).
+  bool push(int64_t start, AudioBuffer chunk, uint32_t epoch = 0);
 
   // Consumer: the samples at [position, position + frames), assembled from the
   // chunks that cover them, silence elsewhere. Chunks wholly before `position`
@@ -40,11 +41,15 @@ class TrackFifo {
   // Producer side: the end of the last chunk pushed (the origin when none).
   int64_t pushedEnd() const { return pushed_end_.load(std::memory_order_acquire); }
 
-  // Producer, with the consumer idle: drops the chunks starting at or after
-  // `position` (a seek: what was rendered ahead for the old song position). A
-  // chunk beginning earlier stays, so the consumer fades out at its end, and
-  // the next push fades in.
-  void dropFrom(int64_t position);
+  // Consumer: a seek. Chunks of an earlier epoch that begin at or after
+  // `position` (what was rendered ahead for the old song position) are ignored
+  // from now on, wherever the producer is; chunks that began earlier stay, so
+  // the consumer fades out at their end, and the producer's first chunk of
+  // `epoch` fades in. The producer learns the epoch from whoever feeds it.
+  void cut(int64_t position, uint32_t epoch) {
+    cut_position_ = position;
+    cut_epoch_ = epoch;
+  }
 
   // Drops everything and starts at `origin`; the first chunk may begin there with no fade-in.
   void flush(int64_t origin);
@@ -56,15 +61,21 @@ class TrackFifo {
   struct Slot {
     int64_t start = 0;
     bool gap_before = false; // data did not run on from the chunk before it
+    uint32_t epoch = 0;
     AudioBuffer chunk;
   };
 
   const Slot & slotAt(uint64_t index) const { return slots_[index % slots_.size()]; }
+  // Not made for a position the transport has since left.
+  bool valid(const Slot & slot) const { return slot.epoch >= cut_epoch_ || slot.start < cut_position_; }
 
   std::vector<Slot> slots_;
   std::atomic<uint64_t> head_{0}; // consumer: the first slot still wanted
   std::atomic<uint64_t> tail_{0}; // producer: one past the last published slot
   std::atomic<int64_t> pushed_end_{0};
+  uint32_t pushed_epoch_ = 0;        // producer only
+  int64_t cut_position_ = INT64_MAX; // consumer only
+  uint32_t cut_epoch_ = 0;
 };
 
 #endif

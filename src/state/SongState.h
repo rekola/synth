@@ -6,6 +6,7 @@
 #include "TrackState.h"
 #include "TrackSummary.h"
 #include "ControlQueue.h"
+#include "../playback/RenderWorkers.h"
 #include "InstrumentTrackState.h"
 #include "SampleTrackState.h"
 #include "RenderContext.h"
@@ -41,6 +42,7 @@ class SongState : public TrackState {
   void setPhaseTimes(RenderPhaseTimes * times) { phase_times_ = times; }
 
   explicit SongState(ChannelConfiguration channel_config) : TrackState(channel_config), render_context_(channel_config), send_bus_(channel_config) { }
+  ~SongState() override { workers_.reset(); }
 
   // Load-time slot instantiation: for each of Song's two slots (Song.h's
   // getBusSlot()/getBusSlotKind(), placeholder-sample-rate instances that
@@ -85,7 +87,7 @@ class SongState : public TrackState {
     swing_ = scalars.swing;
     auto & tracks = *content_reader->tracks;
     master_sends_ = tracks.master->getSends();
-    globalOp([&](RenderContext & c) { c.setBpm(tempo_); });
+    globalOp([bpm = tempo_](RenderContext & c) { c.setBpm(bpm); });
     song_structure_ = SongStructure(*tracks.master);
     structure_tracks_generation_ = tracks.generation;
     song_structure_version_ = song.getMajorVersion();
@@ -278,6 +280,7 @@ class SongState : public TrackState {
   // synchronously in the same call, so the output equals the unbuffered one;
   // the workers will render a lead ahead instead.
   void setBuffered(bool on) {
+    quiesceWorkers();
     buffered_ = on;
     if (!on) {
       fifos_.clear();
@@ -287,6 +290,22 @@ class SongState : public TrackState {
     }
   }
   bool isBuffered() const { return buffered_; }
+
+  // Render the buffered tracks on `threads` worker threads (0: on the calling
+  // thread, as the synchronous driver does). Call before playing.
+  void setRenderWorkers(int threads) {
+    quiesceWorkers();
+    workers_.reset();
+    if (threads > 0) workers_ = std::make_unique<RenderWorkers>(threads);
+  }
+  // Tests: after every block wait for the workers, so the result does not
+  // depend on how fast they run.
+  void setWorkersLockstep(bool on) { lockstep_ = on; }
+  // The audio thread's way of changing what a worker may be using: waits until
+  // every job posted so far has run. Not for the steady state.
+  void quiesceWorkers() {
+    if (workers_) workers_->waitIdle();
+  }
 
   // What a snapshot reports. With buffered tracks these come from what each
   // track's renderer last published, never from track state it may be
@@ -388,6 +407,7 @@ class SongState : public TrackState {
     // edit alone must not trigger this.
 
     if (song_structure_version_ != song.getMajorVersion() || structure_tracks_generation_ != content.tracks->generation) {
+      quiesceWorkers(); // the track tree is about to change
       structure_tracks_generation_ = content.tracks->generation;
       song_structure_ = SongStructure(*content.tracks->master);
       song_structure_version_ = song.getMajorVersion();
@@ -976,7 +996,7 @@ class SongState : public TrackState {
     // once accumulated every one of them into `mixer` unconditionally,
     // bypassing renderChildren()'s solo handling entirely.
     auto phase_start = phase_times_ ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
-    auto data = buffered_ ? renderBuffered(frames, *content.tracks->pool)
+    auto data = buffered_ ? renderBuffered(frames, content.tracks)
                           : renderChildren(frames, *content.tracks->pool, [&](int track_id) -> RenderContext & { return contextFor(track_id); }, getChannelConfiguration());
     if (phase_times_) phase_times_->tracks_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - phase_start).count();
     // The master's Send Main scales the dry mix, not the aux sends feeding
@@ -1179,12 +1199,12 @@ class SongState : public TrackState {
     last_global_slide_code_ = 0;
     double units = 0.0;
     if (!content.has_global_pitch_commands) {
-      globalOp([&](RenderContext & c) { c.setGlobalPitchUnits(units); });
+      globalOp([units](RenderContext & c) { c.setGlobalPitchUnits(units); });
       return;
     }
     if (content.seek.covers(absolute_pos_)) {
       content.seek.pitchBefore(absolute_pos_, units, last_global_slide_code_);
-      globalOp([&](RenderContext & c) { c.setGlobalPitchUnits(units); });
+      globalOp([units](RenderContext & c) { c.setGlobalPitchUnits(units); });
       return;
     }
     auto & arrangement = content.arrangement;
@@ -1209,7 +1229,7 @@ class SongState : public TrackState {
         scan(pattern, pattern.getEffectiveRow(row - active.start_row, clip.getLength() > 0 ? clip.getLength() : 1));
       }
     }
-    globalOp([&](RenderContext & c) { c.setGlobalPitchUnits(units); });
+    globalOp([units](RenderContext & c) { c.setGlobalPitchUnits(units); });
   }
 
   // The tempo playing the arrangement from row 0 to absolute_pos_ would
@@ -1595,12 +1615,15 @@ private:
     return out;
   }
   bool buffered_ = false;
+  bool lockstep_ = false;
   int render_ahead_ = 0;
   // A seek: what was rendered ahead for the old position is dropped, the
   // playhead hears it fade out and the new position fade in a lead later.
   void dropRenderedAhead() {
-    for (auto & [id, fifo] : fifos_) fifo->dropFrom(play_position_ + TrackFifo::kFadeFrames);
+    epoch_++;
+    for (auto & [id, fifo] : fifos_) fifo->cut(play_position_ + TrackFifo::kFadeFrames, epoch_);
   }
+  uint32_t epoch_ = 0;        // counts seeks: what a FIFO holds from before one is cut
   int64_t play_position_ = 0; // absolute sample position of the block being rendered
   std::unordered_map<int, std::unique_ptr<TrackFifo>> fifos_;
   std::unordered_map<int, TrackSummaryBoard> summaries_;
@@ -1627,8 +1650,46 @@ private:
     return data;
   }
 
-  AudioBuffer renderBuffered(int frames, const InstrumentPool & pool) {
+  // Hands a track's block to its worker: the sequencer's queued entries
+  // (moved out of its context), the song-wide changes, and what is needed to
+  // render and file the chunk. The worker owns the track's state until the
+  // tree changes (quiesceWorkers()).
+  void postToWorker(TrackState & child, int id, int frames, const std::shared_ptr<const CompiledTracks> & tracks,
+                    const std::shared_ptr<const std::vector<std::function<void(RenderContext &)>>> & ops, TrackFifo & fifo) {
+    auto & queued = contextFor(id);
+    auto entries = std::make_shared<RenderContext>(std::move(queued));
+    queued = entries->withoutQueued();
+    auto render_it = render_contexts_.find(id);
+    if (render_it == render_contexts_.end()) render_it = render_contexts_.emplace(id, render_context_.withoutQueued()).first;
+    RenderContext * context = &render_it->second;
+    ControlQueue * controls = nullptr;
+    if (auto queue = control_queues_.find(id); queue != control_queues_.end()) controls = queue->second.get();
+    TrackSummaryBoard * board = &summaries_[id];
+    TrackState * track = &child;
+    TrackFifo * out = &fifo;
+    RenderWorkers * pool_of_workers = workers_.get();
+    const int64_t position = play_position_ + render_ahead_;
+    const uint32_t epoch = epoch_;
+    workers_->post(id, [=]() {
+      const InstrumentPool & pool = *tracks->pool;
+      if (controls) controls->drain(*track, pool);
+      if (ops)
+        for (auto & op : *ops) op(*context);
+      context->takeQueuedFrom(*entries);
+      auto data = track->render(frames, pool, *context);
+      context->updateFrameOffset(-frames);
+      // The consumer frees slots as the playhead passes them; wait for one.
+      while (out->queued() >= out->capacity() && !pool_of_workers->stopping()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      out->push(position, std::move(data), epoch);
+      board->publish(track->summarize(id));
+    });
+  }
+
+  AudioBuffer renderBuffered(int frames, const std::shared_ptr<const CompiledTracks> & tracks) {
+    const InstrumentPool & pool = *tracks->pool;
     std::vector<AudioBuffer> heard;
+    std::shared_ptr<const std::vector<std::function<void(RenderContext &)>>> ops;
+    if (workers_ && !block_ops_.empty()) ops = std::make_shared<const std::vector<std::function<void(RenderContext &)>>>(block_ops_);
     for (auto it = summaries_.begin(); it != summaries_.end();) {
       if (std::any_of(getChildren().begin(), getChildren().end(), [&](auto & c) { return c.first == it->first; }))
         ++it;
@@ -1656,14 +1717,20 @@ private:
       }
       auto & fifo = fifos_[id];
       if (!fifo) {
-        fifo = std::make_unique<TrackFifo>(static_cast<size_t>(render_ahead_ / std::max(1, frames) + 4));
+        fifo = std::make_unique<TrackFifo>(static_cast<size_t>(2 * (render_ahead_ / std::max(1, frames)) + 8));
         fifo->flush(play_position_ + render_ahead_);
       }
-      fifo->push(play_position_ + render_ahead_, renderFed(*child, id, frames, pool));
+      if (workers_) {
+        postToWorker(*child, id, frames, tracks, ops, *fifo);
+        heard.push_back(fifo->read(play_position_, frames, getChannelConfiguration()));
+        continue;
+      }
+      fifo->push(play_position_ + render_ahead_, renderFed(*child, id, frames, pool), epoch_);
       summaries_[id].publish(child->summarize(id));
       heard.push_back(fifo->read(play_position_, frames, getChannelConfiguration()));
     }
     block_ops_.clear();
+    if (workers_ && lockstep_) workers_->waitIdle();
     play_position_ += frames;
     return sumChildren(heard, frames, getChannelConfiguration());
   }
@@ -1676,6 +1743,7 @@ private:
   // reference context at once; with buffered tracks also kept, in order, for
   // the renderers' contexts, which apply them before taking the next block's
   // entries.
+  // `f` outlives the call (a worker runs it later): capture by value.
   template <typename F>
   void globalOp(F f) {
     if (!buffered_) {
@@ -2001,6 +2069,9 @@ private:
   // renderBlock() calls as that takes (see its own set-site comment for
   // why a plain per-call local isn't enough).
   bool pending_resume_retrigger_ = false;
+
+  // Last, so the workers stop before anything they use goes away.
+  std::unique_ptr<RenderWorkers> workers_;
 };
   
 #endif

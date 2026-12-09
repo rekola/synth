@@ -2,12 +2,14 @@
 
 #include <algorithm>
 
-bool TrackFifo::push(int64_t start, AudioBuffer chunk) {
+bool TrackFifo::push(int64_t start, AudioBuffer chunk, uint32_t epoch) {
   auto tail = tail_.load(std::memory_order_relaxed);
   if (tail - head_.load(std::memory_order_acquire) >= slots_.size()) return false;
   auto & slot = slots_[tail % slots_.size()];
   slot.start = start;
-  slot.gap_before = start != pushed_end_.load(std::memory_order_relaxed);
+  slot.gap_before = start != pushed_end_.load(std::memory_order_relaxed) || epoch != pushed_epoch_;
+  slot.epoch = epoch;
+  pushed_epoch_ = epoch;
   slot.chunk = std::move(chunk);
   pushed_end_.store(start + slot.chunk.numberOfFrames(), std::memory_order_release);
   tail_.store(tail + 1, std::memory_order_release);
@@ -21,6 +23,7 @@ TrackFifo::contiguousEnd(int64_t position) const {
   int64_t end = position;
   for (auto i = head; i < tail; i++) {
     auto & slot = slotAt(i);
+    if (!valid(slot)) continue;
     auto slot_end = slot.start + slot.chunk.numberOfFrames();
     if (slot_end <= end) continue;
     if (slot.start > end) break;
@@ -48,6 +51,7 @@ TrackFifo::read(int64_t position, int frames, const ChannelConfiguration & confi
   for (auto i = head; i < tail; i++) {
     auto & slot = slotAt(i);
     if (slot.start >= span_end) break;
+    if (!valid(slot)) continue;
     has_main = has_main || slot.chunk.hasChannel(Channel::Main);
     has_aux_a = has_aux_a || slot.chunk.hasChannel(Channel::AuxA);
     has_aux_b = has_aux_b || slot.chunk.hasChannel(Channel::AuxB);
@@ -62,6 +66,7 @@ TrackFifo::read(int64_t position, int frames, const ChannelConfiguration & confi
   for (auto i = head; i < tail; i++) {
     auto & slot = slotAt(i);
     if (slot.start >= span_end) break;
+    if (!valid(slot)) continue;
     auto chunk_end = slot.start + slot.chunk.numberOfFrames();
     auto from = std::max(slot.start, position);
     auto to = std::min(chunk_end, span_end);
@@ -94,7 +99,7 @@ TrackFifo::read(int64_t position, int frames, const ChannelConfiguration & confi
   if (covered < span_end && covered > position) {
     bool continues = false;
     for (auto i = head; i < tail; i++) {
-      if (slotAt(i).start == covered) continues = true;
+      if (slotAt(i).start == covered && valid(slotAt(i))) continues = true;
     }
     if (!continues) {
       int fade = std::min<int>(kFadeFrames, static_cast<int>(covered - position));
@@ -111,13 +116,4 @@ TrackFifo::read(int64_t position, int frames, const ChannelConfiguration & confi
 void TrackFifo::flush(int64_t origin) {
   head_.store(tail_.load(std::memory_order_acquire), std::memory_order_release);
   pushed_end_.store(origin, std::memory_order_release);
-}
-
-void TrackFifo::dropFrom(int64_t position) {
-  auto head = head_.load(std::memory_order_acquire);
-  auto tail = tail_.load(std::memory_order_acquire);
-  while (tail > head && slotAt(tail - 1).start >= position) tail--;
-  tail_.store(tail, std::memory_order_release);
-  // Not the end of what is left, so the next chunk counts as after a gap.
-  pushed_end_.store(tail > head ? slotAt(tail - 1).start + slotAt(tail - 1).chunk.numberOfFrames() - 1 : position - 1, std::memory_order_release);
 }
