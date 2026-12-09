@@ -119,3 +119,25 @@ heavy12 at 128 frames is 2.0 to 3.1 ms, 75 to 115 percent of the period.
 `heavy` does not fit the 128-frame period on one core at all; it is a stress
 song, far past what the real songs need (real songs in `songs/` use 2 to 5
 percent of a 128-frame period).
+
+### Where a block's time goes
+
+`synth_rtbench` splits a block into rendering and summing the tracks, the send
+bus's `process()` and the mixer's `encode()` (cardioid stereo decode), and what
+is left over is the sequencer (scheduling, row commands) and the mixer reset.
+128 frames (2.667 ms), 3000 blocks, mean / p99 / max in ms:
+
+| Song | all | tracks | send bus | decode | rest (sequencer) |
+| --- | --- | --- | --- | --- | --- |
+| heavy12 | 0.884 / 1.52 / 6.06 | 0.855 / 1.46 / 6.02 | 0.026 / 0.052 / 2.12 | 0.0006 / 0.0009 / 0.023 | about 0.004 mean |
+| heavy (24 tracks) | 1.937 / 3.31 / 8.15 | 1.899 / 3.25 / 8.12 | 0.030 / 0.067 / 0.28 | 0.0008 / 0.0014 / 0.021 | about 0.008 mean |
+
+So 97 to 98 % of the mean block is the tracks (voices, per-track effects and
+the sends' own encoding, which happen inside them), the send bus's processing
+is about 1 %, the cardioid decode is nothing, and the sequencer is under half a
+percent of the period. Rendering the tracks ahead of the playhead would leave a
+callback of about 1 to 2 % of the period plus the FIFO summing, which is not yet
+measured; the binaural decoders (MagLS, legacy) are not in this table either.
+(The first-stage figure that the bus is a quarter of the cost counted the
+sends' encoding inside the tracks.) These maxima include the VM's scheduler
+stalls.

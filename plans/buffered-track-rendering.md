@@ -12,8 +12,10 @@ goal was a worst case under half the period. Separately, with the same song
 under `synth_rtbench` (one block at a time, no clock), removing the send bus
 takes 1.04 ms to 0.80 ms and silencing the sends 1.04 to 0.77 ms: the bus is
 about a quarter, the tracks and their effects most of the rest. Moving the
-tracks off the callback is where the margin is. (Mixer decode is not yet
-measured separately: first thing to do, since it stays on the callback.)
+tracks off the callback is where the margin is. (Measured since, `docs/low-latency.md` "Where a block's time goes": the tracks
+are 97 to 98 % of the mean block, the bus `process()` 1 %, the cardioid decode
+nothing, the sequencer under half a percent; the binaural decoders are still to
+measure.)
 
 ## Model
 
@@ -54,8 +56,7 @@ playhead by the lead* and writes each track's events as absolute positions (the
 role of `RenderContext`'s block-relative timelines, now with int64 positions and
 single-producer queues per track), and the track render, which workers run from
 those queues. The callback calls `schedule()` each period, so no new thread owns
-transport state and no lock appears. The cost of `schedule()` alone has not been
-measured; before building, add it to `CallbackStats`. Agreed in review: the audio thread. If measurement shows it is large, a
+transport state and no lock appears. The cost of the sequencer alone is under half a percent of the period on the heavy songs (`docs/low-latency.md`). Agreed in review: the audio thread. If measurement shows it is large, a
 dedicated sequencer thread is the fallback (it would own `SongState` and the
 callback would own only the sum), at the price of every control event crossing a
 queue to it.
@@ -202,6 +203,70 @@ FIFO's slack cut to what clock drift needs (it holds one to two blocks today);
 the audit of a whole take (`RecordEvent` copies, the threshold ring,
 `AudioAPI::record()`) under a fake input device.
 
+## Implementation progress
+
+1. `TrackFifo` (`src/playback/TrackFifo.h`): chunks addressed by absolute
+   position, one producer and one consumer without locks, silence with fades
+   over a gap, slots released as the playhead passes them, `flush(origin)` for
+   when the producer is idle (the epoch handshake with a running worker comes
+   with the workers). A chunk is allocated and freed by the producer only.
+   Measured on the way: block-size independence of a render is to rounding
+   level, not bit-exact (see Verification).
+2. Read before splitting `SongState::renderBlock()`: the scheduling loop does
+   not only queue timed events. `RenderContext` already carries events across
+   blocks (`updateFrameOffset()`), so notes, offs, aftertouch, stop-all, pitch
+   slides and glides, azimuth ticks, global pitch slides and sample starts and
+   stops can be queued ahead by adding the lead to their frame. But
+   `applyRowCommands()` also changes track state directly, at schedule time:
+   `0Lxx`/`0Pxx` (`setSendMain()`/`setAzimuth()`), `0E` extent (`setExtent()`)
+   and the `YMxy`/`YAxy`/`YBxy`/`YZxy` glides (`glideSendMain()`/`glideSendA()`/
+   `glideSendB()`/`glideAzimuth()`), and `applyTempo()`. With the sequencer one
+   lead ahead those would be heard one lead early, before the notes they belong
+   with, so each has to become a timed event on the track's queue. Today they
+   take effect at the start of the block that holds their row (a row in a
+   128-frame block: up to 2.7 ms off; in an offline render's larger block
+   more), so making them sample-accurate changes the output of songs that use
+   them, slightly, including `--render`. Songs without those commands render
+   unchanged.
+3. Timed control events (done): `RenderContext::TrackControl` timeline per
+   track; `0Lxx`/`0Pxx`, the extent set and the `Y` glides are queued with the
+   row's frame and applied by the track at exactly that frame
+   (`LeafTrackState::applyDueControls()`, before notes starting on the same
+   frame). The onset is now block-size independent (test). A voice still
+   smooths a level change over the rest of the render chunk it lands in (the
+   encoder's anti-click ramp), so the shape right after the onset depends on
+   where the chunk ends; fixed by nothing here, noted for the lead-offset step.
+   The song fixtures and `demo3`/`disco_test` use none of these commands.
+4. The split (done): `SongState::renderBlock()` reads the content, calls
+   `scheduleBlock()` (rows to queued events, no audio), then
+   `renderScheduled()` (tracks, send bus, mixer, frame-offset carry). Behaviour
+   unchanged; the suite passes as is.
+5. Lead offset (done): `RenderContext::setScheduleLead()` adds the lead to
+   the frame of everything the sequencer queues, so the output is the song
+   delayed by the lead; test: a three-track song with a 4133-frame lead equals
+   the unbuffered render shifted by it, silent before. Not yet covered: a
+   level command (0Lxx etc.) differs slightly, because the voice's level ramp
+   spans the render chunk it lands in and the chunk ends move with the lead -
+   the ramp needs a fixed length before the buffered path ships; and the
+   scheduler's synchronous track calls (transition stops, live launches) are
+   not shifted by the lead yet.
+6. Read before the workers: a worker cannot render a track against the one
+   shared `RenderContext`. Its per-track timelines are keyed by track id, but
+   three things are shared and block-relative: the frame origin
+   (`updateFrameOffset()` moves every track's timelines at once at the end of a
+   block), the song's pitch (`globalPitchCents()`, the global slides) and the
+   tempo/tuning/scale (`getBpm()`, `setGlobalPitchTuning()`). A worker a lead
+   behind the sequencer would read the sequencer's values. Chosen shape: one
+   `RenderContext` per top-level track, owned by whoever renders the track,
+   with its own frame origin; the sequencer broadcasts the shared items to
+   every track's context as timed entries (a global pitch slide, a tempo or
+   tuning change at its frame), so each track sees them at the right sample.
+   Sequence: per-track contexts with the callback still rendering (output
+   identical, tests as they are), then a synchronous chunk driver feeding
+   `TrackFifo`s (test: equals the realtime sum), then the worker threads and
+   the owner hand-over.
+7. Then: the workers and the hand-over.
+
 ## Transport
 
 *Pause*: the callback gates the buffered tracks' read with a short fade and holds
@@ -218,8 +283,14 @@ edit.
 
 - A buffered-versus-unbuffered test: the same song and events rendered with all
   tracks realtime and with all buffered, the worker driven synchronously (a
-  test hook that runs a track's chunks on the calling thread, in order), must
-  match sample for sample (floating-point order of the sum is kept identical).
+  test hook that runs a track's chunks on the calling thread, in order). With
+  the chunk equal to the callback block this is sample for sample (the float
+  order of the sum is kept identical). Measured: a song rendered in 512-frame
+  blocks differs from the same song in 128-frame blocks in about 1 sample in
+  100 by at most 6e-8 (a few float ulps, -144 dBFS), so with a larger chunk
+  the comparison is to a tolerance of 1e-6, and a live buffered render is not
+  bit-identical to `--render`'s (which keeps its own block size) - inaudible,
+  but not zero.
 - Both switch directions: output equal to the all-realtime render across the
   hand-over, at several positions, including a switch mid-note and mid-release.
 - Underrun: a worker held back (hook) gives silence with fades, advances the

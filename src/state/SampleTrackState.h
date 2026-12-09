@@ -80,6 +80,7 @@ public:
 
     for (int i = 0; i < frames; ) {
       int render_size = frames - i;
+      render_size = applyDueControls(context, i, render_size);
       if (!pending.empty()) {
 	auto it = pending.begin();
 	assert(i <= it->first);

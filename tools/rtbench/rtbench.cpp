@@ -144,6 +144,7 @@ int main(int argc, char * argv[]) {
   double period_ms = 1000.0 * frames / 48000.0;
 
   std::vector<double> all_ms, live_ms;
+  std::vector<std::vector<double>> phase_report;
   uint64_t allocations = 0, misses = 0, frees = 0;
 
   std::thread([&] {
@@ -153,6 +154,9 @@ int main(int argc, char * argv[]) {
     state.initialize(song);
     auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
     state.setIsPlaying(true);
+    SongState::RenderPhaseTimes phases;
+    state.setPhaseTimes(&phases);
+    std::vector<double> tracks_ms, bus_ms, encode_ms;
 
     int track_id = -1;
     {
@@ -196,9 +200,16 @@ int main(int argc, char * argv[]) {
             }
           }
         }
+        phases = {};
         state.renderBlock(frames, song, *mixer, false);
+        auto encode_start = Clock::now();
         auto master = mixer->encode();
         (void)master;
+        if (b >= 0) {
+          tracks_ms.push_back(static_cast<double>(phases.tracks_ns) / 1e6);
+          bus_ms.push_back(static_cast<double>(phases.bus_ns) / 1e6);
+          encode_ms.push_back(std::chrono::duration<double, std::milli>(Clock::now() - encode_start).count());
+        }
       }
       double ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
       if (b >= 0) {
@@ -206,6 +217,7 @@ int main(int argc, char * argv[]) {
         if (live) live_ms.push_back(ms);
       }
     }
+    phase_report = {tracks_ms, bus_ms, encode_ms};
     rt_audit::setHook(nullptr);
     allocations = rt_audit::counters().allocations;
     frees = rt_audit::counters().frees;
@@ -217,6 +229,11 @@ int main(int argc, char * argv[]) {
   auto all_copy = all_ms;
   report("all blocks", all_copy, period_ms);
   report("live-note", live_ms, period_ms);
+  if (phase_report.size() == 3) {
+    report("  tracks (render and sum)", phase_report[0], period_ms);
+    report("  send bus", phase_report[1], period_ms);
+    report("  decode (encode())", phase_report[2], period_ms);
+  }
   std::printf("operator new calls in callbacks: %llu (%.1f per block), frees %llu, served by malloc instead of the pool: %llu, foreign frees: %llu\n", static_cast<unsigned long long>(allocations),
               static_cast<double>(allocations) / blocks, static_cast<unsigned long long>(frees), static_cast<unsigned long long>(misses),
               static_cast<unsigned long long>(rt_heap::stats().foreign_frees));

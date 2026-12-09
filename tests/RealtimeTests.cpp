@@ -138,3 +138,115 @@ TEST(monitoring_live_input_in_steady_state_never_falls_back_to_malloc) {
   CHECK(foreign == 0);
   CHECK(heard > 0.0f); // the input really did sound
 }
+
+// Chunked rendering needs a track to render the same signal whatever block size it is cut
+// into. It is not bit-exact (the float sums and per-block recurrences round differently), but
+// the difference stays at rounding level, far below anything audible.
+TEST(a_song_renders_the_same_signal_in_whatever_block_size) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+  auto arrangement = song.getArrangement();
+  for (int t = 0; t < 4; t++) {
+    int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+    for (int row = 0; row < 64; row += 2) arrangement.setNote(row, id, 0, Note(48 + t * 3 + row % 5, 100));
+  }
+
+  auto render = [&](int block) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int done = 0; done < 49152; done += block) {
+      state.renderBlock(block, song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + block);
+    }
+    return left;
+  };
+  auto small = render(128);
+  auto large = render(512);
+  CHECK(small.size() == large.size());
+  float worst = 0, loudest = 0;
+  for (size_t i = 0; i < min(small.size(), large.size()); i++) {
+    worst = max(worst, fabsf(small[i] - large[i]));
+    loudest = max(loudest, fabsf(small[i]));
+  }
+  CHECK(loudest > 0.01f);
+  CHECK(worst < 1e-6f); // under -120 dBFS
+}
+
+TEST(a_level_command_lands_on_its_own_frame_in_whatever_block_size) {
+  ChannelConfiguration config(48000, 1);
+  auto make = [&](bool with_command) {
+    auto song = make_unique<Song>();
+    song->addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+    auto arrangement = song->getArrangement();
+    int id = song->addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+    arrangement.setNote(0, id, 0, Note(48, 100));
+    if (with_command) arrangement.setCommand(5, id, Command("0LA0"));
+    return song;
+  };
+  auto render = [&](Song & song, int block) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int done = 0; done < 49152; done += block) {
+      state.renderBlock(block, song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + block);
+    }
+    return left;
+  };
+  // The first sample the command changes: the same whatever the block size, and not on a block edge.
+  auto onset = [&](int block) {
+    auto plain = make(false), set = make(true);
+    auto a = render(*plain, block), b = render(*set, block);
+    for (size_t i = 0; i < a.size(); i++)
+      if (fabsf(a[i] - b[i]) > 1e-6f) return static_cast<int>(i);
+    return -1;
+  };
+  int small = onset(128), large = onset(512);
+  CHECK(small > 0);
+  CHECK(small == large);
+  CHECK(small % 128 != 0 && small % 512 != 0);
+}
+
+TEST(a_sequencer_one_lead_ahead_gives_the_output_shifted_by_the_lead) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+  auto arrangement = song.getArrangement();
+  for (int t = 0; t < 3; t++) {
+    int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+    for (int row = 0; row < 24; row += 2) arrangement.setNote(row, id, 0, Note(48 + t * 3 + row % 5, 100));
+  }
+  auto render = [&](int lead) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setScheduleLead(lead);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int done = 0; done < 49152; done += 128) {
+      state.renderBlock(128, song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + 128);
+    }
+    return left;
+  };
+  const int lead = 4096 + 37;
+  auto plain = render(0), ahead = render(lead);
+  float worst = 0, loudest = 0, early = 0;
+  for (int i = 0; i < lead; i++) early = max(early, fabsf(ahead[static_cast<size_t>(i)]));
+  for (size_t i = 0; i + lead < plain.size(); i++) {
+    worst = max(worst, fabsf(plain[i] - ahead[i + lead]));
+    loudest = max(loudest, fabsf(plain[i]));
+  }
+  CHECK(loudest > 0.01f);
+  CHECK(early == 0.0f);
+  CHECK(worst < 1e-6f);
+}
