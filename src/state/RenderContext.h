@@ -458,8 +458,23 @@ class RenderContext {
 
   const ChannelConfiguration & getChannelConfiguration() const { return channel_config_; }
 
-  void setBpm(float bpm) { bpm_ = bpm; }
-  float getBpm() const { return bpm_; }
+  // The tempo now, dropping any change still waiting (a song load).
+  void setBpm(float bpm) {
+    bpm_ = bpm;
+    pending_bpm_.clear();
+  }
+  // A tempo change at `frame`, the sequencer's moment (the lead is added): a
+  // track rendered a lead behind it still hears the old tempo until then.
+  void addBpmChange(int frame, float bpm) { pending_bpm_[frame + schedule_lead_] = bpm; }
+  // The tempo at block-relative `frame`.
+  float getBpm(int frame = 0) const {
+    float bpm = bpm_;
+    for (auto & [at, value] : pending_bpm_) {
+      if (at > frame) break;
+      bpm = value;
+    }
+    return bpm;
+  }
 
  private:
   ChannelConfiguration channel_config_;
@@ -473,6 +488,7 @@ class RenderContext {
   just_intonation::ScaleCorrections scale_corrections_;
   std::unordered_map<int, std::map<int, std::vector<SampleTrackEvent> > > pending_sample_events_;
   float bpm_ = 0.0f;
+  std::map<int, float> pending_bpm_;
   int transport_epoch_ = 0;
 
   // A stop: running global slides keep the offset they reached.

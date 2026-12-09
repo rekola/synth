@@ -80,10 +80,12 @@ class SongState : public TrackState {
     swing_ = scalars.swing;
     auto & tracks = *content_reader->tracks;
     master_sends_ = tracks.master->getSends();
-    render_context_.setBpm(tempo_);
+    forEachContext([&](RenderContext & c) { c.setBpm(tempo_); });
     song_structure_ = SongStructure(*tracks.master);
     structure_tracks_generation_ = tracks.generation;
     song_structure_version_ = song.getMajorVersion();
+    track_contexts_.clear();
+    rebuildContextOwners(*content_reader);
 
     // Floor-reflection parameters (ChannelConfiguration.h) - pushed into
     // this already-constructed instance's own stored copy the same way
@@ -118,10 +120,10 @@ class SongState : public TrackState {
   // tracks read, and the bus effects' tempo-synced times. The row already
   // in flight just ends sooner or later (samplesUntilNextRow()); a sample
   // clip already sounding keeps the stretch it was triggered with.
-  void applyTempo(int bpm) {
+  void applyTempo(int bpm, int frame = 0) {
     if (bpm <= 0 || bpm == tempo_) return;
     tempo_ = bpm;
-    render_context_.setBpm(static_cast<float>(tempo_));
+    forEachContext([&](RenderContext & c) { c.addBpmChange(frame, static_cast<float>(tempo_)); });
     auto row_duration = getChannelConfiguration().getRowDuration(tempo_);
     for (int slot = 0; slot < 2; slot++) send_bus_.getSlotEffect(slot).setRowDuration(row_duration);
   }
@@ -179,14 +181,14 @@ class SongState : public TrackState {
           int row_samples = getChannelConfiguration().getSampleInterval(tempo_);
           if (edo_steps > 0 && row_samples > 0 && code != 0) {
             float cents = static_cast<float>(code) / 16.0f * 1200.0f / static_cast<float>(edo_steps);
-            render_context_.addPendingPitchSlide(track_id, frame_offset, cents, row_samples);
+            contextFor(track_id).addPendingPitchSlide(track_id, frame_offset, cents, row_samples);
           }
         } else if (command.isGlobalPitchSlide()) {
           // The song's pitch offset, in sixteenths of a step; rows of several
           // tracks add up.
           int code = slideCode(command, last_global_slide_code_);
           int row_samples = getChannelConfiguration().getSampleInterval(tempo_);
-          if (row_samples > 0 && code != 0) render_context_.addGlobalPitchSlide(frame_offset, static_cast<double>(code), row_samples);
+          if (row_samples > 0 && code != 0) forEachContext([&](RenderContext & c) { c.addGlobalPitchSlide(frame_offset, static_cast<double>(code), row_samples); });
         } else if (command.isPitchGlide()) {
           // The effect column's glide applies to every note column; the notes
           // carry the targets (NoteOverride::has_glide). A rate sets them all;
@@ -203,7 +205,7 @@ class SongState : public TrackState {
             for (auto & [column, code] : memory) {
               if (code <= 0) continue;
               float cents_per_row = static_cast<float>(code) / 16.0f * 1200.0f / static_cast<float>(edo_steps);
-              render_context_.addPendingPitchGlide(track_id, frame_offset, column, cents_per_row / static_cast<float>(row_samples), row_samples, code == 0xFF);
+              contextFor(track_id).addPendingPitchGlide(track_id, frame_offset, column, cents_per_row / static_cast<float>(row_samples), row_samples, code == 0xFF);
             }
           }
         } else if (command.isOvertoneGlide()) {
@@ -219,7 +221,7 @@ class SongState : public TrackState {
           if (row_samples > 0) {
             for (auto & [column, code] : memory) {
               if (code <= 0) continue;
-              render_context_.addPendingOvertoneGlide(track_id, frame_offset, column, overtoneSharePerFrame(code, row_samples), row_samples, code == 0xFF);
+              contextFor(track_id).addPendingOvertoneGlide(track_id, frame_offset, column, overtoneSharePerFrame(code, row_samples), row_samples, code == 0xFF);
             }
           }
         } else if (command.isAzimuthSlide()) {
@@ -248,7 +250,7 @@ class SongState : public TrackState {
   }
 
   void queueControl(int track_id, int frame, RenderContext::TrackControl::Kind kind, float value, int frames = 0) {
-    if (dynamic_cast<LeafTrackState *>(getChildByInternalId(track_id))) render_context_.addPendingControl(track_id, frame, kind, value, frames);
+    if (dynamic_cast<LeafTrackState *>(getChildByInternalId(track_id))) contextFor(track_id).addPendingControl(track_id, frame, kind, value, frames);
   }
 
   // Named distinctly from TrackState::render's 3-arg overload (rather than
@@ -266,7 +268,9 @@ class SongState : public TrackState {
   // reset() before the whole loop may run, or a later buffer's render
   // would wipe out an earlier one's.
   // See RenderContext::setScheduleLead().
-  void setScheduleLead(int frames) { render_context_.setScheduleLead(frames); }
+  void setScheduleLead(int frames) {
+    forEachContext([&](RenderContext & c) { c.setScheduleLead(frames); });
+  }
 
   void renderBlock(int frames, const Song & song, Mixer & mixer, bool reset_mixer = true) {
     if (reset_mixer) mixer.reset();
@@ -294,6 +298,7 @@ class SongState : public TrackState {
       structure_tracks_generation_ = content.tracks->generation;
       song_structure_ = SongStructure(*content.tracks->master);
       song_structure_version_ = song.getMajorVersion();
+      rebuildContextOwners(content);
       swing_ = content.scalars.swing;
       launch_quantization_ = content.scalars.launch_quantization;
       arrangement_bars_ = ArrangementBars(content.scalars.time_signature, content.arrangement.getSignatureChanges());
@@ -328,8 +333,10 @@ class SongState : public TrackState {
     // renders, so neither cares when its child was actually created); a
     // track whose state doesn't exist yet at that lookup point would
     // otherwise silently skip the stop entirely.
-    render_context_.setGlobalPitchTuning(content.scalars.standard_pitch, edoStepsFor(content.scalars.tuning));
-    render_context_.setScaleCorrections(content.scalars.scale_corrections);
+    forEachContext([&](RenderContext & c) {
+      c.setGlobalPitchTuning(content.scalars.standard_pitch, edoStepsFor(content.scalars.tuning));
+      c.setScaleCorrections(content.scalars.scale_corrections);
+    });
     if (arrangement_rescan_) {
       arrangement_rescan_ = false;
       rescanGlobalPitch(content);
@@ -388,9 +395,9 @@ class SongState : public TrackState {
     if (!isPlaying() && was_playing_) {
       for (auto * track : track_snapshot) {
 	if (track->getType() == TrackType::SAMPLE) {
-	  render_context_.addPendingSampleStop(track->getInternalId(), 0, false);
-	  render_context_.addPendingSampleStop(track->getInternalId(), 0, true);
-	}
+          contextFor(track->getInternalId()).addPendingSampleStop(track->getInternalId(), 0, false);
+          contextFor(track->getInternalId()).addPendingSampleStop(track->getInternalId(), 0, true);
+        }
       }
     }
     was_playing_ = isPlaying();
@@ -461,7 +468,7 @@ class SongState : public TrackState {
 
           // A ZTxx first, so every command of the row times itself by the
           // new row length.
-          if (int bpm = rowTempo(content, row_idx, true); bpm > 0) applyTempo(bpm);
+          if (int bpm = rowTempo(content, row_idx, true); bpm > 0) applyTempo(bpm, i);
 
           for (auto track_id : scheduled_track_ids) {
             // What's actually active here: a real clip's own leaf Pattern,
@@ -526,14 +533,14 @@ class SongState : public TrackState {
 	      uint64_t previous_background = last_it == last_background_by_track_.end() ? 0 : last_it->second;
 
 	      if (previous_background && previous_background != background_identity) {
-		render_context_.addPendingSampleStop(track_id, i, true);
-	      }
+                contextFor(track_id).addPendingSampleStop(track_id, i, true);
+              }
 	      // Retriggered at this row's offset into the bed whenever playback
 	      // lands here other than by advancing one row.
 	      if (background && (background_identity != previous_background || position_jumped || row_just_resumed_playback)) {
 		auto start_offset_frames = row_idx * getChannelConfiguration().getSampleInterval(tempo_);
-		render_context_.addPendingSampleStart(track_id, i, *background, start_offset_frames, true);
-	      }
+                contextFor(track_id).addPendingSampleStart(track_id, i, *background, start_offset_frames, true);
+              }
 	      last_background_by_track_[track_id] = background_identity;
 	    }
 
@@ -559,9 +566,11 @@ class SongState : public TrackState {
 	      auto last_it = last_active_clip_index_by_track_.find(track_id);
 	      previous_clip_index = last_it == last_active_clip_index_by_track_.end() ? Arrangement::kNoInstance : last_it->second;
 	      if (previous_clip_index >= 0 && previous_clip_index != active.clip_index) {
-		if (is_sample_track) render_context_.addPendingSampleStop(track_id, i, false);
-		else render_context_.addPendingStopAll(track_id, i);
-		last_notes_.erase(track_id);
+                if (is_sample_track)
+                  contextFor(track_id).addPendingSampleStop(track_id, i, false);
+                else
+                  contextFor(track_id).addPendingStopAll(track_id, i);
+                last_notes_.erase(track_id);
 	      }
 	      last_active_clip_index_by_track_[track_id] = active.clip_index;
 	    }
@@ -611,16 +620,16 @@ class SongState : public TrackState {
 		  // every layer, the same composite SampleTrackState::
 		  // triggerClip()'s own Live-View path already plays (see
 		  // its own comment for why this is never computed here).
-		  render_context_.addPendingSampleStart(track_id, i, clip.getMixedContent(), start_offset_frames, false);
-		}
+                  contextFor(track_id).addPendingSampleStart(track_id, i, clip.getMixedContent(), start_offset_frames, false);
+                }
 
 		// A one-shot clip's own real audio can outlast its length -
 		// an explicit stop after its last row ends it there, a
 		// release rather than a hard cut. A looping clip's next lap
 		// supersedes whatever's still sounding instead.
 		if (!clip.isLooping() && rows_since_start == loop_rows - 1) {
-		  render_context_.addPendingSampleStop(track_id, i + getChannelConfiguration().getSampleInterval(tempo_), false);
-		}
+                  contextFor(track_id).addPendingSampleStop(track_id, i + getChannelConfiguration().getSampleInterval(tempo_), false);
+                }
 		continue;
 	      }
 
@@ -719,12 +728,12 @@ class SongState : public TrackState {
                 }
                 auto event_frame = i + delay_samples;
                 if (note.isOff() || note.isLost() || note.isLacuna()) {
-                  render_context_.addPendingOff(track_id, event_frame, static_cast<short>(j), tuning, velocity);
+                  contextFor(track_id).addPendingOff(track_id, event_frame, static_cast<short>(j), tuning, velocity);
                   last_notes_[track_id].erase(int(j));
                 } else if (note.isAftertouch()) {
-                  render_context_.addPendingAftertouch(track_id, event_frame, static_cast<short>(j), tuning, velocity);
+                  contextFor(track_id).addPendingAftertouch(track_id, event_frame, static_cast<short>(j), tuning, velocity);
                 } else {
-                  render_context_.addPendingEvent(track_id, event_frame, static_cast<short>(j), tuning, velocity, note_value, NoteCoordinate(song_structure_.getOrdinalFor(track_id), row_idx, int(j)), event_override);
+                  contextFor(track_id).addPendingEvent(track_id, event_frame, static_cast<short>(j), tuning, velocity, note_value, NoteCoordinate(song_structure_.getOrdinalFor(track_id), row_idx, int(j)), event_override);
                 }
                 if (note.isNoteOn()) {
                   LastNote last { int(j), tuning, velocity, note_value, row_idx, note_override };
@@ -746,12 +755,12 @@ class SongState : public TrackState {
                     if (fx.getPitchGlideCode() > 0) last_glide_codes_[track_id][int(j)] = code;
                     if (code > 0 && glide_edo > 0 && row_samples > 0) {
                       float cents_per_row = static_cast<float>(code) / 16.0f * 1200.0f / static_cast<float>(glide_edo);
-                      render_context_.addPendingPitchGlide(track_id, i, int(j), cents_per_row / static_cast<float>(row_samples), row_samples, code == 0xFF);
+                      contextFor(track_id).addPendingPitchGlide(track_id, i, int(j), cents_per_row / static_cast<float>(row_samples), row_samples, code == 0xFF);
                     }
                   } else if (fx.isOvertoneGlide()) {
                     int code = fx.getOvertoneGlideCode() > 0 ? fx.getOvertoneGlideCode() : rememberedCode(last_overtone_codes_, track_id, int(j));
                     if (fx.getOvertoneGlideCode() > 0) last_overtone_codes_[track_id][int(j)] = code;
-                    if (code > 0 && row_samples > 0) render_context_.addPendingOvertoneGlide(track_id, i, int(j), overtoneSharePerFrame(code, row_samples), row_samples, code == 0xFF);
+                    if (code > 0 && row_samples > 0) contextFor(track_id).addPendingOvertoneGlide(track_id, i, int(j), overtoneSharePerFrame(code, row_samples), row_samples, code == 0xFF);
                   } else if (fx.isRetrigger()) {
                     auto remembered = last_notes_[track_id].find(int(j));
                     if (remembered != last_notes_[track_id].end()) scheduleNoteRetrigger(track_id, i, remembered->second, fx.getRetriggerIntervalTicks(), fx.getRetriggerVolumeCode());
@@ -860,7 +869,7 @@ class SongState : public TrackState {
     // once accumulated every one of them into `mixer` unconditionally,
     // bypassing renderChildren()'s solo handling entirely.
     auto phase_start = phase_times_ ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
-    auto data = renderChildren(frames, *content.tracks->pool, render_context_, getChannelConfiguration());
+    auto data = renderChildren(frames, *content.tracks->pool, [&](int track_id) -> RenderContext & { return contextFor(track_id); }, getChannelConfiguration());
     if (phase_times_) phase_times_->tracks_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - phase_start).count();
     // The master's Send Main scales the dry mix, not the aux sends feeding
     // the send bus - its returns have their own levels (below).
@@ -924,7 +933,7 @@ class SongState : public TrackState {
     } else {
       measureMasterOutput(data, frames, true);
     }
-    render_context_.updateFrameOffset(-frames);
+    forEachContext([&](RenderContext & c) { c.updateFrameOffset(-frames); });
   }
 
 #if 0
@@ -935,7 +944,7 @@ class SongState : public TrackState {
   
   bool isPlaying() const { return is_playing_; }
   void setIsPlaying(bool b) {
-    if (is_playing_ && !b) render_context_.noteTransportJump();
+    if (is_playing_ && !b) forEachContext([](RenderContext & c) { c.noteTransportJump(); });
     last_glide_codes_.clear();
     last_overtone_codes_.clear();
     last_slide_codes_.clear();
@@ -1007,7 +1016,7 @@ class SongState : public TrackState {
   // sidesteps that entirely. See LaunchpadManager/PatternEditor's own
   // auto-stop-after-recording code for the concrete case this fixed.
   void setPosition(int absolute_row) {
-    render_context_.noteTransportJump();
+    forEachContext([](RenderContext & c) { c.noteTransportJump(); });
     last_glide_codes_.clear();
     last_overtone_codes_.clear();
     last_slide_codes_.clear();
@@ -1027,7 +1036,7 @@ class SongState : public TrackState {
   // counter behind wherever Controller's own per-buffer edit counter
   // already was.
   void setPositionWithEditSeq(int absolute_row, int edit_seq) {
-    render_context_.noteTransportJump();
+    forEachContext([](RenderContext & c) { c.noteTransportJump(); });
     last_glide_codes_.clear();
     last_overtone_codes_.clear();
     last_slide_codes_.clear();
@@ -1045,7 +1054,7 @@ class SongState : public TrackState {
   void jumpToNextBar(int row_in_bar) {
     auto next_bar = barsAt(absolute_pos_).nextBarStart(absolute_pos_);
     bool rescan = arrangement_rescan_;
-    render_context_.keepGlobalPitchThroughJump();
+    forEachContext([](RenderContext & c) { c.keepGlobalPitchThroughJump(); });
     setPosition(next_bar + std::min(row_in_bar, barsAt(next_bar).barRows() - 1));
     arrangement_rescan_ = rescan;
   }
@@ -1057,12 +1066,12 @@ class SongState : public TrackState {
     last_global_slide_code_ = 0;
     double units = 0.0;
     if (!content.has_global_pitch_commands) {
-      render_context_.setGlobalPitchUnits(units);
+      forEachContext([&](RenderContext & c) { c.setGlobalPitchUnits(units); });
       return;
     }
     if (content.seek.covers(absolute_pos_)) {
       content.seek.pitchBefore(absolute_pos_, units, last_global_slide_code_);
-      render_context_.setGlobalPitchUnits(units);
+      forEachContext([&](RenderContext & c) { c.setGlobalPitchUnits(units); });
       return;
     }
     auto & arrangement = content.arrangement;
@@ -1087,7 +1096,7 @@ class SongState : public TrackState {
         scan(pattern, pattern.getEffectiveRow(row - active.start_row, clip.getLength() > 0 ? clip.getLength() : 1));
       }
     }
-    render_context_.setGlobalPitchUnits(units);
+    forEachContext([&](RenderContext & c) { c.setGlobalPitchUnits(units); });
   }
 
   // The tempo playing the arrangement from row 0 to absolute_pos_ would
@@ -1233,8 +1242,8 @@ class SongState : public TrackState {
       if (offset >= row_samples) break;
       velocity = Command::retriggerVelocityStep(last.velocity, velocity, volume_code);
       if (velocity <= 0.0f) break;
-      render_context_.addPendingEvent(track_id, row_start + offset, static_cast<short>(last.column), last.tuning, velocity, last.note_value,
-                                      NoteCoordinate(song_structure_.getOrdinalFor(track_id), last.row, last.column), last.note_override);
+      contextFor(track_id).addPendingEvent(track_id, row_start + offset, static_cast<short>(last.column), last.tuning, velocity, last.note_value,
+                                           NoteCoordinate(song_structure_.getOrdinalFor(track_id), last.row, last.column), last.note_override);
     }
   }
 
@@ -1255,7 +1264,7 @@ class SongState : public TrackState {
     for (int tick = 1; tick <= constants::TICKS_PER_ROW; tick++) {
       int offset = tick * tick_interval;
       if (offset >= row_samples) break;
-      render_context_.addPendingAzimuthTick(track_id, row_start + offset, delta_per_tick);
+      contextFor(track_id).addPendingAzimuthTick(track_id, row_start + offset, delta_per_tick);
     }
   }
 
@@ -1460,7 +1469,46 @@ private:
   float master_duck_ = 1.0f, master_duck_target_ = 1.0f;
   bool pending_break_ = false; // ZBxx seen on the row currently completing
   int pending_break_row_ = 0;
+  // One context per top-level track, holding the timelines of the track and
+  // everything under it, so a track can be rendered by whoever owns it, at its
+  // own position. render_context_ is the template: it holds the song-wide
+  // values (tempo, tuning, the song's pitch) and every change to them is
+  // broadcast to all of the track contexts (forEachContext()).
   RenderContext render_context_;
+  std::unordered_map<int, RenderContext> track_contexts_;
+  std::unordered_map<int, int> context_owner_; // internal id of any track -> its top-level track's
+
+  template <typename F>
+  void forEachContext(F && f) {
+    f(render_context_);
+    for (auto & [id, context] : track_contexts_) f(context);
+  }
+  // The context of the top-level track that `track_id` is, or sits under.
+  RenderContext & contextFor(int track_id) {
+    auto owner = context_owner_.find(track_id);
+    int key = owner == context_owner_.end() ? track_id : owner->second;
+    auto it = track_contexts_.find(key);
+    if (it == track_contexts_.end()) it = track_contexts_.emplace(key, render_context_).first;
+    return it->second;
+  }
+  void rebuildContextOwners(const PlaybackContent & content) {
+    context_owner_.clear();
+    std::unordered_set<int> top_level;
+    for (auto & track : content.tracks->master->getChildren()) {
+      top_level.insert(track->getInternalId());
+      mapContextOwner(*track, track->getInternalId());
+    }
+    for (auto it = track_contexts_.begin(); it != track_contexts_.end();) {
+      if (top_level.count(it->first))
+        ++it;
+      else
+        it = track_contexts_.erase(it);
+    }
+  }
+  void mapContextOwner(const Track & track, int owner) {
+    context_owner_[track.getInternalId()] = owner;
+    for (auto & child : track.getChildren()) mapContextOwner(*child, owner);
+  }
   SendBusProcessor send_bus_;
   RenderPhaseTimes * phase_times_ = nullptr;
   AudioBuffer aux_a_sum_, aux_b_sum_; // always mono, zeros unless *_used_
@@ -1525,8 +1573,8 @@ private:
   RunningBars running_bars_;
   int synced_song_tempo_ = 0; // the song tempo last applied from the song itself
 
-  void applyPendingScene() {
-    if (pending_scene_.tempo > 0) applyTempo(pending_scene_.tempo);
+  void applyPendingScene(int frame) {
+    if (pending_scene_.tempo > 0) applyTempo(pending_scene_.tempo, frame);
     scene_tempo_ = pending_scene_.tempo;
     if (pending_scene_.signature.isSet())
       running_bars_ = {pending_scene_.signature, absolute_pos_};
@@ -1590,7 +1638,7 @@ private:
       tempo = content.scenes[static_cast<size_t>(scene)].tempo;
       signature = content.scenes[static_cast<size_t>(scene)].time_signature;
     }
-    if (tempo > 0) applyTempo(tempo);
+    if (tempo > 0) applyTempo(tempo, frame);
     scene_tempo_ = tempo;
     if (signature.isSet()) running_bars_ = {signature, absolute_pos_};
     scene_follow_seq_++;
@@ -1624,7 +1672,7 @@ private:
   void advanceLiveTracks(const PlaybackContent & content, int frame) {
     // A launched scene's tempo and signature take effect on the bar (or
     // the first row played, from a stopped transport) the clips launch on.
-    if (pending_scene_.active && (pending_scene_.immediate || isLaunchRow())) applyPendingScene();
+    if (pending_scene_.active && (pending_scene_.immediate || isLaunchRow())) applyPendingScene(frame);
     followScene(content, frame);
     bool bar_start = isLaunchRow();
     for (auto it = live_tracks_.begin(); it != live_tracks_.end(); ) {
@@ -1663,10 +1711,10 @@ private:
   void releaseLiveTrack(int track_id, int frame) {
     auto * track_state = getChildByInternalId(track_id);
     if (dynamic_cast<SampleTrackState *>(track_state)) {
-      render_context_.addPendingSampleStop(track_id, frame, false);
-      render_context_.addPendingSampleStop(track_id, frame, true);
+      contextFor(track_id).addPendingSampleStop(track_id, frame, false);
+      contextFor(track_id).addPendingSampleStop(track_id, frame, true);
     } else if (dynamic_cast<InstrumentTrackState *>(track_state)) {
-      render_context_.addPendingStopAll(track_id, frame);
+      contextFor(track_id).addPendingStopAll(track_id, frame);
     }
     last_active_clip_index_by_track_.erase(track_id);
     last_background_by_track_.erase(track_id);

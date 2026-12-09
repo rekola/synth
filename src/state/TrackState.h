@@ -36,9 +36,15 @@ class TrackState : public TreeNode<TrackState> {
 
 protected:
   AudioBuffer renderChildren(int frames, const InstrumentPool & instruments, RenderContext & context, const ChannelConfiguration & accumulator_config) {
+    return renderChildren(frames, instruments, [&](int) -> RenderContext & { return context; }, accumulator_config);
+  }
+
+  // Each child renders against the context `context_of(child id)` gives it.
+  template <typename ContextOf>
+  AudioBuffer renderChildren(int frames, const InstrumentPool & instruments, ContextOf && context_of, const ChannelConfiguration & accumulator_config) {
     std::vector<AudioBuffer> rendered;
     for (auto & [ id, child ] : getChildren()) {
-      rendered.push_back(child->render(frames, instruments, context));
+      rendered.push_back(child->render(frames, instruments, context_of(id)));
     }
 
     bool has_main = false, has_aux_a = false, has_aux_b = false;
