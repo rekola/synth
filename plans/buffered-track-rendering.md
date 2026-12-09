@@ -265,7 +265,15 @@ the audit of a whole take (`RecordEvent` copies, the threshold ring,
    identical, tests as they are), then a synchronous chunk driver feeding
    `TrackFifo`s (test: equals the realtime sum), then the worker threads and
    the owner hand-over.
-7. Then: the workers and the hand-over.
+7. Per-track contexts (done): `SongState` keeps one `RenderContext` per
+   top-level track (`contextFor(id)`, any track under it maps to its top-level
+   owner) and renders each top-level track against its own;
+   `render_context_` is the template holding the song-wide values, and every
+   change to them (tempo, tuning, the song's pitch and its slides, transport
+   jumps, the lead, the frame shift at the end of a block) goes to all of them
+   through `forEachContext()`. Output unchanged (the suite passes as is).
+8. Then: the synchronous chunk driver into `TrackFifo`s, the workers and the
+   hand-over.
 
 ## Transport
 
