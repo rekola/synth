@@ -356,52 +356,40 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
       if (track && (track->getType() == TrackType::INSTRUMENT_CONTROL ||
 		    track->getType() == TrackType::PERCUSSION_CONTROL
 		    )) {
-	auto track_state = dynamic_cast<InstrumentTrackState*>(state.getChildByInternalId(track->getInternalId()));
+        const bool is_note_on = ev.getType() == PlaybackControlEvent::PLAY_NOTE;
+        auto tuning = track->getType() == TrackType::PERCUSSION_CONTROL ? Tuning::PERCUSSION : content->scalars.tuning;
+        Note note(midi_note, midi_velocity);
 
-	if (track_state) {
-	  // getInstrumentSource() is the same per-render()-call resolution
-	  // InstrumentTrackState::render() uses for pattern-driven notes -
-	  // an InstrumentTrack's own instrument_id_ pool index, or (for
-	  // PercussionTrackState) the pool's default kit - so a
-	  // live-triggered note (Kitty-keyboard entry, Launchpad
-	  // NOTES/step-grid presses) resolves its instrument exactly the
-	  // same way a pattern note would.
-	  auto instrument = track_state->getInstrumentSource(*content->tracks->pool);
-
-	  if (instrument) {
-            // InstrumentTrackState::noteOn()/notePressure() (PLAY_NOTE/
-            // NOTE_PRESSURE handling, shared by Kitty-keyboard note entry and
-            // Launchpad NOTES/step-grid presses).
-            if (ev.getType() == PlaybackControlEvent::PLAY_NOTE) {
-	      auto tuning = track->getType() == TrackType::PERCUSSION_CONTROL ? Tuning::PERCUSSION : content->scalars.tuning;
-	      Note note(midi_note, midi_velocity);
-
-              // A live note has no authored row to build a
-              // real NoteCoordinate from - live_note_counter_ (this Player's
-              // own, advanced once per live note-on) stands in for
-              // absolute_row instead, so InstrumentVoice can still derive a
-              // decorrelated start phase for it the same way a pattern note's
-              // real coordinate does (see Player.h's own comment on why this
-              // counter's monotonic growth is fine here, unlike everywhere
-              // else this migration cares about reproducibility).
-              // A note of a just scale sounds at its exact ratio, as it is written.
-              NoteOverride note_override;
-              if (tuning != Tuning::PERCUSSION) {
-                // The correction a recorded note would be written with.
-                if (auto cents = content->scalars.scale_corrections.forNote(note.getValue())) {
-                  if (auto written = Note::quantizeTuningCorrection(*cents)) {
-                    note_override.has_detune = true;
-                    note_override.detune_cents = static_cast<float>(*written);
-                  }
-                }
-              }
-              track_state->noteOn(column, *instrument, tuning, note.getVelocityAsFloat(), note.getValue(),
-                                  NoteCoordinate(state.getSongStructure().getOrdinalFor(*track), live_note_counter_++, column), note_override);
-            } else {
-              track_state->notePressure(column, velocity::toFloat(midi_velocity));
+        // A live note has no authored row to build a real NoteCoordinate from -
+        // live_note_counter_ (this Player's own, advanced once per live note-on)
+        // stands in for absolute_row instead, so InstrumentVoice can still derive
+        // a decorrelated start phase for it the same way a pattern note's real
+        // coordinate does.
+        // A note of a just scale sounds at its exact ratio, as it is written.
+        NoteOverride note_override;
+        if (is_note_on && tuning != Tuning::PERCUSSION) {
+          // The correction a recorded note would be written with.
+          if (auto cents = content->scalars.scale_corrections.forNote(note.getValue())) {
+            if (auto written = Note::quantizeTuningCorrection(*cents)) {
+              note_override.has_detune = true;
+              note_override.detune_cents = static_cast<float>(*written);
             }
-	  }
-	}
+          }
+        }
+        NoteCoordinate coordinate(state.getSongStructure().getOrdinalFor(*track), is_note_on ? live_note_counter_++ : 0, column);
+        float pressure = velocity::toFloat(midi_velocity);
+        // On the track's own thread, with the pool it renders with: getInstrumentSource() is
+        // the same per-render() resolution pattern notes use, so a live note
+        // resolves its instrument exactly as a pattern note would.
+        state.onTrack<InstrumentTrackState>(track->getInternalId(), &*content->tracks->pool,
+                                            [=](InstrumentTrackState & track_state, const InstrumentPool * pool) {
+                                              auto instrument = track_state.getInstrumentSource(*pool);
+                                              if (!instrument) return;
+                                              if (is_note_on)
+                                                track_state.noteOn(column, *instrument, tuning, note.getVelocityAsFloat(), note.getValue(), coordinate, note_override);
+                                              else
+                                                track_state.notePressure(column, pressure);
+                                            });
       }
     }
     break;
@@ -462,8 +450,8 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     break;
 
   case PlaybackControlEvent::STOP_NOTE: {
-    auto track_state = dynamic_cast<InstrumentTrackState *>(state.getChildByInternalId(ev.getParameter1()));
-    if (track_state) track_state->noteOff(ev.getParameter2());
+    auto column = ev.getParameter2();
+    state.onTrack<InstrumentTrackState>(ev.getParameter1(), [=](InstrumentTrackState & t) { t.noteOff(column); });
   } break;
 
   case PlaybackControlEvent::STOP_ALL_NOTES:
@@ -474,15 +462,14 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
       // shared LeafTrackState base, not InstrumentTrackState, since Live
       // view's "stop this track" reaches a SampleTrack's own clip the same
       // uniform way it reaches every other track type.
-      auto track_state = dynamic_cast<LeafTrackState*>(state.getChildByInternalId(ev.getParameter1()));
-      if (track_state) track_state->stopAllVoices();
+      state.onTrack<LeafTrackState>(ev.getParameter1(), [](LeafTrackState & t) { t.stopAllVoices(); });
     }
     break;
 
   case PlaybackControlEvent::CHANNEL_PRESSURE:
     {
-      auto track_state = dynamic_cast<InstrumentTrackState*>(state.getChildByInternalId(ev.getParameter1()));
-      if (track_state) track_state->applyRealChannelPressure(ev.getParameter2() / 127.0f);
+    float pressure = ev.getParameter2() / 127.0f;
+    state.onTrack<InstrumentTrackState>(ev.getParameter1(), [=](InstrumentTrackState & t) { t.applyRealChannelPressure(pressure); });
     }
     break;
 
@@ -498,15 +485,15 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
   // asLeafTrack()).
   case PlaybackControlEvent::SET_TRACK_MUTED:
     {
-      auto track_state = dynamic_cast<LeafTrackState*>(state.getChildByInternalId(ev.getParameter1()));
-      if (track_state) track_state->setMuted(ev.getParameter2() != 0);
+    bool on = ev.getParameter2() != 0;
+    state.onTrack<LeafTrackState>(ev.getParameter1(), [=](LeafTrackState & t) { t.setMuted(on); });
     }
     break;
 
   case PlaybackControlEvent::SET_TRACK_SOLO:
     {
-      auto track_state = dynamic_cast<LeafTrackState*>(state.getChildByInternalId(ev.getParameter1()));
-      if (track_state) track_state->setSolo(ev.getParameter2() != 0);
+    bool on = ev.getParameter2() != 0;
+    state.onTrack<LeafTrackState>(ev.getParameter1(), [=](LeafTrackState & t) { t.setSolo(on); });
     }
     break;
 
@@ -517,8 +504,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
         tracks.insert(ev.getParameter1());
       } else {
         tracks.erase(ev.getParameter1());
-        auto track_state = dynamic_cast<SampleTrackState*>(state.getChildByInternalId(ev.getParameter1()));
-        if (track_state) track_state->stopMonitoring();
+        state.onTrack<SampleTrackState>(ev.getParameter1(), [](SampleTrackState & t) { t.stopMonitoring(); });
       }
     }
     break;
@@ -531,8 +517,8 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
         state.setMasterSendA(ev.getParameter2() / 1000.0f);
         break;
       }
-      auto track_state = dynamic_cast<LeafTrackState*>(state.getChildByInternalId(ev.getParameter1()));
-      if (track_state) track_state->setSendA(ev.getParameter2() / 1000.0f);
+      float level = ev.getParameter2() / 1000.0f;
+      state.onTrack<LeafTrackState>(ev.getParameter1(), [=](LeafTrackState & t) { t.setSendA(level); });
     }
     break;
 
@@ -542,8 +528,8 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
         state.setMasterSendB(ev.getParameter2() / 1000.0f);
         break;
       }
-      auto track_state = dynamic_cast<LeafTrackState*>(state.getChildByInternalId(ev.getParameter1()));
-      if (track_state) track_state->setSendB(ev.getParameter2() / 1000.0f);
+      float level = ev.getParameter2() / 1000.0f;
+      state.onTrack<LeafTrackState>(ev.getParameter1(), [=](LeafTrackState & t) { t.setSendB(level); });
     }
     break;
 
@@ -553,15 +539,15 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
         state.setMasterSendMain(ev.getParameter2() / 1000.0f);
         break;
       }
-      auto track_state = dynamic_cast<LeafTrackState*>(state.getChildByInternalId(ev.getParameter1()));
-      if (track_state) track_state->setSendMain(ev.getParameter2() / 1000.0f);
+      float level = ev.getParameter2() / 1000.0f;
+      state.onTrack<LeafTrackState>(ev.getParameter1(), [=](LeafTrackState & t) { t.setSendMain(level); });
     }
     break;
 
   case PlaybackControlEvent::SET_TRACK_AZIMUTH:
     {
-      auto track_state = dynamic_cast<LeafTrackState*>(state.getChildByInternalId(ev.getParameter1()));
-      if (track_state) track_state->setAzimuth(ev.getParameter2() / 10.0f);
+    float degrees = ev.getParameter2() / 10.0f;
+    state.onTrack<LeafTrackState>(ev.getParameter1(), [=](LeafTrackState & t) { t.setAzimuth(degrees); });
     }
     break;
 
@@ -574,41 +560,33 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
   // frame counts, not wall-clock time.
   case PlaybackControlEvent::GLIDE_TRACK_SEND_A:
     {
-      auto track_state = dynamic_cast<LeafTrackState*>(state.getChildByInternalId(ev.getParameter1()));
-      if (track_state) {
-        int frames = static_cast<int>(std::lround((ev.getParameter3() / 1000.0f) * state.getChannelConfiguration().getAudioOutSampleRate()));
-        track_state->glideSendA(ev.getParameter2() / 10.0f, frames);
-      }
+    int frames = static_cast<int>(std::lround((ev.getParameter3() / 1000.0f) * state.getChannelConfiguration().getAudioOutSampleRate()));
+    float target = ev.getParameter2() / 10.0f;
+    state.onTrack<LeafTrackState>(ev.getParameter1(), [=](LeafTrackState & t) { t.glideSendA(target, frames); });
     }
     break;
 
   case PlaybackControlEvent::GLIDE_TRACK_SEND_B:
     {
-      auto track_state = dynamic_cast<LeafTrackState*>(state.getChildByInternalId(ev.getParameter1()));
-      if (track_state) {
-        int frames = static_cast<int>(std::lround((ev.getParameter3() / 1000.0f) * state.getChannelConfiguration().getAudioOutSampleRate()));
-        track_state->glideSendB(ev.getParameter2() / 10.0f, frames);
-      }
+    int frames = static_cast<int>(std::lround((ev.getParameter3() / 1000.0f) * state.getChannelConfiguration().getAudioOutSampleRate()));
+    float target = ev.getParameter2() / 10.0f;
+    state.onTrack<LeafTrackState>(ev.getParameter1(), [=](LeafTrackState & t) { t.glideSendB(target, frames); });
     }
     break;
 
   case PlaybackControlEvent::GLIDE_TRACK_SEND_MAIN:
     {
-      auto track_state = dynamic_cast<LeafTrackState*>(state.getChildByInternalId(ev.getParameter1()));
-      if (track_state) {
-        int frames = static_cast<int>(std::lround((ev.getParameter3() / 1000.0f) * state.getChannelConfiguration().getAudioOutSampleRate()));
-        track_state->glideSendMain(ev.getParameter2() / 10.0f, frames);
-      }
+    int frames = static_cast<int>(std::lround((ev.getParameter3() / 1000.0f) * state.getChannelConfiguration().getAudioOutSampleRate()));
+    float target = ev.getParameter2() / 10.0f;
+    state.onTrack<LeafTrackState>(ev.getParameter1(), [=](LeafTrackState & t) { t.glideSendMain(target, frames); });
     }
     break;
 
   case PlaybackControlEvent::GLIDE_TRACK_AZIMUTH:
     {
-      auto track_state = dynamic_cast<LeafTrackState*>(state.getChildByInternalId(ev.getParameter1()));
-      if (track_state) {
-        int frames = static_cast<int>(std::lround((ev.getParameter3() / 1000.0f) * state.getChannelConfiguration().getAudioOutSampleRate()));
-        track_state->glideAzimuth(ev.getParameter2() / 10.0f, frames);
-      }
+    int frames = static_cast<int>(std::lround((ev.getParameter3() / 1000.0f) * state.getChannelConfiguration().getAudioOutSampleRate()));
+    float target = ev.getParameter2() / 10.0f;
+    state.onTrack<LeafTrackState>(ev.getParameter1(), [=](LeafTrackState & t) { t.glideAzimuth(target, frames); });
     }
     break;
 

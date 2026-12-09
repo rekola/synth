@@ -308,8 +308,23 @@ the audit of a whole take (`RecordEvent` copies, the threshold ring,
     snapshot reports it. Test: same counts, meters and voices as unbuffered.
     Published every chunk for now; a cadence can come if it shows in the
     callback's time.
-12. Then: the control queue for events aimed at buffered tracks, the per-block
-    job hand-off, the worker threads (timer-driven; the epoch handshake for
+12. Control queue (done): `SongState::onTrack<T>(id, f)` runs a call on a
+    track's state now when its tracks are not buffered or it is the realtime
+    track (`setRealtimeTrack()`), else posts it to that top-level track's
+    `ControlQueue` (one producer, one consumer, no locks), run by whoever
+    renders the track at the start of its next chunk, so it is heard a lead
+    later. `Player` routes live notes and pressure, note-off, stop-all,
+    channel pressure, mute, solo, the sends, azimuth, the glides and the
+    monitor stop through it (a note-on carries its resolved tuning, override
+    and coordinate, and gets the instrument from the pool the chunk renders
+    with). The realtime track is rendered in the callback at the playhead and
+    its own pattern events are scheduled a lead later, so it stays in time;
+    live calls reach it at once. Test: calls on buffered tracks are heard a
+    lead later, with and without a realtime track. Not routed yet: removing a
+    track's voices (`CLEAR_VOICES`, structural), the monitor input feed, the
+    performance pushes, and the Player's choice of the realtime track (a
+    `SET_LIVE_TRACK` event from the Controller).
+13. Then: the per-block job hand-off, the worker threads (timer-driven; the epoch handshake for
     `dropFrom()` and `flush()`), the owner hand-over, per-thread real-time heaps.
 
 ## Transport

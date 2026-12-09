@@ -420,3 +420,57 @@ TEST(a_buffered_song_reports_the_same_snapshot_data_as_an_unbuffered_one) {
   board.publish(quiet);
   CHECK(!board.take()->infos.at(1).isClipping());
 }
+
+namespace {
+struct ThreeTrackSong {
+  Song song;
+  vector<int> ids;
+  ThreeTrackSong() {
+    song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+    auto arrangement = song.getArrangement();
+    for (int t = 0; t < 3; t++) {
+      int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+      ids.push_back(id);
+      for (int row = 0; row < 24; row += 2) arrangement.setNote(row, id, 0, Note(48 + t * 3 + row % 5, 100));
+    }
+  }
+};
+} // namespace
+
+TEST(a_call_on_a_buffered_track_is_heard_a_lead_later_and_the_realtime_track_stays_in_time) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  const int lead = 4096, change_block = 100;
+  // Unbuffered, the call is made directly at the block; buffered, at the same block,
+  // it runs at the start of that track's next chunk and is heard a lead later.
+  auto render = [&](bool buffered, optional<int> realtime) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(fixture.song);
+    state.setBuffered(buffered);
+    if (buffered) state.setRenderAhead(lead);
+    if (buffered) state.setRealtimeTrack(realtime);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int block = 0; block < 384; block++) {
+      if (block == change_block) state.onTrack<LeafTrackState>(fixture.ids[1], [](LeafTrackState & t) { t.setSendMain(0.0f); });
+      state.renderBlock(128, fixture.song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + 128);
+    }
+    return left;
+  };
+  auto plain = render(false, nullopt);
+  for (auto realtime : {optional<int>(), optional<int>(fixture.ids[0])}) { // a call on the realtime track itself is applied at once, so it is not part of the shifted comparison
+    auto buffered = render(true, realtime);
+    float worst = 0, loud = 0, early = 0;
+    for (int i = 0; i < lead; i++) early = max(early, fabsf(buffered[static_cast<size_t>(i)]));
+    for (size_t i = 0; i + lead < plain.size(); i++) {
+      worst = max(worst, fabsf(plain[i] - buffered[i + lead]));
+      loud = max(loud, fabsf(plain[i]));
+    }
+    CHECK(loud > 0.01f);
+    CHECK(early == 0.0f);
+    CHECK(worst < 1e-6f);
+  }
+}
