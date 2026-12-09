@@ -3,11 +3,20 @@
 
 #include "../util/Notifier.h"
 
+#include <algorithm>
 #include <atomic>
 #include <functional>
 #include <memory>
 #include <thread>
 #include <vector>
+
+// How many worker threads to start on a machine that lets the process use
+// `cores` cores (cellui::availableCoreCount()): two cores stay free for the audio
+// callback and the UI thread, and more than four rarely helps (a track is never
+// split, so the heaviest one bounds the gain, and each thread is one more to
+// keep scheduled). One core gets none: rendering ahead would only compete with
+// the callback.
+inline int suggestedRenderWorkers(int cores) { return cores <= 1 ? 0 : std::min(4, std::max(1, cores - 2)); }
 
 // Threads that render tracks ahead of the playhead. Each worker has its own
 // queue of jobs, filled by one thread (the audio thread) and run in order by

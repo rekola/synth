@@ -31,7 +31,11 @@ track keep the short latency above, and the rest of the song is heard one lead
 late (2048 frames is 43 ms at 48 kHz), which also keeps a busy track from
 causing an underrun. Selecting another track moves the work over without a
 gap. Changes to a track other than the selected one (a Launchpad control, a
-note on another track) are heard a lead later too. Off by default while the
+note on another track) are heard a lead later too. `--render-threads auto` picks the count from the cores the process may use
+(affinity and container limits count): two cores stay free for the callback and the UI,
+at most four workers, none on a single core (`suggestedRenderWorkers()`). A track is never
+split between workers, so more threads than heavy tracks gain nothing; if gaps remain, a
+longer `--render-lead` helps more than more threads. Off by default while the
 lead and thread priorities are tuned; `docs/glossary.md` has the terms.
 
 ## Where the time goes

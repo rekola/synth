@@ -40,6 +40,8 @@
 #endif
 #include <cellui/Application.h>
 #include <cellui/BackendChoice.h>
+#include <cellui/SystemInfo.h>
+#include "playback/RenderWorkers.h"
 #include <cellui/Daemon.h>
 #include <cellui/KeymapProfile.h>
 #include <cellui/term/ImageEncoder.h>
@@ -67,7 +69,8 @@ printUsage() {
       "  --periods N            periods in the device's ring buffer (default 2)\n"
       "  --render-threads N     render the tracks ahead of the playhead on N worker threads,\n"
       "                         all but the selected one; the song is then heard one lead\n"
-      "                         late and live playing keeps its short latency (default 0: off)\n"
+      "                         late and live playing keeps its short latency (default 0: off);\n"
+      "                         'auto' picks N from the cores this process may use\n"
       "  --render-lead FRAMES   how far ahead (default 2048, rounded up to whole blocks)\n"
       "\n"
       "User interface:\n"
@@ -218,8 +221,9 @@ int main(int argc, char *argv[]) {
     } else if (strcmp(argv[i], "--render-threads") == 0 || strcmp(argv[i], "--render-lead") == 0) {
       bool threads = strcmp(argv[i], "--render-threads") == 0;
       int value = i + 1 < argc ? atoi(argv[i + 1]) : -1;
+      if (threads && i + 1 < argc && strcmp(argv[i + 1], "auto") == 0) value = suggestedRenderWorkers(cellui::availableCoreCount());
       if (value < (threads ? 0 : 1) || value > (threads ? 64 : 1 << 20)) {
-        fmt::print(stderr, "{} wants {}\n", argv[i], threads ? "a number of threads, 0 to 64" : "a number of frames");
+        fmt::print(stderr, "{} wants {}\n", argv[i], threads ? "a number of threads, 0 to 64, or auto" : "a number of frames");
         exit(1);
       }
       (threads ? render_buffering.threads : render_buffering.lead_frames) = value;
