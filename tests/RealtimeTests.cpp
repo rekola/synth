@@ -365,3 +365,58 @@ TEST(buffered_tracks_rendered_a_lead_ahead_are_the_unbuffered_render_delayed) {
   CHECK(loud > 0.01f);
   CHECK(after < 1e-6f);
 }
+
+TEST(a_buffered_song_reports_the_same_snapshot_data_as_an_unbuffered_one) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+  auto arrangement = song.getArrangement();
+  for (int t = 0; t < 3; t++) {
+    int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+    for (int row = 0; row < 24; row += 3) arrangement.setNote(row, id, 0, Note(48 + t * 3 + row % 5, 100));
+  }
+  auto run = [&](bool buffered) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    auto state = make_unique<SongState>(config);
+    state->initialize(song);
+    state->setBuffered(buffered);
+    state->setIsPlaying(true);
+    for (int block = 0; block < 300; block++) {
+      state->renderBlock(128, song, *mixer);
+      mixer->encode();
+    }
+    return state;
+  };
+  auto plain = run(false), buffered = run(true);
+  CHECK(plain->getVoiceCount() > 0);
+  CHECK(plain->getVoiceCount() == buffered->getVoiceCount());
+  CHECK(plain->getAllocatedVoiceCount() == buffered->getAllocatedVoiceCount());
+  std::unordered_map<int, std::vector<ActiveVoiceInfo> > a, b;
+  plain->getAllActiveVoices(a);
+  buffered->getAllActiveVoices(b);
+  CHECK(!a.empty());
+  CHECK(a.size() == b.size());
+  for (auto & [id, voices] : a) {
+    CHECK(b.count(id) == 1);
+    if (b.count(id) == 1) CHECK(voices.size() == b[id].size());
+  }
+  std::unordered_map<int, TrackInfo> ia, ib;
+  plain->readTrackInfo(ia);
+  buffered->readTrackInfo(ib);
+  CHECK(ia.size() == ib.size());
+  for (auto & [id, info] : ia) {
+    CHECK(ib.count(id) == 1);
+    if (ib.count(id) == 1) CHECK(info.getMeterValue() == ib[id].getMeterValue() && info.isActive() == ib[id].isActive());
+  }
+  // Clipping is reported until read, once.
+  TrackSummaryBoard board;
+  TrackSummary loud;
+  loud.infos[1] = TrackInfo(true, true, 1.0f);
+  board.publish(loud);
+  TrackSummary quiet;
+  quiet.infos[1] = TrackInfo(true, false, 0.1f);
+  board.publish(quiet);
+  CHECK(board.take()->infos.at(1).isClipping());
+  board.publish(quiet);
+  CHECK(!board.take()->infos.at(1).isClipping());
+}

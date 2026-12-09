@@ -4,6 +4,7 @@
 #include "../model/Song.h"
 #include "../model/ArrangementOps.h"
 #include "TrackState.h"
+#include "TrackSummary.h"
 #include "InstrumentTrackState.h"
 #include "SampleTrackState.h"
 #include "RenderContext.h"
@@ -278,6 +279,37 @@ class SongState : public TrackState {
     if (!on) fifos_.clear();
   }
   bool isBuffered() const { return buffered_; }
+
+  // What a snapshot reports. With buffered tracks these come from what each
+  // track's renderer last published, never from track state it may be
+  // rendering; otherwise from the tracks themselves.
+  int getVoiceCount() const override {
+    if (!buffered_) return TrackState::getVoiceCount();
+    int n = 0;
+    bool any = false;
+    for (auto & summary : latestSummaries()) {
+      n += summary->voices;
+      any = any || summary->active;
+    }
+    return n + (any ? 1 : 0);
+  }
+  int getAllocatedVoiceCount() const override {
+    if (!buffered_) return TrackState::getAllocatedVoiceCount();
+    int n = 1;
+    for (auto & summary : latestSummaries()) n += summary->allocated_voices;
+    return n;
+  }
+  void getAllActiveVoices(std::unordered_map<int, std::vector<ActiveVoiceInfo>> & out) const override {
+    if (!buffered_) return TrackState::getAllActiveVoices(out);
+    for (auto & summary : latestSummaries())
+      for (auto & [id, voices] : summary->active_voices) out[id] = voices;
+  }
+  // Not an override (TrackState's is not virtual): the Player calls this one.
+  void readTrackInfo(std::unordered_map<int, TrackInfo> & info) const {
+    if (!buffered_) return getAllTrackInfo(info);
+    for (auto & summary : latestSummaries())
+      for (auto & [id, track_info] : summary->infos) info[id] = track_info;
+  }
   // How far ahead of the playhead the tracks are rendered (the lead): the
   // output is the song delayed by it. Silence for the first `frames`.
   void setRenderAhead(int frames) { render_ahead_ = frames; }
@@ -1493,6 +1525,13 @@ private:
   // own position. render_context_ is the template: it holds the song-wide
   // values (tempo, tuning, the song's pitch) and every change to them is
   // broadcast to all of the track contexts (forEachContext()).
+  std::vector<std::shared_ptr<const TrackSummary>> latestSummaries() const {
+    std::vector<std::shared_ptr<const TrackSummary>> out;
+    for (auto & [id, board] : summaries_) {
+      if (auto summary = const_cast<TrackSummaryBoard &>(board).take()) out.push_back(std::move(summary));
+    }
+    return out;
+  }
   bool buffered_ = false;
   int render_ahead_ = 0;
   // A seek: what was rendered ahead for the old position is dropped, the
@@ -1502,9 +1541,16 @@ private:
   }
   int64_t play_position_ = 0; // absolute sample position of the block being rendered
   std::unordered_map<int, std::unique_ptr<TrackFifo>> fifos_;
+  std::unordered_map<int, TrackSummaryBoard> summaries_;
 
   AudioBuffer renderBuffered(int frames, const InstrumentPool & pool) {
     std::vector<AudioBuffer> heard;
+    for (auto it = summaries_.begin(); it != summaries_.end();) {
+      if (std::any_of(getChildren().begin(), getChildren().end(), [&](auto & c) { return c.first == it->first; }))
+        ++it;
+      else
+        it = summaries_.erase(it);
+    }
     for (auto it = fifos_.begin(); it != fifos_.end();) {
       if (std::any_of(getChildren().begin(), getChildren().end(), [&](auto & c) { return c.first == it->first; }))
         ++it;
@@ -1518,6 +1564,7 @@ private:
         fifo->flush(play_position_ + render_ahead_);
       }
       fifo->push(play_position_ + render_ahead_, child->render(frames, pool, contextFor(id)));
+      summaries_[id].publish(child->summarize(id));
       heard.push_back(fifo->read(play_position_, frames, getChannelConfiguration()));
     }
     play_position_ += frames;

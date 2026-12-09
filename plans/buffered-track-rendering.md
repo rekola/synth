@@ -298,8 +298,19 @@ the audit of a whole take (`RecordEvent` copies, the threshold ring,
     new position is heard a lead later, equal to the unbuffered render (test).
     Pause drops nothing; the tails ring on, as they do today, and the stop is
     heard one lead late. The FIFO is sized for the lead.
-11. Then: the worker threads (timer-driven; the epoch handshake for `dropFrom()`
-    and `flush()`), the owner hand-over and per-thread real-time heaps.
+11. Published summaries (done): `TrackSummary` (voice counts, track info incl.
+    nested tracks, active voices) per top-level track, published by whoever
+    renders the track into a `TrackSummaryBoard` (an atomic `shared_ptr`;
+    neither side waits) and read by the snapshot code. With buffered tracks
+    `SongState::getVoiceCount()`/`getAllocatedVoiceCount()`/
+    `getAllActiveVoices()`/`readTrackInfo()` read the boards, never the tree
+    (`Player` calls `readTrackInfo()`). Clipping is held until a read, as a
+    snapshot reports it. Test: same counts, meters and voices as unbuffered.
+    Published every chunk for now; a cadence can come if it shows in the
+    callback's time.
+12. Then: the control queue for events aimed at buffered tracks, the per-block
+    job hand-off, the worker threads (timer-driven; the epoch handshake for
+    `dropFrom()` and `flush()`), the owner hand-over, per-thread real-time heaps.
 
 ## Transport
 
