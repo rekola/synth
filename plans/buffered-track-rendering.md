@@ -324,7 +324,22 @@ the audit of a whole take (`RecordEvent` copies, the threshold ring,
     track's voices (`CLEAR_VOICES`, structural), the monitor input feed, the
     performance pushes, and the Player's choice of the realtime track (a
     `SET_LIVE_TRACK` event from the Controller).
-13. Then: the per-block job hand-off, the worker threads (timer-driven; the epoch handshake for
+13. Hand-off (done, one thread): with buffered tracks the sequencer queues into
+    one context per top-level track and the renderer renders with its own
+    (`feedRenderContext()`). Each block, before rendering, the renderer's
+    context applies the song-wide changes made since (`globalOp()`: tempo
+    set, tuning and scale when they change, transport jumps, the pitch
+    offset's reset), then takes over everything the sequencer queued
+    (`RenderContext::takeQueuedFrom()`, same frames: both are at the start
+    of the same block) and shifts itself by the chunk after rendering.
+    Every top-level track has both contexts before anything is queued
+    (`ensureContexts()`), so a song-wide entry (a pitch slide, a tempo change)
+    reaches all of them and a track added mid-song starts from the reference
+    state. Test: tempo changes, a pitch slide and a seek give the same
+    output as unbuffered (a seek fades the new position in over 64 frames).
+    What a worker thread gets is exactly this: the ops, the entries, the
+    chunk size.
+14. Then: the worker threads (timer-driven; the epoch handshake for
     `dropFrom()` and `flush()`), the owner hand-over, per-thread real-time heaps.
 
 ## Transport
