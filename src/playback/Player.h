@@ -196,6 +196,7 @@ private:
   void startPreviewNote(const Track * instrument, Tuning tuning, int note_value, int velocity);
 
   ChannelConfiguration channel_config_;
+  int block_frames_ = 0; // the device's callback size, once play() runs
   Controller * controller_;
   bool terminate_ = false;
   bool mixer_changed_ = false;

@@ -1,6 +1,8 @@
 #include "TestFramework.h"
 
 #include "../src/Controller.h"
+#include "../src/instruments/Oscillator.h"
+#include "../src/model/InstrumentTrack.h"
 #include "../src/audio/NullAudio.h"
 #include "../src/playback/PlaybackControlEvent.h"
 #include "../src/playback/Player.h"
@@ -75,5 +77,38 @@ TEST(player_loop_runs_over_null_audio_and_terminates_on_request) {
   CHECK(audio.blocksPlayed() >= 5);
 
   controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::TERMINATE));
+  audio_thread.join();
+}
+
+// The Player with --render-threads: a song's tracks are rendered ahead on
+// worker threads, the selected one in the callback; live notes, a change of the
+// selected track and the shutdown all work over the real loop.
+TEST(player_loop_with_render_threads_plays_live_notes_and_follows_the_selected_track) {
+  ChannelConfiguration config(48000, 1);
+  Controller controller(config);
+  controller.setRenderBuffering({2, 960});
+  controller.switchToBuffer(controller.freshBufferName());
+  auto buffer = controller.getActiveBufferName();
+  auto & song = controller.getSong();
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+  int first = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  int second = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+
+  NullAudio audio(48000, 2, 480);
+  Player player(controller.getChannelConfiguration(), &controller);
+  thread audio_thread([&] { player.play(audio); });
+  auto & queue = controller.getPlaybackEventQueue();
+  queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_LIVE_TRACK, buffer, first, 0));
+  queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, buffer, first, 0, 60, 100));
+  queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, buffer, second, 0, 64, 100));
+  auto deadline = steady_clock::now() + seconds(10);
+  while (audio.blocksPlayed() < 10 && steady_clock::now() < deadline) this_thread::sleep_for(milliseconds(5));
+  queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_LIVE_TRACK, buffer, second, 0));
+  queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, buffer, first, 0, 67, 100));
+  auto mark = audio.blocksPlayed();
+  while (audio.blocksPlayed() < mark + 20 && steady_clock::now() < deadline) this_thread::sleep_for(milliseconds(5));
+  CHECK(audio.blocksPlayed() >= mark + 20);
+
+  queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::TERMINATE));
   audio_thread.join();
 }

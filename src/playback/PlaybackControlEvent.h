@@ -84,6 +84,9 @@ class PlaybackControlEvent {
   // SET_TRACK_MONITORING: parameter1 = a SampleTrack's id, parameter2 = 1
   // while its live audio input should be heard (Controller::
   // isMonitoring()), 0 once it shouldn't.
+  // SET_LIVE_TRACK: parameter1 = the track live input reaches (the
+  // selection), -1 for none. With buffered tracks that track is rendered
+  // at the playhead, the others a lead ahead (SongState::setRealtimeTrack()).
   // SET_PERFORMANCE: a performance effect held on a track
   // (SongState::setPerformance()) - parameter1 = track_id, parameter2 = the
   // PerformanceEffect, parameter3 = pressure 0-127, or performance::kRelease.
@@ -126,6 +129,7 @@ class PlaybackControlEvent {
               GLIDE_TRACK_SEND_MAIN,
               GLIDE_TRACK_AZIMUTH,
               SET_TRACK_MONITORING,
+              SET_LIVE_TRACK,
               SHIFT_LIVE_POSITION,
               SET_METRONOME,
               QUEUE_SCENE_CHANGE,

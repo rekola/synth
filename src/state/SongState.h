@@ -351,9 +351,10 @@ class SongState : public TrackState {
   // input reaches it (the others are rendered ahead into FIFOs). Its own
   // pattern events are scheduled a lead later, so it stays in time with the
   // rest; live notes reach it at once.
+  // `track_id` may be any track: the top-level one it is, or sits under, is it.
   void setRealtimeTrack(std::optional<int> track_id) {
-    realtime_track_ = track_id;
-    refreshLeads();
+    realtime_request_ = track_id;
+    resolveRealtimeTrack();
   }
   std::optional<int> getRealtimeTrack() const { return realtime_track_; }
   // True when onTrack() runs now, in the calling (audio callback) thread,
@@ -1640,7 +1641,14 @@ private:
   std::unordered_map<int, std::unique_ptr<TrackFifo>> fifos_;
   std::unordered_map<int, TrackSummaryBoard> summaries_;
   std::unordered_map<int, std::unique_ptr<ControlQueue>> control_queues_;
-  std::optional<int> realtime_track_;
+  std::optional<int> realtime_track_;   // the top-level track that is
+  std::optional<int> realtime_request_; // what was asked for
+  void resolveRealtimeTrack() {
+    realtime_track_ = realtime_request_;
+    if (realtime_request_)
+      if (auto owner = context_owner_.find(*realtime_request_); owner != context_owner_.end()) realtime_track_ = owner->second;
+    refreshLeads();
+  }
 
   // True while the callback is the track's renderer at the playhead itself
   // (not while it is still moving towards or away from that).
@@ -1883,6 +1891,7 @@ private:
       else
         it = render_contexts_.erase(it);
     }
+    resolveRealtimeTrack();
   }
   void mapContextOwner(const Track & track, int owner) {
     context_owner_[track.getInternalId()] = owner;

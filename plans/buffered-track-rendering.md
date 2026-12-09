@@ -363,12 +363,21 @@ the audit of a whole take (`RecordEvent` copies, the threshold ring,
     under ThreadSanitizer, which also found a song-wide change capturing a
     local by reference (fixed: captured by value; it was already a dangling
     reference on one thread).
-15. Left for `Player`: turning buffering on and choosing the lead, chunk and
-    worker count (`--render-chunk`, `--render-threads`); a `SET_LIVE_TRACK` event
-    so the realtime track follows the selection, with the switch (the track
-    changes owner at a position: the worker publishes where it stopped);
-    routing the remaining direct calls (monitor input feed, performance pushes,
-    `CLEAR_VOICES`) through `onTrack`/`quiesceWorkers()`; worker priority and
-    per-thread real-time heaps; a pacing model (jobs are one per callback, so
-    a worker that is behind shows as a gap; measure and tune the lead); the
-    readiness guard for the realtime-to-buffered switch.
+15. `Player` (done, opt-in): `--render-threads N` (0, the default, is the old
+    callback-only path) and `--render-lead FRAMES` (default 2048, rounded up to
+    whole blocks) turn buffering on for every buffer's `SongState` (each gets
+    its own N workers). A `SET_LIVE_TRACK` event, sent by
+    `Controller::syncMonitoring()` when the selection or buffer changes, makes
+    the selected track the realtime one (any track id: the top-level track it
+    sits under is it). The switch is exact: each track has an "ahead" distance
+    (render position minus playhead) moving toward its target a block at a
+    time - no render for a lead's worth of blocks when it becomes realtime,
+    extra chunks when it stops being so - and its pattern events are
+    scheduled with lead `R - ahead`; a test shows a mid-song switch gives the
+    unswitched output. Direct calls (monitor feed, performance targets, input
+    loudness) go through `onTrack`; `CLEAR_VOICES` quiesces first; the callback
+    drains control queues only for tracks it renders.
+16. Left: worker priority and per-thread real-time heaps; a pacing model (jobs
+    are one per callback, so a worker that is behind shows as a gap; measure and
+    tune the lead and the default); readiness guard for a worker that is late;
+    monitoring on hardware; ThreadSanitizer over the switch and the Player loop.

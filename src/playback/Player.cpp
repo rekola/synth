@@ -57,6 +57,14 @@ Player::stateFor(const string & name, const Song & song) {
   if (it != live_states_.end()) return *it->second;
   auto state = std::make_unique<SongState>(channel_config_);
   state->initialize(song);
+  const auto buffering = controller_->getRenderBuffering();
+  if (buffering.threads > 0 && block_frames_ > 0) {
+    // The lead is a whole number of blocks: the tracks are rendered a block at a time.
+    const int lead = (std::max(buffering.lead_frames, block_frames_) + block_frames_ - 1) / block_frames_ * block_frames_;
+    state->setBuffered(true);
+    state->setRenderAhead(lead);
+    state->setRenderWorkers(buffering.threads);
+  }
 
   // Eagerly builds the whole TrackState tree (Track::getState() creates a
   // track's own state - and, recursively, its descendants' - the first
@@ -498,8 +506,11 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     }
     break;
 
-  case PlaybackControlEvent::SET_TRACK_MONITORING:
-    {
+    case PlaybackControlEvent::SET_LIVE_TRACK:
+      state.setRealtimeTrack(ev.getParameter1() < 0 ? std::nullopt : std::optional<int>(ev.getParameter1()));
+      break;
+
+    case PlaybackControlEvent::SET_TRACK_MONITORING: {
       auto & tracks = monitoring_[ev.getBufferName()];
       if (ev.getParameter2() != 0) {
         tracks.insert(ev.getParameter1());
@@ -750,6 +761,7 @@ Player::play(AudioAPI & audio) {
   auto & event_queue = controller_->getPlaybackEventQueue();
 
   audio_ = &audio;
+  block_frames_ = static_cast<int>(audio.getFrameCount());
   CallbackStats callback_stats;
   callback_stats.setPeriod(static_cast<double>(audio.getFrameCount()) / static_cast<double>(channel_config_.getAudioOutSampleRate()));
 
