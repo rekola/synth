@@ -110,3 +110,21 @@ TEST(track_fifo_flush_starts_again_at_a_new_origin_without_a_fade_in) {
   CHECK(out.getChannelData(0)[0] == 10001.0f);
   CHECK(fifo.contiguousEnd(10000) == 10256);
 }
+
+TEST(track_fifo_drop_from_keeps_what_began_earlier_and_fades_the_next_push_in) {
+  TrackFifo fifo;
+  for (int64_t start = 0; start < 1024; start += 256) CHECK(fifo.push(start, ramp(start, 256)));
+  fifo.dropFrom(512);
+  CHECK(fifo.pushedEnd() == 511); // the kept chunks end at 512; the next push is after a gap
+  bool gap = false;
+  auto kept = fifo.read(256, 256, kConfig, &gap);
+  CHECK(!gap);
+  CHECK(kept.getChannelData(0)[0] == 257.0f);
+  auto dropped = fifo.read(512, 128, kConfig, &gap);
+  CHECK(gap);
+  CHECK(dropped.numberOfChannels() == 0 || dropped.getChannelData(0)[100] == 0.0f);
+  CHECK(fifo.push(2000, ramp(2000, 256)));
+  auto later = fifo.read(2000, 256, kConfig, &gap);
+  CHECK(later.getChannelData(0)[0] < 0.1f * 2001.0f); // faded in
+  CHECK(later.getChannelData(0)[255] == 2256.0f);
+}

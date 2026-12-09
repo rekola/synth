@@ -112,3 +112,12 @@ void TrackFifo::flush(int64_t origin) {
   head_.store(tail_.load(std::memory_order_acquire), std::memory_order_release);
   pushed_end_.store(origin, std::memory_order_release);
 }
+
+void TrackFifo::dropFrom(int64_t position) {
+  auto head = head_.load(std::memory_order_acquire);
+  auto tail = tail_.load(std::memory_order_acquire);
+  while (tail > head && slotAt(tail - 1).start >= position) tail--;
+  tail_.store(tail, std::memory_order_release);
+  // Not the end of what is left, so the next chunk counts as after a gap.
+  pushed_end_.store(tail > head ? slotAt(tail - 1).start + slotAt(tail - 1).chunk.numberOfFrames() - 1 : position - 1, std::memory_order_release);
+}
