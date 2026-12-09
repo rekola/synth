@@ -90,19 +90,27 @@ on `app.root()`), so it changes only through cellui.
 
 Each step leaves every test green in the current (flat) model.
 
-1. **cellui: one API that means the same in both models.**
-   - `Plane::screenPosition()` (virtual, `BufferPlane` already has it), and
-     `Widget::screenPosition()`.
-   - Placing a child plane in the parent's own cells: `Plane::placeChild(Plane &
-     child, int row, int col)` (what `childOrigin()` + `move()` is today).
-     `childOrigin()` goes away once nothing uses it.
-   - Convert the widgets above. Mouse mapping uses `screenPosition()`;
-     placement uses `placeChild()`; `TreeView` and `CardView::setArea()` take the
-     area in the owner's cells.
-2. **cellui: run its tests in both models.** The five tests that set
-   `setFlatChildren(true)`, and the gallery, run once each way; `TestBackend`'s
-   root gets a switch. Anything that differs is a widget still assuming a
-   model.
+1. **cellui: one API that means the same in both models.** Done (rekola/cellui
+   branch `claude/plane-screen-position`, with stocks' follow-up on the same
+   branch name).
+   - `Plane::screenPosition()`, `Widget::screenPosition()`: a pointer position
+     becomes a widget's own cells with it, never with `getPosition()`.
+   - `Plane::placeChild(child, row, col)` (what `childOrigin()` + `move()` was),
+     `Widget::placeChild()` for a plane made from the widget's, and
+     `Widget::placeIn(parent, row, col)` for the widget itself: `move()` is
+     only the same where the parent is the screen's size at the origin.
+     `childOrigin()` stays until synth stops using it (step 4).
+   - Converted: `Table`, `TagBar`, `Button`, `Dial`, `MenuBar`, `SpinBox`,
+     `PopupMenu`, `Tooltip`, `TreeView`, `CardView`. `TreeView` and `CardView`
+     keep the plane they were made on and take `setArea()` in its cells, so
+     stocks' `TopPage` and `Browser` changed with it (merge cellui, then
+     stocks at once: stocks follows cellui's main).
+2. **cellui: both models under test.** Most widget tests already build a nested
+   root (the default); only the five that set `setFlatChildren(true)` and the
+   `Application` tests are flat. `PlanePositionTests.cpp` runs the converted
+   widgets in a container that is off the origin on both. What is left of this
+   step: the `Application` tests, which cannot choose a model until step 4
+   removes the flat one.
 3. **synth: the same conversion.** The helpers in the table use
    `screenPosition()`, the child-plane `move()` calls use `placeChild()`, the
    four `DragGhost`s and the outline popup are made from `Application::root()`.
