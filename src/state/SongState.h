@@ -16,6 +16,7 @@
 #include "../model/SongStructure.h"
 #include "../util/constants.h"
 #include "../playback/PerformanceEffect.h"
+#include "../playback/TrackFifo.h"
 #include "PerformanceAudio.h"
 
 #include <chrono>
@@ -267,6 +268,17 @@ class SongState : public TrackState {
   // editing/playback-state plan's Part B), so only the caller's own single
   // reset() before the whole loop may run, or a later buffer's render
   // would wipe out an earlier one's.
+  // Buffered tracks: each top-level track is rendered into its own TrackFifo at
+  // the absolute sample position and the block is summed from what the FIFOs
+  // hold at the playhead. Here the chunk is the block and it is rendered
+  // synchronously in the same call, so the output equals the unbuffered one;
+  // the workers will render a lead ahead instead.
+  void setBuffered(bool on) {
+    buffered_ = on;
+    if (!on) fifos_.clear();
+  }
+  bool isBuffered() const { return buffered_; }
+
   // See RenderContext::setScheduleLead().
   void setScheduleLead(int frames) {
     forEachContext([&](RenderContext & c) { c.setScheduleLead(frames); });
@@ -869,7 +881,8 @@ class SongState : public TrackState {
     // once accumulated every one of them into `mixer` unconditionally,
     // bypassing renderChildren()'s solo handling entirely.
     auto phase_start = phase_times_ ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
-    auto data = renderChildren(frames, *content.tracks->pool, [&](int track_id) -> RenderContext & { return contextFor(track_id); }, getChannelConfiguration());
+    auto data = buffered_ ? renderBuffered(frames, *content.tracks->pool)
+                          : renderChildren(frames, *content.tracks->pool, [&](int track_id) -> RenderContext & { return contextFor(track_id); }, getChannelConfiguration());
     if (phase_times_) phase_times_->tracks_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - phase_start).count();
     // The master's Send Main scales the dry mix, not the aux sends feeding
     // the send bus - its returns have their own levels (below).
@@ -1474,6 +1487,31 @@ private:
   // own position. render_context_ is the template: it holds the song-wide
   // values (tempo, tuning, the song's pitch) and every change to them is
   // broadcast to all of the track contexts (forEachContext()).
+  bool buffered_ = false;
+  int64_t play_position_ = 0; // absolute sample position of the block being rendered
+  std::unordered_map<int, std::unique_ptr<TrackFifo>> fifos_;
+
+  AudioBuffer renderBuffered(int frames, const InstrumentPool & pool) {
+    std::vector<AudioBuffer> heard;
+    for (auto it = fifos_.begin(); it != fifos_.end();) {
+      if (std::any_of(getChildren().begin(), getChildren().end(), [&](auto & c) { return c.first == it->first; }))
+        ++it;
+      else
+        it = fifos_.erase(it);
+    }
+    for (auto & [id, child] : getChildren()) {
+      auto & fifo = fifos_[id];
+      if (!fifo) {
+        fifo = std::make_unique<TrackFifo>();
+        fifo->flush(play_position_);
+      }
+      fifo->push(play_position_, child->render(frames, pool, contextFor(id)));
+      heard.push_back(fifo->read(play_position_, frames, getChannelConfiguration()));
+    }
+    play_position_ += frames;
+    return sumChildren(heard, frames, getChannelConfiguration());
+  }
+
   RenderContext render_context_;
   std::unordered_map<int, RenderContext> track_contexts_;
   std::unordered_map<int, int> context_owner_; // internal id of any track -> its top-level track's

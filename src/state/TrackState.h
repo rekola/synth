@@ -47,6 +47,11 @@ protected:
       rendered.push_back(child->render(frames, instruments, context_of(id)));
     }
 
+    return sumChildren(rendered, frames, accumulator_config);
+  }
+
+  // The solo-aware sum of children's rendered buffers.
+  static AudioBuffer sumChildren(std::vector<AudioBuffer> & rendered, int frames, const ChannelConfiguration & accumulator_config) {
     bool has_main = false, has_aux_a = false, has_aux_b = false;
     for (auto & s : rendered) {
       has_main = has_main || s.hasChannel(Channel::Main);

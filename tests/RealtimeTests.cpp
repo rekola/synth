@@ -279,3 +279,38 @@ TEST(a_level_command_gives_the_same_signal_in_whatever_block_size) {
   for (size_t i = 0; i < small.size(); i++) worst = max(worst, fabsf(small[i] - large[i]));
   CHECK(worst < 1e-6f);
 }
+
+TEST(buffered_tracks_driven_synchronously_equal_the_unbuffered_render) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+  auto arrangement = song.getArrangement();
+  for (int t = 0; t < 4; t++) {
+    int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+    for (int row = 0; row < 24; row += 2) arrangement.setNote(row, id, 0, Note(48 + t * 3 + row % 5, 100));
+    if (t == 1) arrangement.setCommand(6, id, Command("0LA0"));
+  }
+  auto render = [&](bool buffered) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setBuffered(buffered);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int done = 0; done < 49152; done += 128) {
+      state.renderBlock(128, song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + 128);
+    }
+    return left;
+  };
+  auto plain = render(false), buffered = render(true);
+  CHECK(plain.size() == buffered.size());
+  float worst = 0, loudest = 0;
+  for (size_t i = 0; i < plain.size(); i++) {
+    worst = max(worst, fabsf(plain[i] - buffered[i]));
+    loudest = max(loudest, fabsf(plain[i]));
+  }
+  CHECK(loudest > 0.01f);
+  CHECK(worst == 0.0f);
+}

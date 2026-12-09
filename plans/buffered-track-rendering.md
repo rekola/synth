@@ -282,8 +282,14 @@ the audit of a whole take (`RecordEvent` copies, the threshold ring,
    128- and 512-frame blocks and under a lead (tests), except when a block
    edge falls within 64 frames after the command. Continuous slides still
    step per render call, as before.
-9. Then: the synchronous chunk driver into `TrackFifo`s, the workers and the
-   hand-over.
+9. Synchronous driver (done): `SongState::setBuffered(true)` renders each
+   top-level track into its own `TrackFifo` at the absolute position and sums
+   the block from what the FIFOs hold at the playhead, chunk equal to the
+   block, in the same call. Test: sample for sample equal (0.0) to the
+   unbuffered render. Not on in `Player`; shared summing is
+   `TrackState::sumChildren()`.
+10. Then: the workers (render a lead ahead, timer-driven), the owner
+   hand-over and the transport (pause, seek, flush).
 
 ## Transport
 
