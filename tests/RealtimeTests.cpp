@@ -1,4 +1,5 @@
 #include "TestFramework.h"
+#include "../src/playback/RenderWorkers.h"
 
 #include "../src/Controller.h"
 #include "../src/ambisonic/ChannelConfiguration.h"
@@ -617,4 +618,13 @@ TEST(worker_threads_running_free_survive_seeks_calls_and_tree_changes) {
   state.quiesceWorkers();
   CHECK(finite);
   CHECK(loudest > 0.0f);
+}
+
+TEST(the_suggested_worker_count_leaves_two_cores_free_and_stops_at_four) {
+  CHECK(suggestedRenderWorkers(1) == 0);
+  CHECK(suggestedRenderWorkers(2) == 1);
+  CHECK(suggestedRenderWorkers(3) == 1);
+  CHECK(suggestedRenderWorkers(4) == 2);
+  CHECK(suggestedRenderWorkers(6) == 4);
+  CHECK(suggestedRenderWorkers(64) == 4);
 }
