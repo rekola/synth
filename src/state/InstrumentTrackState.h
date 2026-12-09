@@ -202,7 +202,7 @@
                           has_aux_b = has_aux_b || s.hasChannel(Channel::AuxB);
                         }
                         AudioBuffer data(has_main ? getChannelConfiguration().numberOfChannels() : 0, has_aux_a, has_aux_b, frames, isSolo());
-                        data.setBpm(context.getBpm());
+                        data.setBpm(context.getBpm(frames - 1));
                         data.zero();
                         for (auto & [pos, s] : chunks) data.assignNamed(s, pos);
                         applyPerformanceAudio(data);

@@ -120,10 +120,10 @@ class SongState : public TrackState {
   // tracks read, and the bus effects' tempo-synced times. The row already
   // in flight just ends sooner or later (samplesUntilNextRow()); a sample
   // clip already sounding keeps the stretch it was triggered with.
-  void applyTempo(int bpm) {
+  void applyTempo(int bpm, int frame = 0) {
     if (bpm <= 0 || bpm == tempo_) return;
     tempo_ = bpm;
-    forEachContext([&](RenderContext & c) { c.setBpm(static_cast<float>(tempo_)); });
+    forEachContext([&](RenderContext & c) { c.addBpmChange(frame, static_cast<float>(tempo_)); });
     auto row_duration = getChannelConfiguration().getRowDuration(tempo_);
     for (int slot = 0; slot < 2; slot++) send_bus_.getSlotEffect(slot).setRowDuration(row_duration);
   }
@@ -468,7 +468,7 @@ class SongState : public TrackState {
 
           // A ZTxx first, so every command of the row times itself by the
           // new row length.
-          if (int bpm = rowTempo(content, row_idx, true); bpm > 0) applyTempo(bpm);
+          if (int bpm = rowTempo(content, row_idx, true); bpm > 0) applyTempo(bpm, i);
 
           for (auto track_id : scheduled_track_ids) {
             // What's actually active here: a real clip's own leaf Pattern,
@@ -1573,8 +1573,8 @@ private:
   RunningBars running_bars_;
   int synced_song_tempo_ = 0; // the song tempo last applied from the song itself
 
-  void applyPendingScene() {
-    if (pending_scene_.tempo > 0) applyTempo(pending_scene_.tempo);
+  void applyPendingScene(int frame) {
+    if (pending_scene_.tempo > 0) applyTempo(pending_scene_.tempo, frame);
     scene_tempo_ = pending_scene_.tempo;
     if (pending_scene_.signature.isSet())
       running_bars_ = {pending_scene_.signature, absolute_pos_};
@@ -1638,7 +1638,7 @@ private:
       tempo = content.scenes[static_cast<size_t>(scene)].tempo;
       signature = content.scenes[static_cast<size_t>(scene)].time_signature;
     }
-    if (tempo > 0) applyTempo(tempo);
+    if (tempo > 0) applyTempo(tempo, frame);
     scene_tempo_ = tempo;
     if (signature.isSet()) running_bars_ = {signature, absolute_pos_};
     scene_follow_seq_++;
@@ -1672,7 +1672,7 @@ private:
   void advanceLiveTracks(const PlaybackContent & content, int frame) {
     // A launched scene's tempo and signature take effect on the bar (or
     // the first row played, from a stopped transport) the clips launch on.
-    if (pending_scene_.active && (pending_scene_.immediate || isLaunchRow())) applyPendingScene();
+    if (pending_scene_.active && (pending_scene_.immediate || isLaunchRow())) applyPendingScene(frame);
     followScene(content, frame);
     bool bar_start = isLaunchRow();
     for (auto it = live_tracks_.begin(); it != live_tracks_.end(); ) {

@@ -299,6 +299,7 @@ public:
   // Applies what the song queued for this track at `frame` (a row's 0Lxx, 0Pxx,
   // extent or Y glide command), and returns `render_size` cut at the next queued
   // frame, so the change lands on its own sample, not at the start of the block.
+  static constexpr int kControlRampFrames = 64; // 1.3 ms at 48 kHz
   int applyDueControls(RenderContext & context, int frame, int render_size) {
     auto & pending = context.getPendingControls(getTrackId());
     if (pending.empty()) return render_size;
@@ -306,6 +307,10 @@ public:
     if (it->first <= frame) {
       for (auto & control : it->second) applyControl(control);
       it = pending.erase(it);
+      // The voices ramp a changed level or position over the render call that
+      // follows, so that call is cut short: the ramp is then a fixed length,
+      // not what is left of the chunk, which depends on where its end falls.
+      render_size = std::min(render_size, kControlRampFrames);
     }
     if (it != pending.end() && it->first - frame < render_size) render_size = it->first - frame;
     return render_size;

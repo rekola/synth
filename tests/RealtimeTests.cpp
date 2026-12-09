@@ -185,7 +185,7 @@ TEST(a_level_command_lands_on_its_own_frame_in_whatever_block_size) {
     auto arrangement = song->getArrangement();
     int id = song->addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
     arrangement.setNote(0, id, 0, Note(48, 100));
-    if (with_command) arrangement.setCommand(5, id, Command("0LA0"));
+    if (with_command) arrangement.setCommand(6, id, Command("0LA0"));
     return song;
   };
   auto render = [&](Song & song, int block) {
@@ -223,6 +223,7 @@ TEST(a_sequencer_one_lead_ahead_gives_the_output_shifted_by_the_lead) {
   for (int t = 0; t < 3; t++) {
     int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
     for (int row = 0; row < 24; row += 2) arrangement.setNote(row, id, 0, Note(48 + t * 3 + row % 5, 100));
+    if (t == 0) arrangement.setCommand(6, id, Command("0LA0")); // a ramp that ends well inside a block
   }
   auto render = [&](int lead) {
     auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
@@ -248,5 +249,33 @@ TEST(a_sequencer_one_lead_ahead_gives_the_output_shifted_by_the_lead) {
   }
   CHECK(loudest > 0.01f);
   CHECK(early == 0.0f);
+  CHECK(worst < 1e-6f);
+}
+
+TEST(a_level_command_gives_the_same_signal_in_whatever_block_size) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+  auto arrangement = song.getArrangement();
+  int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  arrangement.setNote(0, id, 0, Note(48, 100));
+  arrangement.setCommand(6, id, Command("0LA0"));
+  arrangement.setCommand(10, id, Command("0P40"));
+  auto render = [&](int block) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int done = 0; done < 98304; done += block) {
+      state.renderBlock(block, song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + block);
+    }
+    return left;
+  };
+  auto small = render(128), large = render(512);
+  float worst = 0;
+  for (size_t i = 0; i < small.size(); i++) worst = max(worst, fabsf(small[i] - large[i]));
   CHECK(worst < 1e-6f);
 }

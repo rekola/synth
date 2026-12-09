@@ -272,7 +272,17 @@ the audit of a whole take (`RecordEvent` copies, the threshold ring,
    change to them (tempo, tuning, the song's pitch and its slides, transport
    jumps, the lead, the frame shift at the end of a block) goes to all of them
    through `forEachContext()`. Output unchanged (the suite passes as is).
-8. Then: the synchronous chunk driver into `TrackFifo`s, the workers and the
+8. The two gaps (done). The scheduler no longer touches track state at
+   schedule time except through queues; the one thing left that was applied at
+   the sequencer's moment was the tempo (`getBpm()`), now a timed entry
+   (`addBpmChange()`, read at the frame it is used at), so a track a lead behind
+   hears a tempo change when its notes do. A level or position command cuts
+   the render call after it to 64 frames (`kControlRampFrames`), so the voices'
+   ramp is a fixed 1.3 ms and not the rest of a chunk: the signal is the same in
+   128- and 512-frame blocks and under a lead (tests), except when a block
+   edge falls within 64 frames after the command. Continuous slides still
+   step per render call, as before.
+9. Then: the synchronous chunk driver into `TrackFifo`s, the workers and the
    hand-over.
 
 ## Transport
