@@ -957,7 +957,8 @@ Player::play(AudioAPI & audio) {
 	    mixer->accumulate(renderPreview(audio.getFrameCount()));
 	    mixer->accumulate(renderMetronome(audio.getFrameCount()));
 
-	    auto master = mixer->encode();
+	    mixer->setLimiterEnabled(controller_->getLimiterEnabled());
+    auto master = mixer->encode();
             audio.play(master, logger);
 
             // Measured right after the write, when the playback queue is at

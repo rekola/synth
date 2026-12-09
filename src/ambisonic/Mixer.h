@@ -5,6 +5,7 @@
 #include "../dsp/PeakLimiter.h"
 
 #include <algorithm>
+#include <atomic>
 
 class Mixer {
  public:
@@ -36,6 +37,10 @@ class Mixer {
   // frame-sized - so hasChannel(Channel::Main) is the test for silence.
   virtual const AudioBuffer & getRawBus() const = 0;
 
+  // The limiter can be bypassed (the output is then only clamped at full scale), to hear whether it is what clicks.
+  // Set from the audio thread's own block loop; the flag is atomic since the UI changes it.
+  void setLimiterEnabled(bool on) { limiter_enabled_.store(on, std::memory_order_relaxed); }
+
   short getOutChannels() const { return out_channels_; }
   int getOutSampleRate() const { return outSampleRate_; }
 
@@ -49,8 +54,9 @@ class Mixer {
       limiter_.skip(frames);
       return;
     }
+    const bool limit = limiter_enabled_.load(std::memory_order_relaxed);
     for (int i = 0; i < frames; i++) {
-      limiter_.process(left[i], right[i]);
+      if (limit) limiter_.process(left[i], right[i]);
       left[i] = std::clamp(left[i], -1.0f, 1.0f);
       right[i] = std::clamp(right[i], -1.0f, 1.0f);
     }
@@ -90,6 +96,7 @@ private:
  short out_channels_;
  int outSampleRate_;
  dsp::PeakLimiter limiter_;
+ std::atomic<bool> limiter_enabled_{true};
 };
 
 #endif
