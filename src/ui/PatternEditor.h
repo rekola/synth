@@ -221,6 +221,8 @@ protected:
   // render() draws, the drawing helpers are on the rows' plane (see
   // renderHeading(), which goes back to the widget's own).
   std::unique_ptr<cellui::Plane> rows_plane_;
+  // The headings, over the rows and the columns: a child made last, since a child is drawn over its parent.
+  std::unique_ptr<cellui::Plane> heading_plane_;
   bool drawing_rows_ = false;
   int rows_plane_rows_ = -1, rows_plane_cols_ = -1;
   // Where the display scrolls smoothly, the rows show a view that follows the
