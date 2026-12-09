@@ -314,3 +314,54 @@ TEST(buffered_tracks_driven_synchronously_equal_the_unbuffered_render) {
   CHECK(loudest > 0.01f);
   CHECK(worst == 0.0f);
 }
+
+TEST(buffered_tracks_rendered_a_lead_ahead_are_the_unbuffered_render_delayed) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+  auto arrangement = song.getArrangement();
+  for (int t = 0; t < 3; t++) {
+    int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+    for (int row = 0; row < 24; row += 2) arrangement.setNote(row, id, 0, Note(48 + t * 3 + row % 5, 100));
+  }
+  const int lead = 4096;
+  auto render = [&](bool ahead, int seek_block, int seek_row) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setBuffered(ahead);
+    if (ahead) state.setRenderAhead(lead);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int block = 0; block < 384; block++) {
+      if (block == seek_block) state.setPosition(seek_row);
+      state.renderBlock(128, song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + 128);
+    }
+    return left;
+  };
+  // No seek: the same signal, lead frames later, silent before.
+  auto plain = render(false, -1, 0), ahead = render(true, -1, 0);
+  float worst = 0, early = 0;
+  for (int i = 0; i < lead; i++) early = max(early, fabsf(ahead[static_cast<size_t>(i)]));
+  for (size_t i = 0; i + lead < plain.size(); i++) worst = max(worst, fabsf(plain[i] - ahead[i + lead]));
+  CHECK(early == 0.0f);
+  CHECK(worst == 0.0f);
+
+  // A seek: the old audio fades out, never a jump, and the new position is heard a lead later.
+  auto cut_plain = render(false, 200, 3), cut = render(true, 200, 3);
+  float jump = 0, own_jump = 0; // a saw wraps by itself, so compare with the unbuffered render's own steps
+  for (size_t i = 1; i < cut.size(); i++) jump = max(jump, fabsf(cut[i] - cut[i - 1]));
+  for (size_t i = 1; i < plain.size(); i++) own_jump = max(own_jump, fabsf(plain[i] - plain[i - 1]));
+  CHECK(jump <= own_jump * 1.01f);
+  // From long enough after the seek that the old audio has gone, the output is the unbuffered one, delayed.
+  size_t from = 200 * 128 + static_cast<size_t>(lead) + 1024;
+  float after = 0, loud = 0;
+  for (size_t i = from; i + lead < cut_plain.size(); i++) {
+    after = max(after, fabsf(cut_plain[i - lead] - cut[i]));
+    loud = max(loud, fabsf(cut[i]));
+  }
+  CHECK(loud > 0.01f);
+  CHECK(after < 1e-6f);
+}

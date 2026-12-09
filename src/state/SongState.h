@@ -278,6 +278,10 @@ class SongState : public TrackState {
     if (!on) fifos_.clear();
   }
   bool isBuffered() const { return buffered_; }
+  // How far ahead of the playhead the tracks are rendered (the lead): the
+  // output is the song delayed by it. Silence for the first `frames`.
+  void setRenderAhead(int frames) { render_ahead_ = frames; }
+  int getRenderAhead() const { return render_ahead_; }
 
   // See RenderContext::setScheduleLead().
   void setScheduleLead(int frames) {
@@ -1029,6 +1033,7 @@ class SongState : public TrackState {
   // sidesteps that entirely. See LaunchpadManager/PatternEditor's own
   // auto-stop-after-recording code for the concrete case this fixed.
   void setPosition(int absolute_row) {
+    dropRenderedAhead();
     forEachContext([](RenderContext & c) { c.noteTransportJump(); });
     last_glide_codes_.clear();
     last_overtone_codes_.clear();
@@ -1049,6 +1054,7 @@ class SongState : public TrackState {
   // counter behind wherever Controller's own per-buffer edit counter
   // already was.
   void setPositionWithEditSeq(int absolute_row, int edit_seq) {
+    dropRenderedAhead();
     forEachContext([](RenderContext & c) { c.noteTransportJump(); });
     last_glide_codes_.clear();
     last_overtone_codes_.clear();
@@ -1488,6 +1494,12 @@ private:
   // values (tempo, tuning, the song's pitch) and every change to them is
   // broadcast to all of the track contexts (forEachContext()).
   bool buffered_ = false;
+  int render_ahead_ = 0;
+  // A seek: what was rendered ahead for the old position is dropped, the
+  // playhead hears it fade out and the new position fade in a lead later.
+  void dropRenderedAhead() {
+    for (auto & [id, fifo] : fifos_) fifo->dropFrom(play_position_ + TrackFifo::kFadeFrames);
+  }
   int64_t play_position_ = 0; // absolute sample position of the block being rendered
   std::unordered_map<int, std::unique_ptr<TrackFifo>> fifos_;
 
@@ -1502,10 +1514,10 @@ private:
     for (auto & [id, child] : getChildren()) {
       auto & fifo = fifos_[id];
       if (!fifo) {
-        fifo = std::make_unique<TrackFifo>();
-        fifo->flush(play_position_);
+        fifo = std::make_unique<TrackFifo>(static_cast<size_t>(render_ahead_ / std::max(1, frames) + 4));
+        fifo->flush(play_position_ + render_ahead_);
       }
-      fifo->push(play_position_, child->render(frames, pool, contextFor(id)));
+      fifo->push(play_position_ + render_ahead_, child->render(frames, pool, contextFor(id)));
       heard.push_back(fifo->read(play_position_, frames, getChannelConfiguration()));
     }
     play_position_ += frames;

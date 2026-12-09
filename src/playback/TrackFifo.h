@@ -40,6 +40,12 @@ class TrackFifo {
   // Producer side: the end of the last chunk pushed (the origin when none).
   int64_t pushedEnd() const { return pushed_end_.load(std::memory_order_acquire); }
 
+  // Producer, with the consumer idle: drops the chunks starting at or after
+  // `position` (a seek: what was rendered ahead for the old song position). A
+  // chunk beginning earlier stays, so the consumer fades out at its end, and
+  // the next push fades in.
+  void dropFrom(int64_t position);
+
   // Drops everything and starts at `origin`; the first chunk may begin there with no fade-in.
   void flush(int64_t origin);
 

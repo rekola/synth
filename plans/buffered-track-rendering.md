@@ -288,8 +288,18 @@ the audit of a whole take (`RecordEvent` copies, the threshold ring,
    block, in the same call. Test: sample for sample equal (0.0) to the
    unbuffered render. Not on in `Player`; shared summing is
    `TrackState::sumChildren()`.
-10. Then: the workers (render a lead ahead, timer-driven), the owner
-   hand-over and the transport (pause, seek, flush).
+10. Lead and transport on one thread (done): `setRenderAhead(R)` pushes each
+    track's chunk at position + R, so the output is the unbuffered render
+    delayed by R (silent for the first R, sample for sample otherwise; the
+    sequencer needs no lead of its own, because the chunk is made at the moment
+    the playhead is R before where it sounds). A seek (`setPosition()`) drops
+    what was rendered ahead from 64 frames after the playhead
+    (`TrackFifo::dropFrom()`): the old audio fades out with no step, and the
+    new position is heard a lead later, equal to the unbuffered render (test).
+    Pause drops nothing; the tails ring on, as they do today, and the stop is
+    heard one lead late. The FIFO is sized for the lead.
+11. Then: the worker threads (timer-driven; the epoch handshake for `dropFrom()`
+    and `flush()`), the owner hand-over and per-thread real-time heaps.
 
 ## Transport
 
