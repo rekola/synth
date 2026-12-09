@@ -250,7 +250,22 @@ the audit of a whole take (`RecordEvent` copies, the threshold ring,
    the ramp needs a fixed length before the buffered path ships; and the
    scheduler's synchronous track calls (transition stops, live launches) are
    not shifted by the lead yet.
-6. Then: the workers and the hand-over.
+6. Read before the workers: a worker cannot render a track against the one
+   shared `RenderContext`. Its per-track timelines are keyed by track id, but
+   three things are shared and block-relative: the frame origin
+   (`updateFrameOffset()` moves every track's timelines at once at the end of a
+   block), the song's pitch (`globalPitchCents()`, the global slides) and the
+   tempo/tuning/scale (`getBpm()`, `setGlobalPitchTuning()`). A worker a lead
+   behind the sequencer would read the sequencer's values. Chosen shape: one
+   `RenderContext` per top-level track, owned by whoever renders the track,
+   with its own frame origin; the sequencer broadcasts the shared items to
+   every track's context as timed entries (a global pitch slide, a tempo or
+   tuning change at its frame), so each track sees them at the right sample.
+   Sequence: per-track contexts with the callback still rendering (output
+   identical, tests as they are), then a synchronous chunk driver feeding
+   `TrackFifo`s (test: equals the realtime sum), then the worker threads and
+   the owner hand-over.
+7. Then: the workers and the hand-over.
 
 ## Transport
 
