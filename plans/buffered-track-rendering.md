@@ -239,7 +239,6 @@ the pin is still needed to keep a take's track and its clip placement stable.
 - The default lead and the worker count come from reasoning, not measurement on
   real hardware; a late worker is counted and logged (`late_chunks`, below) but
   nothing yet reacts to it.
-- Workers run at normal priority.
 - `Controller::syncMonitoring()` sends `SET_LIVE_TRACK` only when buffering is on.
 
 ## Left, small
@@ -251,9 +250,14 @@ the pin is still needed to keep a take's track and its clip placement stable.
    thread had to wait), and the Player says so in the log at most every five
    seconds of sound, with what to raise. Nothing reacts to it yet (a lead that
    grows by itself is a possibility once there are measurements).
-2. Worker priority one below the audio thread's (`SCHED_FIFO` when granted, else
-   a raised nice value) and per-thread real-time heaps for rt_heap (it serves
-   one thread now), where they help.
+2. (Done.) Worker priority: each worker runs under `SCHED_FIFO` 60 when granted
+   (the callback's is 70), else nice -5 (the callback's is -10), and the Player
+   logs which once (`RenderWorkerPriority`, `RenderWorkers::describe()`);
+   elsewhere ordinary scheduling. Real-time heaps for the workers: not done, on
+   purpose. The workers use malloc and the audio thread never does (it has its
+   own heap), so they cannot delay it, and a worker blocked in malloc only
+   delays itself; the real-time heap serves one thread at a time, and giving it
+   per-thread lists would add risk to the callback's path for nothing.
 3. ThreadSanitizer over the realtime switch and the `Player` loop (done only for
    the worker tests).
 4. Measure on hardware: worker time per chunk against the lead, and how much of

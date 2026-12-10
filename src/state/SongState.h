@@ -309,6 +309,7 @@ class SongState : public TrackState {
   // them (a gap in that track's sound), and times the audio thread found a
   // worker's queue full. Both are what to tune the lead against.
   uint64_t lateChunks() const { return late_chunks_; }
+  std::string describeWorkers() const { return workers_ ? workers_->describe() : std::string(); }
   uint64_t workerOverflows() const { return workers_ ? workers_->overflows() : 0; }
   // Tests: runs `job` on the worker that renders track `track_id`, ahead of the
   // jobs posted after it (a way to make that worker late).

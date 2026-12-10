@@ -202,6 +202,7 @@ private:
   // stats, and says so once in a while when there are new ones.
   void reportRenderLateness(CallbackStats & stats, size_t block_frames);
   uint64_t late_chunks_reported_ = 0;
+  bool workers_described_ = false;
   long frames_since_late_report_ = 0;
   int block_frames_ = 0; // the device's callback size, once play() runs
   Controller * controller_;

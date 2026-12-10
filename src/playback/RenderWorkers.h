@@ -7,6 +7,8 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -46,6 +48,13 @@ class RenderWorkers {
   // True once the destructor has begun: a job waiting on something should give up.
   bool stopping() const { return stop_.load(std::memory_order_acquire); }
 
+  // How the workers are scheduled, once the first one has started ("" before):
+  // see RenderWorkerPriority. Any thread.
+  std::string describe() const {
+    std::lock_guard<std::mutex> lock(description_mutex_);
+    return description_;
+  }
+
   // Jobs the producer found the queue full for.
   size_t overflows() const { return overflows_.load(std::memory_order_relaxed); }
 
@@ -63,6 +72,8 @@ class RenderWorkers {
 
   std::vector<std::unique_ptr<Worker> > workers_;
   std::atomic<bool> stop_{false};
+  mutable std::mutex description_mutex_;
+  std::string description_;
   std::atomic<size_t> overflows_{0};
 };
 

@@ -82,6 +82,8 @@ AudioThreadPriority::AudioThreadPriority() {
 AudioThreadPriority::~AudioThreadPriority() {
   if (task_) AvRevertMmThreadCharacteristics(task_);
 }
+
+RenderWorkerPriority::RenderWorkerPriority() { description_ = "render worker: ordinary scheduling (no worker class on this platform)"; }
 #else
 AudioThreadPriority::AudioThreadPriority() {
   std::string how;
@@ -124,4 +126,24 @@ AudioThreadPriority::AudioThreadPriority() {
   description_ = "audio thread: " + how + ", " + lock + ", denormals " + (denormalsFlushed() ? "flushed" : "not flushed");
 }
 AudioThreadPriority::~AudioThreadPriority() { }
+
+RenderWorkerPriority::RenderWorkerPriority() {
+  std::string how;
+  sched_param param{};
+  int max_priority = sched_get_priority_max(SCHED_FIFO);
+  param.sched_priority = max_priority > 0 ? std::min(max_priority, kWorkerRealtimePriority) : 0;
+  if (param.sched_priority > 0 && pthread_setschedparam(pthread_self(), SCHED_FIFO, &param) == 0) {
+    granted_ = true;
+    how = "SCHED_FIFO " + std::to_string(param.sched_priority);
+  } else {
+    errno = 0;
+    if (setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), kWorkerNice) == 0) {
+      granted_ = true;
+      how = "nice " + std::to_string(kWorkerNice) + " (SCHED_FIFO refused)";
+    } else {
+      how = "ordinary scheduling (SCHED_FIFO and nice refused)";
+    }
+  }
+  description_ = "render worker: " + how;
+}
 #endif

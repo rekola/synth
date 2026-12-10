@@ -42,6 +42,11 @@ void RenderWorkers::waitIdle() {
 void RenderWorkers::run(Worker & worker, int index) {
   setCurrentThreadName(("render-" + std::to_string(index)).c_str());
   flushDenormalsToZero();
+  RenderWorkerPriority priority; // below the audio callback, above ordinary threads
+  {
+    std::lock_guard<std::mutex> lock(description_mutex_);
+    if (description_.empty()) description_ = priority.describe();
+  }
   for (;;) {
     worker.wake.clear();
     auto head = worker.head.load(std::memory_order_relaxed);
