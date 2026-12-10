@@ -24,6 +24,7 @@
 
 #include <chrono>
 #include <algorithm>
+#include <deque>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -948,6 +949,7 @@ class SongState : public TrackState {
   // Renders the tracks from what scheduleBlock() queued, runs the send bus and
   // accumulates into `mixer`, then carries unconsumed events to the next block.
   void renderScheduled(int frames, const PlaybackContent & content, Mixer & mixer) {
+    recordSequencerView(frames);
     // Unconditional, regardless of whether the song currently has any
     // instruments loaded (not guarded behind
     // !song.getInstrumentPool().getInstruments().empty() -
@@ -1558,6 +1560,50 @@ class SongState : public TrackState {
     live_seq_ = std::max(live_seq_, seq);
   }
   const LiveTracks & getLiveTracks() const { return live_tracks_; }
+
+  // What the sequencer reports of itself: position, tempo, running bars,
+  // scene and live-clip state.
+  struct SequencerView {
+    bool playing = false;
+    int sample_pos = 0, absolute_pos = 0, position_edit_seq = 0, tempo = 0;
+    int live_clock = 0, live_start_clock = 0, live_seq = 0;
+    int scene_seq = 0, scene_follow_seq = 0, scene_tempo = 0;
+    RunningBars running_bars;
+    LiveTracks live_tracks;
+  };
+  SequencerView currentView() const {
+    SequencerView v;
+    v.playing = is_playing_;
+    v.sample_pos = sample_pos_;
+    v.absolute_pos = absolute_pos_;
+    v.position_edit_seq = position_edit_seq_;
+    v.tempo = tempo_;
+    v.live_clock = live_clock_;
+    v.live_start_clock = live_start_clock_;
+    v.live_seq = live_seq_;
+    v.scene_seq = scene_seq_;
+    v.scene_follow_seq = scene_follow_seq_;
+    v.scene_tempo = scene_tempo_;
+    v.running_bars = running_bars_;
+    v.live_tracks = live_tracks_;
+    return v;
+  }
+  // The sequencer as heard. With buffered tracks it is a lead ahead of the
+  // sound (it schedules what is heard a lead later), so a position read from it
+  // is too late for anyone playing to what they hear: this is the view the
+  // sequencer had when it scheduled the block now being heard. What stamps
+  // input (takes, notes written live) and what the screen follows read this,
+  // not the sequencer's own.
+  SequencerView heardView() const {
+    if (!buffered_ || render_ahead_ <= 0 || views_.empty()) return currentView();
+    const int64_t heard = play_position_ - render_ahead_;
+    const SequencerView * best = &views_.front().second;
+    for (auto & [position, view] : views_) {
+      if (position > heard) break;
+      best = &view;
+    }
+    return *best;
+  }
   int getLiveClock() const { return live_clock_; }
   // The live clock when the transport last started.
   int getLiveStartClock() const { return live_start_clock_; }
@@ -1668,6 +1714,19 @@ private:
     return it == ahead_.end() ? targetAhead(top) : it->second;
   }
   std::unordered_map<int, int> ahead_;
+  // The sequencer's view after each block it scheduled, by the playhead
+  // position the block ends at; kept for one lead (heardView()).
+  std::deque<std::pair<int64_t, SequencerView>> views_;
+  void recordSequencerView(int frames) {
+    if (!buffered_ || render_ahead_ <= 0) {
+      views_.clear();
+      return;
+    }
+    const int64_t end = play_position_ + frames;
+    views_.emplace_back(end, currentView());
+    const int64_t heard = end - render_ahead_;
+    while (views_.size() > 1 && views_[1].first <= heard) views_.pop_front();
+  }
   std::unordered_set<int> worker_owned_; // tracks a worker may be rendering
   // Buffered tracks are rendered at the moment the playhead is a lead before
   // where they sound; the realtime track is rendered at the playhead, so its

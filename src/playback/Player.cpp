@@ -1039,10 +1039,11 @@ Player::play(AudioAPI & audio) {
 		int row = 0;
                 auto state_it = live_states_.find(activeBufferName());
                 if (state_it != live_states_.end()) {
-		  auto & state = *state_it->second;
-		  auto preroll_rows = channel_config_.framesToRows(preroll.numberOfFrames(), state.getTempo());
-		  row = std::max(0, state.getAbsolutePosition() - preroll_rows);
-		}
+                  // The position as heard: the take starts where the player was.
+                  auto view = state_it->second->heardView();
+                  auto preroll_rows = channel_config_.framesToRows(preroll.numberOfFrames(), view.tempo);
+                  row = std::max(0, view.absolute_pos - preroll_rows);
+                }
                 controller_->postToUIFromAudioThread(ThresholdRecordingTriggeredEvent(
                     controller_->getRecordingTrackId(), std::move(preroll), row));
               }
@@ -1055,21 +1056,23 @@ Player::play(AudioAPI & audio) {
 std::unique_ptr<PlaybackEvent>
 Player::createPlaybackEvent(const string & buffer_name, const Song & song, const SongState & state) {
   PlaybackInfo info;
-  info.setIsPlaying(state.isPlaying());
+  // The song as heard (a lead behind the sequencer with buffered tracks).
+  auto view = state.heardView();
+  info.setIsPlaying(view.playing);
   info.setOutSampleRate(state.getChannelConfiguration().getAudioOutSampleRate());
-  info.setSampleInterval(state.getChannelConfiguration().getSampleInterval(state.getTempo()));
-  info.setSamplePos(state.getSamplePos());
-  info.setAbsolutePos(state.getAbsolutePosition());
-  info.setPositionEditSeq(state.getPositionEditSeq());
-  info.setLiveTracks(state.getLiveTracks());
-  info.setLiveClock(state.getLiveClock());
-  info.setLiveStartClock(state.getLiveStartClock());
-  info.setLiveSeq(state.getLiveSeq());
-  info.setTempo(state.getTempo());
-  info.setRunningBars(state.getRunningBars());
-  info.setSceneSeq(state.getSceneSeq());
-  info.setSceneFollowSeq(state.getSceneFollowSeq());
-  info.setSceneTempo(state.getSceneTempo());
+  info.setSampleInterval(state.getChannelConfiguration().getSampleInterval(view.tempo));
+  info.setSamplePos(view.sample_pos);
+  info.setAbsolutePos(view.absolute_pos);
+  info.setPositionEditSeq(view.position_edit_seq);
+  info.setLiveTracks(std::move(view.live_tracks));
+  info.setLiveClock(view.live_clock);
+  info.setLiveStartClock(view.live_start_clock);
+  info.setLiveSeq(view.live_seq);
+  info.setTempo(view.tempo);
+  info.setRunningBars(view.running_bars);
+  info.setSceneSeq(view.scene_seq);
+  info.setSceneFollowSeq(view.scene_follow_seq);
+  info.setSceneTempo(view.scene_tempo);
   info.setVoiceCount(state.getVoiceCount());
   info.setRoundTripLatency(latency_frames_, latency_nominal_);
   info.setAllocatedVoiceCount(state.getAllocatedVoiceCount());

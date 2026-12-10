@@ -210,13 +210,12 @@ The input loudness (the VU while armed) is set on the recording track as well.
 - Capture and the monitor FIFO are in the callback and unchanged; nothing in the
   buffering lowers the monitoring floor (capture period, the FIFO's slack, the
   playback period).
-- **Positions are the problem.** A take's placement, the pre-roll's backdated
-  row, and the row a live note is written to all come from the sequencer
-  (`SongState::getAbsolutePosition()`, reported in `PlaybackInfo`), which is a
-  lead ahead of what is heard. A performer plays to the heard song, so with
-  buffering a take is stamped a lead too late (43 ms at the defaults) on top of
-  the device latency the Player already compensates. The fix is the heard
-  position (the checkpoint item below) used by everything that stamps input.
+- **Positions are the heard ones.** A take's placement, the pre-roll's backdated
+  row and the row a live note is written to come from the snapshot, which is
+  the sequencer's view as it was a lead ago (`SongState::heardView()`,
+  recorded per block and kept for one lead), not the sequencer's own position,
+  which is a lead ahead of what a performer hears. The Player's pre-roll
+  backdating reads the same view.
 
 **What changes in the next design.** The live track stays the selection (cursor,
 chords, where pad presses go), but it stops deciding which track can sound live:
@@ -227,20 +226,20 @@ the pin is still needed to keep a take's track and its clip placement stable.
 
 ## Known limits
 
-- **The sequencer is a lead ahead of what is heard**, so the position in
-  snapshots, the edit cursor, the meters and the Launchpad lead the sound by
-  `R`, and a launch or a control change is heard a lead after the press (a
-  launch still applies on the next launch row, so this only shifts when it is
-  heard). A per-block checkpoint (absolute sample to row, bar, tempo, scene)
-  would report the song as heard.
+- **The sequencer is a lead ahead of what is heard.** Snapshots report the
+  sequencer's view as it was when it scheduled the block now being heard
+  (`SongState::heardView()`: position, tempo, running bars, scenes and live
+  clips), so the cursor, takes and live-written notes follow the sound. A
+  launch or a control change is still heard a lead after the press (a launch
+  applies on the next launch row, so this only shifts when it is heard). The
+  meters, voice counts and clipping flags come from what the workers publish
+  after rendering, so they are a lead early.
 - Anything on a track other than the realtime one (a Launchpad control, a note
   from a second MIDI device) is heard a lead late; only one track is live.
 - The default lead and the worker count come from reasoning, not measurement on
   real hardware; a late worker is silent in the log (a gap of one track).
 - Workers run at normal priority.
 - `Controller::syncMonitoring()` sends `SET_LIVE_TRACK` only when buffering is on.
-- **Recording is stamped a lead late** (see the arming section): positions used
-  for takes, pre-roll backdating and live-written notes are the sequencer's.
 
 ## Left, small
 
@@ -253,9 +252,8 @@ the pin is still needed to keep a take's track and its clip placement stable.
    the worker tests).
 4. Measure on hardware: worker time per chunk against the lead, and how much of
    a track's cost is voices and how much effects (decides the next design).
-5. A checkpoint per scheduled block so snapshots report the song as heard, and
-   use it for every position that stamps input (takes, pre-roll, live notes).
-   This is the one that is a defect today, not a polish item: do it first.
+5. Delay the meters, voice counts and clipping by the lead too (the summaries
+   carry the position they were rendered for).
 
 ## Next: realtime-ness per node
 
