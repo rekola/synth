@@ -19,6 +19,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
+#include <future>
 #include <thread>
 
 using namespace std;
@@ -657,4 +659,36 @@ TEST(the_heard_view_of_a_buffered_song_is_the_sequencers_a_lead_ago) {
     }
   }
   CHECK(moved);
+}
+
+TEST(a_worker_that_is_late_is_counted_and_one_that_is_not_is_not) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  const int lead = 1024, frames = 128;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(lead);
+  state.setRenderWorkers(2);
+  state.setIsPlaying(true);
+  auto block = [&] {
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+    this_thread::sleep_for(chrono::milliseconds(3)); // the workers are quicker than that
+  };
+  for (int i = 0; i < 40; i++) block();
+  const auto before = state.lateChunks();
+  CHECK(before == 0);
+  promise<void> release;
+  auto released = release.get_future().share();
+  state.postToWorkerForTest(fixture.ids[0], [released] { released.wait(); });
+  // The worker is held for more than the lead: the track's FIFO runs dry.
+  for (int i = 0; i < 3 * lead / frames; i++) {
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+  }
+  CHECK(state.lateChunks() > 0);
+  release.set_value();
+  state.quiesceWorkers();
 }

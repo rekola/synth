@@ -74,6 +74,8 @@ CallbackStats::summary() const {
   s.capture_reads = capture_reads_.load(std::memory_order_relaxed);
   s.capture_max_ms = static_cast<double>(capture_max_ns_.load(std::memory_order_relaxed)) / 1e6;
   s.capture_overruns = capture_overruns_.load(std::memory_order_relaxed);
+  s.late_chunks = late_chunks_.load(std::memory_order_relaxed);
+  s.worker_overflows = worker_overflows_.load(std::memory_order_relaxed);
   s.heap_allocations = rt_audit::counters().allocations.load(std::memory_order_relaxed);
   s.heap_frees = rt_audit::counters().frees.load(std::memory_order_relaxed);
   s.heap_misses = rt_audit::counters().misses.load(std::memory_order_relaxed);
@@ -92,6 +94,9 @@ CallbackStats::format(const Summary & s) {
                 static_cast<unsigned long long>(s.heap_allocations), static_cast<unsigned long long>(s.heap_frees),
                 static_cast<unsigned long long>(s.heap_misses), static_cast<unsigned long long>(s.foreign_frees));
   std::string text = head;
+  char render[96];
+  std::snprintf(render, sizeof(render), " late_chunks=%llu worker_overflows=%llu", static_cast<unsigned long long>(s.late_chunks), static_cast<unsigned long long>(s.worker_overflows));
+  text += render;
   if (s.capture_reads > 0) {
     char capture[160];
     std::snprintf(capture, sizeof(capture), " capture_reads=%llu capture_max_ms=%.4f capture_overruns=%llu",

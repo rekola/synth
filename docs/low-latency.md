@@ -97,6 +97,12 @@ thread CPU time (a wall time far above it was spent not running), a histogram
 in percent of the period, late starts, underruns as the backend counts them
 (ALSA's `-EPIPE`, `NullAudio`'s modelled one), and the heap counters.
 
+With rendering ahead (see above) the summary also counts `late_chunks`: blocks
+where a worker had not delivered a track's sound by the time the playhead
+reached it (that track had a gap), and `worker_overflows`: times a worker's job
+queue was full. Any growth in them means the lead or the thread count is too
+small for the song; the program also logs it, at most every five seconds.
+
 While input is wanted (a take, a threshold arm or a monitoring sample track)
 the summary also counts the reads of the input (`capture_reads`), the longest
 one with what is done with it (`capture_max_ms`) and the input the device lost

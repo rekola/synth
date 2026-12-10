@@ -25,6 +25,8 @@ class Song;
 class Instrument;
 class Track;
 
+class CallbackStats;
+
 class Player {
  public:
   Player(ChannelConfiguration channel_config, Controller * controller)
@@ -196,6 +198,11 @@ private:
   void startPreviewNote(const Track * instrument, Tuning tuning, int note_value, int velocity);
 
   ChannelConfiguration channel_config_;
+  // Totals the buffered tracks' late chunks over every live buffer into the
+  // stats, and says so once in a while when there are new ones.
+  void reportRenderLateness(CallbackStats & stats, size_t block_frames);
+  uint64_t late_chunks_reported_ = 0;
+  long frames_since_late_report_ = 0;
   int block_frames_ = 0; // the device's callback size, once play() runs
   Controller * controller_;
   bool terminate_ = false;

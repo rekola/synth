@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fmt/format.h>
 
 using namespace std;
 
@@ -111,6 +112,24 @@ Player::stateFor(const string & name, const Song & song) {
   auto & ref = *state;
   live_states_.emplace(name, std::move(state));
   return ref;
+}
+
+void Player::reportRenderLateness(CallbackStats & stats, size_t block_frames) {
+  uint64_t late = 0, overflows = 0;
+  for (auto & [name, state] : live_states_) {
+    late += state->lateChunks();
+    overflows += state->workerOverflows();
+  }
+  stats.setRenderLateness(late, overflows);
+  frames_since_late_report_ += static_cast<long>(block_frames);
+  // Once in a while, never more than every few seconds of sound.
+  if (late > late_chunks_reported_ && frames_since_late_report_ >= 5L * channel_config_.getAudioOutSampleRate()) {
+    controller_->postToUIFromAudioThread(LogEvent(fmt::format(
+        "Render workers were late {} time(s) (a gap in a track's sound): raise --render-lead (now {} frames) or --render-threads",
+        late - late_chunks_reported_, controller_->getRenderBuffering().lead_frames)));
+    late_chunks_reported_ = late;
+    frames_since_late_report_ = 0;
+  }
 }
 
 void Player::refreshDirectory() { directory_ = controller_->acquireBufferDirectory(); }
@@ -992,6 +1011,7 @@ Player::play(AudioAPI & audio) {
               controller_->getVisualizationQueue().push(make_unique<AudioBlockEvent>(
                   move(master), move(active_raw_bus), move(active_aux_a), move(active_aux_b)));
             }
+            reportRenderLateness(callback_stats, audio.getFrameCount());
             callback_stats.end(audio.xrunCount());
           }
           if (ready.capture) {
