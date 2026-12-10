@@ -57,6 +57,8 @@ class CallbackStats {
     uint64_t capture_reads = 0;    // times the input was read (only while it is wanted)
     double capture_max_ms = 0;     // the longest of those reads, with what is done with the input
     uint64_t capture_overruns = 0; // input the device lost for want of a read, as the backend counts them
+    uint64_t late_chunks = 0;      // buffered tracks' chunks a worker had not delivered when the playhead reached them
+    uint64_t worker_overflows = 0; // times a worker's job queue was full (the audio thread had to wait)
   };
 
   CallbackStats();
@@ -71,6 +73,12 @@ class CallbackStats {
     capture_reads_.fetch_add(1, std::memory_order_relaxed);
     if (spent > capture_max_ns_.load(std::memory_order_relaxed)) capture_max_ns_.store(spent, std::memory_order_relaxed);
     capture_overruns_.store(device_overruns, std::memory_order_relaxed);
+  }
+
+  // Audio thread: the totals so far of what the render workers failed to deliver in time.
+  void setRenderLateness(uint64_t late_chunks, uint64_t worker_overflows) {
+    late_chunks_.store(late_chunks, std::memory_order_relaxed);
+    worker_overflows_.store(worker_overflows, std::memory_order_relaxed);
   }
 
   // The block period; call again if it changes (a new device).
@@ -135,6 +143,7 @@ class CallbackStats {
   int64_t start_ns_ = 0; // audio thread only
   int64_t capture_start_ns_ = 0; // audio thread only
   std::atomic<uint64_t> capture_reads_{0}, capture_overruns_{0};
+  std::atomic<uint64_t> late_chunks_{0}, worker_overflows_{0};
   std::atomic<int64_t> capture_max_ns_{0};
   std::atomic<int64_t> last_start_ns_{0};
   std::atomic<uint64_t> callbacks_{0};

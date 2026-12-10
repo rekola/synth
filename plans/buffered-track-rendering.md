@@ -237,14 +237,20 @@ the pin is still needed to keep a take's track and its clip placement stable.
 - Anything on a track other than the realtime one (a Launchpad control, a note
   from a second MIDI device) is heard a lead late; only one track is live.
 - The default lead and the worker count come from reasoning, not measurement on
-  real hardware; a late worker is silent in the log (a gap of one track).
+  real hardware; a late worker is counted and logged (`late_chunks`, below) but
+  nothing yet reacts to it.
 - Workers run at normal priority.
 - `Controller::syncMonitoring()` sends `SET_LIVE_TRACK` only when buffering is on.
 
 ## Left, small
 
-1. A late-chunk counter (a chunk that was not in its FIFO when the playhead
-   reached it) in `CallbackStats` and the log, so the lead can be tuned.
+1. (Done.) Late chunks: when a track's FIFO has a hole where its worker was due
+   to have delivered (`SongState::lateChunks()`; not the silence before the
+   first chunk or after a seek), `CallbackStats` counts it (`late_chunks`, with
+   `worker_overflows`, the times a worker's job queue was full and the audio
+   thread had to wait), and the Player says so in the log at most every five
+   seconds of sound, with what to raise. Nothing reacts to it yet (a lead that
+   grows by itself is a possibility once there are measurements).
 2. Worker priority one below the audio thread's (`SCHED_FIFO` when granted, else
    a raised nice value) and per-thread real-time heaps for rt_heap (it serves
    one thread now), where they help.

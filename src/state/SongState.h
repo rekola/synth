@@ -305,6 +305,16 @@ class SongState : public TrackState {
   // Tests: after every block wait for the workers, so the result does not
   // depend on how fast they run.
   void setWorkersLockstep(bool on) { lockstep_ = on; }
+  // Chunks a worker did not have in a FIFO by the time the playhead reached
+  // them (a gap in that track's sound), and times the audio thread found a
+  // worker's queue full. Both are what to tune the lead against.
+  uint64_t lateChunks() const { return late_chunks_; }
+  uint64_t workerOverflows() const { return workers_ ? workers_->overflows() : 0; }
+  // Tests: runs `job` on the worker that renders track `track_id`, ahead of the
+  // jobs posted after it (a way to make that worker late).
+  void postToWorkerForTest(int track_id, std::function<void()> job) {
+    if (workers_) workers_->post(track_id, std::move(job));
+  }
   // The audio thread's way of changing what a worker may be using: waits until
   // every job posted so far has run. Not for the steady state.
   void quiesceWorkers() {
@@ -1684,8 +1694,14 @@ private:
   // playhead hears it fade out and the new position fade in a lead later.
   void dropRenderedAhead() {
     epoch_++;
-    for (auto & [id, fifo] : fifos_) fifo->cut(play_position_ + TrackFifo::kFadeFrames, epoch_);
+    for (auto & [id, fifo] : fifos_) {
+      fifo->cut(play_position_ + TrackFifo::kFadeFrames, epoch_);
+      data_expected_from_[id] = play_position_ + aheadOf(id); // the first chunk of the new position
+    }
   }
+
+  uint64_t late_chunks_ = 0;
+  std::unordered_map<int, int64_t> data_expected_from_; // by track: where its FIFO is due to hold data
   uint32_t epoch_ = 0;        // counts seeks: what a FIFO holds from before one is cut
   int64_t play_position_ = 0; // absolute sample position of the block being rendered
   std::unordered_map<int, std::unique_ptr<TrackFifo>> fifos_;
@@ -1787,6 +1803,7 @@ private:
     if (!fifo) {
       fifo = std::make_unique<TrackFifo>(static_cast<size_t>(2 * (render_ahead_ / std::max(1, frames)) + 8));
       fifo->flush(origin);
+      data_expected_from_[id] = origin;
     }
     return *fifo;
   }
@@ -1830,7 +1847,10 @@ private:
         auto & fifo = fifoFor(id, frames, play_position_ + ahead);
         worker_owned_.insert(id);
         postToWorker(*child, id, frames, tracks, ops, fifo);
-        heard.push_back(fifo.read(play_position_, frames, getChannelConfiguration()));
+        bool gap = false;
+        heard.push_back(fifo.read(play_position_, frames, getChannelConfiguration(), &gap));
+        // Data was due from `expected` on; a hole after that is a worker that was late.
+        if (gap && play_position_ >= data_expected_from_[id]) late_chunks_++;
         continue;
       }
       // The callback renders this track: a worker that had it is finished first.
@@ -1846,7 +1866,10 @@ private:
       // being what the playhead moves on; the difference is the change in
       // how far ahead the track is.
       auto & fifo = fifoFor(id, frames, play_position_ + ahead);
-      if (ahead == 0) fifo.flush(play_position_); // leaving the playhead
+      if (ahead == 0) {
+        fifo.flush(play_position_); // leaving the playhead
+        data_expected_from_[id] = play_position_;
+      }
       const int step = std::clamp(target - ahead, -frames, frames);
       const int total = frames + step;
       for (int done = 0; done < total;) {
