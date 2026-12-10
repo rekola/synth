@@ -233,6 +233,18 @@ inline bool keyboardGivesRatios(Scale scale) {
   return scale == Scale::OTONAL || scale == Scale::UTONAL || scale == Scale::DIAMOND;
 }
 
+// The bottom row of an otonal or utonal layout plays the root only: each of z x c v b n m ,
+// is the note of the same degree on the q row (q w e r t y u i), but is never completed to a
+// chord at a wide cursor, so a left hand can play the root and a right hand the chord. Returns
+// the q-row key it mirrors, or 0 for any other key.
+inline int rootRowKey(int key, Scale scale) {
+  if (scale != Scale::OTONAL && scale != Scale::UTONAL) return 0;
+  static constexpr std::string_view kRoot = "zxcvbnm,";
+  static constexpr std::string_view kChord = "qwertyui";
+  auto at = key > 0 && key < 128 ? kRoot.find(static_cast<char>(key)) : std::string_view::npos;
+  return at == std::string_view::npos ? 0 : kChord[at];
+}
+
 // What a key of such a layout plays: a gamut note and the octaves above the
 // tonic's own octave (the octave marks of the layout).
 struct KeyboardRatio {

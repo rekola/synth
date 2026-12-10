@@ -617,7 +617,11 @@ A and `e` (5/4) writes C♯, each with the correction that brings it to exactly
 that ratio, and playing a key sounds the exact ratio. The octave is counted from
 the tonic: `q` in the current octave is the tonic in that octave, and the keys
 above it rise from there. Chord entry takes the ratios of the keys pressed.
-In the key of C nothing is different. (In 12, 19 and 31-EDO four keys whose
+In the key of C nothing is different. The bottom row `z x c v b n m ,` plays the
+root alone: each key is the note of the `q w e r t y u i` key above it, but is
+never completed to a chord at a wide cursor. With the chord keys on the `q` row
+this gives an accordion's bass and chords, such as a waltz with the root on beat
+1 and the chord on beats 2 and 3. (In 12, 19 and 31-EDO four keys whose
 name is a step off the nearest step of their ratio now give that step.)
 
 In a **diamond** song the 13 notes are on two rows like a piano: the eight

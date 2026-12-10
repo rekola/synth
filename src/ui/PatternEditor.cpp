@@ -2754,15 +2754,20 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
 
         int midi_note = -1;
         std::optional<KeyboardNote> key_note; // set where the key gives a ratio of the gamut
+        bool root_only = false; // a root key: never completed to a chord
         if (pad_note_) {
           midi_note = pad_note_->value;
         } else if (!is_off && !is_lost && !is_lacuna) {
           auto track = song.getMasterTrack().getChildByInternalId(track_id);
 	  auto tuning = track ? song.getTuningForTrack(*track) : song.getTuning();
-          key_note = keyToNote(e.key, tuning, song.getScale(), song.getKey(), getController().getGlobalOctave());
+          // The bottom row plays the root of the q row's degree, alone.
+          int root_key = rootRowKey(e.key, song.getScale());
+          root_only = root_key != 0;
+          int note_key = root_only ? root_key : e.key;
+          key_note = keyToNote(note_key, tuning, song.getScale(), song.getKey(), getController().getGlobalOctave());
           if (key_note) {
             midi_note = key_note->value;
-          } else if (auto input_note = keyToMidiNote(e.key, tuning, song.getScale()); !input_note.empty()) {
+          } else if (auto input_note = keyToMidiNote(note_key, tuning, song.getScale()); !input_note.empty()) {
             midi_note = Note(input_note, tuning, 0x28, 0, getController().getGlobalOctave()).getValue();
           }
         }
@@ -2772,12 +2777,12 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
         // Disarmed, a note key only plays (completed to a chord at a wide cursor): nothing is written and the cursor stays.
         if (!isEditArmed() && (midi_note >= 0 || is_off || is_lost || is_lacuna)) {
           if (pad_note_) return false; // a pad is the Launchpad's own to play
-          if (midi_note >= 0) getController().chordPlayer().press(e.key, track_id, note_column, midi_note, entryRatio(key_note), e.release_reported);
+          if (midi_note >= 0) getController().chordPlayer().press(e.key, track_id, note_column, midi_note, entryRatio(key_note), e.release_reported, root_only);
           return true;
         }
 
         // A cursor wider than a column takes the keys played together as one chord entry.
-        if (midi_note >= 0 && !e.mods.shift && cursorWidth() > 1 && entry_track && song.getTuningForTrack(*entry_track) != Tuning::PERCUSSION) {
+        if (midi_note >= 0 && !root_only && !e.mods.shift && cursorWidth() > 1 && entry_track && song.getTuningForTrack(*entry_track) != Tuning::PERCUSSION) {
           return enterChordKey(e, track_id, midi_note, entryRatio(key_note), note_column, point, current_delay, transport_owns_row);
         }
 

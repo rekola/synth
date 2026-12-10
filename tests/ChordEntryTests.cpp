@@ -174,6 +174,20 @@ TEST(chord_entry_completes_one_key_to_a_chord_as_wide_as_the_cursor) {
   CHECK(f.row(0).empty());
 }
 
+// The bottom row plays the root of its q-row degree alone, at any cursor width.
+TEST(chord_entry_bottom_row_plays_the_root_only) {
+  ChordFixture f;
+  f.widen(3);
+  f.down('z');
+  f.wait();
+  f.up('z');
+  CHECK(f.row(0) == (V{C}));
+  f.down('v');
+  f.wait();
+  f.up('v');
+  CHECK(f.row(1) == (V{F}));
+}
+
 TEST(chord_entry_at_three_columns_names_the_triad) {
   ChordFixture f;
   f.widen(2);

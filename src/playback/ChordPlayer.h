@@ -29,7 +29,8 @@ class ChordPlayer {
 
   // A key goes down: the note sounds, and with a wide width the keys played together are completed.
   // `key` names it for release(); `release_reported`: a release will follow, else the note stops by itself.
-  void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported);
+  // `root_only` sounds the note alone whatever the width.
+  void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false);
   bool holds(int key) const { return held_.count(key) != 0; }
   void release(int key);
   // Applies a completion that is due and ends what has sounded long enough.
