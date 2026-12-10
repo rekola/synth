@@ -45,4 +45,25 @@ class AudioThreadPriority {
   std::string description_;
 };
 
+// The same for a thread that renders ahead of the audio callback (the render
+// workers): below the callback, so it never delays it on a core they share, and
+// above ordinary threads, so a busy desktop does not starve it. On Linux that is
+// SCHED_FIFO at kWorkerRealtimePriority (below the callback's 70), else a raised
+// nice level (above ordinary, below the callback's -10); where there is no such
+// facility it does nothing. Locks no memory: that is the process's, and the
+// audio thread's own object sets it where permitted.
+class RenderWorkerPriority {
+ public:
+  static constexpr int kWorkerRealtimePriority = 60;
+  static constexpr int kWorkerNice = -5;
+  RenderWorkerPriority();
+
+  bool granted() const { return granted_; }
+  const std::string & describe() const { return description_; }
+
+ private:
+  bool granted_ = false;
+  std::string description_;
+};
+
 #endif

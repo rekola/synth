@@ -692,3 +692,13 @@ TEST(a_worker_that_is_late_is_counted_and_one_that_is_not_is_not) {
   release.set_value();
   state.quiesceWorkers();
 }
+
+TEST(render_workers_say_how_they_are_scheduled) {
+  RenderWorkers workers(2);
+  std::promise<void> done;
+  workers.post(0, [&] { done.set_value(); });
+  done.get_future().wait();
+  workers.waitIdle();
+  auto description = workers.describe();
+  CHECK(description.rfind("render worker: ", 0) == 0);
+}

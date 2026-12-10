@@ -121,6 +121,16 @@ void Player::reportRenderLateness(CallbackStats & stats, size_t block_frames) {
     overflows += state->workerOverflows();
   }
   stats.setRenderLateness(late, overflows);
+  // How the workers got scheduled, once, as the audio thread's own is reported at start.
+  if (!workers_described_) {
+    for (auto & [name, state] : live_states_) {
+      auto description = state->describeWorkers();
+      if (description.empty()) continue;
+      controller_->postToUIFromAudioThread(LogEvent(std::move(description)));
+      workers_described_ = true;
+      break;
+    }
+  }
   frames_since_late_report_ += static_cast<long>(block_frames);
   // Once in a while, never more than every few seconds of sound.
   if (late > late_chunks_reported_ && frames_since_late_report_ >= 5L * channel_config_.getAudioOutSampleRate()) {

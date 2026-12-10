@@ -71,6 +71,11 @@ device or audio server.
   else with a raised nice value; the log says which. Memory is locked only
   where `RLIMIT_MEMLOCK` is unlimited, and malloc is told not to trim or
   mmap-and-return memory. Denormals are flushed to zero.
+- The render workers (see "Rendering ahead") run under `SCHED_FIFO` too, at a
+  lower priority (60 against the callback's 70), else at nice -5, so a worker
+  never delays the callback on a core they share and a busy desktop does not
+  starve a worker; the log says which, once. They use malloc, not the
+  real-time heap: the callback never calls malloc, so they cannot hold it up.
 - `new` and `delete` on that thread are served from the real-time heap
   (`util/RtHeap.h`): free lists over memory mapped and touched ahead by a
   janitor thread. A request it cannot serve (larger than 512 KiB, or a burst
