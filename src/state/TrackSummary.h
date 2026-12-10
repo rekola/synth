@@ -9,6 +9,7 @@
 #include <memory>
 #include <unordered_map>
 #include <vector>
+#include <version>
 
 // What a snapshot needs to know about one top-level track and everything
 // under it, copied out of the track's state by whoever renders it, so the
@@ -41,19 +42,32 @@ class TrackSummaryBoard {
       if (it != sticky_clipping_.end()) info = info.withClipping(true);
     }
     auto next = std::make_shared<const TrackSummary>(std::move(summary));
+#ifdef __cpp_lib_atomic_shared_ptr
     latest_.store(std::move(next), std::memory_order_release);
+#else
+    std::atomic_store_explicit(&latest_, std::move(next), std::memory_order_release);
+#endif
   }
 
   // Reader: the latest summary (null before the first), and a note that the
   // clipping it reports has been seen.
   std::shared_ptr<const TrackSummary> take() {
+#ifdef __cpp_lib_atomic_shared_ptr
     auto summary = latest_.load(std::memory_order_acquire);
+#else
+    auto summary = std::atomic_load_explicit(&latest_, std::memory_order_acquire);
+#endif
     taken_.fetch_add(1, std::memory_order_acq_rel);
     return summary;
   }
 
  private:
+#ifdef __cpp_lib_atomic_shared_ptr
   std::atomic<std::shared_ptr<const TrackSummary> > latest_;
+#else
+  // Apple's libc++ has no std::atomic<std::shared_ptr>.
+  std::shared_ptr<const TrackSummary> latest_;
+#endif
   std::atomic<uint64_t> taken_{0};
   uint64_t seen_taken_ = 0;                       // renderer only
   std::unordered_map<int, bool> sticky_clipping_; // renderer only
