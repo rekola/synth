@@ -86,6 +86,7 @@ void ChordPlayer::release(int key) {
   // The last key of a chord lets go: a completion still to come is made now.
   if (play_.open && play_.hold && --play_.held <= 0) {
     if (play_.pending) apply();
+    for (auto column : play_.added) stopNote(play_.track_id, column);
     play_ = Play();
   }
 }
@@ -103,6 +104,9 @@ void ChordPlayer::apply() {
     audition_.until = std::max(audition_.until, now + kAuditionTime);
     s.voices.clear();
   };
+  // A completion made again (another key came) replaces the one before.
+  for (auto column : s.added) stopNote(s.track_id, column);
+  s.added.clear();
   auto track = song.getMasterTrack().getChildByInternalId(s.track_id);
   if (!track) return;
   chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
@@ -142,7 +146,11 @@ void ChordPlayer::playArpeggio(std::chrono::steady_clock::time_point now) {
   while (!arpeggio_.values.empty() && now >= arpeggio_.next) {
     int column = freeColumn(arpeggio_.track_id, arpeggio_.from_column);
     playNote(arpeggio_.track_id, column, arpeggio_.values.front());
-    audition_.columns.push_back(column);
+    // While a key is held the chord sounds as long as it does, not for the audition time.
+    if (play_.open && play_.hold && play_.held > 0 && play_.track_id == arpeggio_.track_id)
+      play_.added.push_back(column);
+    else
+      audition_.columns.push_back(column);
     arpeggio_.values.erase(arpeggio_.values.begin());
     arpeggio_.interval /= 2;
     arpeggio_.next += arpeggio_.interval;
@@ -170,6 +178,7 @@ void ChordPlayer::stopAll() {
   for (auto & [key, held] : held_) stopNote(held.track_id, held.column);
   held_.clear();
   for (auto column : play_.voices) stopNote(play_.track_id, column);
+  for (auto column : play_.added) stopNote(play_.track_id, column);
   play_ = Play();
   endAudition();
 }
