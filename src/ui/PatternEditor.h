@@ -419,6 +419,8 @@ private:
     int value = -1;
     bool chord = false;
     int order = 0;
+    bool root = false;                // a root key's note: a chord key played with it joins it
+    std::optional<std::size_t> ratio; // the root's gamut note
   };
   std::unordered_map<int, ActiveKeyboardNote> active_keyboard_notes_;
 
@@ -467,6 +469,7 @@ private:
     int delay = 0;
     int written = 0; // note columns written, from `column`
     int next_order = 0;
+    int bass = -1;                 // a root key held under the chord: the chord is voiced over it
     std::vector<int> given;        // the notes played, in the order played
     std::map<int, std::size_t> ratios; // the gamut note a played key gave, by note value
     std::map<int, int> voice_of;       // the column a played key's note sounds on, by note value

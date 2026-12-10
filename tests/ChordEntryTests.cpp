@@ -188,6 +188,44 @@ TEST(chord_entry_bottom_row_plays_the_root_only) {
   CHECK(f.row(1) == (V{F}));
 }
 
+// A root held under a chord key is the chord's lowest note: one entry, the root not played again.
+TEST(chord_entry_root_held_joins_the_chord_on_its_row) {
+  ChordFixture f;
+  f.widen(3);
+  f.down('z');
+  f.down('r');
+  f.wait();
+  f.up('r');
+  f.up('z');
+  CHECK(f.row(0).size() >= 3);
+  CHECK(f.row(0)[0] == C);
+  CHECK(f.row(1).empty());
+  // A chord over a different root of its notes is turned over it: the root is the lowest note.
+  f.down('b');
+  f.down('q');
+  f.wait();
+  f.up('q');
+  f.up('b');
+  CHECK(f.row(1) == (V{G, Asu, 53 + C, 53 + E}));
+}
+
+// The next root, played while the chord before it is still down, is on the next row and leaves the chord alone.
+TEST(chord_entry_root_over_a_held_chord_does_not_replace_it) {
+  ChordFixture f;
+  f.widen(3);
+  f.down('q');
+  f.wait();
+  auto chord = f.row(0);
+  f.down('v');
+  f.up('q');
+  f.down('r');
+  f.wait();
+  f.up('r');
+  f.up('v');
+  CHECK(f.row(0) == chord);
+  CHECK(f.row(1)[0] == F);
+}
+
 TEST(chord_entry_at_three_columns_names_the_triad) {
   ChordFixture f;
   f.widen(2);

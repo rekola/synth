@@ -2193,7 +2193,8 @@ bool PatternEditor::keyUp(const cellui::KeyUp & e) {
   if (held.chord) {
     // A chord entry ends with its last key: the completion still owed is
     // written now, and the offs go in all its columns together.
-    if (active_keyboard_notes_.empty() && chord_entry_.open) {
+    bool chord_keys_down = std::any_of(active_keyboard_notes_.begin(), active_keyboard_notes_.end(), [](const auto & kv) { return kv.second.chord; });
+    if (!chord_keys_down && chord_entry_.open) {
       if (chord_entry_.pending) applyChordCompletion(true);
       auto release_row = info.getAbsolutePosition();
       if (transport_owns_row && release_row != held.row) {
@@ -2554,6 +2555,15 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
       return true;
     } else {
       int track_id = track_ids[static_cast<size_t>(new_cursor.track)];
+      // A root key starts the next beat: the chord before it, whose keys may still be down, ends
+      // and the cursor steps past it, so the root does not land on the chord's row.
+      if (!e.repeat && chord_entry_.open && rootRowKey(e.key, getController().getSong().getScale()) != 0) {
+        if (chord_entry_.pending) applyChordCompletion(true);
+        finishChordEntry();
+        for (auto & [key, note] : active_keyboard_notes_) note.chord = false;
+        if (pending_step_ != 0 && !transport_owns_row) source_->moveCursor(limitToSelectionPattern(pending_step_));
+        pending_step_ = 0;
+      }
       auto point = source_->cursor();
       // Writes into whatever's actually active at the cursor's row - in the
       // arrangement, an active clip instance's own (live-linked) Pattern,
@@ -2889,7 +2899,15 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
             if (getController().isMonitoring(track_id)) {
               event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, getController().getActiveBufferName(), track_id, note_column, note.getValue(), note.getVelocity()));
             }
-            if (has_hold_info) active_keyboard_notes_[e.key] = {note_column, info.getAbsolutePosition(), track_id};
+            if (has_hold_info) {
+              active_keyboard_notes_[e.key] = {note_column, info.getAbsolutePosition(), track_id};
+              if (root_only) {
+                auto & held_root = active_keyboard_notes_[e.key];
+                held_root.value = midi_note;
+                held_root.root = true;
+                held_root.ratio = entryRatio(key_note);
+              }
+            }
             recordEntryNote(track_id, entry_row, note_column, midi_note, entryRatio(key_note));
             hold_tracked_note = has_hold_info;
           }
@@ -4799,6 +4817,18 @@ bool PatternEditor::enterChordKey(const cellui::KeyDown & e, int track_id, int m
     s.width = cursorWidth();
     s.delay = delay;
     s.start = e.timestamp;
+    // A root key still down is the chord's lowest note: it has sounded already and is not played again.
+    if (s.hold) {
+      for (auto & [key, held] : active_keyboard_notes_) {
+        if (!held.root || held.chord || held.track_id != track_id) continue;
+        held.chord = true;
+        held.order = s.next_order++;
+        s.given.push_back(held.value);
+        s.bass = held.value;
+        s.voice_of[held.value] = held.note_column;
+        if (held.ratio) s.ratios[held.value] = *held.ratio;
+      }
+    }
   } else if (s.applied) {
     // Another key while keys are held: the chord is worked out again from
     // the held notes, and what the earlier completion added goes.
@@ -4823,7 +4853,14 @@ bool PatternEditor::enterChordKey(const cellui::KeyDown & e, int track_id, int m
       }
     }
   }
-  if (std::find(s.given.begin(), s.given.end(), midi_note) != s.given.end()) return true;
+  if (std::find(s.given.begin(), s.given.end(), midi_note) != s.given.end()) {
+    // The root held under its own chord key: the chord is still to be completed.
+    if (!s.applied && !s.pending) {
+      s.pending = true;
+      s.deadline = e.timestamp + kCompletionInterval;
+    }
+    return true;
+  }
   s.given.push_back(midi_note);
   if (ratio) s.ratios[midi_note] = *ratio;
 
@@ -4874,6 +4911,33 @@ void PatternEditor::applyChordCompletion(bool released) {
   if (!track) return;
   chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
   auto result = chords::complete(scale, s.given, s.width, s.ratios);
+  // A root held under a chord key is its bass: the chord the key gives, turned so the root is lowest, if the root is one of its notes.
+  if (s.bass >= 0 && s.given.size() == 2 && scale.edo() > 0) {
+    const int edo = scale.edo();
+    int other = s.given[0] == s.bass ? s.given[1] : s.given[0];
+    auto alone = chords::complete(scale, {other}, s.width, s.ratios);
+    if (alone.status == chords::Status::OK) {
+      auto & c = alone.chords[0];
+      auto same = [&](int a, int b) { return ((a - b) % edo + edo) % edo == 0; };
+      if (std::any_of(c.notes.begin(), c.notes.end(), [&](int n) { return same(n, s.bass); })) {
+        std::vector<std::pair<int, std::size_t>> voiced;
+        for (std::size_t i = 0; i < c.notes.size(); i++) {
+          int n = c.notes[i];
+          if (same(n, s.bass)) n = s.bass;
+          else while (n < s.bass) n += edo;
+          voiced.emplace_back(n, c.ratios[i]);
+        }
+        std::sort(voiced.begin(), voiced.end());
+        c.notes.clear();
+        c.ratios.clear();
+        for (auto & [n, r] : voiced) {
+          c.notes.push_back(n);
+          c.ratios.push_back(r);
+        }
+        result = alone;
+      }
+    }
+  }
   if (result.status == chords::Status::NO_CHORD) controller.log("No chord of the scale contains these notes");
   if (result.status != chords::Status::OK) return;
 
