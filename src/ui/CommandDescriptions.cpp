@@ -84,6 +84,7 @@ commandDescription(std::string_view name) {
       {"switch-to-buffer", "Switch to this song"},
       {"tempo-decrease", "Slow the tempo by one beat per minute"},
       {"tempo-increase", "Speed the tempo up by one beat per minute"},
+      {"toggle-limiter", "Turn the song's master limiter on or off (off: only a clamp at full scale)"},
       {"toggle-metronome", "Turn the metronome click on or off"},
       {"toggle-mixer-type", "Switch between binaural and stereo output"},
       {"toggle-mute", "Mute or unmute the current track"},

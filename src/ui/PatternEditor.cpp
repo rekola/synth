@@ -1269,18 +1269,21 @@ bool
 PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) {
   last_styles_ = &styles; // see its own comment - startTrackNameEdit()'s only source of one
   bool render_all = refresh;
-  // The rows' plane is under the widget's own, which holds the headings.
+  // The rows' plane is under the headings' plane, both children of the widget's own.
   if (!rows_plane_) {
     rows_plane_ = getPlane().createChild();
+    heading_plane_ = getPlane().createChild();
+    heading_plane_->makeTransparent();
     getPlane().makeTransparent();
     getPlane().moveToTop();
   }
   {
-    auto [pos_y, pos_x] = getPosition();
     auto [plane_rows, plane_cols] = getDim();
-    rows_plane_->move(pos_y, pos_x);
+    placeChild(*rows_plane_, 0, 0);
+    placeChild(*heading_plane_, 0, 0);
     if (plane_rows != rows_plane_rows_ || plane_cols != rows_plane_cols_) {
       rows_plane_->resize(plane_rows, plane_cols);
+      heading_plane_->resize(plane_rows, plane_cols);
       rows_plane_rows_ = plane_rows;
       rows_plane_cols_ = plane_cols;
       render_all = true;
@@ -1938,7 +1941,7 @@ bool PatternEditor::handleMouse(int screen_y, int screen_x, bool release, bool d
   if (release) return true;
   auto & song = getController().getSong();
   auto track_ids = trackIds(song);
-  auto [ pos_y, pos_x ] = getPosition();
+  auto [pos_y, pos_x] = screenPosition();
   auto [ rows, cols ] = getDim();
   auto y = screen_y - pos_y, x = screen_x - pos_x;
   auto heading_height = song.getMasterTrack().getDepth() + 1;
@@ -2096,7 +2099,7 @@ bool PatternEditor::openContextMenu(const cellui::MouseDown & e) {
   if (inline_editor_.isOpen()) return true;
   closeChordPalette(true);
   auto & song = getController().getSong();
-  auto [pos_y, pos_x] = getPosition();
+  auto [pos_y, pos_x] = screenPosition();
   auto [rows, cols] = getDim();
   const int y = e.row - pos_y, x = e.col - pos_x;
   if (y < 0 || y >= rows || x < 0 || x >= cols) return false;
@@ -3038,7 +3041,6 @@ void PatternEditor::updateCursorBands(const StyleProvider & styles, const std::v
 void PatternEditor::syncColumnPlanes(const std::vector<int> & track_ids) {
   bool live = isLiveMode() && getPlane().smoothScroll();
   columns_planes_in_use_ = live;
-  auto [pos_y, pos_x] = getPosition();
   auto [plane_rows, plane_cols] = getDim();
   if (live) {
     bool created = false;
@@ -3047,21 +3049,20 @@ void PatternEditor::syncColumnPlanes(const std::vector<int> & track_ids) {
       column_planes_.back()->makeTransparent(); // a column shows the columns below it around its own cells
       created = true;
     }
-    // The cursor's plane is above the columns, the headings' (held in
-    // rows_plane_ while drawing) above all.
+    // The cursor's plane is above the columns, the headings' above all.
     if (created && cursor_border_plane_) cursor_border_plane_->moveToTop();
     if (created && cursor_plane_) cursor_plane_->moveToTop();
     if (created && cursor_hue_plane_) cursor_hue_plane_->moveToTop();
-    if (created && rows_plane_) rows_plane_->moveToTop();
+    if (created && heading_plane_) heading_plane_->moveToTop();
   }
   for (auto * cursor : {&cursor_border_plane_, &cursor_plane_, &cursor_hue_plane_}) {
     if (!*cursor) {
       *cursor = getPlane().createChild();
       (*cursor)->makeTransparent();
-      if (rows_plane_) rows_plane_->moveToTop();
+      if (heading_plane_) heading_plane_->moveToTop();
     }
     (*cursor)->setVisible(true);
-    (*cursor)->move(pos_y, pos_x);
+    placeChild(**cursor, 0, 0);
     if ((*cursor)->getDim() != std::make_pair(plane_rows, plane_cols)) (*cursor)->resize(plane_rows, plane_cols);
   }
   for (size_t i = 0; i < column_planes_.size(); i++) {
@@ -3074,7 +3075,7 @@ void PatternEditor::syncColumnPlanes(const std::vector<int> & track_ids) {
       plane->setScrollOffset(0.0, 0);
       continue;
     }
-    plane->move(pos_y, pos_x);
+    placeChild(*plane, 0, 0);
     if (plane->getDim() != std::make_pair(plane_rows, plane_cols)) plane->resize(plane_rows, plane_cols);
     double offset = column_scroll_[track_ids[i]].offset;
     plane->setScrollOffset(offset == 0.0 ? 0.0 : offset - std::floor(offset), 0);
@@ -3083,11 +3084,11 @@ void PatternEditor::syncColumnPlanes(const std::vector<int> & track_ids) {
 
 void
 PatternEditor::renderHeading(const StyleProvider & styles, const std::vector<int> & track_ids, const std::unordered_map<int, VisibleTrackInfo> & all_track_info, bool focused) {
-  // Back on the widget's own plane for the headings.
-  if (drawing_rows_) swapPlane(rows_plane_);
+  // On the headings' plane, over everything else the editor draws.
+  swapPlane(heading_plane_);
   erase();
   renderHeadingOnPlane(styles, track_ids, all_track_info, focused);
-  if (drawing_rows_) swapPlane(rows_plane_);
+  swapPlane(heading_plane_);
 }
 
 void
@@ -5316,7 +5317,7 @@ void PatternEditor::renderChordPalette() {
     return;
   }
   palette_drawn_ = true;
-  auto [pos_y, pos_x] = getPosition();
+  auto [pos_y, pos_x] = screenPosition();
   auto [rows, cols] = getDim();
   int count = static_cast<int>(palette.lines.size());
   int list_rows = std::max(1, std::min(count, rows - 2));
@@ -5337,7 +5338,7 @@ void PatternEditor::renderChordPalette() {
   }
   auto & plane = *palette_plane_;
   plane.resize(panel_rows, cols);
-  plane.move(pos_y + rows - panel_rows, pos_x);
+  placeChild(plane, rows - panel_rows, 0);
   plane.moveToTop();
   auto & styles = plane.getStyles();
   auto set = [&](const Color & fg, const Color & bg) {
@@ -5377,7 +5378,7 @@ void PatternEditor::renderChordPalette() {
     palette_list_plane_->setCastsShadow(false);
   }
   auto & body = *palette_list_plane_;
-  body.move(palette.top, palette.left);
+  placeChild(body, palette.top - pos_y, 0);
   body.resize(list_rows, cols - 1);
   body.setScrollOffset(palette.window.fraction(), 0);
   body.erase();
@@ -5417,9 +5418,7 @@ void PatternEditor::renderChordPalette() {
   set(styles.window_fg_color, styles.picker_bg_color);
   plane.putstr(list_rows + 1, 0, blank);
   palette_box_->resize(1, std::min(cols - 2, palette_box_->preferredWidth()));
-  // Where a plane made from the palette goes is given in the root's coordinates in a flat tree.
-  auto [origin_row, origin_col] = plane.childOrigin();
-  palette_box_->move(origin_row + list_rows + 1, origin_col + 1);
+  palette_box_->placeIn(plane, list_rows + 1, 1);
   palette_box_->moveToTop(); // over the palette's own row
   palette_box_->setFocused(palette.on_checkbox);
   palette_box_->render(styles, true);

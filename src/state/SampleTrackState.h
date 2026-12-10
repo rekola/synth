@@ -80,6 +80,7 @@ public:
 
     for (int i = 0; i < frames; ) {
       int render_size = frames - i;
+      render_size = applyDueControls(context, i, render_size);
       if (!pending.empty()) {
 	auto it = pending.begin();
 	assert(i <= it->first);
@@ -94,7 +95,7 @@ public:
               // authored in.
               // At the song's pitch here (standard pitch and YUxx/YDxx): a lap
               // already sounding keeps the pitch it started with.
-              triggerVoice(*event.content, static_cast<int>(context.getBpm()), event.start_offset_frames, voice_id, context.globalPitchCents(i));
+              triggerVoice(*event.content, static_cast<int>(context.getBpm(i)), event.start_offset_frames, voice_id, context.globalPitchCents(i));
             } else if (event.kind == SampleTrackEvent::STOP) {
 	      // A short natural release, not a hard cut - stopping outright
 	      // here would click (SampleTrackEvent's own comment).
@@ -116,7 +117,7 @@ public:
       has_aux_b = has_aux_b || s.hasChannel(Channel::AuxB);
     }
     AudioBuffer data(has_main ? getChannelConfiguration().numberOfChannels() : 0, has_aux_a, has_aux_b, frames, isSolo());
-    data.setBpm(context.getBpm());
+    data.setBpm(context.getBpm(frames - 1));
     data.zero();
     for (auto & [ pos, s ] : chunks) data.assignNamed(s, pos);
     applyPerformanceAudio(data);

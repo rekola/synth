@@ -133,7 +133,10 @@ class OutlineView : public UIElement {
   bool animating() const { return tree_.animating(); }
   // The tree is a plane of its own (so it can scroll by parts of a row under
   // the heading and the button bar); this shows or hides it with the panel.
-  void setShown(bool shown) { tree_.setVisible(shown); }
+  void setShown(bool shown) {
+    tree_.setVisible(shown);
+    if (overlay_) overlay_->setVisible(shown);
+  }
 
  protected:
   // The shared one-row title strip at the very top - static text (plus
@@ -261,6 +264,8 @@ class OutlineView : public UIElement {
   bool panel_ready_ = false;
   // The tree: its rows, collapse state, cursor, scrolling and drawing.
   cellui::TreeView tree_;
+  // The heading and the button bar, a plane made after the tree's so it is drawn over it.
+  std::unique_ptr<cellui::Plane> overlay_;
   // The cursor row the last draw showed.
   int current_cursor_row_ = -1;
   bool click_pending_ = false; // a click pressed here, not yet released

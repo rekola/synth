@@ -1,0 +1,61 @@
+#include "RenderWorkers.h"
+
+#include "../util/ThreadSupport.h"
+
+#include <algorithm>
+#include <memory>
+#include <string>
+
+RenderWorkers::RenderWorkers(int threads, size_t queue_capacity) {
+  for (int i = 0; i < std::max(1, threads); i++) workers_.push_back(std::make_unique<Worker>(queue_capacity));
+  for (int i = 0; i < size(); i++) {
+    auto & worker = *workers_[static_cast<size_t>(i)];
+    worker.thread = std::thread([this, &worker, i] { run(worker, i); });
+  }
+}
+
+RenderWorkers::~RenderWorkers() {
+  stop_.store(true, std::memory_order_release);
+  for (auto & worker : workers_) worker->wake.signal();
+  for (auto & worker : workers_) worker->thread.join();
+}
+
+void RenderWorkers::post(int index, Job job) {
+  auto & worker = *workers_[static_cast<size_t>(index) % workers_.size()];
+  auto tail = worker.tail.load(std::memory_order_relaxed);
+  if (tail - worker.head.load(std::memory_order_acquire) >= worker.slots.size()) {
+    overflows_.fetch_add(1, std::memory_order_relaxed);
+    while (tail - worker.head.load(std::memory_order_acquire) >= worker.slots.size()) std::this_thread::yield();
+  }
+  worker.slots[tail % worker.slots.size()] = std::move(job);
+  worker.tail.store(tail + 1, std::memory_order_release);
+  worker.wake.signal();
+}
+
+void RenderWorkers::waitIdle() {
+  for (auto & worker : workers_) {
+    auto tail = worker->tail.load(std::memory_order_acquire);
+    while (worker->head.load(std::memory_order_acquire) < tail) std::this_thread::yield();
+  }
+}
+
+void RenderWorkers::run(Worker & worker, int index) {
+  setCurrentThreadName(("render-" + std::to_string(index)).c_str());
+  flushDenormalsToZero();
+  for (;;) {
+    worker.wake.clear();
+    auto head = worker.head.load(std::memory_order_relaxed);
+    auto tail = worker.tail.load(std::memory_order_acquire);
+    if (head == tail) {
+      if (stop_.load(std::memory_order_acquire)) return;
+      worker.wake.wait(-1);
+      continue;
+    }
+    for (; head < tail; head++) {
+      auto & slot = worker.slots[head % worker.slots.size()];
+      slot();
+      slot = nullptr;
+      worker.head.store(head + 1, std::memory_order_release);
+    }
+  }
+}

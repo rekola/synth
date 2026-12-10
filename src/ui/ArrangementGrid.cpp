@@ -66,7 +66,7 @@ ArrangementGrid::ArrangementGrid(cellui::Plane & parent) : UIElement(parent) {
     drag_candidate_.reset();
     if (auto cell = cellAt(e.row, e.col); cell && blockAt(cell->first, cell->second)) {
       drag_candidate_ = DragCandidate{cell->first, cell->second, e.y, e.x};
-    } else if (auto row = trackRowAt(e.row); row && e.col - getPosition().second < kNameWidth) {
+    } else if (auto row = trackRowAt(e.row); row && e.col - screenPosition().second < kNameWidth) {
       drag_candidate_ = DragCandidate{*row, -1, e.y, e.x};
     }
     return cellui::Handled::yes;
@@ -135,7 +135,7 @@ ArrangementGrid::ArrangementGrid(cellui::Plane & parent) : UIElement(parent) {
 bool ArrangementGrid::pick(int screen_row, int screen_col) {
   auto & song = getController().getSong();
   auto num_tracks = static_cast<int>(getVisibleTrackIds(song).size());
-  auto [pos_y, pos_x] = getPosition();
+  auto [pos_y, pos_x] = screenPosition();
   auto [rows, cols] = getDim();
   auto y = screen_row - pos_y, x = screen_col - pos_x;
   if (y < 0 || y >= rows || x < 0 || x >= cols) return false;
@@ -160,7 +160,7 @@ bool ArrangementGrid::pick(int screen_row, int screen_col) {
 std::optional<std::pair<int, int>> ArrangementGrid::cellAt(int screen_row, int screen_col) const {
   auto & song = getController().getSong();
   auto num_tracks = static_cast<int>(getVisibleTrackIds(song).size());
-  auto [pos_y, pos_x] = getPosition();
+  auto [pos_y, pos_x] = screenPosition();
   auto [rows, cols] = getDim();
   auto y = screen_row - pos_y, x = screen_col - pos_x;
   if (y < kHeaderRows || y >= rows || x < kNameWidth || x >= cols) return std::nullopt;
@@ -231,7 +231,7 @@ void ArrangementGrid::startInstanceDrag(const cellui::MouseMove & e) {
   auto & styles = synthStyles();
   Color track_color = structure.getBaselineInfo(block->track_id).getColor(styles.tracks);
   // Where in the block the pointer took hold of it, in bars.
-  auto [pos_y, pos_x] = getPosition();
+  auto [pos_y, pos_x] = screenPosition();
   int bars = block->pass_bars, clip_index = block->clip_index;
   float grab_x = static_cast<float>(viewport_.cols.shown() + (e.x - static_cast<float>(pos_x) - kNameWidth)) -
                  static_cast<float>(candidate.bar - block->grab_offset);
@@ -244,7 +244,7 @@ void ArrangementGrid::startInstanceDrag(const cellui::MouseMove & e) {
   drag_clip_index_ = clip_index;
   drag_copy_ = e.mods.ctrl;
   drag_version_++;
-  ghost_ = std::make_unique<cellui::DragGhost>(getPlane(), 1, bars, grab_y, grab_x, [bars, clip_index, track_color](cellui::Plane & plane, int y, int x, bool) {
+  ghost_ = std::make_unique<cellui::DragGhost>(overlayParent(), 1, bars, grab_y, grab_x, [bars, clip_index, track_color](cellui::Plane & plane, int y, int x, bool) {
     auto & st = ::synthStyles(plane);
     plane.setFgColor(st.clip_text_color);
     plane.setBgColor(track_color);
@@ -257,7 +257,7 @@ void ArrangementGrid::startInstanceDrag(const cellui::MouseMove & e) {
 
 std::optional<int> ArrangementGrid::trackRowAt(int screen_row) const {
   auto num_tracks = static_cast<int>(getVisibleTrackIds(getController().getSong()).size());
-  auto [pos_y, pos_x] = getPosition();
+  auto [pos_y, pos_x] = screenPosition();
   auto [rows, cols] = getDim();
   auto y = screen_row - pos_y;
   if (y < kHeaderRows || y >= rows) return std::nullopt;
@@ -284,13 +284,13 @@ void ArrangementGrid::startTrackDrag(const DragCandidate & candidate, const cell
   auto label = trackLabel(track_id);
   SongStructure structure(getController().getSong());
   Color color = structure.getBaselineInfo(track_id).getColor(synthStyles().tracks);
-  auto [pos_y, pos_x] = getPosition();
+  auto [pos_y, pos_x] = screenPosition();
   float grab_x = std::clamp(e.x - static_cast<float>(pos_x), 0.0f, static_cast<float>(kNameWidth) - 0.01f);
   float grab_y = e.y - static_cast<float>(e.row);
   if (postToRoot(cellui::StartDrag{this, cellui::DragPayload{"track", TrackDrag{track_id}}}) != cellui::Handled::yes) return;
   track_drag_source_ = candidate.track_index;
   drag_version_++;
-  ghost_ = std::make_unique<cellui::DragGhost>(getPlane(), 1, kNameWidth, grab_y, grab_x, [label, color](cellui::Plane & plane, int y, int x, bool) {
+  ghost_ = std::make_unique<cellui::DragGhost>(overlayParent(), 1, kNameWidth, grab_y, grab_x, [label, color](cellui::Plane & plane, int y, int x, bool) {
     auto & st = plane.getStyles();
     plane.setLift(st.theme.elevation.card);
     plane.setFgColor(color);
@@ -589,14 +589,14 @@ ArrangementGrid::render(const StyleProvider & styles, bool refresh, bool focused
 
   // The bars are a plane of their own, right of the names, so that only they
   // (and the ruler over them) shift by parts of a bar.
-  auto [pos_y, pos_x] = getPosition();
+  auto [pos_y, pos_x] = screenPosition();
   if (!bars_plane_) {
     bars_plane_ = getPlane().createChild();
     bars_plane_->setMouseCursor(cellui::MouseCursor::POINTER);
   }
   if (std::make_tuple(pos_y, pos_x, rows, cols) != laid_out_) {
     laid_out_ = std::make_tuple(pos_y, pos_x, rows, cols);
-    bars_plane_->move(pos_y, pos_x + kNameWidth);
+    placeChild(*bars_plane_, 0, kNameWidth);
     bars_plane_->resize(rows, visible_cols);
     refresh = true;
   }

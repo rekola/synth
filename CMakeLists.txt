@@ -140,6 +140,8 @@ add_library(synth_engine STATIC
 	src/playback/Player.cpp
 	src/playback/CallbackStats.cpp
 	src/playback/ClipPlayer.cpp
+	src/playback/TrackFifo.cpp
+	src/playback/RenderWorkers.cpp
 	src/playback/MidiNoteInput.cpp
 	src/playback/ChordPlayer.cpp
 	src/playback/VisualizationThread.cpp
@@ -234,7 +236,7 @@ set(CELLUI_ENABLE_GTK ${SYNTH_ENABLE_GTK})
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG 4bee1b3bfa04fe0b40b7b619862fec306886b582)
+  GIT_TAG 07d2574da3d3ed64a4843dfeeace765534a64e0c)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 

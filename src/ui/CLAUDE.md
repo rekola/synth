@@ -28,6 +28,12 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
   only through `frameDue()`. Tests drive it with `step()` instead
   (`readInput()`, then a frame). `HeadlessUI` is the one with no screen (headless and dumb: on a `cellui::Application` over `NoScreenBackend`, which handles the shutdown signals, and on dumb the line prompt, whose commands are `Controller::commandCompletions()` through an `Application::CommandSource`). `UI::View` (`ARRANGEMENT`/`LIVE`) is UI state independent
   of which buffer is active; a buffer is just a song.
+- Planes: the tree is nested (cellui's CLAUDE.md). A widget's own planes (rows, columns, cursors, the clip grid's
+  body, the outline's tree) are children of its plane, placed with `placeChild()` in its cells and clipped to it;
+  a child is drawn over its parent, so what lies over them (the pattern editor's headings, the outline's heading and
+  button bar) is a child of its own made after them. What may reach beyond the widget (the drag ghosts, the outline's
+  details box) is made from `UIElement::overlayParent()`, the plane the widget was made on; modals and pop-ups from
+  `InteractiveUI`'s own plane. A pointer position is in screen cells: `screenPosition()`, never `getPosition()`.
 - Threads: a status message from UI code is `Controller::log()`. The audio
   and visualization threads send plain event structs with
   `Controller::postToUI()` into the `cellui::ThreadInbox` that `UI::start()`

@@ -4,6 +4,7 @@
 #include "../model/TreeNode.h"
 #include "TrackInfo.h"
 #include "ActiveVoiceInfo.h"
+#include "TrackSummary.h"
 #include "../audio/AudioBuffer.h"
 #include "../ambisonic/ChannelConfiguration.h"
 #include "../ambisonic/SphericalPosition.h"
@@ -36,11 +37,22 @@ class TrackState : public TreeNode<TrackState> {
 
 protected:
   AudioBuffer renderChildren(int frames, const InstrumentPool & instruments, RenderContext & context, const ChannelConfiguration & accumulator_config) {
+    return renderChildren(frames, instruments, [&](int) -> RenderContext & { return context; }, accumulator_config);
+  }
+
+  // Each child renders against the context `context_of(child id)` gives it.
+  template <typename ContextOf>
+  AudioBuffer renderChildren(int frames, const InstrumentPool & instruments, ContextOf && context_of, const ChannelConfiguration & accumulator_config) {
     std::vector<AudioBuffer> rendered;
     for (auto & [ id, child ] : getChildren()) {
-      rendered.push_back(child->render(frames, instruments, context));
+      rendered.push_back(child->render(frames, instruments, context_of(id)));
     }
 
+    return sumChildren(rendered, frames, accumulator_config);
+  }
+
+  // The solo-aware sum of children's rendered buffers.
+  static AudioBuffer sumChildren(std::vector<AudioBuffer> & rendered, int frames, const ChannelConfiguration & accumulator_config) {
     bool has_main = false, has_aux_a = false, has_aux_b = false;
     for (auto & s : rendered) {
       has_main = has_main || s.hasChannel(Channel::Main);
@@ -111,6 +123,19 @@ public:
     for (auto & [ id, child ] : getChildren()) {
       child->getAllActiveVoices(voices);
     }
+  }
+
+  // A copy of this subtree's snapshot data, for whoever takes snapshots on
+  // another thread. Reading the clipping flags clears them, as a snapshot does.
+  TrackSummary summarize(int own_id) const {
+    TrackSummary summary;
+    summary.infos[own_id] = snapshotTrackInfo();
+    summary.active = isActive();
+    summary.voices = getVoiceCount();
+    summary.allocated_voices = getAllocatedVoiceCount();
+    getAllTrackInfo(summary.infos);
+    getAllActiveVoices(summary.active_voices);
+    return summary;
   }
 
 protected:

@@ -659,6 +659,16 @@ class Controller {
   MixerType getMixerType() const { return mixer_type_; }
   void setMixerType(MixerType mixer_type) { mixer_type_ = mixer_type; }
 
+  // --render-threads/--render-lead: render each song's tracks ahead of the
+  // playhead on `threads` worker threads (0: all in the audio callback).
+  // Set before the audio thread starts.
+  struct RenderBuffering {
+    int threads = 0;
+    int lead_frames = 2048;
+  };
+  RenderBuffering getRenderBuffering() const { return render_buffering_; }
+  void setRenderBuffering(RenderBuffering buffering) { render_buffering_ = buffering; }
+
   // AMBISONIC_BINAURAL has two underlying implementations - MagLS
   // (AmbisonicMagLSDecoder, the default) and the older virtual-speaker
   // rig (AmbisonicBinauralMixer) - without a third MixerType value for it
@@ -1429,6 +1439,9 @@ class Controller {
   std::optional<int> armed_track_;
   // syncMonitoring()'s last-sent state.
   std::string monitored_buffer_;
+  std::string live_track_buffer_;
+  int live_track_sent_ = -1;
+  RenderBuffering render_buffering_;
   std::unordered_set<int> monitored_track_ids_;
   std::set<std::string> stale_content_warned_;
   bool monitor_feedback_warned_ = false;

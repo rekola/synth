@@ -77,6 +77,8 @@
                             int render_size = frames - i;
                             // The song's pitch here: a note started in this chunk starts at it.
                             global_cents_ = context.globalPitchCents(i);
+                            // Level/position commands first, so a note starting on this frame sees them.
+                            render_size = applyDueControls(context, i, render_size);
                             // Note events and azimuth-slide ticks are two independent timelines
                             // (see RenderContext.h) that can land on different frames within
                             // the same block, so each only asserts that `i` never overshoots
@@ -189,6 +191,8 @@
                             chunks.emplace_back(i, renderVoices(render_size));
                             i += render_size;
                           }
+                        } else {
+                          applyAllControls(context, frames);
                         }
 
                         bool has_main = false, has_aux_a = false, has_aux_b = false;
@@ -198,7 +202,7 @@
                           has_aux_b = has_aux_b || s.hasChannel(Channel::AuxB);
                         }
                         AudioBuffer data(has_main ? getChannelConfiguration().numberOfChannels() : 0, has_aux_a, has_aux_b, frames, isSolo());
-                        data.setBpm(context.getBpm());
+                        data.setBpm(context.getBpm(frames - 1));
                         data.zero();
                         for (auto & [pos, s] : chunks) data.assignNamed(s, pos);
                         applyPerformanceAudio(data);

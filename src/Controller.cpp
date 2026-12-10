@@ -404,6 +404,15 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
   });
   // Placeholder: it says so, as the UI's own unbuilt commands do.
   commands_.define("add-filter", [this]() { log("add-filter: not implemented yet"); });
+  commands_.define("toggle-limiter", [this]() {
+    auto & song = getSong();
+    const bool on = !song.getLimiter();
+    {
+      Song::Edit edit(song, "toggle limiter");
+      song.setLimiter(on);
+    }
+    log(on ? "Limiter on" : "Limiter off (output only clamped at full scale)");
+  });
   commands_.define("toggle-mixer-type", [this]() {
     // "Bypass HRTF entirely" toggle: AMBISONIC_STEREO <-> AMBISONIC_BINAURAL.
     // A no-op for a MONO config - MixerFactory never attempts binaural
@@ -1154,6 +1163,16 @@ Controller::syncMonitoring() {
     }
     monitored_track_ids_.clear();
     monitored_buffer_ = buffer;
+  }
+
+  // The track live input reaches is the one rendered at the playhead.
+  if (render_buffering_.threads > 0) {
+    const int live = getLiveTrackId().value_or(-1);
+    if (buffer != live_track_buffer_ || live != live_track_sent_) {
+      queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_LIVE_TRACK, buffer, live, 0));
+      live_track_buffer_ = buffer;
+      live_track_sent_ = live;
+    }
   }
 
   auto & song = getSong();

@@ -1,4 +1,5 @@
 #include "TestFramework.h"
+#include "../src/playback/RenderWorkers.h"
 
 #include "../src/Controller.h"
 #include "../src/ambisonic/ChannelConfiguration.h"
@@ -137,4 +138,523 @@ TEST(monitoring_live_input_in_steady_state_never_falls_back_to_malloc) {
   CHECK(misses == 0);
   CHECK(foreign == 0);
   CHECK(heard > 0.0f); // the input really did sound
+}
+
+// Chunked rendering needs a track to render the same signal whatever block size it is cut
+// into. It is not bit-exact (the float sums and per-block recurrences round differently), but
+// the difference stays at rounding level, far below anything audible.
+TEST(a_song_renders_the_same_signal_in_whatever_block_size) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+  auto arrangement = song.getArrangement();
+  for (int t = 0; t < 4; t++) {
+    int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+    for (int row = 0; row < 64; row += 2) arrangement.setNote(row, id, 0, Note(48 + t * 3 + row % 5, 100));
+  }
+
+  auto render = [&](int block) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int done = 0; done < 49152; done += block) {
+      state.renderBlock(block, song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + block);
+    }
+    return left;
+  };
+  auto small = render(128);
+  auto large = render(512);
+  CHECK(small.size() == large.size());
+  float worst = 0, loudest = 0;
+  for (size_t i = 0; i < min(small.size(), large.size()); i++) {
+    worst = max(worst, fabsf(small[i] - large[i]));
+    loudest = max(loudest, fabsf(small[i]));
+  }
+  CHECK(loudest > 0.01f);
+  CHECK(worst < 1e-6f); // under -120 dBFS
+}
+
+TEST(a_level_command_lands_on_its_own_frame_in_whatever_block_size) {
+  ChannelConfiguration config(48000, 1);
+  auto make = [&](bool with_command) {
+    auto song = make_unique<Song>();
+    song->addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+    auto arrangement = song->getArrangement();
+    int id = song->addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+    arrangement.setNote(0, id, 0, Note(48, 100));
+    if (with_command) arrangement.setCommand(6, id, Command("0LA0"));
+    return song;
+  };
+  auto render = [&](Song & song, int block) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int done = 0; done < 49152; done += block) {
+      state.renderBlock(block, song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + block);
+    }
+    return left;
+  };
+  // The first sample the command changes: the same whatever the block size, and not on a block edge.
+  auto onset = [&](int block) {
+    auto plain = make(false), set = make(true);
+    auto a = render(*plain, block), b = render(*set, block);
+    for (size_t i = 0; i < a.size(); i++)
+      if (fabsf(a[i] - b[i]) > 1e-6f) return static_cast<int>(i);
+    return -1;
+  };
+  int small = onset(128), large = onset(512);
+  CHECK(small > 0);
+  CHECK(small == large);
+  CHECK(small % 128 != 0 && small % 512 != 0);
+}
+
+TEST(a_sequencer_one_lead_ahead_gives_the_output_shifted_by_the_lead) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+  auto arrangement = song.getArrangement();
+  for (int t = 0; t < 3; t++) {
+    int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+    for (int row = 0; row < 24; row += 2) arrangement.setNote(row, id, 0, Note(48 + t * 3 + row % 5, 100));
+    if (t == 0) arrangement.setCommand(6, id, Command("0LA0")); // a ramp that ends well inside a block
+  }
+  auto render = [&](int lead) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setScheduleLead(lead);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int done = 0; done < 49152; done += 128) {
+      state.renderBlock(128, song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + 128);
+    }
+    return left;
+  };
+  const int lead = 4096 + 37;
+  auto plain = render(0), ahead = render(lead);
+  float worst = 0, loudest = 0, early = 0;
+  for (int i = 0; i < lead; i++) early = max(early, fabsf(ahead[static_cast<size_t>(i)]));
+  for (size_t i = 0; i + lead < plain.size(); i++) {
+    worst = max(worst, fabsf(plain[i] - ahead[i + lead]));
+    loudest = max(loudest, fabsf(plain[i]));
+  }
+  CHECK(loudest > 0.01f);
+  CHECK(early == 0.0f);
+  CHECK(worst < 1e-6f);
+}
+
+TEST(a_level_command_gives_the_same_signal_in_whatever_block_size) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+  auto arrangement = song.getArrangement();
+  int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  arrangement.setNote(0, id, 0, Note(48, 100));
+  arrangement.setCommand(6, id, Command("0LA0"));
+  arrangement.setCommand(10, id, Command("0P40"));
+  auto render = [&](int block) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int done = 0; done < 98304; done += block) {
+      state.renderBlock(block, song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + block);
+    }
+    return left;
+  };
+  auto small = render(128), large = render(512);
+  float worst = 0;
+  for (size_t i = 0; i < small.size(); i++) worst = max(worst, fabsf(small[i] - large[i]));
+  CHECK(worst < 1e-6f);
+}
+
+TEST(buffered_tracks_driven_synchronously_equal_the_unbuffered_render) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+  auto arrangement = song.getArrangement();
+  for (int t = 0; t < 4; t++) {
+    int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+    for (int row = 0; row < 24; row += 2) arrangement.setNote(row, id, 0, Note(48 + t * 3 + row % 5, 100));
+    if (t == 1) arrangement.setCommand(6, id, Command("0LA0"));
+  }
+  auto render = [&](bool buffered) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setBuffered(buffered);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int done = 0; done < 49152; done += 128) {
+      state.renderBlock(128, song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + 128);
+    }
+    return left;
+  };
+  auto plain = render(false), buffered = render(true);
+  CHECK(plain.size() == buffered.size());
+  float worst = 0, loudest = 0;
+  for (size_t i = 0; i < plain.size(); i++) {
+    worst = max(worst, fabsf(plain[i] - buffered[i]));
+    loudest = max(loudest, fabsf(plain[i]));
+  }
+  CHECK(loudest > 0.01f);
+  CHECK(worst == 0.0f);
+}
+
+TEST(buffered_tracks_rendered_a_lead_ahead_are_the_unbuffered_render_delayed) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+  auto arrangement = song.getArrangement();
+  for (int t = 0; t < 3; t++) {
+    int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+    for (int row = 0; row < 24; row += 2) arrangement.setNote(row, id, 0, Note(48 + t * 3 + row % 5, 100));
+  }
+  const int lead = 4096;
+  auto render = [&](bool ahead, int seek_block, int seek_row) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setBuffered(ahead);
+    if (ahead) state.setRenderAhead(lead);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int block = 0; block < 384; block++) {
+      if (block == seek_block) state.setPosition(seek_row);
+      state.renderBlock(128, song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + 128);
+    }
+    return left;
+  };
+  // No seek: the same signal, lead frames later, silent before.
+  auto plain = render(false, -1, 0), ahead = render(true, -1, 0);
+  float worst = 0, early = 0;
+  for (int i = 0; i < lead; i++) early = max(early, fabsf(ahead[static_cast<size_t>(i)]));
+  for (size_t i = 0; i + lead < plain.size(); i++) worst = max(worst, fabsf(plain[i] - ahead[i + lead]));
+  CHECK(early == 0.0f);
+  CHECK(worst == 0.0f);
+
+  // A seek: the old audio fades out, never a jump, and the new position is heard a lead later.
+  auto cut_plain = render(false, 200, 3), cut = render(true, 200, 3);
+  float jump = 0, own_jump = 0; // a saw wraps by itself, so compare with the unbuffered render's own steps
+  for (size_t i = 1; i < cut.size(); i++) jump = max(jump, fabsf(cut[i] - cut[i - 1]));
+  for (size_t i = 1; i < plain.size(); i++) own_jump = max(own_jump, fabsf(plain[i] - plain[i - 1]));
+  CHECK(jump <= own_jump * 1.01f);
+  // From long enough after the seek that the old audio has gone, the output is the unbuffered one, delayed.
+  size_t from = 200 * 128 + static_cast<size_t>(lead) + 1024;
+  float after = 0, loud = 0;
+  for (size_t i = from; i + lead < cut_plain.size(); i++) {
+    after = max(after, fabsf(cut_plain[i - lead] - cut[i]));
+    loud = max(loud, fabsf(cut[i]));
+  }
+  CHECK(loud > 0.01f);
+  CHECK(after < 1e-6f);
+}
+
+TEST(a_buffered_song_reports_the_same_snapshot_data_as_an_unbuffered_one) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+  auto arrangement = song.getArrangement();
+  for (int t = 0; t < 3; t++) {
+    int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+    for (int row = 0; row < 24; row += 3) arrangement.setNote(row, id, 0, Note(48 + t * 3 + row % 5, 100));
+  }
+  auto run = [&](bool buffered) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    auto state = make_unique<SongState>(config);
+    state->initialize(song);
+    state->setBuffered(buffered);
+    state->setIsPlaying(true);
+    for (int block = 0; block < 300; block++) {
+      state->renderBlock(128, song, *mixer);
+      mixer->encode();
+    }
+    return state;
+  };
+  auto plain = run(false), buffered = run(true);
+  CHECK(plain->getVoiceCount() > 0);
+  CHECK(plain->getVoiceCount() == buffered->getVoiceCount());
+  CHECK(plain->getAllocatedVoiceCount() == buffered->getAllocatedVoiceCount());
+  std::unordered_map<int, std::vector<ActiveVoiceInfo> > a, b;
+  plain->getAllActiveVoices(a);
+  buffered->getAllActiveVoices(b);
+  CHECK(!a.empty());
+  CHECK(a.size() == b.size());
+  for (auto & [id, voices] : a) {
+    CHECK(b.count(id) == 1);
+    if (b.count(id) == 1) CHECK(voices.size() == b[id].size());
+  }
+  std::unordered_map<int, TrackInfo> ia, ib;
+  plain->readTrackInfo(ia);
+  buffered->readTrackInfo(ib);
+  CHECK(ia.size() == ib.size());
+  for (auto & [id, info] : ia) {
+    CHECK(ib.count(id) == 1);
+    if (ib.count(id) == 1) CHECK(info.getMeterValue() == ib[id].getMeterValue() && info.isActive() == ib[id].isActive());
+  }
+  // Clipping is reported until read, once.
+  TrackSummaryBoard board;
+  TrackSummary loud;
+  loud.infos[1] = TrackInfo(true, true, 1.0f);
+  board.publish(loud);
+  TrackSummary quiet;
+  quiet.infos[1] = TrackInfo(true, false, 0.1f);
+  board.publish(quiet);
+  CHECK(board.take()->infos.at(1).isClipping());
+  board.publish(quiet);
+  CHECK(!board.take()->infos.at(1).isClipping());
+}
+
+namespace {
+struct ThreeTrackSong {
+  Song song;
+  vector<int> ids;
+  ThreeTrackSong() {
+    song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+    auto arrangement = song.getArrangement();
+    for (int t = 0; t < 3; t++) {
+      int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+      ids.push_back(id);
+      for (int row = 0; row < 24; row += 2) arrangement.setNote(row, id, 0, Note(48 + t * 3 + row % 5, 100));
+    }
+  }
+};
+} // namespace
+
+TEST(a_call_on_a_buffered_track_is_heard_a_lead_later_and_the_realtime_track_stays_in_time) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  const int lead = 4096, change_block = 100;
+  // Unbuffered, the call is made directly at the block; buffered, at the same block,
+  // it runs at the start of that track's next chunk and is heard a lead later.
+  auto render = [&](bool buffered, optional<int> realtime) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(fixture.song);
+    state.setBuffered(buffered);
+    if (buffered) state.setRenderAhead(lead);
+    if (buffered) state.setRealtimeTrack(realtime);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int block = 0; block < 384; block++) {
+      if (block == change_block) state.onTrack<LeafTrackState>(fixture.ids[1], [](LeafTrackState & t) { t.setSendMain(0.0f); });
+      state.renderBlock(128, fixture.song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + 128);
+    }
+    return left;
+  };
+  auto plain = render(false, nullopt);
+  for (auto realtime : {optional<int>(), optional<int>(fixture.ids[0])}) { // a call on the realtime track itself is applied at once, so it is not part of the shifted comparison
+    auto buffered = render(true, realtime);
+    float worst = 0, loud = 0, early = 0;
+    for (int i = 0; i < lead; i++) early = max(early, fabsf(buffered[static_cast<size_t>(i)]));
+    for (size_t i = 0; i + lead < plain.size(); i++) {
+      worst = max(worst, fabsf(plain[i] - buffered[i + lead]));
+      loud = max(loud, fabsf(plain[i]));
+    }
+    CHECK(loud > 0.01f);
+    CHECK(early == 0.0f);
+    CHECK(worst < 1e-6f);
+  }
+}
+
+TEST(buffered_tracks_hear_tempo_pitch_and_seek_changes_as_unbuffered_ones_do) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto arrangement = fixture.song.getArrangement();
+  arrangement.setCommand(4, fixture.ids[0], Command("ZT60"));
+  arrangement.setCommand(8, fixture.ids[1], Command("YU20"));
+  arrangement.setCommand(14, fixture.ids[2], Command("ZT90"));
+  auto render = [&](bool buffered) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(fixture.song);
+    state.setBuffered(buffered);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int block = 0; block < 600; block++) {
+      if (block == 250) state.setPosition(5);
+      state.renderBlock(128, fixture.song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + 128);
+    }
+    return left;
+  };
+  auto plain = render(false), buffered = render(true);
+  float worst = 0, loud = 0;
+  // A seek fades the new position in over a few frames; leave those out.
+  for (size_t i = 0; i < plain.size(); i++) {
+    loud = max(loud, fabsf(plain[i]));
+    if (i >= 250 * 128 && i < 250 * 128 + 256) continue;
+    worst = max(worst, fabsf(plain[i] - buffered[i]));
+  }
+  CHECK(loud > 0.01f);
+  CHECK(worst == 0.0f);
+}
+
+TEST(tracks_rendered_by_worker_threads_give_the_synchronous_buffered_output) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto arrangement = fixture.song.getArrangement();
+  arrangement.setCommand(4, fixture.ids[0], Command("ZT60"));
+  arrangement.setCommand(8, fixture.ids[1], Command("YU20"));
+  arrangement.setCommand(6, fixture.ids[2], Command("0LA0"));
+  auto render = [&](int workers, optional<int> realtime) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(fixture.song);
+    state.setBuffered(true);
+    state.setRenderAhead(4096);
+    state.setRealtimeTrack(realtime);
+    state.setRenderWorkers(workers);
+    state.setWorkersLockstep(true);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int block = 0; block < 500; block++) {
+      if (block == 250) state.setPosition(5);
+      if (block == 120) state.onTrack<LeafTrackState>(fixture.ids[1], [](LeafTrackState & t) { t.setSendMain(0.25f); });
+      state.renderBlock(128, fixture.song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + 128);
+    }
+    return left;
+  };
+  for (auto realtime : {optional<int>(), optional<int>(fixture.ids[0])}) {
+    auto sync = render(0, realtime), threaded = render(2, realtime);
+    CHECK(sync.size() == threaded.size());
+    float worst = 0, loud = 0;
+    for (size_t i = 0; i < sync.size(); i++) {
+      worst = max(worst, fabsf(sync[i] - threaded[i]));
+      loud = max(loud, fabsf(sync[i]));
+    }
+    CHECK(loud > 0.01f);
+    CHECK(worst == 0.0f);
+  }
+}
+
+TEST(the_realtime_track_can_change_while_playing_without_a_gap_or_a_repeat) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  const int lead = 2048, frames = 128;
+  // Nobody makes a live call, so whichever track is realtime, the song heard is the same.
+  auto render = [&](int workers, vector<pair<int, optional<int>>> switches) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(fixture.song);
+    state.setBuffered(true);
+    state.setRenderAhead(lead);
+    state.setRenderWorkers(workers);
+    state.setWorkersLockstep(true);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int block = 0; block < 400; block++) {
+      for (auto & [at, track] : switches)
+        if (at == block) state.setRealtimeTrack(track);
+      state.renderBlock(frames, fixture.song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + frames);
+    }
+    return left;
+  };
+  auto steady = render(0, {});
+  for (int workers : {0, 2}) {
+    // Becomes realtime, moves to another, and goes back to none.
+    auto switched = render(workers, {{60, fixture.ids[0]}, {150, fixture.ids[1]}, {250, nullopt}, {300, fixture.ids[2]}});
+    CHECK(switched.size() == steady.size());
+    float worst = 0, loud = 0;
+    for (size_t i = 0; i < steady.size(); i++) {
+      worst = max(worst, fabsf(steady[i] - switched[i]));
+      loud = max(loud, fabsf(steady[i]));
+    }
+    CHECK(loud > 0.01f);
+    CHECK(worst < 1e-6f);
+  }
+}
+
+TEST(worker_threads_running_free_survive_seeks_calls_and_tree_changes) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(1024);
+  state.setRenderWorkers(3);
+  state.setIsPlaying(true);
+  bool finite = true;
+  float loudest = 0;
+  for (int block = 0; block < 3000; block++) {
+    if (block % 400 == 399) state.setPosition(block % 7);
+    if (block % 97 == 0) state.onTrack<LeafTrackState>(fixture.ids[static_cast<size_t>(block % 3)], [](LeafTrackState & t) { t.setMuted(false); });
+    if (block == 1500) {
+      // A new track: the tree changes while workers run.
+      fixture.song.addTrack(make_unique<InstrumentTrack>(0));
+    }
+    state.renderBlock(128, fixture.song, *mixer);
+    auto out = mixer->encode();
+    for (int i = 0; i < 128; i++) {
+      finite = finite && std::isfinite(out.getChannelData(0)[i]);
+      loudest = max(loudest, fabsf(out.getChannelData(0)[i]));
+    }
+  }
+  state.quiesceWorkers();
+  CHECK(finite);
+  CHECK(loudest > 0.0f);
+}
+
+TEST(the_suggested_worker_count_leaves_two_cores_free_and_stops_at_four) {
+  CHECK(suggestedRenderWorkers(1) == 0);
+  CHECK(suggestedRenderWorkers(2) == 1);
+  CHECK(suggestedRenderWorkers(3) == 1);
+  CHECK(suggestedRenderWorkers(4) == 2);
+  CHECK(suggestedRenderWorkers(6) == 4);
+  CHECK(suggestedRenderWorkers(64) == 4);
+}
+
+TEST(the_heard_view_of_a_buffered_song_is_the_sequencers_a_lead_ago) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  const int lead = 1024, frames = 128, lag = lead / frames;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState plain(config), buffered(config);
+  plain.initialize(fixture.song);
+  buffered.initialize(fixture.song);
+  buffered.setBuffered(true);
+  buffered.setRenderAhead(lead);
+  plain.setIsPlaying(true);
+  buffered.setIsPlaying(true);
+  vector<int> rows, sample_positions;
+  bool moved = false;
+  for (int block = 0; block < 600; block++) {
+    plain.renderBlock(frames, fixture.song, *mixer);
+    buffered.renderBlock(frames, fixture.song, *mixer);
+    rows.push_back(plain.getAbsolutePosition());
+    sample_positions.push_back(plain.getSamplePos());
+    auto heard = buffered.heardView();
+    CHECK(buffered.getAbsolutePosition() == plain.getAbsolutePosition()); // the sequencer itself is not delayed
+    if (block >= lag) {
+      CHECK(heard.absolute_pos == rows[static_cast<size_t>(block - lag)]);
+      CHECK(heard.sample_pos == sample_positions[static_cast<size_t>(block - lag)]);
+      moved = moved || heard.absolute_pos != buffered.getAbsolutePosition();
+    }
+  }
+  CHECK(moved);
 }

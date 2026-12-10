@@ -40,6 +40,8 @@
 #endif
 #include <cellui/Application.h>
 #include <cellui/BackendChoice.h>
+#include <cellui/SystemInfo.h>
+#include "playback/RenderWorkers.h"
 #include <cellui/Daemon.h>
 #include <cellui/KeymapProfile.h>
 #include <cellui/term/ImageEncoder.h>
@@ -65,6 +67,11 @@ printUsage() {
       "  --period-frames N      frames per audio callback (default 256; 128 at 48 kHz is\n"
       "                         2.7 ms); the device may settle on a nearby size\n"
       "  --periods N            periods in the device's ring buffer (default 2)\n"
+      "  --render-threads N     render the tracks ahead of the playhead on N worker threads,\n"
+      "                         all but the selected one; the song is then heard one lead\n"
+      "                         late and live playing keeps its short latency. Default auto,\n"
+      "                         picked from the cores this process may use; 0 turns it off\n"
+      "  --render-lead FRAMES   how far ahead (default 2048, rounded up to whole blocks)\n"
       "\n"
       "User interface:\n"
       "  --ui MODE              auto, terminal, window, dumb or headless (default auto);\n"
@@ -129,6 +136,8 @@ int main(int argc, char *argv[]) {
   bool daemon = false;   // --daemon: --ui headless, detached from the terminal
   bool autoplay = false; // --autoplay: start the transport once running
   BufferRequest buffer_request; // --period-frames, --periods
+  Controller::RenderBuffering render_buffering; // --render-threads/--render-lead
+  render_buffering.threads = suggestedRenderWorkers(cellui::availableCoreCount());
   bool null_audio = false; // --null-audio: no sound device, blocks paced by the clock
   string log_file; // --log-file: where a daemon's stderr goes
   string pid_file; // --pid-file: where a daemon writes its pid
@@ -209,6 +218,16 @@ int main(int argc, char *argv[]) {
       }
       if (frames) buffer_request.period_frames = static_cast<size_t>(value);
       else buffer_request.periods = value;
+      i++;
+    } else if (strcmp(argv[i], "--render-threads") == 0 || strcmp(argv[i], "--render-lead") == 0) {
+      bool threads = strcmp(argv[i], "--render-threads") == 0;
+      int value = i + 1 < argc ? atoi(argv[i + 1]) : -1;
+      if (threads && i + 1 < argc && strcmp(argv[i + 1], "auto") == 0) value = suggestedRenderWorkers(cellui::availableCoreCount());
+      if (value < (threads ? 0 : 1) || value > (threads ? 64 : 1 << 20)) {
+        fmt::print(stderr, "{} wants {}\n", argv[i], threads ? "a number of threads, 0 to 64, or auto" : "a number of frames");
+        exit(1);
+      }
+      (threads ? render_buffering.threads : render_buffering.lead_frames) = value;
       i++;
     } else if (strcmp(argv[i], "--null-audio") == 0) {
       null_audio = true;
@@ -342,6 +361,7 @@ int main(int argc, char *argv[]) {
   auto controller = make_shared<Controller>(channel_config);
   controller->setDeviceSettings(saved_devices, devices_path);
   applyCommonOptions(common, *controller);
+  controller->setRenderBuffering(render_buffering);
 
   if (!input.empty()) {
     // Every positional argument opens its own buffer (openSong() switches

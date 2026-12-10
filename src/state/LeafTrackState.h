@@ -2,6 +2,7 @@
 #define _LEAFTRACKSTATE_H_
 
 #include "TrackState.h"
+#include "RenderContext.h"
 #include "VoiceState.h"
 #include "../audio/AudioBuffer.h"
 #include "../ambisonic/SphericalPosition.h"
@@ -295,6 +296,34 @@ public:
   // Applies to notes that start afterwards, not to voices already sounding.
   void setExtent(float meters) { position_.extent = meters; }
 
+  // Applies what the song queued for this track at `frame` (a row's 0Lxx, 0Pxx,
+  // extent or Y glide command), and returns `render_size` cut at the next queued
+  // frame, so the change lands on its own sample, not at the start of the block.
+  static constexpr int kControlRampFrames = 64; // 1.3 ms at 48 kHz
+  int applyDueControls(RenderContext & context, int frame, int render_size) {
+    auto & pending = context.getPendingControls(getTrackId());
+    if (pending.empty()) return render_size;
+    auto it = pending.begin();
+    if (it->first <= frame) {
+      for (auto & control : it->second) applyControl(control);
+      it = pending.erase(it);
+      // The voices ramp a changed level or position over the render call that
+      // follows, so that call is cut short: the ramp is then a fixed length,
+      // not what is left of the chunk, which depends on where its end falls.
+      render_size = std::min(render_size, kControlRampFrames);
+    }
+    if (it != pending.end() && it->first - frame < render_size) render_size = it->first - frame;
+    return render_size;
+  }
+  // For a track with nothing to render in chunks: every control due in this block, at once.
+  void applyAllControls(RenderContext & context, int frames) {
+    auto & pending = context.getPendingControls(getTrackId());
+    while (!pending.empty() && pending.begin()->first < frames) {
+      for (auto & control : pending.begin()->second) applyControl(control);
+      pending.erase(pending.begin());
+    }
+  }
+
   // Pan's own counterpart of glideSendMain()/A()/B() above - a Launchpad
   // Pan press reaches every already-sounding voice the same instant a
   // plain setAzimuth() does (adjustAzimuth() below), so an abrupt press
@@ -427,6 +456,32 @@ protected:
   std::unordered_map<int, std::vector<std::unique_ptr<VoiceState> > > voices_;
 
 private:
+ void applyControl(const RenderContext::TrackControl & c) {
+   using Kind = RenderContext::TrackControl::Kind;
+   switch (c.kind) {
+     case Kind::SET_SEND_MAIN:
+       setSendMain(c.value);
+       break;
+     case Kind::SET_AZIMUTH:
+       setAzimuth(c.value);
+       break;
+     case Kind::SET_EXTENT:
+       setExtent(c.value);
+       break;
+     case Kind::GLIDE_SEND_MAIN:
+       glideSendMain(c.value, c.frames);
+       break;
+     case Kind::GLIDE_SEND_A:
+       glideSendA(c.value, c.frames);
+       break;
+     case Kind::GLIDE_SEND_B:
+       glideSendB(c.value, c.frames);
+       break;
+     case Kind::GLIDE_AZIMUTH:
+       glideAzimuth(c.value, c.frames);
+       break;
+   }
+ }
  bool hasPerformanceOverlay() const {
    return perf_duck_.getCurrentValue() != 1.0f || perf_throw_a_.getCurrentValue() != 0.0f || perf_throw_b_.getCurrentValue() != 0.0f ||
           orbit_offset_ != 0.0f;

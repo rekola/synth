@@ -17,6 +17,27 @@ at start ("Buffer: N frames x P periods at R Hz"; a mismatch is reported).
 block that arrives too late as an underrun, so the real `Player` loop can be
 measured without a sound card.
 
+## Rendering ahead
+
+```sh
+./build/synth --render-threads 2 --render-lead 2048 song.xml
+```
+
+With `--render-threads N` (on by default, see below) every track but the selected one is
+rendered by N worker threads a *lead* (`--render-lead`, in frames, rounded up to
+whole blocks) ahead of the playhead and played from a buffer; the selected
+track is rendered in the callback as before. Notes played live on the selected
+track keep the short latency above, and the rest of the song is heard one lead
+late (2048 frames is 43 ms at 48 kHz), which also keeps a busy track from
+causing an underrun. Selecting another track moves the work over without a
+gap. Changes to a track other than the selected one (a Launchpad control, a
+note on another track) are heard a lead later too. The default is `--render-threads auto` (`--render-threads 0` turns it off): it picks the count from the cores the process may use
+(affinity and container limits count): two cores stay free for the callback and the UI,
+at most four workers, none on a single core (`suggestedRenderWorkers()`). A track is never
+split between workers, so more threads than heavy tracks gain nothing; if gaps remain, a
+longer `--render-lead` helps more than more threads. The lead and thread
+priorities are still being tuned; `docs/glossary.md` has the terms.
+
 ## Where the time goes
 
 From a key or MIDI note-on to sound, on ALSA (frames at 48 kHz, period P):
@@ -119,3 +140,25 @@ heavy12 at 128 frames is 2.0 to 3.1 ms, 75 to 115 percent of the period.
 `heavy` does not fit the 128-frame period on one core at all; it is a stress
 song, far past what the real songs need (real songs in `songs/` use 2 to 5
 percent of a 128-frame period).
+
+### Where a block's time goes
+
+`synth_rtbench` splits a block into rendering and summing the tracks, the send
+bus's `process()` and the mixer's `encode()` (cardioid stereo decode), and what
+is left over is the sequencer (scheduling, row commands) and the mixer reset.
+128 frames (2.667 ms), 3000 blocks, mean / p99 / max in ms:
+
+| Song | all | tracks | send bus | decode | rest (sequencer) |
+| --- | --- | --- | --- | --- | --- |
+| heavy12 | 0.884 / 1.52 / 6.06 | 0.855 / 1.46 / 6.02 | 0.026 / 0.052 / 2.12 | 0.0006 / 0.0009 / 0.023 | about 0.004 mean |
+| heavy (24 tracks) | 1.937 / 3.31 / 8.15 | 1.899 / 3.25 / 8.12 | 0.030 / 0.067 / 0.28 | 0.0008 / 0.0014 / 0.021 | about 0.008 mean |
+
+So 97 to 98 % of the mean block is the tracks (voices, per-track effects and
+the sends' own encoding, which happen inside them), the send bus's processing
+is about 1 %, the cardioid decode is nothing, and the sequencer is under half a
+percent of the period. Rendering the tracks ahead of the playhead would leave a
+callback of about 1 to 2 % of the period plus the FIFO summing, which is not yet
+measured; the binaural decoders (MagLS, legacy) are not in this table either.
+(The first-stage figure that the bus is a quarter of the cost counted the
+sends' encoding inside the tracks.) These maxima include the VM's scheduler
+stalls.
