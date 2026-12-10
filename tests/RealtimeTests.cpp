@@ -628,3 +628,33 @@ TEST(the_suggested_worker_count_leaves_two_cores_free_and_stops_at_four) {
   CHECK(suggestedRenderWorkers(6) == 4);
   CHECK(suggestedRenderWorkers(64) == 4);
 }
+
+TEST(the_heard_view_of_a_buffered_song_is_the_sequencers_a_lead_ago) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  const int lead = 1024, frames = 128, lag = lead / frames;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState plain(config), buffered(config);
+  plain.initialize(fixture.song);
+  buffered.initialize(fixture.song);
+  buffered.setBuffered(true);
+  buffered.setRenderAhead(lead);
+  plain.setIsPlaying(true);
+  buffered.setIsPlaying(true);
+  vector<int> rows, sample_positions;
+  bool moved = false;
+  for (int block = 0; block < 600; block++) {
+    plain.renderBlock(frames, fixture.song, *mixer);
+    buffered.renderBlock(frames, fixture.song, *mixer);
+    rows.push_back(plain.getAbsolutePosition());
+    sample_positions.push_back(plain.getSamplePos());
+    auto heard = buffered.heardView();
+    CHECK(buffered.getAbsolutePosition() == plain.getAbsolutePosition()); // the sequencer itself is not delayed
+    if (block >= lag) {
+      CHECK(heard.absolute_pos == rows[static_cast<size_t>(block - lag)]);
+      CHECK(heard.sample_pos == sample_positions[static_cast<size_t>(block - lag)]);
+      moved = moved || heard.absolute_pos != buffered.getAbsolutePosition();
+    }
+  }
+  CHECK(moved);
+}
