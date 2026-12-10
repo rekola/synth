@@ -57,6 +57,7 @@ class ChordPlayer {
     std::map<int, std::size_t> ratios;
     std::map<int, int> voice_of;
     std::vector<int> voices; // sounding with no release to end them
+    std::vector<int> added;  // the completion's own notes, held while a key is, ended with the last
     std::chrono::steady_clock::time_point deadline;
   };
   struct Audition {
