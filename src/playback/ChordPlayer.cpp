@@ -33,7 +33,10 @@ bool ChordPlayer::columnInUse(int track_id, int column) const {
   for (auto & [key, held] : held_) {
     if (held.track_id == track_id && held.column == column) return true;
   }
-  if (play_.open && play_.track_id == track_id && std::find(play_.voices.begin(), play_.voices.end(), column) != play_.voices.end()) return true;
+  if (play_.open && play_.track_id == track_id) {
+    if (std::find(play_.voices.begin(), play_.voices.end(), column) != play_.voices.end()) return true;
+    if (std::find(play_.added.begin(), play_.added.end(), column) != play_.added.end()) return true;
+  }
   return audition_.active && audition_.track_id == track_id && std::find(audition_.columns.begin(), audition_.columns.end(), column) != audition_.columns.end();
 }
 
