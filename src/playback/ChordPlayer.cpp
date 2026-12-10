@@ -43,9 +43,9 @@ int ChordPlayer::freeColumn(int track_id, int from) const {
   return column;
 }
 
-void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported) {
+void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only) {
   if (!controller_.isMonitoring(track_id)) return;
-  if (!completes(track_id)) {
+  if (root_only || !completes(track_id)) {
     int column = freeColumn(track_id, first_column);
     playNote(track_id, column, note);
     if (release_reported) held_[key] = {track_id, column};

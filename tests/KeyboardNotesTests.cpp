@@ -181,3 +181,12 @@ TEST(keyboard_notes_other_layouts_give_no_ratio) {
   CHECK(!keyToNote('q', Tuning::EDO53, Scale::ISARTUM, kA, 4).has_value());
   CHECK(!keyToNote('x', Tuning::PERCUSSION, Scale::NONE, 0, 4).has_value());
 }
+
+TEST(keyboard_notes_bottom_row_mirrors_the_q_row_as_roots) {
+  for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
+    CHECK(rootRowKey('z', scale) == 'q');
+    CHECK(rootRowKey(',', scale) == 'i');
+    CHECK(rootRowKey('q', scale) == 0);
+  }
+  CHECK(rootRowKey('z', Scale::DIAMOND) == 0);
+}
