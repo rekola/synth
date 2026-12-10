@@ -656,9 +656,6 @@ class Controller {
   // meaningful when getChannelConfiguration().getType() == AMBISONIC - a
   // MONO config never attempts binaural decoding regardless of this
   // setting (see MixerFactory.cpp).
-  // Whether the master limiter is on (toggle-limiter); off leaves only the clamp at full scale.
-  bool getLimiterEnabled() const { return limiter_enabled_.load(std::memory_order_relaxed); }
-  void setLimiterEnabled(bool on) { limiter_enabled_.store(on, std::memory_order_relaxed); }
   MixerType getMixerType() const { return mixer_type_; }
   void setMixerType(MixerType mixer_type) { mixer_type_ = mixer_type; }
 
@@ -1283,7 +1280,6 @@ class Controller {
 
   ChannelConfiguration channel_config;
   MixerType mixer_type_ = MixerType::AMBISONIC_STEREO;
-  std::atomic<bool> limiter_enabled_{true};
   mutable std::mutex hrtf_mutex_;
   std::shared_ptr<const SofaHrtf> hrtf_;
   // Opens (or reuses) the HRTF set for the output sample rate, announcing the file it opens; false when there is none.

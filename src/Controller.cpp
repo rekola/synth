@@ -405,8 +405,13 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
   // Placeholder: it says so, as the UI's own unbuilt commands do.
   commands_.define("add-filter", [this]() { log("add-filter: not implemented yet"); });
   commands_.define("toggle-limiter", [this]() {
-    setLimiterEnabled(!getLimiterEnabled());
-    log(getLimiterEnabled() ? "Limiter on" : "Limiter off (output only clamped at full scale)");
+    auto & song = getSong();
+    const bool on = !song.getLimiter();
+    {
+      Song::Edit edit(song, "toggle limiter");
+      song.setLimiter(on);
+    }
+    log(on ? "Limiter on" : "Limiter off (output only clamped at full scale)");
   });
   commands_.define("toggle-mixer-type", [this]() {
     // "Bypass HRTF entirely" toggle: AMBISONIC_STEREO <-> AMBISONIC_BINAURAL.

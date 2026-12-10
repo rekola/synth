@@ -242,6 +242,8 @@ class Song : public SongObject {
   float getEarHeight() const { return read(songschema::kEarHeight); }
   void setEarHeight(float h) { write("set ear height", songschema::kEarHeight, h < 0.1f ? 0.1f : (h > 50.0f ? 50.0f : h)); }
 
+  bool getLimiter() const { return read(songschema::kLimiter); }
+  void setLimiter(bool on) { write("set limiter", songschema::kLimiter, on); }
   bool getFloorReflectionEnabled() const { return read(songschema::kFloorReflection); }
   void setFloorReflectionEnabled(bool e) { write("set floor reflection", songschema::kFloorReflection, e); }
 

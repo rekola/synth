@@ -1561,3 +1561,18 @@ TEST(opening_a_song_without_tracks_gives_it_one) {
   CHECK(song.open(std::string(TESTS_FIXTURES_DIR) + "/terminal_ui_no_tracks.xml", provider));
   CHECK(song.getPlayableTrackIds().size() == 1);
 }
+
+TEST(song_limiter_is_on_by_default_and_survives_a_save) {
+  auto scratch_path = (std::filesystem::path(TESTS_SCRATCH_DIR) / "song_limiter_scratch.xml").string();
+  Song song(Tuning::EDO12);
+  CHECK(song.getLimiter());
+  {
+    Song::Edit edit(song, "limiter");
+    song.setLimiter(false);
+  }
+  song.save(scratch_path);
+  InstrumentProvider provider;
+  Song reloaded(Tuning::EDO12);
+  CHECK(reloaded.open(scratch_path, provider));
+  CHECK(!reloaded.getLimiter());
+}

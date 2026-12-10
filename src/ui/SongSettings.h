@@ -13,7 +13,7 @@ class Song;
 namespace songsettings {
 
 // The fields, in the order of the form.
-enum Field : size_t { KEY, SCALE, TUNING, TIME_SIGNATURE, LAUNCH_QUANTIZATION, TEMPO, kFieldCount };
+enum Field : size_t { KEY, SCALE, TUNING, TIME_SIGNATURE, LAUNCH_QUANTIZATION, TEMPO, LIMITER, kFieldCount };
 
 struct FieldSpec {
   std::string label;
@@ -21,6 +21,7 @@ struct FieldSpec {
   std::vector<std::string> options; // a choice when not empty, else text
   std::string hint;
   bool wheel = false; // the choice is shown as a spinner wheel (a key: its neighbours matter)
+  bool checkbox = false; // on or off: the value is "1" or "0"
 };
 
 std::string tuningLabel(Tuning tuning);

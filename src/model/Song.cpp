@@ -642,6 +642,7 @@ Song::scalars() const {
   out.launch_quantization = getLaunchQuantization();
   out.tuning = getTuning();
   out.ear_height = getEarHeight();
+  out.limiter = getLimiter();
   out.floor_reflection_enabled = getFloorReflectionEnabled();
   out.floor_reflection_strength = getFloorReflectionStrength();
   out.ground_absorption = getGroundAbsorption();
@@ -1456,6 +1457,7 @@ Song::loadParameters(const ParameterSource & input) {
   setBorrowedChords(input.get<bool>("borrowedChords", true));
 
   setEarHeight(input.get<float>("earHeight", constants::DEFAULT_EAR_HEIGHT));
+  setLimiter(input.get<bool>("limiter", true));
   setFloorReflectionEnabled(input.get<bool>("floorReflection", constants::DEFAULT_FLOOR_REFLECTION_ENABLED));
   setFloorReflectionStrength(input.get<float>("floorReflectionStrength", constants::DEFAULT_FLOOR_REFLECTION_STRENGTH));
   setGroundAbsorption(input.get<float>("groundAbsorption", constants::DEFAULT_GROUND_ABSORPTION));
@@ -1702,6 +1704,7 @@ Song::storeParameters(ParameterSource & output) const {
   if (!getBorrowedChords()) output.set("borrowedChords", false);
 
   output.set("earHeight", getEarHeight(), constants::DEFAULT_EAR_HEIGHT);
+  if (!getLimiter()) output.set("limiter", false);
   if (getFloorReflectionEnabled() != constants::DEFAULT_FLOOR_REFLECTION_ENABLED) output.set("floorReflection", getFloorReflectionEnabled());
   output.set("floorReflectionStrength", getFloorReflectionStrength(), constants::DEFAULT_FLOOR_REFLECTION_STRENGTH);
   output.set("groundAbsorption", getGroundAbsorption(), constants::DEFAULT_GROUND_ABSORPTION);

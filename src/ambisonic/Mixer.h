@@ -37,8 +37,7 @@ class Mixer {
   // frame-sized - so hasChannel(Channel::Main) is the test for silence.
   virtual const AudioBuffer & getRawBus() const = 0;
 
-  // The limiter can be bypassed (the output is then only clamped at full scale), to hear whether it is what clicks.
-  // Set from the audio thread's own block loop; the flag is atomic since the UI changes it.
+  // The limiter can be bypassed (the output is then only clamped at full scale): the song's own choice, set per block.
   void setLimiterEnabled(bool on) { limiter_enabled_.store(on, std::memory_order_relaxed); }
 
   short getOutChannels() const { return out_channels_; }

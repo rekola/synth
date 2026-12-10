@@ -650,6 +650,14 @@ TEST(song_settings_check_and_apply_the_fields_together) {
   CHECK(song.getLaunchQuantization() == 8);
   CHECK(song.getTempo() == 90);
 
+  // The limiter is a property of the song: on by default, and the page's "0" turns it off.
+  CHECK(song.getLimiter());
+  CHECK(songsettings::fieldsFor(song)[songsettings::LIMITER].initial == "1");
+  v[songsettings::LIMITER] = "0";
+  CHECK(songsettings::apply(song, v).find("Limiter off") != std::string::npos);
+  CHECK(!song.getLimiter());
+  CHECK(songsettings::fieldsFor(song)[songsettings::LIMITER].initial == "0");
+
   // The key is spelled in the tuning the page asks for, which moves the song there first.
   v = values();
   v[songsettings::TUNING] = "31-EDO";
