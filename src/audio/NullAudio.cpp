@@ -26,7 +26,7 @@ NullAudio::wait(Notifier & wake, bool, int timeout_ms) {
 
 void
 NullAudio::play(const AudioBuffer &, Logger &) {
-  blocks_played_++;
+  blocks_played_.fetch_add(1, std::memory_order_relaxed);
   // The device plays one block per period and holds `periods_` of them: this
   // block was due to be written when the queue still held one, so by the time
   // `next_block_` (when the queued ones run out) has passed, it ran dry.
