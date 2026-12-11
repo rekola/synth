@@ -144,6 +144,10 @@ target_compile_definitions(synth_tests PRIVATE
 	SYNTH_MARCH="${SYNTH_MARCH}")
 
 add_test(NAME synth_tests COMMAND synth_tests)
+if(SYNTH_ENABLE_TSAN)
+  # The system libraries are not instrumented (cellui's tools/tsan.supp says which accesses that hides).
+  set_tests_properties(synth_tests PROPERTIES ENVIRONMENT "TSAN_OPTIONS=suppressions=${cellui_SOURCE_DIR}/tools/tsan.supp")
+endif()
 
 # Guards against a reintroduced rand()/srand()/non-portable <random>
 # distribution anywhere in the tree - see the script's own doc comment.

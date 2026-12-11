@@ -78,6 +78,18 @@ if(SYNTH_ENABLE_SANITIZERS)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
+# ThreadSanitizer. Cannot be combined with ASan, so it is a configuration of
+# its own (build/tsan). The system's Cairo, Pango and ALSA are not
+# instrumented: TSan sees their locks, not their internals.
+option(SYNTH_ENABLE_TSAN "Build with -fsanitize=thread" OFF)
+if(SYNTH_ENABLE_TSAN)
+  if(SYNTH_ENABLE_SANITIZERS)
+    message(FATAL_ERROR "SYNTH_ENABLE_TSAN cannot be combined with SYNTH_ENABLE_SANITIZERS (ASan and TSan exclude each other)")
+  endif()
+  add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=thread)
+endif()
+
 # Engine library: song model, playback, instruments and effects. Has no
 # dependency on the terminal UI or audio device (ALSA), so it can
 # be linked into the test suite and any future offline tooling.
