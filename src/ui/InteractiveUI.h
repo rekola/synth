@@ -41,7 +41,7 @@ class PatternEditor;
 class ArrangementGrid;
 class ClipGrid;
 class OutlineView;
-#include <cellui/SpinBox.h>
+#include <cellui/Spinner.h>
 
 class InteractiveUI : public UI {
  public:
@@ -261,10 +261,10 @@ class InteractiveUI : public UI {
   // `ends_in_divider` (lines between the columns on) it ends in a half block
   // over the divider column to its right.
   void drawScopeTitle(int row, int col, int width, const std::string & text, bool ends_in_divider);
-  // The global octave stepper - see SpinBox.h and Controller::
+  // The global octave stepper - see Spinner.h and Controller::
   // getGlobalOctave(). Lives inline in the info bar's own row (see
   // layout()), always-on and click-activatable like pattern_editor_.
-  std::shared_ptr<cellui::SpinBox> octave_control_;
+  std::shared_ptr<cellui::Spinner> octave_control_;
   // Finds the widget under the pointer from the last frame's hit areas.
   cellui::InputDispatcher & dispatcher_;
   std::weak_ptr<cellui::Widget> active_element_;
