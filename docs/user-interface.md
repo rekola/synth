@@ -596,20 +596,22 @@ See `launchpad.md` for the gestures.
 
 The laptop/PC keyboard plays notes on the row `q w e r t y u i o p` and the
 rows around it. In an otonal or utonal song all eighteen notes of the scale
-are on keys, with the same layout shape in both (spellings as in
+are on keys, in two layouts that run in parallel: each key holds an otonal note or the utonal note nearest to it in pitch (neither is the other reversed; spellings as in
 [extended-diamond.md](extended-diamond.md)). The keys are staggered, so a key
 on the number row sits between two keys of the `q` row, and the note on it
 lies between theirs:
 
-| Key | `q` | `1` | `a` | `2` | `w` | `3` | `e` | `4` | `r` | `f` | `5` | `g` | `t` | `6` | `y` | `7` | `u` | `8` | `k` | `l` | `i` | `o` | `p` |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| otonal | C | D𝄫 | D♭↓ | D | D♯ | D𝄪 | E | F♭ | F | | F♯↑ | F𝄪 | G | G𝄪 | A | | A♯↑ | B♭ | B | B♯ | C′ | D♯′ | E′ |
-| utonal | C | D𝄫 | D♭↓ | D↓ | E𝄫 | | E♭ | F𝄫 | F | G𝄫 | G♭↓ | | G | G♯ | A♭ | A♭↑ | B𝄫 | B♭↓ | B | B♯ | C′ | E𝄫′ | E♭′ |
+| Key | `q` | `1` | `a` | `2` | `w` | `3` | `e` | `4` | `r` | `f` | `5` | `g` | `t` | `6` | `y` | `7` | `u` | `8` | `j` | `k` | `l` | `i` | `9` | `o` | `0` | `p` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| otonal | C | D𝄫 | D♭↓ | D | D♯ | D𝄪 | E | F♭ | F | | F♯↑ | F𝄪 | G | G𝄪 | A | | A♯↑ | B♭ | B | B♯ | D♭↓′ | C′ | D′ | D♯′ | D𝄪′ | E′ |
+| utonal | C | D𝄫 | D♭↓ | D↓ | E𝄫 | | E♭ | F𝄫 | F | G𝄫 | G♭↓ | | G | G♯ | A♭ | A♭↑ | B𝄫 | B♭↓ | B | B♯ | D♭↓′ | C′ | D↓′ | E𝄫′ | | E♭′ |
 
 The seven core notes (the 7-note step of the scale) are on the `q` row, the
 notes between them on the number row (the tritone on `5`, between F and G), and
 the notes that cluster round the tonic and the tritone on `1` and the home row
-below (`a`, `f`, `g`; not Caps Lock, the backtick or `§`, the note-off keys), with B and B♯ on `k` and `l`.
+below (`a`, `f`, `g`; not Caps Lock, the backtick or `§`, the note-off keys), with B, B♯ and D♭↓′ on `j`, `k` and `l`.
+The upper octave follows the lower one: `9` and `0` lie between `i o` and `o p` as `2` and `3` lie between `q w` and `w e`.
+C, F and G are the same notes in both scales, while D𝄫, D♭↓, B and B♯ are names that stand for a different ratio in each.
 The table is the layout in the key of C. A key stands for a ratio of the scale's
 gamut, not for a fixed note: `q` is the tonic (1/1) in whatever key the song is
 in, and each other key is its ratio above it. In a song in A otonal `q` writes
