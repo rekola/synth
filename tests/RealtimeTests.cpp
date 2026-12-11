@@ -999,3 +999,101 @@ TEST(monitored_input_follows_the_track_across_a_realtime_switch_both_ways) {
     CHECK(newest > 1e-5f * static_cast<float>(248 * 128) * 0.01f); // sounding
   }
 }
+
+TEST(turning_the_render_workers_off_mid_song_keeps_the_song_playing) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(1024);
+  state.setRealtimeTrack(fixture.ids[1]);
+  state.setRenderWorkers(2);
+  state.setIsPlaying(true);
+  auto block = [&] {
+    state.renderBlock(128, fixture.song, *mixer);
+    auto out = mixer->encode();
+    return out.calculateMainRMS();
+  };
+  for (int i = 0; i < 60; i++) block();
+  state.setRealtimeTrack(fixture.ids[0]); // a handover is under way when the workers go
+  state.setRenderWorkers(0);
+  float heard = 0;
+  for (int i = 0; i < 200; i++) heard = max(heard, block());
+  CHECK(heard > 0.001f);
+}
+
+TEST(the_fifos_follow_a_change_of_block_size) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(2048);
+  state.setRealtimeTrack(fixture.ids[0]);
+  state.setRenderWorkers(2);
+  state.setIsPlaying(true);
+  auto block = [&](int frames) {
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+    this_thread::sleep_for(chrono::microseconds(frames * 1000000 / 48000 / 2)); // faster than real time, slower than the workers
+  };
+  for (int i = 0; i < 60; i++) block(128);
+  CHECK(state.fifoCapacityForTest(fixture.ids[1]) >= 2048 / 128);
+  for (int i = 0; i < 60; i++) block(32);                        // a smaller period: four times the chunks in flight
+  CHECK(state.fifoCapacityForTest(fixture.ids[1]) >= 2048 / 32); // the FIFOs hold the whole lead again
+  const auto late_so_far = state.lateChunks();
+  for (int i = 0; i < 400; i++) block(32);
+  CHECK(state.lateChunks() == late_so_far); // settled again, no more late chunks
+}
+
+TEST(a_full_worker_queue_drops_the_job_instead_of_waiting) {
+  RenderWorkers workers(1, 2);
+  promise<void> release;
+  auto released = release.get_future().share();
+  CHECK(workers.post(0, [released] { released.wait(); }));
+  this_thread::sleep_for(chrono::milliseconds(20)); // the worker has taken it
+  CHECK(workers.post(0, [] {}));                    // the running job still holds its slot
+  auto start = chrono::steady_clock::now();
+  CHECK(!workers.post(0, [] {})); // full
+  CHECK(chrono::steady_clock::now() - start < chrono::milliseconds(5));
+  CHECK(workers.overflows() == 1);
+  release.set_value();
+  workers.waitIdle();
+}
+
+TEST(a_dropped_control_call_lets_go_of_the_tracks_voices) {
+  ControlQueue queue(4);
+  for (int i = 0; i < 4; i++) CHECK(queue.post([](TrackState &, const InstrumentPool *) {}));
+  CHECK(!queue.takeOverflow());
+  CHECK(!queue.post([](TrackState &, const InstrumentPool *) {}));
+  CHECK(queue.dropped() == 1);
+  CHECK(queue.takeOverflow()); // the renderer is told, once
+  CHECK(!queue.takeOverflow());
+}
+
+TEST(a_context_gets_the_song_wide_changes_once_per_block_when_its_track_leaves_the_playhead) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(1024);
+  state.setRealtimeTrack(fixture.ids[0]);
+  state.setIsPlaying(true);
+  for (int i = 0; i < 20; i++) {
+    state.renderBlock(128, fixture.song, *mixer);
+    mixer->encode();
+  }
+  state.setRealtimeTrack(fixture.ids[1]); // ids[0] leaves the playhead: two chunks this block
+  int calls = 0;
+  state.globalOpForTest([&](RenderContext &) { calls++; });
+  state.renderBlock(128, fixture.song, *mixer);
+  mixer->encode();
+  // The reference context, the leaving track's (rendered twice, given the change once) and the
+  // third's; the track going to the playhead renders nothing this block.
+  CHECK(calls == 3);
+}

@@ -105,8 +105,8 @@ in percent of the period, late starts, underruns as the backend counts them
 
 With rendering ahead (see above) the summary also counts `late_chunks`: blocks
 where a worker had not delivered a track's sound by the time the playhead
-reached it (that track had a gap), and `worker_overflows`: times a worker's job
-queue was full. Any growth in them means the lead or the thread count is too
+reached it (that track had a gap), and `worker_overflows`: jobs dropped because a worker's
+queue was full (the audio thread never waits for it). Any growth in them means the lead or the thread count is too
 small for the song; the program also logs it, at most every five seconds.
 
 While input is wanted (a take, a threshold arm or a monitoring sample track)

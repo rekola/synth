@@ -78,7 +78,8 @@ the sequencer's context into a job and posts it; the worker drains the track's
 control queue, applies the ops, takes the entries, renders, shifts its context,
 pushes the chunk (waiting for FIFO room, never dropping) and publishes the
 summary. The audio thread waits for the workers only where the track tree
-changes (never when the selection changes) (`quiesceWorkers()`: a structure rebuild, `setBuffered(false)`,
+changes (never when the selection changes; the wait sleeps on a notifier
+instead of spinning) (`quiesceWorkers()`: a structure rebuild, `setBuffered(false)`,
 `setRenderWorkers()`, `CLEAR_VOICES`). `suggestedRenderWorkers(cores)`: two
 cores stay free, at most four, none on one core; `cellui::availableCoreCount()`
 gives the cores the process may use.
@@ -281,8 +282,9 @@ the pin is still needed to keep a take's track and its clip placement stable.
 1. (Done.) Late chunks: when a track's FIFO has a hole where its worker was due
    to have delivered (`SongState::lateChunks()`; not the silence before the
    first chunk or after a seek), `CallbackStats` counts it (`late_chunks`, with
-   `worker_overflows`, the times a worker's job queue was full and the audio
-   thread had to wait), and the Player says so in the log at most every five
+   `worker_overflows`, the jobs dropped because a worker's queue (1024) was full: the
+   chunk is skipped like a late one, the audio thread never waits, and the
+   track's voices are let go in case a release was in it), and the Player says so in the log at most every five
    seconds of sound, with what to raise. Nothing reacts to it yet (a lead that
    grows by itself is a possibility once there are measurements).
 2. (Done.) Worker priority: each worker runs under `SCHED_FIFO` 60 when granted

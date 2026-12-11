@@ -21,13 +21,15 @@ class ControlQueue {
   // the chunk renders with.
   using Call = std::function<void(TrackState &, const InstrumentPool *)>;
 
-  explicit ControlQueue(size_t capacity = 256) : slots_(capacity) {}
+  explicit ControlQueue(size_t capacity = 2048) : slots_(capacity) {}
 
-  // Producer. False when full (the call is dropped and counted).
+  // Producer. False when full (the call is dropped and counted, and the renderer is told
+  // to let go of the track's voices, so a lost release cannot leave a note stuck).
   bool post(Call call) {
     auto tail = tail_.load(std::memory_order_relaxed);
     if (tail - head_.load(std::memory_order_acquire) >= slots_.size()) {
       dropped_.fetch_add(1, std::memory_order_relaxed);
+      overflowed_.store(true, std::memory_order_release);
       return false;
     }
     slots_[tail % slots_.size()] = std::move(call);
@@ -51,6 +53,11 @@ class ControlQueue {
     }
   }
 
+  // Consumer: whether a call was dropped since the last time this was asked.
+  bool takeOverflow() { return overflowed_.exchange(false, std::memory_order_acq_rel); }
+  // Anyone: a drop that is not a call's (a chunk the worker's queue had no room for).
+  void markOverflow() { overflowed_.store(true, std::memory_order_release); }
+
   size_t dropped() const { return dropped_.load(std::memory_order_relaxed); }
 
  private:
@@ -58,6 +65,7 @@ class ControlQueue {
   std::atomic<size_t> head_{0};
   std::atomic<size_t> tail_{0};
   std::atomic<size_t> dropped_{0};
+  std::atomic<bool> overflowed_{false};
 };
 
 #endif
