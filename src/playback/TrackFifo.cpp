@@ -33,7 +33,7 @@ TrackFifo::contiguousEnd(int64_t position) const {
 }
 
 AudioBuffer
-TrackFifo::read(int64_t position, int frames, const ChannelConfiguration & config, bool * gap) {
+TrackFifo::read(int64_t position, int frames, const ChannelConfiguration & config, bool * gap, bool * faded_early) {
   auto head = head_.load(std::memory_order_acquire);
   auto tail = tail_.load(std::memory_order_acquire);
   int64_t span_end = position + frames;
@@ -138,6 +138,7 @@ TrackFifo::read(int64_t position, int frames, const ChannelConfiguration & confi
   // Silence before the first sound (a song starting, a lead being filled) is not an end.
   ended_silent_ = (covered < span_end && (first_from >= 0 || ended_silent_)) || faded_out;
   if (gap) *gap = missing;
+  if (faded_early) *faded_early = faded_out;
   return out;
 }
 

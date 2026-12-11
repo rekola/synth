@@ -31,8 +31,10 @@ class TrackFifo {
 
   // Consumer: the samples at [position, position + frames), assembled from the
   // chunks that cover them, silence elsewhere. Chunks wholly before `position`
-  // are released. `gap` is set when any of the span had no data.
-  AudioBuffer read(int64_t position, int frames, const ChannelConfiguration & config, bool * gap = nullptr);
+  // are released. `gap` is set when any of the span had no data. `faded_early` is set
+  // when the span had its data but the producer was so late (see setLookahead()) that its
+  // tail was faded out: the chunk after it was due before and may still come in time.
+  AudioBuffer read(int64_t position, int frames, const ChannelConfiguration & config, bool * gap = nullptr, bool * faded_early = nullptr);
 
   // Consumer: how many frames beyond a read the producer is expected to have
   // delivered already (the lead less the block). With a lookahead of at least

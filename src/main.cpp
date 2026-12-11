@@ -73,6 +73,8 @@ printUsage() {
       "                         late and live playing keeps its short latency. Default auto,\n"
       "                         picked from the cores this process may use; 0 turns it off\n"
       "  --render-lead FRAMES   how far ahead (default 2048, rounded up to whole blocks)\n"
+      "  --realtime-tracks N    for measuring: keep the first N tracks rendered at the playhead,\n"
+      "                         as live playing on that many would (see docs/low-latency.md)\n"
       "\n"
       "User interface:\n"
       "  --ui MODE              auto, terminal, window, dumb or headless (default auto);\n"
@@ -229,6 +231,14 @@ int main(int argc, char *argv[]) {
         exit(1);
       }
       (threads ? render_buffering.threads : render_buffering.lead_frames) = value;
+      i++;
+    } else if (strcmp(argv[i], "--realtime-tracks") == 0) {
+      int value = i + 1 < argc ? atoi(argv[i + 1]) : -1;
+      if (value < 0 || value > 64) {
+        fmt::print(stderr, "--realtime-tracks wants a number of tracks, 0 to 64\n");
+        exit(1);
+      }
+      render_buffering.realtime_tracks = value;
       i++;
     } else if (strcmp(argv[i], "--null-audio") == 0) {
       null_audio = true;

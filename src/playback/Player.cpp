@@ -115,12 +115,31 @@ Player::stateFor(const string & name, const Song & song) {
 }
 
 void Player::reportRenderLateness(CallbackStats & stats, size_t block_frames) {
-  uint64_t late = 0, overflows = 0;
+  CallbackStats::RenderReport report;
+  size_t slot = 0;
+  int lead_frames = 0;
   for (auto & [name, state] : live_states_) {
-    late += state->lateChunks();
-    overflows += state->workerOverflows();
+    lead_frames = std::max(lead_frames, state->getRenderAhead());
+    report.late_chunks += state->lateChunks();
+    report.late_recovered += state->lateRecovered();
+    report.worker_overflows += state->workerOverflows();
+    auto times = state->workerTimes();
+    report.worker_chunks += times.chunks;
+    report.worker_over_quarter_lead += times.turnaround_over_quarter_lead;
+    report.worker_over_half_lead += times.turnaround_over_half_lead;
+    report.worker_render_total_ns += times.render_total_ns;
+    report.worker_render_max_ns = std::max(report.worker_render_max_ns, times.render_max_ns);
+    report.worker_turnaround_max_ns = std::max(report.worker_turnaround_max_ns, times.turnaround_max_ns);
+    report.realtime_tracks += state->realtimeTracksInBlock();
+    report.realtime_total_ns += state->realtimeTotalNs();
+    report.realtime_max_ns = std::max(report.realtime_max_ns, state->realtimeMaxNs());
+    for (auto & [id, late] : state->latenessByTrack()) {
+      if (late.holes || late.recovered) stats.setTrackLateness(slot++, id, late.holes, late.recovered);
+    }
   }
-  stats.setRenderLateness(late, overflows);
+  const auto rate = channel_config_.getAudioOutSampleRate();
+  if (rate > 0) report.lead_ms = 1000.0 * lead_frames / rate;
+  stats.setRenderReport(report);
   // How the workers got scheduled, once, as the audio thread's own is reported at start.
   if (!workers_described_) {
     for (auto & [name, state] : live_states_) {
@@ -133,11 +152,11 @@ void Player::reportRenderLateness(CallbackStats & stats, size_t block_frames) {
   }
   frames_since_late_report_ += static_cast<long>(block_frames);
   // Once in a while, never more than every few seconds of sound.
-  if (late > late_chunks_reported_ && frames_since_late_report_ >= 5L * channel_config_.getAudioOutSampleRate()) {
+  if (report.late_chunks > late_chunks_reported_ && frames_since_late_report_ >= 5L * rate) {
     controller_->postToUIFromAudioThread(LogEvent(fmt::format(
-        "Render workers were late {} time(s) (a gap in a track's sound): raise --render-lead (now {} frames) or --render-threads",
-        late - late_chunks_reported_, controller_->getRenderBuffering().lead_frames)));
-    late_chunks_reported_ = late;
+        "Render workers were late {} time(s) (a gap in a track's sound; {} more were late but in time): raise --render-lead (now {} frames) or --render-threads",
+        report.late_chunks - late_chunks_reported_, report.late_recovered, controller_->getRenderBuffering().lead_frames)));
+    late_chunks_reported_ = report.late_chunks;
     frames_since_late_report_ = 0;
   }
 }

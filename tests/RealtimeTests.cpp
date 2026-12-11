@@ -7,6 +7,8 @@
 #include "../src/ambisonic/MixerFactory.h"
 #include "../src/instruments/Oscillator.h"
 #include "../src/instruments/WaveformType.h"
+#include "../src/model/Clip.h"
+#include "../src/model/SceneFollow.h"
 #include "../src/model/InstrumentTrack.h"
 #include "../src/dsp/MonoFifo.h"
 #include "../src/model/SampleTrack.h"
@@ -1282,6 +1284,236 @@ TEST(a_pattern_break_does_not_cut_what_was_rendered_ahead) {
     CHECK(loud > 0.01f);
     CHECK(worst < 1e-6f);
   }
+}
+
+// What a seek is to the FIFOs (an epoch bump and a cut) and what the song's own jumps are not.
+TEST(a_pattern_break_cuts_nothing_and_a_seek_cuts) {
+  ChannelConfiguration config(48000, 1);
+  const int lead = 2048, frames = 128;
+  ThreeTrackSong fixture;
+  fixture.song.getArrangement().setCommand(6, fixture.ids[0], Command("ZB00"));
+  fixture.song.getArrangement().setCommand(14, fixture.ids[1], Command("ZB00"));
+  for (int workers : {0, 2}) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(fixture.song);
+    state.setBuffered(true);
+    state.setRenderAhead(lead);
+    if (workers) {
+      state.setRenderWorkers(workers);
+      state.setWorkersLockstep(true);
+    }
+    state.setIsPlaying(true);
+    int jumps = 0, last_row = 0;
+    for (int block = 0; block < 400; block++) {
+      state.renderBlock(frames, fixture.song, *mixer);
+      mixer->encode();
+      if (state.getAbsolutePosition() > last_row + 1) jumps++; // a block is a fraction of a row
+      last_row = state.getAbsolutePosition();
+    }
+    CHECK(jumps > 0);                          // the song's own jumps happened
+    CHECK(state.transportEpochForTest() == 0); // and none was a seek
+    CHECK(state.lateChunks() == 0);
+    state.setPosition(3);
+    CHECK(state.transportEpochForTest() == 1); // a user's seek is
+  }
+}
+
+// A note held across a pattern break, and a break in the middle of a chord: nothing is lost
+// against the unbuffered render, on the realtime track and on buffered ones.
+TEST(a_note_held_across_a_pattern_break_is_heard_whole_buffered_or_not) {
+  ChannelConfiguration config(48000, 1);
+  const int lead = 2048, frames = 128, blocks = 400;
+  for (int variant = 0; variant < 4; variant++) {
+    const bool realtime = variant & 1, workers = variant & 2;
+    Song song;
+    song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+    auto arrangement = song.getArrangement();
+    vector<int> ids;
+    for (int t = 0; t < 3; t++) ids.push_back(song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId());
+    arrangement.setNote(0, ids[0], 0, Note(48, 100)); // sounds through every break
+    for (int row = 2; row < 40; row += 4) arrangement.setNote(row, ids[1], 0, Note(55 + row % 7, 100));
+    arrangement.setNote(1, ids[2], 0, Note(60, 100));
+    arrangement.setCommand(7, ids[0], Command("ZB02"));
+    arrangement.setCommand(23, ids[1], Command("ZB00"));
+    arrangement.setCommand(31, ids[2], Command("ZB05"));
+    auto render = [&](bool buffered) {
+      auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+      SongState state(config);
+      state.initialize(song);
+      state.setBuffered(buffered);
+      if (buffered) {
+        state.setRenderAhead(lead);
+        state.setRealtimeTrack(realtime ? optional<int>(ids[0]) : nullopt);
+        if (workers) {
+          state.setRenderWorkers(2);
+          state.setWorkersLockstep(true);
+        }
+      }
+      state.setIsPlaying(true);
+      vector<float> left;
+      for (int block = 0; block < blocks; block++) {
+        state.renderBlock(frames, song, *mixer);
+        auto out = mixer->encode();
+        left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + frames);
+      }
+      if (buffered) CHECK(state.lateChunks() == 0);
+      return left;
+    };
+    auto plain = render(false), buffered = render(true);
+    float worst = 0, loud = 0;
+    for (size_t i = 0; i + lead < plain.size(); i++) {
+      worst = max(worst, fabsf(plain[i] - buffered[i + lead]));
+      loud = max(loud, fabsf(plain[i]));
+    }
+    CHECK(loud > 0.01f);
+    CHECK(worst < 1e-6f);
+  }
+}
+
+// A scene's follow action launches the next scene on a bar and moves no position: the same
+// sound as unbuffered a lead later, and no cut.
+TEST(a_scene_follow_action_is_not_a_seek) {
+  ChannelConfiguration config(48000, 1);
+  const int lead = 2048, frames = 128, blocks = 500;
+  for (int variant = 0; variant < 4; variant++) {
+    const bool realtime = variant & 1, workers = variant & 2;
+    Song song;
+    song.addInstrument(make_unique<Oscillator>(WaveformType::SAW));
+    vector<int> tracks;
+    for (int t = 0; t < 2; t++) tracks.push_back(song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId());
+    for (int track : tracks) {
+      for (int scene = 0; scene < 2; scene++) {
+        Clip clip(track);
+        clip.setLength(16);
+        for (int k = 0; k < 16; k += 2) clip.getLeafPattern().setNote(k, 0, Note(40 + 12 * scene + k + track % 3, 100));
+        song.addClip(std::move(clip));
+      }
+    }
+    song.setSceneFollowAction(0, FollowAction::NEXT);
+    song.setSceneFollowAction(1, FollowAction::AGAIN);
+    uint32_t epoch = 0;
+    auto render = [&](bool buffered) {
+      auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+      SongState state(config);
+      state.initialize(song);
+      state.setBuffered(buffered);
+      if (buffered) {
+        state.setRenderAhead(lead);
+        state.setRealtimeTrack(realtime ? optional<int>(tracks[0]) : nullopt);
+        if (workers) {
+          state.setRenderWorkers(2);
+          state.setWorkersLockstep(true);
+        }
+      }
+      state.setIsPlaying(true);
+      state.queueSceneChange(song.getSceneTempo(0), song.getSceneTimeSignature(0), false, true, 1, 0);
+      for (int track : tracks) state.queueLaunch(track, 0, 2);
+      vector<float> left;
+      for (int block = 0; block < blocks; block++) {
+        state.renderBlock(frames, song, *mixer);
+        auto out = mixer->encode();
+        left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + frames);
+      }
+      if (buffered) {
+        CHECK(state.lateChunks() == 0);
+        epoch = state.transportEpochForTest();
+      }
+      return left;
+    };
+    auto plain = render(false), buffered = render(true);
+    CHECK(epoch == 0);
+    float worst = 0, loud = 0;
+    for (size_t i = 0; i + lead < plain.size(); i++) {
+      worst = max(worst, fabsf(plain[i] - buffered[i + lead]));
+      loud = max(loud, fabsf(plain[i]));
+    }
+    CHECK(loud > 0.01f);
+    CHECK(worst < 1e-6f);
+  }
+}
+
+// Late chunks, by track and by kind: a worker held for most of the lead makes a block's tail
+// fade though its chunk comes in time (recovered); held for longer, the sound has a hole.
+TEST(late_chunks_are_counted_by_track_and_a_chunk_in_time_after_a_fade_is_not_a_hole) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  const int lead = 1024, frames = 128;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(lead);
+  state.setRenderWorkers(2);
+  state.setIsPlaying(true);
+  auto block = [&](bool wait) {
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+    if (wait) this_thread::sleep_for(chrono::milliseconds(3));
+  };
+  for (int i = 0; i < 40; i++) block(true);
+  CHECK(state.lateChunks() == 0 && state.lateRecovered() == 0);
+
+  // Held for seven blocks (the FIFO then holds nothing past the block being read), and let go
+  // before the eighth is read.
+  promise<void> release;
+  auto released = release.get_future().share();
+  state.postToWorkerForTest(fixture.ids[0], [released] { released.wait(); });
+  for (int i = 0; i < 8; i++) block(false);
+  release.set_value();
+  state.quiesceWorkers();
+  block(false);
+  auto & late = state.latenessByTrack();
+  CHECK(state.lateChunks() == 0);
+  CHECK(late.at(fixture.ids[0]).recovered == 1);
+  CHECK(late.at(fixture.ids[0]).holes == 0);
+  CHECK(late.at(fixture.ids[1]).recovered == 0 && late.at(fixture.ids[1]).holes == 0); // another worker's track
+  CHECK(state.lateRecovered() >= 1);
+
+  // Held for several leads: holes, on that track and the one that shares its worker, not the other.
+  const auto recovered = state.lateRecovered();
+  promise<void> release_again;
+  auto released_again = release_again.get_future().share();
+  state.postToWorkerForTest(fixture.ids[0], [released_again] { released_again.wait(); });
+  for (int i = 0; i < 3 * lead / frames; i++) block(false);
+  CHECK(late.at(fixture.ids[0]).holes > 0);
+  CHECK(late.at(fixture.ids[1]).holes == 0);
+  CHECK(state.lateChunks() == late.at(fixture.ids[0]).holes + late.at(fixture.ids[2]).holes);
+  release_again.set_value();
+  state.quiesceWorkers();
+  CHECK(state.lateRecovered() >= recovered);
+}
+
+TEST(a_worker_that_sleeps_is_woken_and_one_that_runs_is_not_signalled_but_still_runs_every_job) {
+  RenderWorkers workers(2);
+  std::atomic<int> done{0};
+  auto wait_for = [&](int count) {
+    auto deadline = chrono::steady_clock::now() + chrono::seconds(5);
+    while (done.load() < count && chrono::steady_clock::now() < deadline) this_thread::yield();
+    return done.load() >= count;
+  };
+  int posted = 0;
+  // One at a time, so the worker parks between jobs: every post must wake it.
+  for (int i = 0; i < 3000; i++) {
+    CHECK(workers.post(i % 2, [&] { done++; }));
+    posted++;
+    if (!wait_for(posted)) break;
+  }
+  CHECK(done.load() == posted);
+  // Bursts, with the worker running behind the producer: none is lost.
+  for (int burst = 0; burst < 300; burst++) {
+    for (int i = 0; i < 40; i++) {
+      CHECK(workers.post(i % 2, [&] {
+        done++;
+        std::this_thread::yield();
+      }));
+      posted++;
+    }
+    if (burst % 7 == 0) this_thread::sleep_for(chrono::microseconds(200));
+  }
+  CHECK(wait_for(posted));
+  workers.waitIdle();
+  CHECK(done.load() == posted);
 }
 
 TEST(a_pattern_break_with_a_pitch_slide_running_across_it_carries_the_pitch_through) {

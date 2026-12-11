@@ -684,9 +684,12 @@ class Controller {
   // --render-threads/--render-lead: render each song's tracks ahead of the
   // playhead on `threads` worker threads (0: all in the audio callback).
   // Set before the audio thread starts.
+  // `realtime_tracks` (--realtime-tracks): for measurements, keeps the first N tracks
+  // rendered in the callback whatever is selected, as live playing on N tracks would.
   struct RenderBuffering {
     int threads = 0;
     int lead_frames = 2048;
+    int realtime_tracks = 0;
   };
   RenderBuffering getRenderBuffering() const { return render_buffering_; }
   void setRenderBuffering(RenderBuffering buffering) { render_buffering_ = buffering; }

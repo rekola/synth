@@ -12,6 +12,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 // What the audio callback costs against the block period it has to fit in.
 // The audio thread only does a few relaxed atomic updates per block (two
@@ -57,9 +58,39 @@ class CallbackStats {
     uint64_t capture_reads = 0;    // times the input was read (only while it is wanted)
     double capture_max_ms = 0;     // the longest of those reads, with what is done with the input
     uint64_t capture_overruns = 0; // input the device lost for want of a read, as the backend counts them
-    uint64_t late_chunks = 0;      // buffered tracks' chunks a worker had not delivered when the playhead reached them
-    uint64_t worker_overflows = 0; // times a worker's job queue was full (the audio thread had to wait)
+    uint64_t late_chunks = 0;      // buffered tracks' chunks a worker had not delivered when the playhead reached them (a hole in the sound)
+    uint64_t late_recovered = 0;   // chunks that were so late a block's tail was faded out, but came before their own span
+    uint64_t worker_overflows = 0; // times a worker's job queue was full (the audio thread did not wait: the chunk was skipped)
+    struct TrackLate {
+      int track_id = 0;
+      uint64_t holes = 0;
+      uint64_t recovered = 0;
+    };
+    std::vector<TrackLate> late_by_track; // only tracks that were ever late
+    uint64_t worker_chunks = 0;
+    double worker_render_mean_ms = 0; // a chunk's render, from the job's start to its filing in the FIFO
+    double worker_render_max_ms = 0;
+    double worker_turnaround_max_ms = 0;   // posted by the audio thread to filed (the wait for a busy worker included)
+    double lead_ms = 0;                    // what a chunk has to fit in
+    uint64_t worker_over_quarter_lead = 0; // chunks whose turnaround took more than a quarter / half of it
+    uint64_t worker_over_half_lead = 0;
+    int realtime_tracks = 0; // tracks the callback renders at the playhead now
+    int realtime_tracks_max = 0;
+    double realtime_mean_ms = 0; // callback time spent rendering them, per callback
+    double realtime_max_ms = 0;
   };
+
+  // What the render workers and the realtime set came to, as the audio thread reads it (Player).
+  struct RenderReport {
+    uint64_t late_chunks = 0, late_recovered = 0, worker_overflows = 0;
+    uint64_t worker_chunks = 0;
+    int64_t worker_render_total_ns = 0, worker_render_max_ns = 0, worker_turnaround_max_ns = 0;
+    uint64_t worker_over_quarter_lead = 0, worker_over_half_lead = 0;
+    double lead_ms = 0;
+    int realtime_tracks = 0;
+    int64_t realtime_total_ns = 0, realtime_max_ns = 0; // callback time on the realtime tracks, summed over callbacks
+  };
+  static constexpr size_t kMaxLateTracks = 32;
 
   CallbackStats();
   ~CallbackStats();
@@ -75,10 +106,31 @@ class CallbackStats {
     capture_overruns_.store(device_overruns, std::memory_order_relaxed);
   }
 
-  // Audio thread: the totals so far of what the render workers failed to deliver in time.
-  void setRenderLateness(uint64_t late_chunks, uint64_t worker_overflows) {
-    late_chunks_.store(late_chunks, std::memory_order_relaxed);
-    worker_overflows_.store(worker_overflows, std::memory_order_relaxed);
+  // Audio thread: the totals so far of what the render workers failed to deliver in time,
+  // what they cost, and what the realtime tracks cost the callback.
+  void setRenderReport(const RenderReport & r) {
+    late_chunks_.store(r.late_chunks, std::memory_order_relaxed);
+    late_recovered_.store(r.late_recovered, std::memory_order_relaxed);
+    worker_overflows_.store(r.worker_overflows, std::memory_order_relaxed);
+    worker_chunks_.store(r.worker_chunks, std::memory_order_relaxed);
+    worker_render_total_ns_.store(r.worker_render_total_ns, std::memory_order_relaxed);
+    worker_render_max_ns_.store(r.worker_render_max_ns, std::memory_order_relaxed);
+    worker_turnaround_max_ns_.store(r.worker_turnaround_max_ns, std::memory_order_relaxed);
+    lead_ms_.store(r.lead_ms, std::memory_order_relaxed);
+    worker_over_quarter_lead_.store(r.worker_over_quarter_lead, std::memory_order_relaxed);
+    worker_over_half_lead_.store(r.worker_over_half_lead, std::memory_order_relaxed);
+    realtime_tracks_.store(r.realtime_tracks, std::memory_order_relaxed);
+    if (r.realtime_tracks > realtime_tracks_max_.load(std::memory_order_relaxed)) realtime_tracks_max_.store(r.realtime_tracks, std::memory_order_relaxed);
+    realtime_total_ns_.store(r.realtime_total_ns, std::memory_order_relaxed);
+    realtime_max_ns_.store(r.realtime_max_ns, std::memory_order_relaxed);
+  }
+  // Audio thread: one track's lateness (slot < kMaxLateTracks; tracks beyond that are only in the totals).
+  void setTrackLateness(size_t slot, int track_id, uint64_t holes, uint64_t recovered) {
+    if (slot >= kMaxLateTracks) return;
+    late_tracks_[slot].id.store(track_id, std::memory_order_relaxed);
+    late_tracks_[slot].holes.store(holes, std::memory_order_relaxed);
+    late_tracks_[slot].recovered.store(recovered, std::memory_order_relaxed);
+    if (slot >= late_track_count_.load(std::memory_order_relaxed)) late_track_count_.store(slot + 1, std::memory_order_relaxed);
   }
 
   // The block period; call again if it changes (a new device).
@@ -143,7 +195,17 @@ class CallbackStats {
   int64_t start_ns_ = 0; // audio thread only
   int64_t capture_start_ns_ = 0; // audio thread only
   std::atomic<uint64_t> capture_reads_{0}, capture_overruns_{0};
-  std::atomic<uint64_t> late_chunks_{0}, worker_overflows_{0};
+  std::atomic<uint64_t> late_chunks_{0}, late_recovered_{0}, worker_overflows_{0}, worker_chunks_{0};
+  std::atomic<int64_t> worker_render_total_ns_{0}, worker_render_max_ns_{0}, worker_turnaround_max_ns_{0}, realtime_total_ns_{0}, realtime_max_ns_{0};
+  std::atomic<double> lead_ms_{0};
+  std::atomic<uint64_t> worker_over_quarter_lead_{0}, worker_over_half_lead_{0};
+  std::atomic<int> realtime_tracks_{0}, realtime_tracks_max_{0};
+  struct LateSlot {
+    std::atomic<int> id{0};
+    std::atomic<uint64_t> holes{0}, recovered{0};
+  };
+  std::array<LateSlot, kMaxLateTracks> late_tracks_;
+  std::atomic<size_t> late_track_count_{0};
   std::atomic<int64_t> capture_max_ns_{0};
   std::atomic<int64_t> last_start_ns_{0};
   std::atomic<uint64_t> callbacks_{0};

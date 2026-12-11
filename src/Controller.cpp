@@ -1168,7 +1168,11 @@ Controller::syncMonitoring() {
 
   // The track live input reaches is the one rendered at the playhead.
   if (render_buffering_.threads > 0) {
-    const int live = getLiveTrackId().value_or(-1);
+    int live = getLiveTrackId().value_or(-1);
+    if (render_buffering_.realtime_tracks > 0) {
+      auto ids = getSong().getPlayableTrackIds();
+      if (!ids.empty()) live = *ids.begin();
+    }
     if (buffer != live_track_buffer_ || live != live_track_sent_) {
       queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_LIVE_TRACK, buffer, live, 0));
       live_track_buffer_ = buffer;

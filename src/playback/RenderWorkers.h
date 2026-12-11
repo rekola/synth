@@ -41,6 +41,9 @@ class RenderWorkers {
   // Producer (one thread): queues `job` for `worker`. False when the queue is
   // full (the worker is far behind): the job is dropped and counted, never waited
   // for, so the audio thread cannot be held up by a worker it is above in priority.
+  // A worker that is running takes the job from its queue without being told (no
+  // system call); one that sleeps is woken once, however many jobs follow, and
+  // runs everything queued before it sleeps again.
   bool post(int worker, Job job);
 
   // Returns when every job posted so far has run (for the moments the track tree
@@ -66,6 +69,7 @@ class RenderWorkers {
     std::vector<Job> slots;
     std::atomic<size_t> head{0}; // consumer
     std::atomic<size_t> tail{0}; // producer
+    std::atomic<bool> parked{false}; // the worker is asleep or about to be: only then does post() wake it
     Notifier wake;
     std::thread thread;
   };
