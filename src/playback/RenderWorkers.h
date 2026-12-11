@@ -38,11 +38,13 @@ class RenderWorkers {
 
   int size() const { return static_cast<int>(workers_.size()); }
 
-  // Producer (one thread): queues `job` for `worker`. A full queue means the
-  // worker is far behind; the call then waits for room, which is counted.
-  void post(int worker, Job job);
+  // Producer (one thread): queues `job` for `worker`. False when the queue is
+  // full (the worker is far behind): the job is dropped and counted, never waited
+  // for, so the audio thread cannot be held up by a worker it is above in priority.
+  bool post(int worker, Job job);
 
-  // Returns when every job posted so far has run.
+  // Returns when every job posted so far has run (for the moments the track tree
+  // changes; sleeps rather than spins, so a lower-priority worker gets the core).
   void waitIdle();
 
   // True once the destructor has begun: a job waiting on something should give up.
@@ -55,7 +57,7 @@ class RenderWorkers {
     return description_;
   }
 
-  // Jobs the producer found the queue full for.
+  // Jobs dropped because the queue was full.
   size_t overflows() const { return overflows_.load(std::memory_order_relaxed); }
 
  private:
@@ -75,6 +77,8 @@ class RenderWorkers {
   mutable std::mutex description_mutex_;
   std::string description_;
   std::atomic<size_t> overflows_{0};
+  Notifier idle_; // raised when a job has finished and someone waits
+  std::atomic<int> waiters_{0};
 };
 
 #endif

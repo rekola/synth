@@ -30,7 +30,8 @@ track is rendered in the callback as before. Notes played live on the selected
 track keep the short latency above, and the rest of the song is heard one lead
 late (2048 frames is 43 ms at 48 kHz), which also keeps a busy track from
 causing an underrun. Selecting another track moves the work over without a
-gap. Changes to a track other than the selected one (a Launchpad control, a
+gap, and without the callback waiting for any worker: a worker still busy with the
+track after a whole lead costs a counted late block instead. Changes to a track other than the selected one (a Launchpad control, a
 note on another track) are heard a lead later too. The default is `--render-threads auto` (`--render-threads 0` turns it off): it picks the count from the cores the process may use
 (affinity and container limits count): two cores stay free for the callback and the UI,
 at most four workers, none on a single core (`suggestedRenderWorkers()`). A track is never
@@ -104,8 +105,8 @@ in percent of the period, late starts, underruns as the backend counts them
 
 With rendering ahead (see above) the summary also counts `late_chunks`: blocks
 where a worker had not delivered a track's sound by the time the playhead
-reached it (that track had a gap), and `worker_overflows`: times a worker's job
-queue was full. Any growth in them means the lead or the thread count is too
+reached it (that track had a gap), and `worker_overflows`: jobs dropped because a worker's
+queue was full (the audio thread never waits for it). Any growth in them means the lead or the thread count is too
 small for the song; the program also logs it, at most every five seconds.
 
 While input is wanted (a take, a threshold arm or a monitoring sample track)
@@ -129,7 +130,10 @@ after each push and one block is pulled per render, so it adds between one
 and two blocks (at 128 frames and 48 kHz, 2.7 to 5.3 ms). This has not been
 measured end to end on hardware; the figure above is the design's, not a
 measurement. `tests/RealtimeTests.cpp` checks that, once warm, a monitored
-input never reaches `malloc`.
+input never reaches `malloc`. A sample track the audio thread renders a lead
+ahead (not selected, with a threshold arm elsewhere) hears the input that lead
+later, as a stream with nothing lost or repeated; the track a threshold arm
+waits on is rendered at the playhead whatever is selected.
 
 ### Results
 

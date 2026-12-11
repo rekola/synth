@@ -34,6 +34,14 @@ class TrackFifo {
   // are released. `gap` is set when any of the span had no data.
   AudioBuffer read(int64_t position, int frames, const ChannelConfiguration & config, bool * gap = nullptr);
 
+  // Consumer: how many frames beyond a read the producer is expected to have
+  // delivered already (the lead less the block). With a lookahead of at least
+  // kFadeFrames, a read that ends with fewer than that many frames ready behind
+  // it fades its last kFadeFrames out, since the producer is late; the first
+  // data after any read that ended in silence fades in. 0 (the default) makes
+  // no such judgement, for a producer that fills the FIFO in the same call.
+  void setLookahead(int frames) { lookahead_ = frames; }
+
   // Consumer: the end of the data that runs on without a gap from `position`
   // (`position` itself when there is none).
   int64_t contiguousEnd(int64_t position) const;
@@ -76,6 +84,8 @@ class TrackFifo {
   uint32_t pushed_epoch_ = 0;        // producer only
   int64_t cut_position_ = INT64_MAX; // consumer only
   uint32_t cut_epoch_ = 0;
+  int lookahead_ = 0;         // consumer only
+  bool ended_silent_ = false; // consumer only: the last read ended in silence or a fade-out
 };
 
 #endif

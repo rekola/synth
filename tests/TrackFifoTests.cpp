@@ -132,3 +132,30 @@ TEST(track_fifo_cut_ignores_what_an_earlier_epoch_made_for_after_it_and_fades_th
   auto stale = fifo.read(1000, 64, kConfig, &gap);
   CHECK(stale.numberOfChannels() == 0 || stale.getChannelData(0)[10] == 0.0f);
 }
+
+TEST(track_fifo_fades_out_and_in_around_a_late_chunk_that_lines_up_with_the_blocks) {
+  TrackFifo fifo;
+  fifo.setLookahead(512); // the producer is meant to be at least this far ahead
+  CHECK(fifo.push(0, ramp(0, 128)));
+  auto a = fifo.read(0, 128, kConfig); // nothing behind it: the producer is late
+  CHECK(a.getChannelData(0)[127] < 128.0f && a.getChannelData(0)[127] > 0.0f);
+  CHECK(a.getChannelData(0)[63] == 64.0f); // only the last kFadeFrames fade
+  bool gap = false;
+  fifo.read(128, 128, kConfig, &gap); // nothing at all
+  CHECK(gap);
+  CHECK(fifo.push(128, ramp(128, 128))); // the late chunk, contiguous with the earlier one: no gap flagged by the producer
+  CHECK(fifo.push(256, ramp(256, 128)));
+  CHECK(fifo.push(384, ramp(384, 1024)));
+  auto c = fifo.read(256, 128, kConfig);
+  CHECK(c.getChannelData(0)[0] == 0.0f); // fades in from silence
+  CHECK(c.getChannelData(0)[10] < 267.0f);
+  CHECK(c.getChannelData(0)[64] == 321.0f);
+  CHECK(c.getChannelData(0)[127] == 384.0f); // and nothing fades out: the chunks behind it are ready
+}
+
+TEST(track_fifo_with_no_lookahead_does_not_judge_the_end_of_a_chunk) {
+  TrackFifo fifo;
+  CHECK(fifo.push(0, ramp(0, 128)));
+  auto a = fifo.read(0, 128, kConfig);
+  CHECK(a.getChannelData(0)[127] == 128.0f);
+}

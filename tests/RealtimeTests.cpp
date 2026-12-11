@@ -702,3 +702,398 @@ TEST(render_workers_say_how_they_are_scheduled) {
   auto description = workers.describe();
   CHECK(description.rfind("render worker: ", 0) == 0);
 }
+
+TEST(a_track_becoming_realtime_does_not_make_the_callback_wait_for_other_workers) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  const int frames = 128;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(2048);
+  state.setRenderWorkers(2);
+  state.setIsPlaying(true);
+  for (int block = 0; block < 50; block++) {
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+  }
+  // Wait for every job so far to be done, then make the other worker busy for a while.
+  state.quiesceWorkers();
+  // Workers are by id modulo their number: pick a track on the other worker than ids[0].
+  int other = fixture.ids[0] % 2 == fixture.ids[1] % 2 ? fixture.ids[2] : fixture.ids[1];
+  CHECK(other % 2 != fixture.ids[0] % 2);
+  state.postToWorkerForTest(other, [] { std::this_thread::sleep_for(std::chrono::milliseconds(50)); });
+  state.renderBlock(frames, fixture.song, *mixer); // that worker's next job queues behind it
+  mixer->encode();
+  state.setRealtimeTrack(fixture.ids[0]);
+  auto start = std::chrono::steady_clock::now();
+  state.renderBlock(frames, fixture.song, *mixer);
+  mixer->encode();
+  auto took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+  CHECK(took < 20.0);
+  // The handover completes later, without a late block: the track's own worker was not busy.
+  for (int block = 0; block < 40; block++) {
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+  }
+  CHECK(state.lateHandovers() == 0);
+}
+
+TEST(a_track_whose_worker_is_busy_is_taken_over_late_and_counted_rather_than_waited_for) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  const int frames = 128;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(2048);
+  state.setRenderWorkers(2);
+  state.setIsPlaying(true);
+  for (int block = 0; block < 50; block++) {
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+  }
+  state.quiesceWorkers();
+  // The worker of ids[0] is held up for far longer than the lead lasts.
+  state.postToWorkerForTest(fixture.ids[0], [] { std::this_thread::sleep_for(std::chrono::milliseconds(400)); });
+  state.renderBlock(frames, fixture.song, *mixer); // its next job queues behind the sleeper
+  mixer->encode();
+  state.setRealtimeTrack(fixture.ids[0]);
+  double worst = 0;
+  for (int block = 0; block < 30; block++) {
+    auto start = std::chrono::steady_clock::now();
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+    worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+  }
+  CHECK(worst < 20.0);
+  CHECK(state.lateHandovers() > 0);
+}
+
+TEST(a_late_worker_that_lines_up_with_the_blocks_fades_instead_of_stepping) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+  int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  song.getArrangement().setNote(0, id, 0, Note(57, 100)); // one note, held
+  const int frames = 128;
+  auto render = [&](bool late) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setBuffered(true);
+    state.setRenderAhead(1024);
+    state.setRenderWorkers(1);
+    state.setIsPlaying(true);
+    vector<float> left;
+    auto block = [&] {
+      state.renderBlock(frames, song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + frames);
+      this_thread::sleep_for(chrono::milliseconds(3)); // the worker is quicker than that
+    };
+    for (int i = 0; i < 40; i++) block();
+    promise<void> release;
+    auto released = release.get_future().share();
+    if (late) state.postToWorkerForTest(id, [released] { released.wait(); });
+    for (int i = 0; i < 60; i++) block(); // the worker is held past the lead
+    release.set_value();
+    for (int i = 0; i < 80; i++) block();
+    return make_pair(left, state.lateChunks());
+  };
+  auto [steady, steady_late] = render(false);
+  auto [late, late_chunks] = render(true);
+  CHECK(steady_late == 0);
+  CHECK(late_chunks > 0);
+  auto biggest_step = [](const vector<float> & v) {
+    float worst = 0, loud = 0;
+    for (size_t i = 1; i < v.size(); i++) {
+      worst = max(worst, fabsf(v[i] - v[i - 1]));
+      loud = max(loud, fabsf(v[i]));
+    }
+    return make_pair(worst, loud);
+  };
+  auto [natural, loud] = biggest_step(steady);
+  auto [worst, late_loud] = biggest_step(late);
+  CHECK(loud > 0.01f);
+  CHECK(late_loud > 0.01f);
+  // A fade over 64 frames steps by about a 64th of the level; a cut steps by the level.
+  CHECK(worst < natural + loud / 16.0f);
+}
+
+TEST(a_seek_silences_the_realtime_track_for_the_lead_like_the_buffered_ones) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto arrangement = fixture.song.getArrangement();
+  arrangement.setCommand(4, fixture.ids[0], Command("ZT60"));
+  arrangement.setCommand(8, fixture.ids[1], Command("YU20"));
+  const int lead = 2048, frames = 128, seek_block = 250;
+  auto render = [&](int workers, optional<int> realtime) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(fixture.song);
+    state.setBuffered(true);
+    state.setRenderAhead(lead);
+    state.setRealtimeTrack(realtime);
+    state.setRenderWorkers(workers);
+    state.setWorkersLockstep(true);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int block = 0; block < 600; block++) {
+      if (block == seek_block) state.setPosition(5);
+      state.renderBlock(frames, fixture.song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + frames);
+    }
+    return left;
+  };
+  for (int workers : {0, 2}) {
+    auto buffered = render(workers, nullopt), live = render(workers, fixture.ids[0]);
+    float quiet = 0, loud = 0, worst = 0;
+    for (size_t i = 0; i < buffered.size(); i++) loud = max(loud, fabsf(buffered[i]));
+    // The lead after the seek: nothing is heard from the old position (but its fade out).
+    for (size_t i = (seek_block + 1) * frames; i < (seek_block + lead / frames) * frames; i++) quiet = max(quiet, fabsf(live[i]));
+    for (size_t i = seek_block * frames; i < buffered.size(); i++) worst = max(worst, fabsf(live[i] - buffered[i]));
+    CHECK(loud > 0.01f);
+    CHECK(quiet == 0.0f);
+    CHECK(worst < 1e-4f);
+  }
+}
+
+namespace {
+// A monitoring sample track fed a ramp the way Player::feedMonitoredInput() feeds it, and what is heard.
+struct MonitoredRamp {
+  ChannelConfiguration config{48000, 1};
+  Song song;
+  int track_id = 0;
+  int other_id = 0;
+  static constexpr int kFrames = 128;
+  MonitoredRamp() {
+    song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+    track_id = song.addTrack(make_unique<SampleTrack>()).getInternalId();
+    other_id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  }
+  // Calls `before(block, state)` ahead of each block's input; returns the output of the first channel.
+  template <typename F>
+  vector<float> run(SongState & state, int blocks, F before) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    state.initialize(song);
+    state.setIsPlaying(true);
+    vector<float> heard;
+    vector<float> input(kFrames);
+    int next = 0;
+    for (int block = 0; block < blocks; block++) {
+      before(block, state);
+      for (auto & v : input) v = 1e-5f * static_cast<float>(++next);
+      if (state.runsInCallback(track_id)) {
+        const bool live = state.isRealtimeTrackNow(track_id);
+        state.onTrack<SampleTrackState>(track_id, [&, live](SampleTrackState & t) { t.setMonitorInput(input.data(), kFrames, live); });
+      } else {
+        state.onTrack<SampleTrackState>(track_id, [copy = input](SampleTrackState & t) { t.setMonitorInput(copy.data(), kFrames); });
+      }
+      state.renderBlock(kFrames, song, *mixer);
+      auto out = mixer->encode();
+      heard.insert(heard.end(), out.getChannelData(0), out.getChannelData(0) + kFrames);
+    }
+    return heard;
+  }
+  struct Reading {
+    int repeats = 0, skips = 0, sounding = 0;
+    int disturbances = 0; // runs of repeats or skips (a crossfade over a jump is one)
+  };
+  // Reads the heard samples back as ramp positions: the track's gain is the median step of the
+  // output (the ramp steps by 1e-5), the position of a sample its value over that.
+  static Reading read(const vector<float> & heard, size_t from) {
+    vector<float> steps;
+    for (size_t i = from + 1; i < heard.size(); i++)
+      if (heard[i] > 0 && heard[i - 1] > 0) steps.push_back(heard[i] - heard[i - 1]);
+    Reading r;
+    if (steps.empty()) return r;
+    nth_element(steps.begin(), steps.begin() + static_cast<long>(steps.size() / 2), steps.end());
+    const float unit = steps[steps.size() / 2];
+    float last = -1;
+    int quiet_for = 1000;
+    for (size_t i = from; i < heard.size(); i++) {
+      if (heard[i] <= 0) continue;
+      r.sounding++;
+      quiet_for++;
+      if (last > 0) {
+        long advance = lround((heard[i] - last) / unit); // ramp positions moved on since the last sound
+        if (advance <= 0) r.repeats++;
+        if (advance > 1) r.skips++;
+        if (advance != 1) {
+          if (quiet_for > 128) r.disturbances++;
+          quiet_for = 0;
+        }
+      }
+      last = heard[i];
+    }
+    return r;
+  }
+};
+} // namespace
+
+TEST(monitored_input_on_a_buffered_track_that_is_not_selected_arrives_whole_and_in_order) {
+  for (int workers : {0, 2}) {
+    MonitoredRamp fixture;
+    SongState state(fixture.config);
+    state.initialize(fixture.song);
+    state.setBuffered(true);
+    state.setRenderAhead(1024);
+    state.setRealtimeTrack(fixture.other_id);
+    state.setRenderWorkers(workers);
+    if (workers) state.setWorkersLockstep(true);
+    auto heard = fixture.run(state, 200, [](int, SongState &) {});
+    auto reading = MonitoredRamp::read(heard, 20 * 128);
+    CHECK(reading.sounding > 100 * 128);
+    CHECK(reading.repeats == 0);
+    CHECK(reading.skips == 0);
+  }
+}
+
+TEST(monitored_input_loses_nothing_when_a_worker_runs_behind) {
+  MonitoredRamp fixture;
+  SongState state(fixture.config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(2048);
+  state.setRealtimeTrack(fixture.other_id);
+  state.setRenderWorkers(1);
+  auto heard = fixture.run(state, 300, [&](int block, SongState & s) {
+    // The worker is held for a few blocks now and then, without being late.
+    if (block % 40 == 20) s.postToWorkerForTest(fixture.track_id, [] { std::this_thread::sleep_for(std::chrono::milliseconds(6)); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(2)); // about a block's time
+  });
+  auto reading = MonitoredRamp::read(heard, 30 * 128);
+  CHECK(state.lateChunks() == 0);
+  CHECK(reading.sounding > 50 * 128);
+  CHECK(reading.repeats == 0);
+  CHECK(reading.skips == 0);
+}
+
+TEST(monitored_input_follows_the_track_across_a_realtime_switch_both_ways) {
+  for (int workers : {0, 2}) {
+    MonitoredRamp fixture;
+    SongState state(fixture.config);
+    state.initialize(fixture.song);
+    state.setBuffered(true);
+    state.setRenderAhead(1024);
+    state.setRealtimeTrack(fixture.other_id);
+    state.setRenderWorkers(workers);
+    if (workers) state.setWorkersLockstep(true);
+    auto heard = fixture.run(state, 400, [&](int block, SongState & s) {
+      if (block == 100) s.setRealtimeTrack(fixture.track_id);
+      if (block == 250) s.setRealtimeTrack(fixture.other_id);
+    });
+    // Nothing is ever repeated. Only moving to the playhead skips input (the lead's worth, to be live
+    // again, at one place); moving away leaves a silent gap, not a skip.
+    auto reading = MonitoredRamp::read(heard, 20 * 128);
+    CHECK(reading.sounding > 200 * 128);
+    CHECK(reading.disturbances == 1); // the jump to the live edge
+    // Live again, it is the newest block: the samples heard at the end are the last ones fed.
+    // (Switching away at 250 delays them again by the lead, so look just before that.)
+    float newest = 0;
+    for (int i = 0; i < 128; i++) newest = max(newest, heard[static_cast<size_t>(249 * 128 + i)]);
+    CHECK(newest > 1e-5f * static_cast<float>(248 * 128) * 0.01f); // sounding
+  }
+}
+
+TEST(turning_the_render_workers_off_mid_song_keeps_the_song_playing) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(1024);
+  state.setRealtimeTrack(fixture.ids[1]);
+  state.setRenderWorkers(2);
+  state.setIsPlaying(true);
+  auto block = [&] {
+    state.renderBlock(128, fixture.song, *mixer);
+    auto out = mixer->encode();
+    return out.calculateMainRMS();
+  };
+  for (int i = 0; i < 60; i++) block();
+  state.setRealtimeTrack(fixture.ids[0]); // a handover is under way when the workers go
+  state.setRenderWorkers(0);
+  float heard = 0;
+  for (int i = 0; i < 200; i++) heard = max(heard, block());
+  CHECK(heard > 0.001f);
+}
+
+TEST(the_fifos_follow_a_change_of_block_size) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(2048);
+  state.setRealtimeTrack(fixture.ids[0]);
+  state.setRenderWorkers(2);
+  state.setIsPlaying(true);
+  auto block = [&](int frames) {
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+    this_thread::sleep_for(chrono::microseconds(frames * 1000000 / 48000 / 2)); // faster than real time, slower than the workers
+  };
+  for (int i = 0; i < 60; i++) block(128);
+  CHECK(state.fifoCapacityForTest(fixture.ids[1]) >= 2048 / 128);
+  for (int i = 0; i < 60; i++) block(32);                        // a smaller period: four times the chunks in flight
+  CHECK(state.fifoCapacityForTest(fixture.ids[1]) >= 2048 / 32); // the FIFOs hold the whole lead again
+  const auto late_so_far = state.lateChunks();
+  for (int i = 0; i < 400; i++) block(32);
+  CHECK(state.lateChunks() == late_so_far); // settled again, no more late chunks
+}
+
+TEST(a_full_worker_queue_drops_the_job_instead_of_waiting) {
+  RenderWorkers workers(1, 2);
+  promise<void> release;
+  auto released = release.get_future().share();
+  CHECK(workers.post(0, [released] { released.wait(); }));
+  this_thread::sleep_for(chrono::milliseconds(20)); // the worker has taken it
+  CHECK(workers.post(0, [] {}));                    // the running job still holds its slot
+  auto start = chrono::steady_clock::now();
+  CHECK(!workers.post(0, [] {})); // full
+  CHECK(chrono::steady_clock::now() - start < chrono::milliseconds(5));
+  CHECK(workers.overflows() == 1);
+  release.set_value();
+  workers.waitIdle();
+}
+
+TEST(a_dropped_control_call_lets_go_of_the_tracks_voices) {
+  ControlQueue queue(4);
+  for (int i = 0; i < 4; i++) CHECK(queue.post([](TrackState &, const InstrumentPool *) {}));
+  CHECK(!queue.takeOverflow());
+  CHECK(!queue.post([](TrackState &, const InstrumentPool *) {}));
+  CHECK(queue.dropped() == 1);
+  CHECK(queue.takeOverflow()); // the renderer is told, once
+  CHECK(!queue.takeOverflow());
+}
+
+TEST(a_context_gets_the_song_wide_changes_once_per_block_when_its_track_leaves_the_playhead) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(1024);
+  state.setRealtimeTrack(fixture.ids[0]);
+  state.setIsPlaying(true);
+  for (int i = 0; i < 20; i++) {
+    state.renderBlock(128, fixture.song, *mixer);
+    mixer->encode();
+  }
+  state.setRealtimeTrack(fixture.ids[1]); // ids[0] leaves the playhead: two chunks this block
+  int calls = 0;
+  state.globalOpForTest([&](RenderContext &) { calls++; });
+  state.renderBlock(128, fixture.song, *mixer);
+  mixer->encode();
+  // The reference context, the leaving track's (rendered twice, given the change once) and the
+  // third's; the track going to the playhead renders nothing this block.
+  CHECK(calls == 3);
+}

@@ -31,6 +31,12 @@ sends, the send bus, the mixer's decode. A chunk carries Main plus AuxA/AuxB,
 the structural-silence shape and the track's solo flag. A missing span is
 silence with a 64-frame fade at its edges, and the position still advances: a
 late worker costs a gap, never drift, and the callback never waits for one.
+The fades are decided by the consumer: data that resumes after a read that ended
+in silence fades in, and a read of a track a lead ahead (`setLookahead()`) whose
+data ends with fewer than 64 frames ready behind it fades its last 64 frames out,
+since the next chunk should have been there a lead early. A late chunk that is
+contiguous with the one before it (the usual case, as chunks line up with blocks)
+therefore fades like any other gap.
 
 **The lead.** Tracks are rendered a *lead* `R` ahead of where they sound
 (`setRenderAhead(R)`; `--render-lead`, default 2048 frames, rounded up to whole
@@ -72,7 +78,8 @@ the sequencer's context into a job and posts it; the worker drains the track's
 control queue, applies the ops, takes the entries, renders, shifts its context,
 pushes the chunk (waiting for FIFO room, never dropping) and publishes the
 summary. The audio thread waits for the workers only where the track tree
-changes (`quiesceWorkers()`: a structure rebuild, `setBuffered(false)`,
+changes (never when the selection changes; the wait sleeps on a notifier
+instead of spinning) (`quiesceWorkers()`: a structure rebuild, `setBuffered(false)`,
 `setRenderWorkers()`, `CLEAR_VOICES`). `suggestedRenderWorkers(cores)`: two
 cores stay free, at most four, none on one core; `cellui::availableCoreCount()`
 gives the cores the process may use.
@@ -80,7 +87,16 @@ gives the cores the process may use.
 **Seek.** `setPosition()` bumps an epoch and cuts every FIFO from 64 frames
 after the playhead (`TrackFifo::cut()`, consumer side only): chunks of an
 earlier epoch at or after the cut are ignored wherever the worker is, the old
-audio fades out and the new position fades in a lead later. Pause drops
+audio fades out and the new position fades in a lead later. The realtime track,
+rendered at the playhead, is made to sound the same: its output is the old
+position's until the end of the chunk the cut falls in (fading over its last 64
+frames), silent for the lead, then fading in, while the events already queued
+for it still run, so its voices are where the buffered tracks' are when the new
+position starts (it does not drop them: the workers had already run them). The
+seek's changes to the song-wide state (the jump, the rescanned tempo and pitch
+offset) reach it a lead later too, as they reach the buffered tracks when their
+renderers start the new position. A live note played on the realtime track in
+that lead is silent with the rest. Pause drops
 nothing; tails ring on and the stop is heard a lead late.
 
 **Calls from outside.** `SongState::onTrack<T>(id, f)` runs a call on a track's
@@ -109,7 +125,14 @@ when the selection changes: no render for a lead's worth of blocks when a track
 becomes realtime (its FIFO plays out), extra chunks in the callback when it
 stops being so; pattern events are scheduled with lead `R - ahead`. A test
 switches the track mid-song, with and without workers, and gets the unswitched
-output. Per-track `worker_owned_` says whether a worker may be running it.
+output. Per-track `worker_owned_` says whether a worker may be running it. The
+callback never waits for a worker to take a track over: each track counts the
+jobs posted and the jobs its worker has finished (`JobProgress`), and the
+callback touches the track's state (its control queue, rendering, summary) only
+once they are equal, which they are long before the FIFO's lead has played out.
+If the worker is still busy when the render position would reach the playhead,
+the callback holds the position at one block ahead, renders nothing, and counts
+it (`lateHandovers()`); that block is a gap like a late chunk.
 
 **Player.** `--render-threads N|auto` (default auto; 0 is the old callback-only
 path) and `--render-lead` turn buffering on for every buffer's `SongState`
@@ -182,7 +205,17 @@ the edges. Each block read (`audio.record()`) goes to:
   FIFO (trimmed to two blocks) and the next block's `feedMonitoredInput()` hands
   one block to every monitoring sample track of the active buffer
   (`SampleTrackState::setMonitorInput()`), where it plays as the track's third
-  voice (`kMonitorVoiceId`) through its position, sends and effects. A track in
+  voice (`kMonitorVoiceId`) through its position, sends and effects. The track
+  keeps the input as a stream (a ring the voice reads from, silence when it has
+  run dry), so a block handed over late, or two chunks rendered in one block,
+  neither loses nor repeats input. Each worker job runs only the calls posted
+  before it (`ControlQueue::drain()` up to the count taken when the job is
+  posted), so a worker a block behind still gets each block at its own chunk.
+  On the track the callback renders at the playhead only the newest block is
+  kept: becoming realtime skips the backlog built while the track moved off its
+  worker (about a lead of input, crossfaded over 64 frames), the one place
+  input is dropped; leaving realtime plays silence for the lead, then the
+  stream. A track in
   another buffer gets `stopMonitoring()` (it fades out): only the active buffer
   hears the input;
 - a **take**, if recording: a `RecordEvent` to the UI thread, which appends to
@@ -205,8 +238,11 @@ The input loudness (the VU while armed) is set on the recording track as well.
 - Live notes reach the realtime track at once and every other track a lead
   late (`onTrack`). The live track is the armed track during a take (pinned), so
   a take is always on the realtime track.
-- A monitoring sample track is the live track when armed; one that is `In` but
-  not selected gets the input a lead late, queued with a copy of the block.
+- A monitoring sample track is the realtime track when it is the selected one or
+  when a threshold arm waits on it (`Controller::getRealtimeTrackId()`: the
+  selection is not pinned, the arm's track is made realtime whatever is
+  selected); one that is `In` but not selected gets the input a lead late,
+  queued with a copy of the block.
 - Capture and the monitor FIFO are in the callback and unchanged; nothing in the
   buffering lowers the monitoring floor (capture period, the FIFO's slack, the
   playback period).
@@ -246,8 +282,9 @@ the pin is still needed to keep a take's track and its clip placement stable.
 1. (Done.) Late chunks: when a track's FIFO has a hole where its worker was due
    to have delivered (`SongState::lateChunks()`; not the silence before the
    first chunk or after a seek), `CallbackStats` counts it (`late_chunks`, with
-   `worker_overflows`, the times a worker's job queue was full and the audio
-   thread had to wait), and the Player says so in the log at most every five
+   `worker_overflows`, the jobs dropped because a worker's queue (1024) was full: the
+   chunk is skipped like a late one, the audio thread never waits, and the
+   track's voices are let go in case a release was in it), and the Player says so in the log at most every five
    seconds of sound, with what to raise. Nothing reacts to it yet (a lead that
    grows by itself is a possibility once there are measurements).
 2. (Done.) Worker priority: each worker runs under `SCHED_FIFO` 60 when granted

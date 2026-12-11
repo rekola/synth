@@ -661,10 +661,12 @@ Player::feedMonitoredInput(SongState * active_state, const std::string & active_
       // One block of input, shared by every monitoring track.
       monitor_fifo_.pull(monitor_block_.data(), monitor_block_.size());
       for (auto track_id : tracks) {
+        // On the callback the input is as live as the track; a worker has its own copy,
+        // appended to the track's stream when its chunk is rendered.
+        const bool live = active_state->isRealtimeTrackNow(track_id);
         if (active_state->runsInCallback(track_id)) {
-          active_state->onTrack<SampleTrackState>(track_id, [this](SampleTrackState & t) { t.setMonitorInput(monitor_block_.data(), static_cast<int>(monitor_block_.size())); });
+          active_state->onTrack<SampleTrackState>(track_id, [this, live](SampleTrackState & t) { t.setMonitorInput(monitor_block_.data(), static_cast<int>(monitor_block_.size()), live); });
         } else {
-          // The renderer runs later, on its own thread: it gets its own copy.
           active_state->onTrack<SampleTrackState>(track_id, [block = monitor_block_](SampleTrackState & t) { t.setMonitorInput(block.data(), static_cast<int>(block.size())); });
         }
       }
