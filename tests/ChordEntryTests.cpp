@@ -1515,6 +1515,22 @@ TEST(chord_over_a_held_root_sounds_without_a_correction) {
   }
 }
 
+// The root and the chord key of the same note: the root stays where it sounds, nothing is replaced an octave up.
+TEST(chord_over_its_own_root_keeps_the_root) {
+  for (auto scale : {Scale::OTONAL, Scale::UTONAL})
+    for (bool armed : {false, true}) {
+      ChordFixture f(scale, cellui::KeymapProfile::TERMINAL, armed);
+      f.widen(5);
+      auto events = soundOf(f, "zq");
+      CHECK(std::none_of(events.begin(), events.end(), [](const Sound & e) { return !e.play; }));
+      auto sounding = soundingAfter(events);
+      CHECK(sounding.size() >= 3);
+      CHECK(sounding[0] == C);
+      auto played = playedValues(events);
+      CHECK(std::count(played.begin(), played.end(), C) == 1);
+    }
+}
+
 // A root that is no note of the chord is its bass: the chord of the key, over the root.
 TEST(chord_over_a_root_outside_it_is_a_slash_chord) {
   ChordFixture f(Scale::UTONAL);

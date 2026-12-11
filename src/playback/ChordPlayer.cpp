@@ -157,8 +157,8 @@ void ChordPlayer::apply() {
   if (!track) return;
   chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
   auto result = chords::complete(scale, s.given, s.width, s.ratios);
-  if (s.bass >= 0 && s.given.size() == 2) {
-    int other = s.given[0] == s.bass ? s.given[1] : s.given[0];
+  if (s.bass >= 0 && s.given.size() <= 2) {
+    int other = s.given.size() == 1 ? s.bass : (s.given[0] == s.bass ? s.given[1] : s.given[0]);
     result = chords::completeOver(scale, s.bass, other, s.width, s.ratios);
   }
   if (result.status == chords::Status::NO_CHORD) controller_.log("No chord of the scale contains these notes");
