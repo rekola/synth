@@ -18,7 +18,7 @@
 inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale) {
   if (tuning == Tuning::PERCUSSION) {
     // The 4x4 drum rack of the Launchpad: General MIDI notes 36-51, left to
-    // right and then bottom to top, on the four key rows x.., s.., w.., 2.. (not a, the note-off key)
+    // right and then bottom to top, on the four key rows x.., s.., w.., 2.. (not Caps Lock, the note-off key)
     switch (key) {
       case 'x':
         return "BD"; // 36 Bass Drum

@@ -2745,7 +2745,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
 	  return true;
 	}
 
-        bool is_off = e.key == 'a';
+        bool is_off = e.key == Key::CapsLock; // a held key's repeat is dropped below
         bool is_lost = e.key == '?'; // a note whose pitch is gone
         bool is_lacuna = e.key == '~'; // a span of missing notes
         bool is_delete = e.key == Key::Delete || e.key == Key::Backspace;
@@ -2782,7 +2782,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
           }
         }
 
-        if (is_repeat && midi_note >= 0) return true; // already sounding - nothing to redo
+        if (is_repeat && (midi_note >= 0 || is_off)) return true; // already sounding, or already off - nothing to redo
 
         // Disarmed, a note key only plays (completed to a chord at a wide cursor): nothing is written and the cursor stays.
         if (!isEditArmed() && (midi_note >= 0 || is_off || is_lost || is_lacuna)) {

@@ -671,7 +671,7 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
     // pattern has no single pitch to bind to a keyboard note the way a
     // Library > Instruments row's audition does. Retriggering (pressing
     // 'p' again, even on the same row) restarts it cleanly from row 0 -
-    // see Player.h's own preview_rhythm_pattern_ comment. 'a' (above)
+    // see Player.h's own preview_rhythm_pattern_ comment. Caps Lock (below)
     // stops it, the same universal stop every other preview already uses.
     if (e.repeat) return true;
     runDetailsAction(DetailsAction::PREVIEW);
@@ -684,9 +684,9 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
     if (e.repeat) return true;
     runDetailsAction(DetailsAction::TOGGLE_TARGET_PICKER);
     return true;
-  } else if (e.key == 'a') {
+  } else if (e.key == Key::CapsLock) {
     // The dedicated note-off key (matches PatternEditor's own note-entry
-    // convention - see its own is_off comment; 'a' is unmapped in
+    // convention - see its own is_off comment; Caps Lock is no key of
     // InputEvent::toMidiNote()'s pitched-note table for exactly this
     // reason, so stealing it here never shadows a real note). Always
     // available, not gated on the cursor still sitting on the library row
