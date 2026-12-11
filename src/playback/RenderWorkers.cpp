@@ -28,8 +28,10 @@ bool RenderWorkers::post(int index, Job job) {
     return false;
   }
   worker.slots[tail % worker.slots.size()] = std::move(job);
-  worker.tail.store(tail + 1, std::memory_order_release);
-  worker.wake.signal();
+  // Sequentially consistent, as is the worker's park below: either the worker sees this job before it
+  // sleeps or this sees it parked (a busy worker costs no system call at all).
+  worker.tail.store(tail + 1, std::memory_order_seq_cst);
+  if (worker.parked.load(std::memory_order_seq_cst)) worker.wake.signal();
   return true;
 }
 
@@ -55,12 +57,17 @@ void RenderWorkers::run(Worker & worker, int index) {
     if (description_.empty()) description_ = priority.describe();
   }
   for (;;) {
-    worker.wake.clear();
     auto head = worker.head.load(std::memory_order_relaxed);
     auto tail = worker.tail.load(std::memory_order_acquire);
     if (head == tail) {
       if (stop_.load(std::memory_order_acquire)) return;
-      worker.wake.wait(-1);
+      // Park: say so, then look once more, so a job posted in between is not slept through.
+      worker.parked.store(true, std::memory_order_seq_cst);
+      if (worker.tail.load(std::memory_order_seq_cst) == head && !stop_.load(std::memory_order_seq_cst)) {
+        worker.wake.wait(-1);
+        worker.wake.clear();
+      }
+      worker.parked.store(false, std::memory_order_seq_cst);
       continue;
     }
     for (; head < tail; head++) {

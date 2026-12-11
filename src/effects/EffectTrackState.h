@@ -2,6 +2,7 @@
 #define _EFFECTTRACKSTATE_H_
 
 #include "../state/TrackState.h"
+#include "../util/RenderProfile.h"
 
 // Track-tree half of the per-track-effect state contract (EffectVoiceState.h is
 // its voice-chain sibling). Every concrete effect
@@ -23,6 +24,7 @@ class EffectTrackState : public TrackState {
 
   AudioBuffer render(int frames, const InstrumentPool & instruments, RenderContext & context) override {
     auto data = TrackState::render(frames, instruments, context);
+    render_profile::Scope timed(true);
     applyEffect(data);
     return data;
   }

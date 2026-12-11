@@ -76,6 +76,22 @@ CallbackStats::summary() const {
   s.capture_max_ms = static_cast<double>(capture_max_ns_.load(std::memory_order_relaxed)) / 1e6;
   s.capture_overruns = capture_overruns_.load(std::memory_order_relaxed);
   s.late_chunks = late_chunks_.load(std::memory_order_relaxed);
+  s.late_recovered = late_recovered_.load(std::memory_order_relaxed);
+  for (size_t i = 0, n = late_track_count_.load(std::memory_order_relaxed); i < n; i++) {
+    auto holes = late_tracks_[i].holes.load(std::memory_order_relaxed), recovered = late_tracks_[i].recovered.load(std::memory_order_relaxed);
+    if (holes || recovered) s.late_by_track.push_back({late_tracks_[i].id.load(std::memory_order_relaxed), holes, recovered});
+  }
+  s.worker_chunks = worker_chunks_.load(std::memory_order_relaxed);
+  if (s.worker_chunks) s.worker_render_mean_ms = static_cast<double>(worker_render_total_ns_.load(std::memory_order_relaxed)) / 1e6 / static_cast<double>(s.worker_chunks);
+  s.worker_render_max_ms = static_cast<double>(worker_render_max_ns_.load(std::memory_order_relaxed)) / 1e6;
+  s.worker_turnaround_max_ms = static_cast<double>(worker_turnaround_max_ns_.load(std::memory_order_relaxed)) / 1e6;
+  s.lead_ms = lead_ms_.load(std::memory_order_relaxed);
+  s.worker_over_quarter_lead = worker_over_quarter_lead_.load(std::memory_order_relaxed);
+  s.worker_over_half_lead = worker_over_half_lead_.load(std::memory_order_relaxed);
+  s.realtime_tracks = realtime_tracks_.load(std::memory_order_relaxed);
+  s.realtime_tracks_max = realtime_tracks_max_.load(std::memory_order_relaxed);
+  if (s.callbacks) s.realtime_mean_ms = static_cast<double>(realtime_total_ns_.load(std::memory_order_relaxed)) / 1e6 / static_cast<double>(s.callbacks);
+  s.realtime_max_ms = static_cast<double>(realtime_max_ns_.load(std::memory_order_relaxed)) / 1e6;
   s.worker_overflows = worker_overflows_.load(std::memory_order_relaxed);
   s.heap_allocations = rt_audit::counters().allocations.load(std::memory_order_relaxed);
   s.heap_frees = rt_audit::counters().frees.load(std::memory_order_relaxed);
@@ -95,9 +111,19 @@ CallbackStats::format(const Summary & s) {
                 static_cast<unsigned long long>(s.heap_allocations), static_cast<unsigned long long>(s.heap_frees),
                 static_cast<unsigned long long>(s.heap_misses), static_cast<unsigned long long>(s.foreign_frees));
   std::string text = head;
-  char render[96];
-  std::snprintf(render, sizeof(render), " late_chunks=%llu worker_overflows=%llu", static_cast<unsigned long long>(s.late_chunks), static_cast<unsigned long long>(s.worker_overflows));
-  text += render;
+  text += fmt::format(" late_chunks={} late_recovered={} worker_overflows={}", s.late_chunks, s.late_recovered, s.worker_overflows);
+  if (!s.late_by_track.empty()) {
+    text += " late_by_track=[";
+    for (size_t i = 0; i < s.late_by_track.size(); i++) text += fmt::format("{}{}:{}/{}", i ? " " : "", s.late_by_track[i].track_id, s.late_by_track[i].holes, s.late_by_track[i].recovered);
+    text += "] (track:holes/recovered)";
+  }
+  if (s.worker_chunks > 0) {
+    text += fmt::format(" worker_chunks={} worker_render_mean_ms={:.4f} worker_render_max_ms={:.4f} worker_turnaround_max_ms={:.4f} lead_ms={:.3f} turnaround_over_quarter_lead={} turnaround_over_half_lead={}",
+                        s.worker_chunks, s.worker_render_mean_ms, s.worker_render_max_ms, s.worker_turnaround_max_ms, s.lead_ms, s.worker_over_quarter_lead, s.worker_over_half_lead);
+  }
+  if (s.realtime_tracks_max > 0) {
+    text += fmt::format(" realtime_tracks={} realtime_tracks_max={} realtime_mean_ms={:.4f} realtime_max_ms={:.4f}", s.realtime_tracks, s.realtime_tracks_max, s.realtime_mean_ms, s.realtime_max_ms);
+  }
   if (s.capture_reads > 0) {
     text += fmt::format(" capture_reads={} capture_max_ms={:.4f} capture_overruns={}", s.capture_reads, s.capture_max_ms, s.capture_overruns);
   }

@@ -253,6 +253,7 @@
                         // Later slide ramps (the track's and the song's) are measured from here.
                         double origin = slidePosition(0) + global_cents_;
                         voice->setPitchRamp(origin, origin);
+                        voice->setLive(note_override_.live);
                         addVoice(column, move(voice));
                         // A later glide in this column is measured from this note.
                         glide_anchors_[column] = {static_cast<double>(getFrequencyFor(tuning, note_value)), note_override_.has_detune ? note_override_.detune_cents : 0.0f};

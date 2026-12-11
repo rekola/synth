@@ -10,6 +10,7 @@
 #include "../dsp/ValueRamp.h"
 #include "../playback/PerformanceEffect.h"
 #include "PerformanceAudio.h"
+#include "../util/RenderProfile.h"
 #include "../util/constants.h"
 
 #include <algorithm>
@@ -76,6 +77,7 @@ public:
   // InstrumentTrackState::render() and SampleTrackState::render() call this
   // by unqualified name once per pending-event sub-chunk.
   AudioBuffer renderVoices(int frames) {
+    render_profile::Scope timed(false);
     // Advance this chunk's own share of any in-flight Send Main/A/B/
     // azimuth glide first - a voice rendered below with renderVoices()
     // already reflects wherever the glide has reached by this chunk, same
@@ -139,6 +141,15 @@ public:
     setTrackInfo(TrackInfo( is_active, data.isClipping(), -1.0f, sends_.main, sends_.a, sends_.b, position_.azimuth, true ));
 
     return data;
+  }
+
+  // Voices a live note started that are still sounding (a release's tail included).
+  int liveVoiceCount() const {
+    int n = 0;
+    for (auto & [column, voices] : voices_)
+      for (auto & voice : voices)
+        if (voice->isLive() && voice->isActive()) n++;
+    return n;
   }
 
   bool hasActiveVoice(int column) const {

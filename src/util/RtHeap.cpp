@@ -78,6 +78,9 @@ size_t classFor(const State & s, size_t size) {
 }
 
 bool inPool(const State & s, const void * p) {
+  // Any thread frees through here, possibly while the audio thread is still starting the pool
+  // (enter() does it when nobody has): `base` is only read once the pool says it is ready.
+  if (!s.ready.load(std::memory_order_acquire)) return false;
   auto offset = static_cast<size_t>(static_cast<const char *>(p) - s.base);
   return s.base && static_cast<const char *>(p) >= s.base && offset < kReserveBytes;
 }

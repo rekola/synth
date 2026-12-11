@@ -2,7 +2,7 @@
 
 Status: implemented and on by default (`--render-threads auto`). Stage 1
 (`docs/low-latency.md`) made the callback real-time safe; this moves the tracks
-off it. This file describes what exists, what is left, and the next design
+off it. This file describes what exists, what is left, and a design that is shelved
 (realtime-ness per node of the track tree, below).
 
 ## Why
@@ -126,26 +126,57 @@ track, published by the renderer into a `TrackSummaryBoard` (atomic
 `shared_ptr`; neither side waits) and never from a tree a worker may be
 rendering. Clipping is held until read.
 
-**The realtime track.** One track, the selection (`Controller::getLiveTrackId()`;
-arming selects it, a take pins it), is rendered in the callback at the playhead
-so live notes keep their short latency. `Controller::syncMonitoring()` sends
-`SET_LIVE_TRACK` when the selection or buffer changes (any track id: the
-top-level track it sits under is it). Its own pattern events are scheduled a
-lead later so it stays in time with the song; live calls reach it at once.
-Each track has an *ahead* distance (render position minus playhead): `R` for a
-buffered track, 0 for the realtime one, moving to its target a block at a time
-when the selection changes: no render for a lead's worth of blocks when a track
-becomes realtime (its FIFO plays out), extra chunks in the callback when it
-stops being so; pattern events are scheduled with lead `R - ahead`. A test
-switches the track mid-song, with and without workers, and gets the unswitched
-output. Per-track `worker_owned_` says whether a worker may be running it. The
-callback never waits for a worker to take a track over: each track counts the
-jobs posted and the jobs its worker has finished (`JobProgress`), and the
-callback touches the track's state (its control queue, rendering, summary) only
-once they are equal, which they are long before the FIFO's lead has played out.
-If the worker is still busy when the render position would reach the playhead,
-the callback holds the position at one block ahead, renders nothing, and counts
-it (`lateHandovers()`); that block is a gap like a late chunk.
+**The realtime set.** The top-level tracks rendered in the callback at the
+playhead, so live notes and monitored input keep their short latency. A track is
+in the set while any of these holds (`Controller::getRealtimeTrackIds()`): it
+holds the selection (`getLiveTrackId()`); it holds the armed track, a pinned take
+or a threshold arm's recording track; it is a sample track with
+`isMonitoring(id)` true (Monitor In on an unselected track included). Any track
+id works: the top-level track it sits under is the member.
+`Controller::syncMonitoring()` sends `SET_REALTIME_TRACK` (a track and 1 or 0)
+for each difference from what it last sent per buffer, so nothing is sent while
+the set holds still. `--realtime-tracks N` additionally keeps the first N
+playable tracks in the set, for measuring.
+
+The audio thread owns the set (`SongState::realtime_entries_`: per track
+whether it is wanted and, once it is not, when it may leave). A track joins when
+the condition becomes true, not on the first note. It leaves only when it has
+not been wanted for `kRealtimeHoldSeconds` (10 s, counted in playhead frames) and
+has no sounding live voice (`VoiceState::isLive()`, set from `NoteOverride::live`
+on a PLAY_NOTE; the pattern's voices do not count), so tracks do not flip back
+and forth. Fallback: a live note-on for a track that is not in the set still goes
+through `onTrack()` a lead late, and `noteLiveInput()` adds the track as an
+unwanted member, so it is in the set (held the hold time, longer while its note
+sounds) for the next note. Several tracks may be switching at once, in both
+directions, and the callback waits for none of them.
+
+The mechanism is the one-track one, per track. Its own pattern events are
+scheduled a lead later so it stays in time with the song; live calls reach it at
+once. Each track has an *ahead* distance (render position minus playhead): `R`
+for a buffered track, 0 for a realtime one, moving to its target a block at a
+time: no render for a lead's worth of blocks when a track joins (its FIFO plays
+out), extra chunks in the callback when one leaves; pattern events are scheduled
+with lead `R - ahead`. Tests switch tracks mid-song, two at once, one joining as
+another leaves, all at once in both directions, with and without workers, and
+get the unswitched output. Per-track `worker_owned_` says whether a worker may be
+running it. The callback never waits for a worker to take a track over: each
+track counts the jobs posted and the jobs its worker has finished
+(`JobProgress`), and the callback touches the track's state (its control queue,
+rendering, summary) only once they are equal, which they are long before the
+FIFO's lead has played out. If the worker is still busy when the render position
+would reach the playhead, the callback holds the position at one block ahead,
+renders nothing, and counts it (`lateHandovers()`); that block is a gap like a
+late chunk.
+
+**Live note sources.** There is no per-device routing, and every source plays
+the selected track: all Launchpads (`resolveTrackId()`: no per-device track
+assignment, so several pads at different octaves are one track), MIDI input (the
+pattern editor's cursor track, which follows the selection; headless: the live
+track), the computer keyboard, the chord player, the chord palette, arpeggios
+and auditions (the cursor track). None reaches another track. The one wrinkle is
+that the pattern editor's cursor track and the selection can differ for a frame
+after a move; a note in that frame is the fallback above. So the set is
+several tracks because of arming and monitoring, not because of routing.
 
 **Player.** `--render-threads N|auto` (default auto; 0 is the old callback-only
 path) and `--render-lead` turn buffering on for every buffer's `SongState`
@@ -162,8 +193,8 @@ what they are today.
 
 **1. The selected track is the live track.** `Song::getCurrentTrackId()`;
 `Controller::getLiveTrackId()` reads it. Live notes (MIDI, the computer keyboard,
-chords, pad presses, auditions) go to it, and it is the realtime track of the
-renderer above (`SET_LIVE_TRACK`). It is not an arm: nothing records because a
+chords, pad presses, auditions) go to it, and it is in the realtime set of the
+renderer above (`SET_REALTIME_TRACK`). It is not an arm: nothing records because a
 track is selected.
 
 **2. The armed track is where a take goes.** `Controller::armed_track_`, an
@@ -180,9 +211,8 @@ starts (`Controller::isRecording()`) holds it until it ends, so the track waitin
 for or taking input is the live (realtime) one and the notes on any other track
 are not the ones made late. The arm comes before the slot's clip take, which pins
 the selection where it is (the clip grid and a pad press arm both). If another
-track's take already holds the selection, it stays there: the armed track is not
-the live one, and its monitored input is heard a lead late (the take is not
-affected).
+track's take already holds the selection, it stays there; the armed track is in
+the realtime set anyway, so its monitored input is not late.
 
 **3. `toggle-record-arm` is one command with a priority list.** Whatever is in
 progress is stopped first, whichever track is selected: a running sample take
@@ -256,12 +286,13 @@ the edges. Each block read (`audio.record()`) goes to:
 The input loudness (the VU while armed) is set on the recording track as well.
 
 **How this meets the renderer today.**
-- Live notes reach the realtime track at once and every other track a lead
-  late (`onTrack`). The live track is the armed track during a take (pinned), so
-  a take is always on the realtime track.
-- A monitoring sample track is the realtime track when it is the selected one,
-  which a threshold arm makes it (it pins the selection); one that is `In` but
-  not selected gets the input a lead late, queued with a copy of the block.
+- Live notes reach the tracks in the realtime set at once and every other track
+  a lead late (`onTrack`, which also adds it to the set). The live track is the
+  armed track during a take (pinned), so a take is always on a realtime track.
+- A monitoring sample track is in the set, selected or not (Monitor In, a
+  threshold arm, an armed track), so its input is played in the callback it was
+  read in. Only the input of a track a lead ahead (the fallback case, the hold
+  not yet begun) is queued with a copy of the block.
 - Capture and the monitor FIFO are in the callback and unchanged; nothing in the
   buffering lowers the monitoring floor (capture period, the FIFO's slack, the
   playback period).
@@ -271,13 +302,6 @@ The input loudness (the VU while armed) is set on the recording track as well.
   recorded per block and kept for one lead), not the sequencer's own position,
   which is a lead ahead of what a performer hears. The Player's pre-roll
   backdating reads the same view.
-
-**What changes in the next design.** The live track stays the selection (cursor,
-chords, where pad presses go), but it stops deciding which track can sound live:
-every track has a live part. Monitoring of a sample track becomes its live part
-(the input voice runs in the callback whether or not the track is selected). The
-armed track, the pin, the take flow and `toggle-record-arm` keep their meaning;
-the pin is still needed to keep a take's track and its clip placement stable.
 
 ## Known limits
 
@@ -289,75 +313,158 @@ the pin is still needed to keep a take's track and its clip placement stable.
   applies on the next launch row, so this only shifts when it is heard). The
   meters, voice counts and clipping flags come from what the workers publish
   after rendering, so they are a lead early.
-- Anything on a track other than the realtime one (a Launchpad control, a note
-  from a second MIDI device) is heard a lead late; only one track is live.
+- Anything on a track outside the realtime set (a Launchpad control, a note on
+  a track the cursor reached a frame before the selection did) is heard a lead
+  late, once; the track then joins the set.
+- Every track in the set costs the callback its whole cost (0.10 ms for each
+  of the heavy song's 12-voice tracks; see the numbers below): the set is as
+  large as the person's selection, arms and monitors, and only these.
 - The default lead and the worker count come from reasoning, not measurement on
   real hardware; a late worker is counted and logged (`late_chunks`, below) but
   nothing yet reacts to it.
-- `Controller::syncMonitoring()` sends `SET_LIVE_TRACK` only when buffering is on.
+- `Controller::syncMonitoring()` sends `SET_REALTIME_TRACK` only when buffering is on.
+
+## Done since, with numbers
+
+1. Late chunks. A track's FIFO with a hole where its worker was due to have
+   delivered is a *late chunk* (`SongState::lateChunks()`; not the silence before
+   the first chunk or after a seek); a chunk that came in time but after the block
+   before it had its tail faded (the worker was late against its lookahead) is
+   counted apart (`lateRecovered()`: nothing was missing). Both are per track and
+   total in `CallbackStats` (`late_chunks`, `late_recovered`, `late_by_track`),
+   with `worker_overflows` (jobs dropped because a worker's queue (1024) was full:
+   the chunk is skipped like a late one, the audio thread never waits, the
+   track's voices are let go in case a release was in it, and the job's song-wide
+   changes are kept and applied first by the track's next renderer; its queued
+   events are dropped on purpose, since they cannot be put back at the right
+   frames), and the Player logs it at most every five seconds. Nothing reacts to it.
+2. Worker priority: `SCHED_FIFO` 60 when granted (the callback's is 70), else
+   nice -5 (the callback's is -10); the Player logs which once. No per-thread
+   real-time heap: a worker's frees of pool blocks go to a lock-free return
+   stack and the audio thread's frees of malloc blocks to the janitor, so no
+   thread blocks another. (TSan found one race here, `RtHeap::inPool()` reading
+   the pool's base while `initialize()` wrote it; fixed.)
+3. Worker wake-up. It was an `eventfd` write per posted job: one syscall per
+   track per block, never blocking. Now a worker sets a `parked` flag before
+   it sleeps and the audio thread signals only a parked worker (a seq_cst
+   handshake with a recheck of the queue), so a running worker is never
+   signalled. A worker drains every job queued per wake; it cannot render
+   further ahead than the sequencer has posted, so "several blocks per wake"
+   has nothing to add.
+4. Pattern breaks, scene follow actions and clip loops move no position or go
+   through `moveSequencerTo()`: no epoch bump, no cut. Tests: a ZBxx song
+   buffered against unbuffered, a note held across the break, a scene follow.
+5. ThreadSanitizer over the worker tests, the realtime switch and set tests,
+   the `Player` tests and the real `synth` (headless, null audio, one and two
+   realtime tracks): no reports after the RtHeap fix.
+6. Cost split (`synth_rtbench --split`, heavy12, 128 frames, mean per block): the
+   tracks are 0.77 ms, of which voices 0.74 ms (0.03 to 0.10 ms per track),
+   the sends' bus 0.03 ms, the rest 0.02 ms. With a chorus and a compressor
+   wrapped round every track (`make_heavy_song.py --track-effects`), a track's
+   effects chain costs about 0.0036 ms (8 to 16 % of its voices and effects);
+   the nonlinear effects reduce their children to mono, which makes the voices
+   cheaper (0.39 ms in all) and leaves the wrappers and re-encoding as "rest"
+   (0.17 ms).
+7. The realtime set (above), `--realtime-tracks N`, the set's size and the
+   callback time spent on it in `CallbackStats` and the log.
+8. Measured, null audio at 128 frames x 2 periods, heavy12, 40 s each, a 4-core
+   VM that stalls the process now and then (maxima and underruns are inflated by
+   that: seconds whose slowest callback was under 1 ms had underruns), as a
+   share of the 2.667 ms period:
+
+| Mode | mean | p99 | p99.9 | max | underruns | late (holes / recovered) | realtime cost per callback, mean / max |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| everything in the callback | 30 % | 76.8 % | 129.1 % | 693.6 % | 149 | n/a | n/a |
+| ahead, nothing live | 6 % | 13.6 % | 64.6 % | 133.8 % | 14 | 0 / 0 | none |
+| ahead, 1 live | 9 % | 19.2 % | 54.3 % | 120.8 % | 9 | 0 / 0 | 0.102 / 3.0 ms |
+| ahead, 2 live | 11 % | 27.1 % | 54.3 % | 345.1 % | 19 | 0 / 0 | 0.153 / 9.0 ms |
+| ahead, 4 live | 15 % | 38.4 % | 91.3 % | 390.1 % | 32 | 0 / 0 | 0.262 / 10.3 ms |
+
+   A worker's chunk takes 0.06 ms on average (16 to 17 ms at most, at the song's
+   start) with a turnaround of at most 21 ms against a lead of 42.7 ms; no chunk
+   was late at one, two or four live tracks. Each live track adds about 0.07 to
+   0.11 ms to the callback's mean, linearly, so a large set is visible in
+   `realtime_mean_ms`.
 
 ## Left, small
 
-1. (Done.) Late chunks: when a track's FIFO has a hole where its worker was due
-   to have delivered (`SongState::lateChunks()`; not the silence before the
-   first chunk or after a seek), `CallbackStats` counts it (`late_chunks`, with
-   `worker_overflows`, the jobs dropped because a worker's queue (1024) was full: the
-   chunk is skipped like a late one, the audio thread never waits, the
-   track's voices are let go in case a release was in it, and the job's
-   song-wide changes (tempo, tuning, pitch, jumps) are kept and applied first
-   by the track's next renderer (its next job, or the callback if the track has
-   become the realtime one by then); its queued events are dropped on purpose, since
-   they cannot be put back at the right frames), and the Player says so in the log at most every five
-   seconds of sound, with what to raise. Nothing reacts to it yet (a lead that
-   grows by itself is a possibility once there are measurements).
-2. (Done.) Worker priority: each worker runs under `SCHED_FIFO` 60 when granted
-   (the callback's is 70), else nice -5 (the callback's is -10), and the Player
-   logs which once (`RenderWorkerPriority`, `RenderWorkers::describe()`);
-   elsewhere ordinary scheduling. Real-time heaps for the workers: not done, on
-   purpose. The workers use malloc and the audio thread never does (it has its
-   own heap), so they cannot delay it, and a worker blocked in malloc only
-   delays itself; the real-time heap serves one thread at a time, and giving it
-   per-thread lists would add risk to the callback's path for nothing.
-(ThreadSanitizer over the worker tests, the realtime switch and the `Player`
-loop is done: no reports. It found one race in the test scaffolding,
-`NullAudio`'s block counter, now atomic.)
-3. Measure on hardware: worker time per chunk against the lead, and how much of
-   a track's cost is voices and how much effects (decides the next design).
-4. Delay the meters, voice counts and clipping by the lead too (the summaries
+1. Measure on real hardware (`tools/rtbench/measure.py --seconds 40`): the
+   numbers above are a VM's.
+2. Delay the meters, voice counts and clipping by the lead too (the summaries
    carry the position they were rendered for).
+3. The default lead and the worker count come from reasoning and a VM;
+   nothing reacts to late chunks.
 
-## Next: realtime-ness per node
+## Next: realtime-ness per node (shelved)
 
-Today a whole top-level track is either realtime or buffered, and only one is
-realtime. The next design makes it a property of a *node* of the track tree and
-lets every track be played live.
+Status: **shelved; do not start.** A track's own processing is a node of the
+tree; the idea was to make each node realtime or not, instead of the whole
+top-level track, and to split a leaf into a pattern part (in a worker) and a live
+part (in the callback).
 
-**Rule.** A leaf (an instrument or sample track's voices) is split in two: the
-*pattern part* (voices from the pattern, clips, the background bed) is rendered
-by a worker, a lead ahead, as now; the *live part* (voices from live notes, and
-the monitored audio input) is rendered in the callback at the playhead, created
-when the first live voice appears. A node whose descendants include a realtime
+**Motivation, and why it is not enough.** With no per-device routing, "several
+tracks live at once" is not a reason: the realtime set already covers every
+track a live note can reach (the selected one) and the ones that hear the
+input (armed, monitored). What remains is the callback cost of the selected
+track's *pattern* voices, which the callback renders because the track is
+realtime, though only the live notes need it. The cost split says how much that
+is: the voices are 97 % of a track's cost and its effects chain 8 to 16 % of
+voices plus effects (0.0036 ms a track with a chorus and a compressor). So the
+node design would leave the pattern voices in a worker and run the live voices
+and the effects in the callback; its saving is the selected track's pattern
+voices, which is 0.10 ms of a 2.667 ms period (4 %) for a track of 12 voices
+playing six chords, and costs a second render path, per-node FIFOs and a new
+handover. The set already brings the callback from 30 % of the period to 9 to 11 %
+with one or two live tracks. That does not justify it until one track's pattern
+alone does not fit the callback; a song like that is not among those in `songs/`
+(2 to 5 % of the period for the whole song). Revisit if a measurement on
+hardware shows the selected track's pattern voices, not the tracks in total,
+causing the callback's p99.9 to exceed the period.
+
+What follows is the design as it would be, kept in case that happens.
+
+**Rule.** A leaf is split in two: the *pattern part* (voices from the pattern,
+clips, the background bed) is rendered by a worker, a lead ahead, as now; the
+*live part* (voices from live notes, and the monitored audio input) is rendered
+in the callback at the playhead. A node whose descendants include a realtime
 part is itself realtime: its effects and processing (the leaf's own gain, send
 and position, Chorus, Distortion, Compressor, the performance effects, ducking)
 run in the callback, on the sum of the dry audio the workers produce for the
-pattern part and the live part. Effects that nothing live passes through stay
-in the workers. The realtime-ness propagates up to the top-level track, where
-the sum goes to the mix as before.
+pattern part and the live part. Effects that nothing live passes through stay in
+the workers. Realtime-ness propagates up to the top-level track, where the sum
+goes to the mix as before.
 
-**Why it is better than the selection rule.**
-- Several tracks can be live at once (a second MIDI device routed to another
-  track); nothing is a lead late because it is not selected.
-- Non-linear and stateful effects see the full sum, so a live note and the
-  pattern under it distort, chorus, compress and gate each other exactly as
-  they do unbuffered. (A separate live copy of the whole track would not do
-  this.)
-- The callback does less than today: only the live voices and the effects
-  above them, not the whole selected track.
-- A live voice and a pattern voice of one instrument are two performances, in
-  two time frames (the lead apart), so they do not interact: a monophonic
-  instrument's live note does not cut a pattern note, and each part has its own
-  polyphony budget. This changes today's behaviour for a live note over a mono
-  pattern note; document it in `docs/`.
+**Which nodes, and when: the realtime set, not the first note.** A node with
+stateful effects (a compressor's envelope, a chorus's delay line, a filter) cannot
+be handed over when the first live voice appears: the handover takes one lead, so
+the note would bypass the effects, wait a lead, or force a cut. So a node is
+handed over when its track joins the realtime set (the selection, the armed or
+monitored track, see above), before any note. A track therefore has its
+realtime nodes ready for the whole time it is in the set; its live part is
+created empty then (allocated off the callback), and the first note is just a
+voice added to it. A leaf whose path to the top has only gain, send and position
+(no stateful effect) needs no handover at all: those are per-voice or
+instantaneous, and the live voices can go to the mix directly. A live note for
+a track not in the set is the same fallback as now (a lead late; the track joins).
+Leaving is the reverse, after the same hold time (`kRealtimeHoldSeconds`) and
+with no live voice sounding.
+
+**Pattern part and live part.** They are two performances in two time frames (a
+lead apart), so they do not interact. What that means, per rule:
+- *Mono instruments.* A live note no longer cuts a pattern note, and the other
+  way round: each part has its own monophonic voice. (A change from today's
+  behaviour; `docs/` would say so.)
+- *Glide (portamento) from the last note.* Each part glides from its own last
+  note. A live note does not glide from the pattern's last note, and the first
+  pattern note after live playing does not glide from the live one.
+- *Voice stealing and polyphony limits.* Each part has its own budget (the
+  instrument's polyphony applies to the pattern part and again to the live
+  part), so the track can sound up to twice the limit; a live note never steals a
+  pattern voice and a pattern note never steals a live one. The track's
+  voice count is the sum.
+- *Stop-all.* A clip change's stop-all (`stopAllVoices()`, the launch's release
+  of the track's voices) belongs to the pattern: it releases the pattern part and
+  leaves live voices sounding, as the person holding a key expects. `CLEAR_VOICES` still silences both.
 
 **Changes it needs.**
 1. *Lead per node.* The schedule lead (`R - ahead`) is per top-level context
@@ -366,39 +473,32 @@ the sum goes to the mix as before.
    already; the lead moves to the key.
 2. *A dry buffer per edge.* A `TrackFifo` for each node that can go realtime,
    carrying what the worker produced for it before the node's own processing, so
-   a realtime parent can read it. The summing of children is the same.
-3. *Handing a node over, without waiting.* The effect's state in the worker is
-   at the output position `R` ahead of the playhead, exactly what the callback
-   needs after a lead: the worker plays the node's processed output for one lead
-   (its FIFO), then stops processing it and pushes its children's dry output;
-   the callback takes the node's state (an ownership flag, as `worker_owned_`
-   does for a whole track) and runs it from that position with no cut. This is
-   the "ahead" mechanism applied to a node, with the parent reading dry
-   children. Handing it back when the live voices have ended is the same in
-   reverse (extra chunks in the callback until the node is a lead ahead), after
-   a hysteresis so a node does not flip back and forth; rebuilding the tree
-   instead would need a `quiesceWorkers()` wait in the callback, which is not
+   a realtime parent can read it.
+3. *Handing a node over, without waiting.* The effect's state in the worker is at
+   the output position `R` ahead of the playhead, exactly what the callback needs
+   after a lead: the worker plays the node's processed output for one lead (its
+   FIFO), then stops processing it and pushes its children's dry output; the
+   callback takes the node's state (an ownership flag, as `worker_owned_` does for
+   a whole track) and runs it from that position with no cut. This is the "ahead"
+   mechanism applied to a node. Handing back is the same in reverse. Rebuilding the
+   tree instead would need a `quiesceWorkers()` wait in the callback, which is not
    allowed.
-4. *The live part.* Created when the first live voice appears: the voice group
-   state must exist already (allocated before, off the callback), and an
-   instrument's per-track processing starts from the track's current values
-   (the control timelines are duplicated to it, lead-shifted).
+4. *The live part*, with the budgets above.
 5. *Summaries and meters* merge the two parts.
-6. *Monitoring and recording* no longer need the selection rule: a sample
-   track's live input voice is its live part. Arm, pin and take semantics stay.
+6. *Monitoring and recording*: a sample track's live input voice is its live
+   part (it already runs in the callback while its track is in the set). Arm, pin
+   and take semantics stay.
 
-**Order.**
-1. The small items above (late-chunk counter, priority) and the
-   voices-against-effects measurement: if the effects chain is a large share of
-   a track's cost, putting it in the callback may cost more than it saves for
-   heavy chains, and a node can stay in the worker with its live voices.
-2. The lead per node (no behaviour change: tracks stay all-or-nothing).
+**Order.** It starts from the realtime set, not from the selection rule:
+1. Measure on hardware whether the selected track's pattern voices matter (above);
+   stop if not.
+2. The lead per node (no behaviour change: the realtime set's tracks stay
+   all-or-nothing).
 3. Per-node dry FIFOs, with the existing top-level handover rebuilt on them
-   (the selection rule keeps working, tests as they are).
-4. Splitting a leaf into its pattern and live parts, with the handover of a
-   node, for polyphonic and mono instruments alike.
-5. Several live tracks at once; hand-back with hysteresis; drop the selection
-   rule for input (keep it for the edit cursor).
+   (the set keeps working, tests as they are).
+4. Splitting a leaf into its pattern and live parts and handing nodes over on
+   joining the set, for polyphonic and mono instruments alike.
+5. The live part of a track in the set only; hand-back after the hold.
 
 ## Stage 1.1 (before Stage 2)
 

@@ -23,16 +23,26 @@ measured without a sound card.
 ./build/synth --render-threads 2 --render-lead 2048 song.xml
 ```
 
-With `--render-threads N` (on by default, see below) every track but the selected one is
-rendered by N worker threads a *lead* (`--render-lead`, in frames, rounded up to
-whole blocks) ahead of the playhead and played from a buffer; the selected
-track is rendered in the callback as before. Notes played live on the selected
-track keep the short latency above, and the rest of the song is heard one lead
-late (2048 frames is 43 ms at 48 kHz), which also keeps a busy track from
-causing an underrun. Selecting another track moves the work over without a
-gap, and without the callback waiting for any worker: a worker still busy with the
-track after a whole lead costs a counted late block instead. Changes to a track other than the selected one (a Launchpad control, a
-note on another track) are heard a lead later too. The default is `--render-threads auto` (`--render-threads 0` turns it off): it picks the count from the cores the process may use
+With `--render-threads N` (on by default, see below) every track but those in the
+*realtime set* is rendered by N worker threads a *lead* (`--render-lead`, in
+frames, rounded up to whole blocks) ahead of the playhead and played from a
+buffer; the tracks in the set are rendered in the callback as before. A track is in
+the set while it is the selected track, the armed track (or the track a take
+is pinned to), or a sample track that monitors the input (Monitor In, also when
+another track is selected). It joins when that becomes true, not on its first
+note, and leaves ten seconds after it stops being true and only when none of
+its live notes still sounds, so it does not flip back and forth when you move
+the cursor. Notes played live on a track in the set keep the short latency
+above, and the rest of the song is heard one lead late (2048 frames is 43 ms at
+48 kHz), which also keeps a busy track from causing an underrun. Moving the
+selection, arming or monitoring moves the work over without a gap, and
+without the callback waiting for any worker: a worker still busy with the
+track after a whole lead costs a counted late block instead. Every live note
+source (every Launchpad, MIDI input, the keyboard, the chord player, auditions)
+plays the selected track. A live note for a track outside the set, in the one
+frame the cursor is ahead of the selection, is heard a lead late, and the track
+joins the set. Changes to a track outside the set (a Launchpad control on
+another track) are heard a lead later too. The default is `--render-threads auto` (`--render-threads 0` turns it off): it picks the count from the cores the process may use
 (affinity and container limits count): two cores stay free for the callback and the UI,
 at most four workers, none on a single core (`suggestedRenderWorkers()`). A track is never
 split between workers, so more threads than heavy tracks gain nothing; if gaps remain, a
@@ -77,6 +87,16 @@ device or audio server.
   never delays the callback on a core they share and a busy desktop does not
   starve a worker; the log says which, once. They use malloc, not the
   real-time heap: the callback never calls malloc, so they cannot hold it up.
+  What crosses between them is safe both ways: a block the callback made and a
+  worker frees goes back to the heap's lock-free return stack, and a block a
+  worker made and the callback frees (a chunk, once played) is handed to the
+  heap's janitor thread, which does the real `free()`.
+- Handing a worker a job is a store into its queue. A worker that is running
+  picks it up without being told; one that is asleep is woken with one
+  non-blocking `eventfd` write, once, however many tracks' jobs follow (it
+  runs everything queued before it sleeps again), so the callback makes about
+  one system call per sleeping worker per block and none per track. It never
+  waits for a worker: a full queue skips the chunk and counts it.
 - `new` and `delete` on that thread are served from the real-time heap
   (`util/RtHeap.h`): free lists over memory mapped and touched ahead by a
   janitor thread. A request it cannot serve (larger than 512 KiB, or a burst
@@ -103,10 +123,26 @@ thread CPU time (a wall time far above it was spent not running), a histogram
 in percent of the period, late starts, underruns as the backend counts them
 (ALSA's `-EPIPE`, `NullAudio`'s modelled one), and the heap counters.
 
-With rendering ahead (see above) the summary also counts `late_chunks`: blocks
-where a worker had not delivered a track's sound by the time the playhead
-reached it (that track had a gap), and `worker_overflows`: jobs dropped because a worker's
-queue was full (the audio thread never waits for it). Any growth in them means the lead or the thread count is too
+With rendering ahead (see above) the summary also counts:
+
+- `late_chunks`: blocks where a worker had not delivered a track's sound by the
+  time the playhead reached it (that track had a gap, with a short fade at its
+  edges), and `late_recovered`: blocks where it was so late that the block
+  before had its tail faded out, though the chunk then came in time and nothing
+  was missing. `late_by_track=[id:holes/recovered ...]` says which tracks.
+- `worker_overflows`: jobs dropped because a worker's queue was full (the audio
+  thread never waits for it).
+- `worker_chunks`, `worker_render_mean_ms`/`_max_ms`: what a chunk costs a
+  worker, from the job's start to its filing in the track's buffer;
+  `worker_turnaround_max_ms`: from the callback posting it to that, a busy
+  worker's wait included, to be read against `lead_ms`, which is all a chunk has;
+  `turnaround_over_quarter_lead` and `_half_lead` count the chunks that took
+  that much of it.
+- `realtime_tracks`, `realtime_tracks_max`, `realtime_mean_ms`/`_max_ms`: the
+  tracks the callback itself renders at the playhead (see "Rendering ahead") and
+  what that costs it per callback.
+
+Any growth in the late counts means the lead or the thread count is too
 small for the song; the program also logs it, at most every five seconds.
 
 While input is wanted (a take, a threshold arm or a monitoring sample track)
@@ -115,10 +151,30 @@ one with what is done with it (`capture_max_ms`) and the input the device lost
 because it was not read in time (`capture_overruns`: ALSA's `-EPIPE` on the
 capture stream, WASAPI's data discontinuity flag; `NullAudio` has no input).
 
-`tools/rtbench/` has a song generator (`make_heavy_song.py`) and
-`synth_rtbench` (`-DSYNTH_BUILD_BENCH=ON`), which renders block by block on a
-registered audio thread with no clock and lists the allocation sites with
-`--sites`.
+`tools/rtbench/` has a song generator (`make_heavy_song.py`; `--tracks 12` is the
+"heavy12" below, `--track-effects` wraps each track in a chorus and a
+compressor) and `synth_rtbench` (`-DSYNTH_BUILD_BENCH=ON`), which renders block
+by block on a registered audio thread with no clock and lists the allocation
+sites with `--sites`; `--split` also says, per track, how long its voices took
+and how long the effects wrapped around it did.
+
+`tools/rtbench/measure.py` runs the real `Player` loop for a fixed time in
+several modes and prints one line each (callback mean, p99, p99.9 and max as a
+share of the period, underruns, late chunks, the workers' cost against the
+lead). On a machine with a sound card, this is the measurement that matters:
+
+```sh
+tools/rtbench/measure.py --seconds 40
+```
+
+It uses the system's default ALSA device at 128 frames x 2 periods and compares
+`off` (everything in the callback) with `on:1` (tracks rendered ahead, one
+track at the playhead); `--modes off,on,on:1,on:2,on:4` picks others,
+`--playback-device NAME` another device (see `--list-devices`), `--null-audio`
+the clock-paced one the tables below were made with. `--realtime-tracks N` is
+the option behind `on:N`: it keeps the first N tracks in the realtime set
+whatever is selected. Each track in the set costs the callback about 0.1 ms on
+the heavy song (`realtime_mean_ms` and `realtime_tracks` in the summary).
 
 ### Monitoring the input
 
@@ -130,12 +186,9 @@ after each push and one block is pulled per render, so it adds between one
 and two blocks (at 128 frames and 48 kHz, 2.7 to 5.3 ms). This has not been
 measured end to end on hardware; the figure above is the design's, not a
 measurement. `tests/RealtimeTests.cpp` checks that, once warm, a monitored
-input never reaches `malloc`. A sample track the audio thread renders a lead
-ahead (an `In` track that is not selected) hears the input that lead later, as a
-stream with nothing lost or repeated. A threshold arm pins the selection on its
-track, and so does the take it starts, so the track waiting for or taking input
-is the one rendered at the playhead (unless another track's take already holds
-the selection: then the armed track's input is heard a lead late).
+input never reaches `malloc`. A monitoring sample track is in the realtime set, selected or not, so its
+input is played in the callback it is read in. A threshold arm pins the
+selection on its track, and so does the take it starts.
 
 ### Results
 
@@ -157,6 +210,22 @@ heavy12 at 128 frames is 2.0 to 3.1 ms, 75 to 115 percent of the period.
 `heavy` does not fit the 128-frame period on one core at all; it is a stress
 song, far past what the real songs need (real songs in `songs/` use 2 to 5
 percent of a 128-frame period).
+
+Rendering ahead (`measure.py --null-audio --seconds 40`, heavy12 at 128 frames,
+the same machine), the callback as a share of the 2.667 ms period:
+
+| Mode | mean | p99 | p99.9 | max | underruns | late chunks |
+| --- | --- | --- | --- | --- | --- | --- |
+| everything in the callback | 30 % | 76.8 % | 129.1 % | 693.6 % | 149 | n/a |
+| rendered ahead, none live | 6 % | 13.6 % | 64.6 % | 133.8 % | 14 | 0 |
+| rendered ahead, 1 track live | 9 % | 19.2 % | 54.3 % | 120.8 % | 9 | 0 |
+| rendered ahead, 2 tracks live | 11 % | 27.1 % | 54.3 % | 345.1 % | 19 | 0 |
+| rendered ahead, 4 tracks live | 15 % | 38.4 % | 91.3 % | 390.1 % | 32 | 0 |
+
+The maxima and the underruns are the VM's scheduler (a callback's wall time
+against its CPU time, and underruns in seconds whose slowest callback was
+well under the period), and the first callbacks of the song. A worker's chunk
+takes 0.06 ms on average against the lead's 42.7 ms.
 
 ### Where a block's time goes
 
