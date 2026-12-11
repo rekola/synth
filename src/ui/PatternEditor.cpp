@@ -2557,7 +2557,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
       int track_id = track_ids[static_cast<size_t>(new_cursor.track)];
       // A root key starts the next beat: the chord before it, whose keys may still be down, ends
       // and the cursor steps past it, so the root does not land on the chord's row.
-      if (!e.repeat && chord_entry_.open && rootRowKey(e.key, getController().getSong().getScale()) != 0) {
+      if (!e.repeat && chord_entry_.open && isRootKey(e.key, getController().getSong().getScale())) {
         if (chord_entry_.pending) applyChordCompletion(true);
         finishChordEntry();
         for (auto & [key, note] : active_keyboard_notes_) note.chord = false;
@@ -2770,14 +2770,12 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
         } else if (!is_off && !is_lost && !is_lacuna) {
           auto track = song.getMasterTrack().getChildByInternalId(track_id);
 	  auto tuning = track ? song.getTuningForTrack(*track) : song.getTuning();
-          // The bottom row plays the root of the q row's degree, alone.
-          int root_key = rootRowKey(e.key, song.getScale());
-          root_only = root_key != 0;
-          int note_key = root_only ? root_key : e.key;
-          key_note = keyToNote(note_key, tuning, song.getScale(), song.getKey(), getController().getGlobalOctave());
+          // The bottom and home rows play roots alone.
+          root_only = isRootKey(e.key, song.getScale());
+          key_note = keyToNote(e.key, tuning, song.getScale(), song.getKey(), getController().getGlobalOctave());
           if (key_note) {
             midi_note = key_note->value;
-          } else if (auto input_note = keyToMidiNote(note_key, tuning, song.getScale()); !input_note.empty()) {
+          } else if (auto input_note = keyToMidiNote(e.key, tuning, song.getScale()); !input_note.empty()) {
             midi_note = Note(input_note, tuning, 0x28, 0, getController().getGlobalOctave()).getValue();
           }
         }
