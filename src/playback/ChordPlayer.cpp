@@ -49,9 +49,22 @@ int ChordPlayer::freeColumn(int track_id, int from) const {
 void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only) {
   if (!controller_.isMonitoring(track_id)) return;
   if (root_only || !completes(track_id)) {
+    // A root starts the next beat: the chord before it, whose keys may still be down, ends as a chord.
+    if (root_only && play_.open) {
+      if (play_.pending) apply();
+      for (auto column : play_.added) stopNote(play_.track_id, column);
+      for (auto & [k, h] : held_) h.in_chord = false;
+      play_ = Play();
+    }
     int column = freeColumn(track_id, first_column);
     playNote(track_id, column, note);
-    if (release_reported) held_[key] = {track_id, column};
+    if (release_reported) {
+      Held h{track_id, column};
+      h.root = root_only;
+      h.note = note;
+      h.ratio = ratio;
+      held_[key] = h;
+    }
     return;
   }
   endAudition();
@@ -64,15 +77,36 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     s.track_id = track_id;
     s.column = first_column;
     s.width = width_;
+    // A root key still down is the chord's lowest note: it has sounded already and is not played again.
+    if (release_reported) {
+      for (auto & [k, h] : held_) {
+        if (!h.root || h.in_chord || h.track_id != track_id) continue;
+        h.in_chord = true;
+        s.held++;
+        s.given.push_back(h.note);
+        s.bass = h.note;
+        s.voice_of[h.note] = h.column;
+        if (h.ratio) s.ratios[h.note] = *h.ratio;
+      }
+    }
   }
-  if (std::find(s.given.begin(), s.given.end(), note) != s.given.end()) return;
+  if (std::find(s.given.begin(), s.given.end(), note) != s.given.end()) {
+    // The root held under its own chord key: the chord is still to be completed.
+    if (!s.pending) {
+      s.pending = true;
+      s.deadline = std::chrono::steady_clock::now() + kCompletionInterval;
+    }
+    return;
+  }
   s.given.push_back(note);
   if (ratio) s.ratios[note] = *ratio;
   int voice = freeColumn(track_id, s.column);
   s.voice_of[note] = voice;
   playNote(track_id, voice, note);
   if (s.hold) {
-    held_[key] = {track_id, voice};
+    Held h{track_id, voice};
+    h.in_chord = true;
+    held_[key] = h;
     s.held++;
   } else {
     s.voices.push_back(voice);
@@ -85,9 +119,10 @@ void ChordPlayer::release(int key) {
   auto it = held_.find(key);
   if (it == held_.end()) return;
   stopNote(it->second.track_id, it->second.column);
+  bool in_chord = it->second.in_chord;
   held_.erase(it);
   // The last key of a chord lets go: a completion still to come is made now.
-  if (play_.open && play_.hold && --play_.held <= 0) {
+  if (in_chord && play_.open && play_.hold && --play_.held <= 0) {
     if (play_.pending) apply();
     for (auto column : play_.added) stopNote(play_.track_id, column);
     play_ = Play();
@@ -114,6 +149,10 @@ void ChordPlayer::apply() {
   if (!track) return;
   chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
   auto result = chords::complete(scale, s.given, s.width, s.ratios);
+  if (s.bass >= 0 && s.given.size() == 2) {
+    int other = s.given[0] == s.bass ? s.given[1] : s.given[0];
+    result = chords::completeOver(scale, s.bass, other, s.width, s.ratios);
+  }
   if (result.status == chords::Status::NO_CHORD) controller_.log("No chord of the scale contains these notes");
   if (result.status != chords::Status::OK) {
     leave_to_audition();
