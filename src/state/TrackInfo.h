@@ -51,7 +51,7 @@ public:
 
  private:
   bool is_active_;
-  bool is_recording_;
+  bool is_recording_ = false;
   bool is_clipping_;
   float meter_value_;
   float live_send_main_;
