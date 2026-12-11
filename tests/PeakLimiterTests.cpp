@@ -16,6 +16,7 @@
 #include "../src/ambisonic/AmbisonicMagLSDecoder.h"
 #endif
 
+#include <fmt/format.h>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -121,7 +122,7 @@ TEST(a_loud_song_is_limited_not_clipped) {
           if (v >= 1.0f) at_full_scale++;
         }
     }
-    fprintf(stderr, "  %s: loudest %.4f\n", name, loudest);
+    fmt::print(stderr, "  {}: loudest {:.4f}\n", name, loudest);
     CHECK(loudest > 0.5f);
     CHECK(loudest <= dsp::PeakLimiter::ceiling() + 1e-6f);
     CHECK(at_full_scale == 0);

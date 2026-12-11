@@ -20,6 +20,7 @@
 #include "../src/ambisonic/MixerFactory.h"
 #include "../src/ambisonic/Mixer.h"
 
+#include <fmt/format.h>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -218,7 +219,7 @@ bool raisedAsExpected(const vector<double> & db, int step, double expected_db = 
     const bool shared = step > 0 && n % static_cast<size_t>(step) == 0;
     const bool good = shared ? fabs(db[n] - expected_db) < 0.5 : fabs(db[n]) < 1.0;
     if (!good) {
-      fprintf(stderr, "  %s overtone %zu: %+.2f dB (expected %+.1f)\n", what, n, db[n], shared ? expected_db : 0.0);
+      fmt::print(stderr, "  {} overtone {}: {:+.2f} dB (expected {:+.1f})\n", what, n, db[n], shared ? expected_db : 0.0);
       ok = false;
     }
   }
