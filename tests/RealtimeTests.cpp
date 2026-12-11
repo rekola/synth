@@ -1474,6 +1474,45 @@ TEST(a_job_dropped_for_want_of_room_does_not_lose_its_song_wide_changes) {
   CHECK(reached.size() == 4);
 }
 
+// The same, but the track whose job was dropped becomes the realtime one before a worker renders
+// it again: the callback, now its renderer, applies what the dropped job carried.
+TEST(a_dropped_jobs_song_wide_changes_reach_a_track_that_becomes_realtime_before_its_next_job) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(1024);
+  state.setRealtimeTrack(fixture.ids[1]);
+  state.setRenderWorkers(2);
+  state.setIsPlaying(true);
+  auto block = [&] {
+    state.renderBlock(128, fixture.song, *mixer);
+    mixer->encode();
+  };
+  for (int i = 0; i < 30; i++) block();
+  promise<void> release;
+  auto released = release.get_future().share();
+  CHECK(state.postToWorkerForTest(fixture.ids[0], [released] { released.wait(); }));
+  while (state.postToWorkerForTest(fixture.ids[0], [] {})) {
+  }
+  mutex lock;
+  set<const RenderContext *> reached;
+  state.globalOpForTest([&](RenderContext & context) {
+    lock_guard<mutex> guard(lock);
+    reached.insert(&context);
+  });
+  block(); // the jobs of ids[0] and ids[2] find no room
+  CHECK(state.workerOverflows() > 0);
+  state.setRealtimeTrack(fixture.ids[0]); // before any job of ids[0] runs again
+  release.set_value();
+  for (int i = 0; i < 40; i++) block(); // a lead and more: ids[0] is rendered by the callback
+  state.quiesceWorkers();
+  // The reference context and the renderers' own of all three tracks.
+  CHECK(reached.size() == 4);
+}
+
 TEST(a_track_made_realtime_while_its_worker_is_held_past_the_lead_loses_and_repeats_no_event) {
   ChannelConfiguration config(48000, 1);
   Song song;

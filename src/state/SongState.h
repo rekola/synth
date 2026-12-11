@@ -2072,6 +2072,15 @@ private:
     // A track may be rendered in several chunks in a block (moving off the playhead): once each.
     const bool apply_now = ops_block_[track_id] != block_serial_;
     ops_block_[track_id] = block_serial_;
+    // A worker's job that was dropped for want of room left its song-wide changes for the track's
+    // next job; when the callback has become the track's renderer first, it brings them. They come
+    // before anything the context holds that has not begun.
+    if (auto carried = carried_ops_.find(track_id); carried != carried_ops_.end() && !carried->second.empty()) {
+      auto kept = context.takeNotYetBegun();
+      for (auto & op : carried->second) op(context);
+      context.restoreNotYetBegun(std::move(kept));
+      carried->second.clear();
+    }
     for (size_t i = 0; apply_now && i < block_ops_.size(); i++) {
       if (at_playhead && block_op_seek_[i])
         delayed.emplace_back(play_position_ + render_ahead_, block_ops_[i]);

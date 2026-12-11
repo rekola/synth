@@ -305,7 +305,8 @@ the pin is still needed to keep a take's track and its clip placement stable.
    chunk is skipped like a late one, the audio thread never waits, the
    track's voices are let go in case a release was in it, and the job's
    song-wide changes (tempo, tuning, pitch, jumps) are kept and applied first
-   by the track's next job; its queued events are dropped on purpose, since
+   by the track's next renderer (its next job, or the callback if the track has
+   become the realtime one by then); its queued events are dropped on purpose, since
    they cannot be put back at the right frames), and the Player says so in the log at most every five
    seconds of sound, with what to raise. Nothing reacts to it yet (a lead that
    grows by itself is a possibility once there are measurements).
