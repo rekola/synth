@@ -1480,7 +1480,8 @@ TEST(unarmed_chord_over_a_held_root_is_turned_over_it) {
   f.widen(3);
   auto events = soundOf(f, "bq");
   CHECK(soundingAfter(events) == (V{G, Asu, 53 + C, 53 + E}));
-  CHECK(std::count(playedValues(events).begin(), playedValues(events).end(), G) == 1);
+  auto played = playedValues(events);
+  CHECK(std::count(played.begin(), played.end(), G) == 1);
 }
 
 TEST(chord_entry_downward_chord_over_a_root_has_no_note_twice) {
