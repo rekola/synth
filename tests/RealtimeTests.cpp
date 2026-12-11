@@ -1386,3 +1386,56 @@ TEST(a_job_dropped_for_want_of_room_does_not_lose_its_song_wide_changes) {
   // third is rendered by the callback, which has the change at once as well).
   CHECK(reached.size() == 4);
 }
+
+TEST(a_track_made_realtime_while_its_worker_is_held_past_the_lead_loses_and_repeats_no_event) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+  const int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  auto arrangement = song.getArrangement();
+  for (int row = 2; row < 40; row += 2) arrangement.setNote(row, id, 0, Note(48 + row % 12, 100));
+  const int frames = 128;
+  auto render = [&](bool held) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setBuffered(true);
+    state.setRenderAhead(1024);
+    state.setRenderWorkers(1);
+    state.setIsPlaying(true);
+    vector<float> left;
+    auto block = [&] {
+      state.renderBlock(frames, song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + frames);
+      this_thread::sleep_for(chrono::milliseconds(2));
+    };
+    for (int i = 0; i < 20; i++) block();
+    promise<void> release;
+    auto released = release.get_future().share();
+    if (held) state.postToWorkerForTest(id, [released] { released.wait(); });
+    block(); // the next job queues behind the held one
+    state.setRealtimeTrack(id);
+    for (int i = 0; i < 300; i++) block();
+    release.set_value();
+    for (int i = 0; i < 600; i++) block();
+    return make_pair(left, state.lateHandovers());
+  };
+  auto [steady, steady_late] = render(false);
+  auto [late, late_count] = render(true);
+  CHECK(steady_late == 0);
+  CHECK(late_count > 0);
+  // The track is silent while its worker holds it up, is never louder than in time (an event played twice
+  // would stack on itself) and is back in time with the song once the backlog has played out.
+  float loudest = 0, loudest_late = 0;
+  for (size_t i = 0; i < steady.size(); i++) {
+    loudest = max(loudest, fabsf(steady[i]));
+    loudest_late = max(loudest_late, fabsf(late[i]));
+  }
+  CHECK(loudest > 0.1f);
+  CHECK(loudest_late <= loudest * 1.01f);
+  const size_t settled = static_cast<size_t>(frames) * 520;
+  float worst = 0;
+  for (size_t i = settled; i < steady.size(); i++) worst = max(worst, fabsf(steady[i] - late[i]));
+  CHECK(worst < 1e-6f);
+}
