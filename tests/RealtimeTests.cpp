@@ -771,3 +771,54 @@ TEST(a_track_whose_worker_is_busy_is_taken_over_late_and_counted_rather_than_wai
   CHECK(worst < 20.0);
   CHECK(state.lateHandovers() > 0);
 }
+
+TEST(a_late_worker_that_lines_up_with_the_blocks_fades_instead_of_stepping) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+  int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  song.getArrangement().setNote(0, id, 0, Note(57, 100)); // one note, held
+  const int frames = 128;
+  auto render = [&](bool late) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setBuffered(true);
+    state.setRenderAhead(1024);
+    state.setRenderWorkers(1);
+    state.setIsPlaying(true);
+    vector<float> left;
+    auto block = [&] {
+      state.renderBlock(frames, song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + frames);
+      this_thread::sleep_for(chrono::milliseconds(3)); // the worker is quicker than that
+    };
+    for (int i = 0; i < 40; i++) block();
+    promise<void> release;
+    auto released = release.get_future().share();
+    if (late) state.postToWorkerForTest(id, [released] { released.wait(); });
+    for (int i = 0; i < 60; i++) block(); // the worker is held past the lead
+    release.set_value();
+    for (int i = 0; i < 80; i++) block();
+    return make_pair(left, state.lateChunks());
+  };
+  auto [steady, steady_late] = render(false);
+  auto [late, late_chunks] = render(true);
+  CHECK(steady_late == 0);
+  CHECK(late_chunks > 0);
+  auto biggest_step = [](const vector<float> & v) {
+    float worst = 0, loud = 0;
+    for (size_t i = 1; i < v.size(); i++) {
+      worst = max(worst, fabsf(v[i] - v[i - 1]));
+      loud = max(loud, fabsf(v[i]));
+    }
+    return make_pair(worst, loud);
+  };
+  auto [natural, loud] = biggest_step(steady);
+  auto [worst, late_loud] = biggest_step(late);
+  CHECK(loud > 0.01f);
+  CHECK(late_loud > 0.01f);
+  // A fade over 64 frames steps by about a 64th of the level; a cut steps by the level.
+  CHECK(worst < natural + loud / 16.0f);
+}

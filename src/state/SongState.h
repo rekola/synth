@@ -1870,6 +1870,7 @@ private:
         worker_owned_.insert(id);
         postToWorker(*child, id, frames, tracks, ops, fifo);
         bool gap = false;
+        fifo.setLookahead(ahead - frames); // what the worker has delivered beyond this block, if it is on time
         heard.push_back(fifo.read(play_position_, frames, getChannelConfiguration(), &gap));
         // Data was due from `expected` on; a hole after that is a worker that was late.
         if (gap && play_position_ >= data_expected_from_[id]) late_chunks_++;
@@ -1883,6 +1884,7 @@ private:
           worker_owned_.erase(id);
         } else {
           auto & fifo = fifoFor(id, frames, play_position_ + ahead);
+          fifo.setLookahead(0);
           // The render position stays where it is as the playhead moves on, but not
           // past the playhead: a worker that is still busy then makes this a late block.
           if (ahead - frames < frames) handover_late_++;
@@ -1902,6 +1904,8 @@ private:
       // being what the playhead moves on; the difference is the change in
       // how far ahead the track is.
       auto & fifo = fifoFor(id, frames, play_position_ + ahead);
+      // Judged only while the track holds its lead; moving towards or away from the playhead it has none to judge.
+      fifo.setLookahead(ahead == target ? std::max(0, ahead - frames) : 0);
       if (ahead == 0) {
         fifo.flush(play_position_); // leaving the playhead
         data_expected_from_[id] = play_position_;

@@ -63,6 +63,8 @@ TrackFifo::read(int64_t position, int frames, const ChannelConfiguration & confi
   // Copies the part of each chunk inside the span, remembering where data runs on without a break.
   int64_t covered = position;
   bool missing = false;
+  int64_t first_from = -1, first_to = -1; // the first data in the span
+  bool first_faded = false;               // ... and whether the producer's fade-in already covers it
   for (auto i = head; i < tail; i++) {
     auto & slot = slotAt(i);
     if (slot.start >= span_end) break;
@@ -73,6 +75,11 @@ TrackFifo::read(int64_t position, int frames, const ChannelConfiguration & confi
     if (to <= from) continue;
     if (from > covered) missing = true;
     covered = std::max(covered, to);
+    if (first_from < 0) {
+      first_from = from;
+      first_to = to;
+      first_faded = slot.gap_before && slot.start >= position;
+    }
     auto offset_in_chunk = static_cast<int>(from - slot.start);
     auto offset_in_out = static_cast<int>(from - position);
     auto n = static_cast<int>(to - from);
@@ -109,11 +116,33 @@ TrackFifo::read(int64_t position, int frames, const ChannelConfiguration & confi
       }
     }
   }
+  // Data that resumes after a read that ended in silence fades in, even where the producer
+  // (late, but contiguous) did not say there was a gap.
+  if (ended_silent_ && first_from >= 0 && !first_faded) {
+    int fade = std::min<int>(kFadeFrames, static_cast<int>(first_to - first_from));
+    for (int c = 0; c < out.numberOfChannels(); c++) {
+      auto * data = out.getChannelData(c) + (first_from - position);
+      for (int k = 0; k < fade; k++) data[k] *= static_cast<float>(k) / static_cast<float>(fade);
+    }
+  }
+  bool faded_out = false;
+  if (covered == span_end && lookahead_ >= kFadeFrames && contiguousEnd(span_end) - span_end < kFadeFrames) {
+    // The next chunk should be here by now: the producer is late, so end the sound softly.
+    faded_out = true;
+    int fade = std::min<int>(kFadeFrames, frames);
+    for (int c = 0; c < out.numberOfChannels(); c++) {
+      auto * data = out.getChannelData(c) + frames;
+      for (int k = 0; k < fade; k++) data[-1 - k] *= static_cast<float>(k + 1) / static_cast<float>(fade + 1);
+    }
+  }
+  // Silence before the first sound (a song starting, a lead being filled) is not an end.
+  ended_silent_ = (covered < span_end && (first_from >= 0 || ended_silent_)) || faded_out;
   if (gap) *gap = missing;
   return out;
 }
 
 void TrackFifo::flush(int64_t origin) {
   head_.store(tail_.load(std::memory_order_acquire), std::memory_order_release);
+  ended_silent_ = false;
   pushed_end_.store(origin, std::memory_order_release);
 }

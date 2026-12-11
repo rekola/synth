@@ -31,6 +31,12 @@ sends, the send bus, the mixer's decode. A chunk carries Main plus AuxA/AuxB,
 the structural-silence shape and the track's solo flag. A missing span is
 silence with a 64-frame fade at its edges, and the position still advances: a
 late worker costs a gap, never drift, and the callback never waits for one.
+The fades are decided by the consumer: data that resumes after a read that ended
+in silence fades in, and a read of a track a lead ahead (`setLookahead()`) whose
+data ends with fewer than 64 frames ready behind it fades its last 64 frames out,
+since the next chunk should have been there a lead early. A late chunk that is
+contiguous with the one before it (the usual case, as chunks line up with blocks)
+therefore fades like any other gap.
 
 **The lead.** Tracks are rendered a *lead* `R` ahead of where they sound
 (`setRenderAhead(R)`; `--render-lead`, default 2048 frames, rounded up to whole
