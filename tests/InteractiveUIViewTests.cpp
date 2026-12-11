@@ -780,10 +780,10 @@ namespace {
 // The screen cell (row, column) of `glyph` in the octave stepper, which ends the row above the status line.
 bool findOctaveGlyph(UIFixture & f, const char * glyph, int & row, int & col) {
   auto lines = f.lines();
-  if (lines.size() < 2) return false;
-  for (size_t y = lines.size() - 2; y < lines.size() - 1; ++y) {
+  // The info bar is the row above the status line, which may be blank and so not listed.
+  for (size_t y = lines.size(); y-- > 0 && y + 3 >= lines.size();) {
     auto at = lines[y].rfind(glyph);
-    if (at == std::string::npos) return false;
+    if (at == std::string::npos) continue;
     int cells = 0;
     for (size_t i = 0; i < at; ++i) cells += (static_cast<unsigned char>(lines[y][i]) & 0xC0) != 0x80;
     row = static_cast<int>(y);
