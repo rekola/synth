@@ -566,7 +566,7 @@ OutlineView::runDetailsAction(DetailsAction action) {
 }
 
 bool OutlineView::handleClick(int screen_y, int screen_x, bool release) {
-  // Resolved on release only, matching cellui::SpinBox's own click convention.
+  // Resolved on release only, matching cellui::Spinner's own click convention.
   // A press - and each drag while held, which arrives as another press -
   // shows what is under the mouse as pressed, and holds off placing a
   // cursor on focus, which the release does instead.

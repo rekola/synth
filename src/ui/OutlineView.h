@@ -166,7 +166,7 @@ class OutlineView : public UIElement {
   // Details panel it landed in (see this class's own header comment) and
   // either moves the cursor straight to the clicked row (tree side) or
   // runs whatever DetailsAction that Details line carries, if any (panel
-  // side). Resolved on RELEASE, matching cellui::SpinBox's own click
+  // side). Resolved on RELEASE, matching cellui::Spinner's own click
   // convention - a press, or a drag while held, only shows what is
   // pressed; the release acts on it.
   bool handleClick(int screen_y, int screen_x, bool release);
