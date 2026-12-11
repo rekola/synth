@@ -1831,6 +1831,39 @@ TEST(the_channel_meter_slot_shows_nothing_in_live_view_and_after_a_cleared_hold)
   CHECK(pictures() == before + 1);
 }
 
+// A dialog's blurred backdrop over the meter pauses it: its picture stays, and the visualization thread draws no more
+// until the dialog closes.
+TEST(the_channel_meter_is_paused_under_a_dialogs_backdrop_and_resumes_after) {
+  cellui::DisplayInfo display;
+  display.pictures = true;
+  display.cell_px_height = 16;
+  display.cell_px_width = 8;
+  UIFixture f("", UI::View::ARRANGEMENT, display);
+  auto & sink = static_cast<MeterSlotSink &>(*f.ui->meterSink());
+  sink.levels({0.5f, 0.25f}, "MA");
+  f.ui->step();
+  auto pictures = [&] {
+    size_t n = 0;
+    for (auto & p : f.terminal.images()) if (!p.image->stretched()) n++;
+    return n;
+  };
+  const size_t shown = pictures();
+  const uint64_t drawn = sink.drawn();
+  f.inModal([&] {
+    f.ui->step();  // the frame with the backdrop pauses the slot
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    sink.levels({0.9f, 0.9f}, "MA");
+    CHECK(sink.drawn() == drawn);
+    CHECK(pictures() >= shown);  // the picture is still there
+    f.press(cellui::Key::Escape);
+  });
+  f.execute("about");
+  f.ui->step();
+  std::this_thread::sleep_for(std::chrono::milliseconds(40));
+  sink.levels({0.9f, 0.9f}, "MA");
+  CHECK(sink.drawn() == drawn + 1);
+}
+
 // A display with no pictures keeps the meter in cells, fed by the result events, and the sink takes nothing.
 TEST(the_channel_meter_stays_in_cells_where_the_display_has_no_pictures) {
   UIFixture f("", UI::View::ARRANGEMENT);

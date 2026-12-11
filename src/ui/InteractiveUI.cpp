@@ -562,6 +562,8 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   chart_ = std::make_shared<cellui::LineChart>(getPlane(), charts_);
   volume_meter_ = std::make_shared<ChannelMeter>(getPlane(), charts_);
   meter_slot_ = cellui::ImageSlot(getPlane(), 0, 0, kScopeHeight, static_cast<int>(ChannelMeter::kMaxChannels / 2), app_.frameRequester());
+  // A dialog's blurred backdrop over the picture would be remade for every new one: the picture stays while it is up.
+  meter_slot_.setPauseUnderBackdrop(true);
   meter_sink_ = std::make_shared<MeterSlotSink>(meter_slot_.writer());
   meter_sink_->setStyles(styles_);
   heatmap_ = charts_.heatmap(getPlane(), DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
