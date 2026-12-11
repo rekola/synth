@@ -1520,7 +1520,7 @@ TEST(chord_over_its_own_root_keeps_the_root) {
   for (auto scale : {Scale::OTONAL, Scale::UTONAL})
     for (bool armed : {false, true}) {
       ChordFixture f(scale, cellui::KeymapProfile::TERMINAL, armed);
-      f.widen(4);
+      f.widen(5);
       auto events = soundOf(f, "zq");
       CHECK(std::none_of(events.begin(), events.end(), [](const Sound & e) { return !e.play; }));
       auto sounding = soundingAfter(events);
