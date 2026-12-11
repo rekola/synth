@@ -3,6 +3,7 @@
 
 #include "AudioAPI.h"
 
+#include <atomic>
 #include <chrono>
 
 // An output with no device: blocks are discarded, paced by the clock at the
@@ -34,14 +35,14 @@ class NullAudio : public AudioAPI {
   bool setPlaybackDevice(const std::string &, Logger &) override { return false; }
 
   // Blocks handed to play() so far.
-  size_t blocksPlayed() const { return blocks_played_; }
+  size_t blocksPlayed() const { return blocks_played_.load(std::memory_order_relaxed); }
 
  private:
   using Clock = std::chrono::steady_clock;
 
   size_t block_frames_;
   int periods_;
-  size_t blocks_played_ = 0;
+  std::atomic<size_t> blocks_played_{0}; // read by the thread that watches it
   uint64_t xruns_ = 0;
   // When the next block is due; starts at the first wait().
   Clock::time_point next_block_;

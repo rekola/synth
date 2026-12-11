@@ -258,11 +258,12 @@ the pin is still needed to keep a take's track and its clip placement stable.
    own heap), so they cannot delay it, and a worker blocked in malloc only
    delays itself; the real-time heap serves one thread at a time, and giving it
    per-thread lists would add risk to the callback's path for nothing.
-3. ThreadSanitizer over the realtime switch and the `Player` loop (done only for
-   the worker tests).
-4. Measure on hardware: worker time per chunk against the lead, and how much of
+(ThreadSanitizer over the worker tests, the realtime switch and the `Player`
+loop is done: no reports. It found one race in the test scaffolding,
+`NullAudio`'s block counter, now atomic.)
+3. Measure on hardware: worker time per chunk against the lead, and how much of
    a track's cost is voices and how much effects (decides the next design).
-5. Delay the meters, voice counts and clipping by the lead too (the summaries
+4. Delay the meters, voice counts and clipping by the lead too (the summaries
    carry the position they were rendered for).
 
 ## Next: realtime-ness per node
@@ -327,7 +328,7 @@ the sum goes to the mix as before.
    track's live input voice is its live part. Arm, pin and take semantics stay.
 
 **Order.**
-1. The small items above (late-chunk counter, priority, ThreadSanitizer) and the
+1. The small items above (late-chunk counter, priority) and the
    voices-against-effects measurement: if the effects chain is a large share of
    a track's cost, putting it in the callback may cost more than it saves for
    heavy chains, and a node can stay in the worker with its live voices.
