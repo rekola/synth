@@ -1320,6 +1320,93 @@ TEST(a_pattern_break_with_a_pitch_slide_running_across_it_carries_the_pitch_thro
   }
 }
 
+// A track's own pitch slide (0Uxx) running into a pattern break, and one just after it, on the
+// track the callback renders at the playhead: the break reaches that track when it is heard, so a
+// slide queued for the lead before it is not dropped, nor one the new bar queues.
+TEST(a_track_slide_into_and_out_of_a_pattern_break_is_heard_whole_on_the_realtime_track) {
+  ChannelConfiguration config(48000, 1);
+  const int frames = 128, blocks = 400;
+  ThreeTrackSong fixture;
+  auto arrangement = fixture.song.getArrangement();
+  arrangement.setCommand(6, fixture.ids[0], Command("0UFF"));
+  arrangement.setCommand(6, fixture.ids[1], Command("ZB00"));
+  arrangement.setCommand(16, fixture.ids[0], Command("0DFF"));
+  for (int lead : {2048, 8192}) {
+    auto render = [&](bool buffered, optional<int> realtime, bool workers) {
+      auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+      SongState state(config);
+      state.initialize(fixture.song);
+      state.setBuffered(buffered);
+      if (buffered) {
+        state.setRenderAhead(lead);
+        state.setRealtimeTrack(realtime);
+        if (workers) {
+          state.setRenderWorkers(2);
+          state.setWorkersLockstep(true);
+        }
+      }
+      state.setIsPlaying(true);
+      vector<float> left;
+      for (int block = 0; block < blocks; block++) {
+        state.renderBlock(frames, fixture.song, *mixer);
+        auto out = mixer->encode();
+        left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + frames);
+      }
+      return left;
+    };
+    auto plain = render(false, nullopt, false);
+    for (auto realtime : {optional<int>(), optional<int>(fixture.ids[0])}) {
+      for (bool workers : {false, true}) {
+        auto buffered = render(true, realtime, workers);
+        float worst = 0, loud = 0;
+        for (size_t i = 0; i + static_cast<size_t>(lead) < plain.size(); i++) {
+          worst = max(worst, fabsf(plain[i] - buffered[i + static_cast<size_t>(lead)]));
+          loud = max(loud, fabsf(plain[i]));
+        }
+        CHECK(loud > 0.01f);
+        CHECK(worst < 1e-6f);
+      }
+    }
+  }
+}
+
+// After a seek while playing, the new position's first row is heard on the realtime track as it
+// is written: the seek's own changes reach that track a lead later, and must not drop what the
+// sequencer queued for the new position in that lead (its pitch slide here).
+TEST(a_slide_on_the_first_row_after_a_seek_is_heard_on_the_realtime_track) {
+  ChannelConfiguration config(48000, 1);
+  const int lead = 2048, frames = 128, seek_block = 100, blocks = 300;
+  auto render = [&](bool with_slide) {
+    ThreeTrackSong fixture;
+    if (with_slide) fixture.song.getArrangement().setCommand(20, fixture.ids[0], Command("0UFF"));
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(fixture.song);
+    state.setBuffered(true);
+    state.setRenderAhead(lead);
+    state.setRealtimeTrack(fixture.ids[0]);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int block = 0; block < blocks; block++) {
+      if (block == seek_block) state.setPosition(20); // a row not played before the seek
+      state.renderBlock(frames, fixture.song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + frames);
+    }
+    return left;
+  };
+  auto plain = render(false), slid = render(true);
+  // Nothing differs before the new position is heard; within its first row the slide shows.
+  const size_t heard = static_cast<size_t>(seek_block * frames + lead);
+  float before = 0;
+  for (size_t i = 0; i < heard; i++) before = max(before, fabsf(plain[i] - slid[i]));
+  CHECK(before == 0.0f);
+  const size_t from = heard, to = from + 4096;
+  float effect = 0;
+  for (size_t i = from; i < to; i++) effect = max(effect, fabsf(plain[i] - slid[i]));
+  CHECK(effect > 0.01f);
+}
+
 TEST(a_threshold_armed_tracks_monitored_input_is_live_when_it_is_the_selection) {
   ChannelConfiguration config(48000, 1);
   Controller controller(config);
