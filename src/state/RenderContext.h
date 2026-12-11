@@ -504,6 +504,51 @@ class RenderContext {
     global_slides_.erase(std::remove_if(global_slides_.begin(), global_slides_.end(), [frame](const GlobalSlide & slide) { return slide.start >= frame; }), global_slides_.end());
   }
 
+  // What is queued and has not begun (block-relative frame 0 or later), which a
+  // song-wide change drops (noteTransportJump(), setGlobalPitchUnits(),
+  // setBpm()). A renderer that applies such a change late, after the sequencer
+  // has queued more behind it, sets this aside, applies the change and puts it
+  // back, so the change reaches only what came before it.
+  // A YUxx/YDxx slide of the song's pitch, queued or running.
+  struct GlobalSlide {
+    double units;
+    int start; // block-relative; negative once it began in an earlier block
+    int length;
+  };
+  struct NotYetBegun {
+    std::unordered_map<int, std::map<int, std::vector<PitchSlide> > > pitch_slides;
+    std::unordered_map<int, std::map<int, std::vector<PitchGlide> > > pitch_glides, overtone_glides;
+    std::map<int, float> bpm;
+    std::vector<GlobalSlide> global_slides;
+  };
+  NotYetBegun takeNotYetBegun() {
+    NotYetBegun kept;
+    kept.pitch_slides.swap(pending_pitch_slides_);
+    kept.pitch_glides.swap(pending_pitch_glides_);
+    kept.overtone_glides.swap(pending_overtone_glides_);
+    kept.bpm.swap(pending_bpm_);
+    auto begun = std::stable_partition(global_slides_.begin(), global_slides_.end(), [](const GlobalSlide & slide) { return slide.start < 0; });
+    kept.global_slides.assign(begun, global_slides_.end());
+    global_slides_.erase(begun, global_slides_.end());
+    return kept;
+  }
+  void restoreNotYetBegun(NotYetBegun && kept) {
+    auto put = [](auto & into, auto & from) {
+      for (auto & [track_id, timeline] : from) {
+        auto & target = into[track_id];
+        for (auto & [frame, list] : timeline) {
+          auto & slot = target[frame];
+          slot.insert(slot.end(), std::make_move_iterator(list.begin()), std::make_move_iterator(list.end()));
+        }
+      }
+    };
+    put(pending_pitch_slides_, kept.pitch_slides);
+    put(pending_pitch_glides_, kept.pitch_glides);
+    put(pending_overtone_glides_, kept.overtone_glides);
+    for (auto & [frame, bpm] : kept.bpm) pending_bpm_[frame] = bpm;
+    global_slides_.insert(global_slides_.end(), kept.global_slides.begin(), kept.global_slides.end());
+  }
+
   // A copy with the song-wide state but nothing queued: for a context that
   // will collect what the sequencer queues from now on.
   RenderContext withoutQueued() const {
@@ -560,11 +605,6 @@ class RenderContext {
     global_completed_units_ = globalPitchUnits(0);
     global_slides_.clear();
   }
-  struct GlobalSlide {
-    double units;
-    int start; // block-relative; negative once it began in an earlier block
-    int length;
-  };
   std::vector<GlobalSlide> global_slides_;
   double global_completed_units_ = 0.0;
   bool keep_global_pitch_ = false;

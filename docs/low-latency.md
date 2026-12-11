@@ -133,7 +133,9 @@ measurement. `tests/RealtimeTests.cpp` checks that, once warm, a monitored
 input never reaches `malloc`. A sample track the audio thread renders a lead
 ahead (an `In` track that is not selected) hears the input that lead later, as a
 stream with nothing lost or repeated. A threshold arm pins the selection on its
-track, so the track waiting for input is the one rendered at the playhead.
+track, and so does the take it starts, so the track waiting for or taking input
+is the one rendered at the playhead (unless another track's take already holds
+the selection: then the armed track's input is heard a lead late).
 
 ### Results
 

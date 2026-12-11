@@ -1232,10 +1232,14 @@ class SongState : public TrackState {
   void jumpToNextBar(int row_in_bar) {
     auto next_bar = barsAt(absolute_pos_).nextBarStart(absolute_pos_);
     bool rescan = arrangement_rescan_;
-    globalOp([](RenderContext & c) { c.keepGlobalPitchThroughJump(); });
     // Not a seek, and not a position anyone set: nothing rendered ahead is cut, the realtime
-    // track's events are not dropped, and the edit sequence does not count it.
+    // track's events are not dropped, and the edit sequence does not count it. But the jump's
+    // changes are made where the sequencer is, a lead ahead of the realtime track: it gets them
+    // when the break is heard, as a seek's.
+    seek_ops_ = true;
+    globalOp([](RenderContext & c) { c.keepGlobalPitchThroughJump(); });
     moveSequencerTo(next_bar + std::min(row_in_bar, barsAt(next_bar).barRows() - 1));
+    seek_ops_ = false;
     arrangement_rescan_ = rescan;
   }
 
@@ -1738,7 +1742,7 @@ private:
     }
   }
   bool seek_ops_pending_ = false; // the next rescan's changes are a seek's
-  bool seek_ops_ = false;         // globalOp() is being called for a seek
+  bool seek_ops_ = false;         // globalOp() is being called for a seek or a pattern break
   // A seek's changes to the song-wide state, held for the realtime tracks until the
   // lead has passed: by the playhead they would come a lead before the events of the new position.
   std::unordered_map<int, std::vector<std::pair<int64_t, std::function<void(RenderContext &)>>>> delayed_ops_;
@@ -2046,7 +2050,7 @@ private:
     block_op_seek_.push_back(seek_ops_);
   }
   std::vector<std::function<void(RenderContext &)>> block_ops_;
-  std::vector<bool> block_op_seek_;                        // which of them are a seek's
+  std::vector<bool> block_op_seek_; // which of them a seek or a pattern break made (held a lead for the realtime track)
   uint64_t block_serial_ = 0;
   std::unordered_map<int, uint64_t> ops_block_;            // by track: the block whose ops its context has had
   std::unordered_map<int, RenderContext> render_contexts_; // the renderers' own, by top-level track
@@ -2068,19 +2072,37 @@ private:
     // A track may be rendered in several chunks in a block (moving off the playhead): once each.
     const bool apply_now = ops_block_[track_id] != block_serial_;
     ops_block_[track_id] = block_serial_;
+    // A worker's job that was dropped for want of room left its song-wide changes for the track's
+    // next job; when the callback has become the track's renderer first, it brings them. They come
+    // before anything the context holds that has not begun.
+    if (auto carried = carried_ops_.find(track_id); carried != carried_ops_.end() && !carried->second.empty()) {
+      auto kept = context.takeNotYetBegun();
+      for (auto & op : carried->second) op(context);
+      context.restoreNotYetBegun(std::move(kept));
+      carried->second.clear();
+    }
     for (size_t i = 0; apply_now && i < block_ops_.size(); i++) {
       if (at_playhead && block_op_seek_[i])
         delayed.emplace_back(play_position_ + render_ahead_, block_ops_[i]);
       else
         block_ops_[i](context);
     }
-    for (auto op = delayed.begin(); op != delayed.end();) {
-      if (!at_playhead || op->first <= play_position_) {
-        op->second(context);
-        op = delayed.erase(op);
-      } else {
-        ++op;
+    // What the context holds that has not begun was queued after the delayed changes were made
+    // (a lead after them, by the sequencer): set aside while they are applied, so a seek's or a
+    // pattern break's noteTransportJump() drops what came before it and not the new position's
+    // first slides, as a worker's context (which takes a chunk's entries after its ops) has it.
+    const bool any_due = std::any_of(delayed.begin(), delayed.end(), [&](auto & op) { return !at_playhead || op.first <= play_position_; });
+    if (any_due) {
+      auto kept = context.takeNotYetBegun();
+      for (auto op = delayed.begin(); op != delayed.end();) {
+        if (!at_playhead || op->first <= play_position_) {
+          op->second(context);
+          op = delayed.erase(op);
+        } else {
+          ++op;
+        }
       }
+      context.restoreNotYetBegun(std::move(kept));
     }
     context.takeQueuedFrom(contextFor(track_id));
     return context;

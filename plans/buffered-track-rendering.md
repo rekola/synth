@@ -95,15 +95,22 @@ ring on as they do unbuffered, and live notes and monitored input are never
 touched. The new position's events come a lead later, as for every other track.
 The seek's changes to the song-wide state (the jump, the rescanned tempo and
 pitch offset) reach it a lead later too (`delayed_ops_`), when its events for the
-new position begin. While the transport is stopped a cursor move does none of
+new position begin. Applied then, they must not drop what the sequencer queued
+behind them in that lead (the new position's first pitch slides and glides): the
+renderer sets aside everything queued that has not begun
+(`RenderContext::takeNotYetBegun()`), applies them and puts it back, which is what
+a worker's context does by taking a chunk's entries after its ops. While the transport is stopped a cursor move does none of
 this (nothing is being scheduled, so nothing that is heard changes). Pause drops
 nothing; tails ring on and the stop is heard a lead late.
 
 A pattern break (`ZBxx`) is the song's own flow, not a seek: the sequencer reaches
 it a lead ahead of the sound, so it only moves the sequencer (`moveSequencerTo()`).
-Nothing rendered ahead is cut, the realtime track's queued events stay, its global
-ops are not delayed, and `position_edit_seq_` does not count it (it would
-otherwise run ahead of the UI's own count and make the UI's moves look stale).
+Nothing rendered ahead is cut, the realtime track's queued events stay, and
+`position_edit_seq_` does not count it (it would otherwise run ahead of the UI's
+own count and make the UI's moves look stale). Its changes to the song-wide state
+(`keepGlobalPitchThroughJump()`, `noteTransportJump()`) are held a lead for the
+realtime track as a seek's are: made where the sequencer is, they would otherwise
+end that track's slides a lead before the break is heard.
 
 **Calls from outside.** `SongState::onTrack<T>(id, f)` runs a call on a track's
 state now when the tracks are not buffered or the track is realtime, else posts
@@ -168,9 +175,14 @@ running or queued take **pins** the selection (`Controller::syncTrackPin()` ->
 `Song::setTrackPinned()`): the cursor cannot leave the take's track, so the live
 track, the armed track and the recording track stay one track for the whole
 take. So does a **threshold arm**: arming selects the sample track and pins the
-selection until the arm is cancelled or triggers, so the track waiting for input
-is the live (realtime) one and the notes on any other track are not the ones
-made late.
+selection until the arm is cancelled or triggers, and the take that the trigger
+starts (`Controller::isRecording()`) holds it until it ends, so the track waiting
+for or taking input is the live (realtime) one and the notes on any other track
+are not the ones made late. The arm comes before the slot's clip take, which pins
+the selection where it is (the clip grid and a pad press arm both). If another
+track's take already holds the selection, it stays there: the armed track is not
+the live one, and its monitored input is heard a lead late (the take is not
+affected).
 
 **3. `toggle-record-arm` is one command with a priority list.** Whatever is in
 progress is stopped first, whichever track is selected: a running sample take
@@ -293,7 +305,8 @@ the pin is still needed to keep a take's track and its clip placement stable.
    chunk is skipped like a late one, the audio thread never waits, the
    track's voices are let go in case a release was in it, and the job's
    song-wide changes (tempo, tuning, pitch, jumps) are kept and applied first
-   by the track's next job; its queued events are dropped on purpose, since
+   by the track's next renderer (its next job, or the callback if the track has
+   become the realtime one by then); its queued events are dropped on purpose, since
    they cannot be put back at the right frames), and the Player says so in the log at most every five
    seconds of sound, with what to raise. Nothing reacts to it yet (a lead that
    grows by itself is a possibility once there are measurements).
