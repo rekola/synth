@@ -21,6 +21,8 @@
 #include <vector>
 
 #include <cellui/Application.h>
+#include <cellui/ImageSlot.h>
+#include "MeterSlotSink.h"
 #include <cellui/BufferPlane.h>
 #include <cellui/CellBuffer.h>
 
@@ -53,6 +55,7 @@ class InteractiveUI : public UI {
   void refresh() override;
   void clearLastRow();
   void applyTheme(const Theme & theme) override;
+  std::shared_ptr<MeterSink> meterSink() override { return meter_sink_; }
   Theme::Hints themeHints() const override;
   void setReducedMotion(bool reduced) override;
   // The app's choices for a link class (see PerformanceProfile.h).
@@ -151,6 +154,11 @@ class InteractiveUI : public UI {
   std::shared_ptr<cellui::UIMenu> menu_;
   std::shared_ptr<cellui::LineChart> chart_;
   std::shared_ptr<ChannelMeter> volume_meter_;
+  // Where the display has pictures the meter is drawn on the visualization thread and shown through this slot
+  // (MeterSlotSink.h); the widget above draws it in cells otherwise, and as the background under the picture.
+  cellui::ImageSlot meter_slot_;
+  std::shared_ptr<MeterSlotSink> meter_sink_;
+  int meter_row_ = 0, meter_col_ = 0, meter_rows_ = 0, meter_cols_ = 0;
   std::shared_ptr<cellui::HeatmapChart> heatmap_;
   // The scopes in the versions this terminal shows.
   const cellui::Charts & charts_;
@@ -215,6 +223,10 @@ class InteractiveUI : public UI {
   bool scopes_cleared_ = false, meter_cleared_ = false;
   bool user_reduced_motion_ = false;
   bool scopes_visible_ = true;
+  // The meter is shown by its slot (the display has pictures), so result events leave it alone.
+  bool meterOnSlot() const { return meter_slot_.open() && meter_slot_.geometry().cell_width > 0; }
+  // What the slot and its drawer may do now: from the view, the link's profile and the hold after it went off.
+  void updateMeterSlot();
   // Whether the spectrum/heatmap are on screen, as of the last layout().
   bool scopes_on_screen_ = true;
   // Set when the scopes come back on screen: what they hold is from before

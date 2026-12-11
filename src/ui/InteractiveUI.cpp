@@ -538,7 +538,11 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
     handleResize();
   }));
   // What a colour looks like depends on the display; a cursor shows only while the window has the focus.
-  display_connections_.push_back(app_.display_changed.connect([this] { force_next_render_ = true; }));
+  display_connections_.push_back(app_.display_changed.connect([this] {
+    force_next_render_ = true;
+    if (meter_rows_ > 0) meter_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);  // the cell's size in pixels may differ
+    updateMeterSlot();
+  }));
   display_connections_.push_back(app_.focus_changed.connect([this](bool) { force_next_render_ = true; }));
   display_connections_.push_back(app_.closed.connect([this] { close_ui_ = true; }));
 
@@ -557,6 +561,9 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
 
   chart_ = std::make_shared<cellui::LineChart>(getPlane(), charts_);
   volume_meter_ = std::make_shared<ChannelMeter>(getPlane(), charts_);
+  meter_slot_ = cellui::ImageSlot(getPlane(), 0, 0, kScopeHeight, static_cast<int>(ChannelMeter::kMaxChannels / 2), app_.frameRequester());
+  meter_sink_ = std::make_shared<MeterSlotSink>(meter_slot_.writer());
+  meter_sink_->setStyles(styles_);
   heatmap_ = charts_.heatmap(getPlane(), DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
 
   // The heatmap's axis extremes, written over the grid: elevation at the top
@@ -640,6 +647,7 @@ Theme::Hints InteractiveUI::themeHints() const {
 void
 InteractiveUI::applyTheme(const Theme & theme) {
   styles_.applyTheme(theme);
+  if (meter_sink_) meter_sink_->setStyles(styles_);
   if (!hasPlane()) return;
   setFgColor(styles_.window_fg_color);
   setBgColor(styles_.window_bg_color);
@@ -663,6 +671,7 @@ void InteractiveUI::applyProfile(cellui::LinkClass cls) {
   auto now = std::chrono::steady_clock::now();
   if (previous.scopes && !profile_.scopes) scopes_off_since_ = now, scopes_cleared_ = false;
   if (previous.meter && !profile_.meter) meter_off_since_ = now, meter_cleared_ = false;
+  updateMeterSlot();
   backend_.setPointerDetail(profile_.hover, profile_.pointer_shapes);
   if (pattern_editor_) pattern_editor_->setPageScroll(profile_.page_scroll);
   if (arrangement_grid_) arrangement_grid_->setPageScroll(profile_.page_scroll);
@@ -1201,6 +1210,9 @@ InteractiveUI::layout() {
     heatmap_->resize(kScopeHeight, kHeatmapWidth).move(band_chart_row, heatmap_x);
   }
   volume_meter_->resize(kScopeHeight, kMeterWidth).move(band_chart_row, meter_x);
+  meter_row_ = band_chart_row, meter_col_ = meter_x, meter_rows_ = kScopeHeight, meter_cols_ = kMeterWidth;
+  meter_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);
+  updateMeterSlot();
 
   // Single-column dividers between the grid and the scopes and between the
   // heatmap and the meter, and the scopes' title bars - drawn once here
@@ -1814,6 +1826,8 @@ InteractiveUI::blankScopes() {
   heatmap_->setGrid(std::vector<float>(DiracAnalyzer::kGridSize, 0.0f), std::vector<float>(DiracAnalyzer::kGridSize, 0.0f));
   heatmap_->commit();
   volume_meter_->clear(last_meter_label_);
+  meter_slot_.clear();
+  meter_sink_->reset();
   last_fft_.clear();
   last_brightness_.clear();
   last_saturation_.clear();
@@ -1821,6 +1835,18 @@ InteractiveUI::blankScopes() {
   fft_pending_ = grid_pending_ = meter_pending_ = false;
   dirac_running_max_ = 0.0f;
   spectrum_blank_ = dirac_blank_ = true;
+}
+
+void InteractiveUI::updateMeterSlot() {
+  if (!meter_sink_ || !meter_slot_.open()) return;
+  // Shown where Arrangement view shows its scope row; a meter the link switched off keeps its picture for the
+  // hold and is then cleared, as the cell meter is.
+  const bool shown = getView() == View::ARRANGEMENT && scopes_visible_ && scopes_on_screen_;
+  const bool allow = shown && (profile_.meter || !meter_cleared_);
+  if (allow && !meter_slot_.allowed()) meter_sink_->reset();
+  meter_sink_->setLive(profile_.meter);
+  meter_sink_->setMinInterval(std::chrono::nanoseconds(std::chrono::seconds(1)) / std::max(1, profile_.autonomous_fps));
+  meter_slot_.setAllowed(allow);
 }
 
 bool InteractiveUI::drawPendingScopes() {
@@ -1885,9 +1911,10 @@ void InteractiveUI::handleVisualizationResultEvent(const VisualizationResultEven
       volume_meter_->clear(last_meter_label_);
       last_loudness_.clear();
       meter_pending_ = false;
+      updateMeterSlot();
       changed = true;
     }
-    if (profile_.meter && getView() == View::ARRANGEMENT && (ev.getChannelLoudness() != last_loudness_ || !volume_meter_->atRest())) {
+    if (profile_.meter && getView() == View::ARRANGEMENT && !meterOnSlot() && (ev.getChannelLoudness() != last_loudness_ || !volume_meter_->atRest())) {
       last_loudness_ = ev.getChannelLoudness();
       volume_meter_->feed(ev.getChannelLoudness());
       meter_pending_ = true;
@@ -2248,6 +2275,8 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     count("frame");
     if (components) count("frame:components-asked-redraw");
     render_pending |= components;
+    // The meter's picture published since the last frame.
+    render_pending |= meter_slot_.fresh();
     // A colour still easing needs the next frame even if nothing else wakes
     // the loop.
     if ((getView() == View::LIVE && (clip_grid_->isAnimating() || outline_view_->isAnimating())) || pattern_editor_->isAnimating() || getController().chordPlayer().active() ||

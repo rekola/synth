@@ -80,6 +80,9 @@ VisualizationThread::handleAudioBlockEvent(AudioBlockEvent & ev) {
   auto aux_b = ev.getAuxB().hasChannel(Channel::Main) ? ev.getAuxB().calculateLoudness() : std::vector<float>{0.0f};
   channel_loudness.insert(channel_loudness.end(), aux_a.begin(), aux_a.end());
   channel_loudness.insert(channel_loudness.end(), aux_b.begin(), aux_b.end());
+  // A display with pictures has the meter drawn here and shown without the UI thread (MeterSink.h); the
+  // result still carries the levels, which the UI thread uses where there is no such display.
+  if (meter_sink_) meter_sink_->levels(channel_loudness, result->getMeterLabel());
   result->setChannelLoudness(std::move(channel_loudness));
 
   // The FFT reads a fresh solo decode of the *active* buffer's own
