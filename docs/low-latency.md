@@ -131,9 +131,9 @@ and two blocks (at 128 frames and 48 kHz, 2.7 to 5.3 ms). This has not been
 measured end to end on hardware; the figure above is the design's, not a
 measurement. `tests/RealtimeTests.cpp` checks that, once warm, a monitored
 input never reaches `malloc`. A sample track the audio thread renders a lead
-ahead (not selected, with a threshold arm elsewhere) hears the input that lead
-later, as a stream with nothing lost or repeated; the track a threshold arm
-waits on is rendered at the playhead whatever is selected.
+ahead (an `In` track that is not selected) hears the input that lead later, as a
+stream with nothing lost or repeated. A threshold arm pins the selection on its
+track, so the track waiting for input is the one rendered at the playhead.
 
 ### Results
 

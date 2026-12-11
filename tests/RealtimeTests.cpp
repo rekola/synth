@@ -1319,3 +1319,30 @@ TEST(a_pattern_break_with_a_pitch_slide_running_across_it_carries_the_pitch_thro
     CHECK(worst < 1e-6f);
   }
 }
+
+TEST(a_threshold_armed_tracks_monitored_input_is_live_when_it_is_the_selection) {
+  ChannelConfiguration config(48000, 1);
+  Controller controller(config);
+  controller.setRenderBuffering({2, 2048});
+  controller.switchToBuffer(controller.freshBufferName());
+  auto & song = controller.getSong();
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+  auto note_id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  auto sample_id = song.addTrack(make_unique<SampleTrack>()).getInternalId();
+  song.setCurrentTrackId(note_id);
+  controller.armThresholdRecording(sample_id);
+  song.setCurrentTrackId(note_id); // refused: pinned
+  CHECK(controller.isMonitoring(sample_id));
+  CHECK(controller.getLiveTrackId() == sample_id);
+
+  ChannelConfiguration state_config(48000, 1);
+  SongState state(state_config);
+  state.initialize(song);
+  state.setBuffered(true);
+  state.setRenderAhead(2048);
+  state.setRenderWorkers(2);
+  state.setRealtimeTrack(controller.getLiveTrackId());
+  CHECK(state.runsInCallback(sample_id));
+  CHECK(!state.runsInCallback(note_id));
+  controller.disarmThresholdRecording();
+}

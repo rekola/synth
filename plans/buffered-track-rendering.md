@@ -167,7 +167,10 @@ or a clip launch (`ClipPlayer::triggerClip()`), quantised to the launch row. A
 running or queued take **pins** the selection (`Controller::syncTrackPin()` ->
 `Song::setTrackPinned()`): the cursor cannot leave the take's track, so the live
 track, the armed track and the recording track stay one track for the whole
-take.
+take. So does a **threshold arm**: arming selects the sample track and pins the
+selection until the arm is cancelled or triggers, so the track waiting for input
+is the live (realtime) one and the notes on any other track are not the ones
+made late.
 
 **3. `toggle-record-arm` is one command with a priority list.** Whatever is in
 progress is stopped first, whichever track is selected: a running sample take
@@ -244,11 +247,9 @@ The input loudness (the VU while armed) is set on the recording track as well.
 - Live notes reach the realtime track at once and every other track a lead
   late (`onTrack`). The live track is the armed track during a take (pinned), so
   a take is always on the realtime track.
-- A monitoring sample track is the realtime track when it is the selected one or
-  when a threshold arm waits on it (`Controller::getRealtimeTrackId()`: the
-  selection is not pinned, the arm's track is made realtime whatever is
-  selected); one that is `In` but not selected gets the input a lead late,
-  queued with a copy of the block.
+- A monitoring sample track is the realtime track when it is the selected one,
+  which a threshold arm makes it (it pins the selection); one that is `In` but
+  not selected gets the input a lead late, queued with a copy of the block.
 - Capture and the monitor FIFO are in the callback and unchanged; nothing in the
   buffering lowers the monitoring floor (capture period, the FIFO's slack, the
   playback period).

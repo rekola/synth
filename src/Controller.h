@@ -344,9 +344,22 @@ class Controller {
   // mechanisms. Sets recording_track_id, the same field
   // setRecordingTrackId() already maintains - only one take (threshold-
   // armed or otherwise) can ever be in progress at once.
-  void armThresholdRecording(int track_id) { threshold_armed_ = true; recording_track_id = track_id; }
-  void disarmThresholdRecording() { threshold_armed_ = false; }
-  void clearThresholdArmed() { threshold_armed_ = false; }
+  // An arm selects its track and pins the selection (as a take does), so the track
+  // waiting for input is the live one; disarming, cancelling and the trigger unpin it.
+  void armThresholdRecording(int track_id) {
+    threshold_armed_ = true;
+    recording_track_id = track_id;
+    if (auto song = getCurrentSong()) song->setCurrentTrackId(track_id);
+    syncTrackPin();
+  }
+  void disarmThresholdRecording() {
+    threshold_armed_ = false;
+    syncTrackPin();
+  }
+  void clearThresholdArmed() {
+    threshold_armed_ = false;
+    syncTrackPin();
+  }
   bool isThresholdArmed() const { return threshold_armed_; }
 
   // The note-track ("everything but SampleTrack") counterpart to the
@@ -854,9 +867,6 @@ class Controller {
   // (Song::getCurrentTrackId()). A running take pins the selection, so the
   // take's track stays the live one until it is disarmed.
   std::optional<int> getLiveTrackId() const;
-  // The track the audio thread renders at the playhead: the live track, or the sample track a
-  // threshold arm is waiting on (its input must stay live whatever is selected).
-  std::optional<int> getRealtimeTrackId() const;
   bool isMonitoring(int track_id) const;
   // Pins the active song's selection while any clip take runs.
   void syncTrackPin();

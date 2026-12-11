@@ -2174,3 +2174,32 @@ TEST(controller_find_file_opens_switches_creates_and_fails_cleanly) {
   CHECK(error.find("Could not load " + broken.string()) == 0);
   CHECK(controller.getActiveBufferName() == existing.string()); // a failure changes no buffer
 }
+
+// A threshold arm pins the selection on its track, as a take does, so the track waiting for
+// input is the live one (rendered at the playhead whatever else is chosen).
+TEST(a_threshold_arm_pins_the_selection_on_its_track_until_it_is_cancelled_or_triggers) {
+  ChannelConfiguration config(8000, 1);
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  auto & song = controller.getSong();
+  auto note_id = song.addTrack(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  auto sample_id = song.addTrack(std::make_unique<SampleTrack>()).getInternalId();
+  song.setCurrentTrackId(note_id);
+
+  controller.armThresholdRecording(sample_id);
+  CHECK(song.getCurrentTrackId() == sample_id); // the arm selects its track
+  CHECK(song.isTrackPinned());
+  song.setCurrentTrackId(note_id);
+  CHECK(song.getCurrentTrackId() == sample_id); // and the selection cannot move off it
+  CHECK(controller.getLiveTrackId() == sample_id);
+
+  controller.disarmThresholdRecording();
+  CHECK(!song.isTrackPinned());
+  song.setCurrentTrackId(note_id);
+  CHECK(song.getCurrentTrackId() == note_id);
+
+  controller.armThresholdRecording(sample_id);
+  CHECK(song.isTrackPinned());
+  controller.clearThresholdArmed(); // input crossed the threshold
+  CHECK(!song.isTrackPinned());
+}
