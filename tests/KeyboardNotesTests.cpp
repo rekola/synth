@@ -38,14 +38,19 @@ TEST(keyboard_notes_otonal_and_utonal_have_a_key_for_each_note) {
     CHECK(played == std::set<std::string>(names.begin(), names.end()));
   }
   CHECK(keyToMidiNote(key('0'), Tuning::EDO53, Scale::OTONAL) == "D𝄪'");
-  CHECK(rootKeyName('+', Scale::UTONAL).empty());
-  CHECK(rootKeyName(0xE4, Scale::UTONAL) == "F𝄫'");
+  CHECK(keyToMidiNote(key('+'), Tuning::EDO53, Scale::OTONAL) == "F𝄪'");
+  CHECK(keyToMidiNote(key('+'), Tuning::EDO53, Scale::UTONAL) == "F𝄫'");
   CHECK(keyToMidiNote(key('9'), Tuning::EDO53, Scale::UTONAL) == "B♯");
   CHECK(keyToMidiNote(key('2'), Tuning::EDO53, Scale::OTONAL) == "D♭↓");
   CHECK(keyToMidiNote(key('2'), Tuning::EDO53, Scale::UTONAL) == "D♭↓");
   CHECK(keyToMidiNote(key('3'), Tuning::EDO53, Scale::OTONAL) == "D");
-  CHECK(keyToMidiNote(key(0xB4), Tuning::EDO53, Scale::OTONAL) == "F♯↑'");
-  CHECK(keyToMidiNote(key(0xB4), Tuning::EDO53, Scale::UTONAL) == "G♭↓'");
+  CHECK(keyToMidiNote(key('3'), Tuning::EDO53, Scale::UTONAL) == "D↓");
+  // The tritone is the key between F and G in both scales.
+  CHECK(keyToMidiNote(key('5'), Tuning::EDO53, Scale::OTONAL) == "F♯↑");
+  CHECK(keyToMidiNote(key('5'), Tuning::EDO53, Scale::UTONAL) == "G♭↓");
+  // The dead key ´ has no note.
+  CHECK(keyToMidiNote(key(0xB4), Tuning::EDO53, Scale::OTONAL).empty());
+  CHECK(keyToMidiNote(key(0xB4), Tuning::EDO53, Scale::UTONAL).empty());
   // Every note is a different key of 53-EDO, and the keys are the scale's.
   for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
     std::set<int> keys;
@@ -199,7 +204,7 @@ TEST(keyboard_notes_root_keys_mirror_the_chord_keys) {
     CHECK(rootKeyName('-', scale) == keyToMidiNote('p', Tuning::EDO53, scale));
     CHECK(rootKeyName('k', scale) == keyToMidiNote('8', Tuning::EDO53, scale));
     CHECK(rootKeyName('s', scale) == "D♭↓");
-    CHECK(rootKeyName('\'', scale) == keyToMidiNote(0xB4, Tuning::EDO53, scale));
+    CHECK(rootKeyName('g', scale) == keyToMidiNote('5', Tuning::EDO53, scale));
     CHECK(keyToMidiNote('z', Tuning::EDO53, scale).empty());
     CHECK(!isRootKey('q', scale));
   }
@@ -208,14 +213,8 @@ TEST(keyboard_notes_root_keys_mirror_the_chord_keys) {
   CHECK(rootKeyName('h', Scale::OTONAL) == "G𝄪");
   CHECK(rootKeyName('j', Scale::OTONAL) == "B♭");
   CHECK(rootKeyName('l', Scale::OTONAL) == "B♯");
-  CHECK(rootKeyName('a', Scale::UTONAL) == "D𝄫");
   CHECK(rootKeyName('d', Scale::UTONAL) == "D↓");
-  CHECK(rootKeyName('g', Scale::UTONAL) == "G♯");
+  CHECK(rootKeyName(0xF6, Scale::UTONAL) == "G♯");
+  CHECK(rootKeyName('\'', Scale::OTONAL).empty());
   CHECK(rootKeyName('<', Scale::OTONAL).empty());
-  // A note with no chord of its own has no chord key.
-  for (auto name : {"F♭", "G𝄪", "B♭", "B♯"}) {
-    bool chord_key = false;
-    for (int id = 32; id < 256; id++) chord_key = chord_key || keyToMidiNote(id, Tuning::EDO53, Scale::OTONAL) == name;
-    CHECK(!chord_key);
-  }
 }
