@@ -822,3 +822,42 @@ TEST(a_late_worker_that_lines_up_with_the_blocks_fades_instead_of_stepping) {
   // A fade over 64 frames steps by about a 64th of the level; a cut steps by the level.
   CHECK(worst < natural + loud / 16.0f);
 }
+
+TEST(a_seek_silences_the_realtime_track_for_the_lead_like_the_buffered_ones) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto arrangement = fixture.song.getArrangement();
+  arrangement.setCommand(4, fixture.ids[0], Command("ZT60"));
+  arrangement.setCommand(8, fixture.ids[1], Command("YU20"));
+  const int lead = 2048, frames = 128, seek_block = 250;
+  auto render = [&](int workers, optional<int> realtime) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(fixture.song);
+    state.setBuffered(true);
+    state.setRenderAhead(lead);
+    state.setRealtimeTrack(realtime);
+    state.setRenderWorkers(workers);
+    state.setWorkersLockstep(true);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int block = 0; block < 600; block++) {
+      if (block == seek_block) state.setPosition(5);
+      state.renderBlock(frames, fixture.song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + frames);
+    }
+    return left;
+  };
+  for (int workers : {0, 2}) {
+    auto buffered = render(workers, nullopt), live = render(workers, fixture.ids[0]);
+    float quiet = 0, loud = 0, worst = 0;
+    for (size_t i = 0; i < buffered.size(); i++) loud = max(loud, fabsf(buffered[i]));
+    // The lead after the seek: nothing is heard from the old position (but its fade out).
+    for (size_t i = (seek_block + 1) * frames; i < (seek_block + lead / frames) * frames; i++) quiet = max(quiet, fabsf(live[i]));
+    for (size_t i = seek_block * frames; i < buffered.size(); i++) worst = max(worst, fabsf(live[i] - buffered[i]));
+    CHECK(loud > 0.01f);
+    CHECK(quiet == 0.0f);
+    CHECK(worst < 1e-4f);
+  }
+}

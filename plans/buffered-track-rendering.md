@@ -86,7 +86,16 @@ gives the cores the process may use.
 **Seek.** `setPosition()` bumps an epoch and cuts every FIFO from 64 frames
 after the playhead (`TrackFifo::cut()`, consumer side only): chunks of an
 earlier epoch at or after the cut are ignored wherever the worker is, the old
-audio fades out and the new position fades in a lead later. Pause drops
+audio fades out and the new position fades in a lead later. The realtime track,
+rendered at the playhead, is made to sound the same: its output is the old
+position's until the end of the chunk the cut falls in (fading over its last 64
+frames), silent for the lead, then fading in, while the events already queued
+for it still run, so its voices are where the buffered tracks' are when the new
+position starts (it does not drop them: the workers had already run them). The
+seek's changes to the song-wide state (the jump, the rescanned tempo and pitch
+offset) reach it a lead later too, as they reach the buffered tracks when their
+renderers start the new position. A live note played on the realtime track in
+that lead is silent with the rest. Pause drops
 nothing; tails ring on and the stop is heard a lead late.
 
 **Calls from outside.** `SongState::onTrack<T>(id, f)` runs a call on a track's
