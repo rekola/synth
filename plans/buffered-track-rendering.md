@@ -99,6 +99,12 @@ new position begin. While the transport is stopped a cursor move does none of
 this (nothing is being scheduled, so nothing that is heard changes). Pause drops
 nothing; tails ring on and the stop is heard a lead late.
 
+A pattern break (`ZBxx`) is the song's own flow, not a seek: the sequencer reaches
+it a lead ahead of the sound, so it only moves the sequencer (`moveSequencerTo()`).
+Nothing rendered ahead is cut, the realtime track's queued events stay, its global
+ops are not delayed, and `position_edit_seq_` does not count it (it would
+otherwise run ahead of the UI's own count and make the UI's moves look stale).
+
 **Calls from outside.** `SongState::onTrack<T>(id, f)` runs a call on a track's
 state now when the tracks are not buffered or the track is realtime, else posts
 it to that top-level track's `ControlQueue`, run by the renderer at the start of

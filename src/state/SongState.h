@@ -1186,14 +1186,8 @@ class SongState : public TrackState {
   void setPosition(int absolute_row) {
     dropRenderedAhead();
     seek_ops_ = true;
-    globalOp([](RenderContext & c) { c.noteTransportJump(); });
+    moveSequencerTo(absolute_row);
     seek_ops_ = false;
-    last_glide_codes_.clear();
-    last_overtone_codes_.clear();
-    last_slide_codes_.clear();
-    arrangement_rescan_ = true;
-    sample_pos_ = 0;
-    absolute_pos_ = absolute_row < 0 ? 0 : absolute_row;
     position_edit_seq_++;
   }
 
@@ -1209,15 +1203,23 @@ class SongState : public TrackState {
   void setPositionWithEditSeq(int absolute_row, int edit_seq) {
     dropRenderedAhead();
     seek_ops_ = true;
-    globalOp([](RenderContext & c) { c.noteTransportJump(); });
+    moveSequencerTo(absolute_row);
     seek_ops_ = false;
+    position_edit_seq_ = edit_seq;
+  }
+
+  // The sequencer's part of a jump: where it reads from next, with what it remembers of the
+  // slides in flight forgotten and the song's tempo and pitch to be found again. What is
+  // heard is the caller's business (a seek cuts what was rendered ahead; a pattern break,
+  // being the song's own flow, does not).
+  void moveSequencerTo(int absolute_row) {
+    globalOp([](RenderContext & c) { c.noteTransportJump(); });
     last_glide_codes_.clear();
     last_overtone_codes_.clear();
     last_slide_codes_.clear();
     arrangement_rescan_ = true;
     sample_pos_ = 0;
     absolute_pos_ = absolute_row < 0 ? 0 : absolute_row;
-    position_edit_seq_ = edit_seq;
   }
 
   // ZBxx (Command::isPatternBreak()): in place of movePosition(1) when the
@@ -1229,7 +1231,9 @@ class SongState : public TrackState {
     auto next_bar = barsAt(absolute_pos_).nextBarStart(absolute_pos_);
     bool rescan = arrangement_rescan_;
     globalOp([](RenderContext & c) { c.keepGlobalPitchThroughJump(); });
-    setPosition(next_bar + std::min(row_in_bar, barsAt(next_bar).barRows() - 1));
+    // Not a seek, and not a position anyone set: nothing rendered ahead is cut, the realtime
+    // track's events are not dropped, and the edit sequence does not count it.
+    moveSequencerTo(next_bar + std::min(row_in_bar, barsAt(next_bar).barRows() - 1));
     arrangement_rescan_ = rescan;
   }
 

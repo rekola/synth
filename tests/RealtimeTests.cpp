@@ -1243,3 +1243,79 @@ TEST(monitored_input_keeps_sounding_across_a_cursor_move_while_stopped) {
   CHECK(reading.sounding > 150 * 128);
   CHECK(reading.disturbances == 0);
 }
+
+TEST(a_pattern_break_does_not_cut_what_was_rendered_ahead) {
+  ChannelConfiguration config(48000, 1);
+  const int lead = 2048, frames = 128, blocks = 300;
+  for (int variant = 0; variant < 4; variant++) {
+    const bool realtime = variant & 1, workers = variant & 2;
+    ThreeTrackSong fixture;
+    fixture.song.getArrangement().setCommand(6, fixture.ids[0], Command("ZB00"));
+    auto render = [&](bool buffered) {
+      auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+      SongState state(config);
+      state.initialize(fixture.song);
+      state.setBuffered(buffered);
+      if (buffered) {
+        state.setRenderAhead(lead);
+        state.setRealtimeTrack(realtime ? optional<int>(fixture.ids[0]) : nullopt);
+        if (workers) {
+          state.setRenderWorkers(2);
+          state.setWorkersLockstep(true);
+        }
+      }
+      state.setIsPlaying(true);
+      vector<float> left;
+      for (int block = 0; block < blocks; block++) {
+        state.renderBlock(frames, fixture.song, *mixer);
+        auto out = mixer->encode();
+        left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + frames);
+      }
+      return left;
+    };
+    auto plain = render(false), buffered = render(true);
+    float worst = 0, loud = 0;
+    for (size_t i = 0; i + lead < plain.size(); i++) {
+      worst = max(worst, fabsf(plain[i] - buffered[i + lead]));
+      loud = max(loud, fabsf(plain[i]));
+    }
+    CHECK(loud > 0.01f);
+    CHECK(worst < 1e-6f);
+  }
+}
+
+TEST(a_pattern_break_with_a_pitch_slide_running_across_it_carries_the_pitch_through) {
+  ChannelConfiguration config(48000, 1);
+  const int lead = 2048, frames = 128, blocks = 300;
+  ThreeTrackSong fixture;
+  auto arrangement = fixture.song.getArrangement();
+  arrangement.setCommand(2, fixture.ids[1], Command("YU20"));
+  arrangement.setCommand(6, fixture.ids[0], Command("ZB00"));
+  auto render = [&](bool buffered, optional<int> realtime) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(fixture.song);
+    state.setBuffered(buffered);
+    if (buffered) {
+      state.setRenderAhead(lead);
+      state.setRealtimeTrack(realtime);
+      state.setRenderWorkers(2);
+      state.setWorkersLockstep(true);
+    }
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int block = 0; block < blocks; block++) {
+      state.renderBlock(frames, fixture.song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + frames);
+    }
+    return left;
+  };
+  auto plain = render(false, nullopt);
+  for (auto realtime : {optional<int>(), optional<int>(fixture.ids[0])}) {
+    auto buffered = render(true, realtime);
+    float worst = 0;
+    for (size_t i = 0; i + lead < plain.size(); i++) worst = max(worst, fabsf(plain[i] - buffered[i + lead]));
+    CHECK(worst < 1e-6f);
+  }
+}
