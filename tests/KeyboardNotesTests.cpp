@@ -37,6 +37,12 @@ TEST(keyboard_notes_otonal_and_utonal_have_a_key_for_each_note) {
     CHECK(played.size() == 18);
     CHECK(played == std::set<std::string>(names.begin(), names.end()));
   }
+  CHECK(keyToMidiNote(key('9'), Tuning::EDO53, Scale::OTONAL) == "D'");
+  CHECK(keyToMidiNote(key('0'), Tuning::EDO53, Scale::OTONAL) == "D𝄪'");
+  CHECK(keyToMidiNote(key('9'), Tuning::EDO53, Scale::UTONAL) == "D↓'");
+  CHECK(keyToMidiNote(key('0'), Tuning::EDO53, Scale::UTONAL).empty());
+  CHECK(keyToMidiNote(key('+'), Tuning::EDO53, Scale::OTONAL).empty());
+  CHECK(keyToMidiNote(key('+'), Tuning::EDO53, Scale::UTONAL).empty());
   CHECK(keyToMidiNote(key('5'), Tuning::EDO53, Scale::OTONAL) == "F♯↑");
   CHECK(keyToMidiNote(key('5'), Tuning::EDO53, Scale::UTONAL) == "G♭↓");
   // Every note is a different key of 53-EDO, and the keys are the scale's.
