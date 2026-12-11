@@ -599,7 +599,7 @@ See `launchpad.md` for the gestures.
 
 The laptop/PC keyboard plays notes on the row `q w e r t y u i o p` and the
 rows around it; the layout is made for a Finnish keyboard, and a US one lacks
-`´` and the root keys `ö ä <`. In an otonal or utonal song all eighteen notes of the scale
+`´` and the root keys `ö ä`. In an otonal or utonal song all eighteen notes of the scale
 are on keys, in two layouts that run in parallel: each key holds an otonal note or the utonal note nearest to it in pitch (neither is the other reversed; spellings as in
 [extended-diamond.md](extended-diamond.md)). The keys of the `q` row and the number row play a note with its
 chord at a wide cursor; the bottom row and the home row play roots alone (below). The number row is
@@ -614,17 +614,17 @@ lies between theirs. The `q` row has only core notes: the seven of the 7-note st
 
 | Key | `1` | `2` | `3` | `4` | `5` | `6` | `7` | `8` | `9` | `0` | `+` | `´` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| otonal | D𝄫 | D | D𝄪 | | F♯↑ | | B | | D′ | D𝄪′ | D♭↓ | F𝄪 |
-| utonal | | | B | | G♭↓ | | A♭↑ | B♭↓ | | B♯ | D♭↓ | G𝄫 |
+| otonal | D𝄫 | D♭↓ | D | | F𝄪 | | | B | | D𝄪′ | | F♯↑′ |
+| utonal | | D♭↓ | | G𝄫 | | A♭↑ | B♭↓ | B | B♯ | | | G♭↓′ |
 
-The upper octave follows the lower one: `9` and `0` lie between `i o` and `o p` as `2` and `3` lie between `q w` and `w e`.
-A note with no chord of its own has no chord key, only a root key: otonal F♭, G𝄪, B♭ and B♯, utonal D𝄫, D↓, F𝄫, G♯ and D↓′.
-C, F and G are the same notes in both scales, while D𝄫, D♭↓, B and B♯ are names that stand for a different ratio in each.
+Each note on the number row lies near its own pitch (D♭↓ and B in particular).
+A note with no chord of its own has no chord key, only a root key: otonal F♭, G𝄪, B♭ and B♯, utonal D𝄫, D↓, G♯ and F𝄫′.
+C, F, G and D♭↓ are the same notes in both scales, while D𝄫, B and B♯ are names that stand for a different ratio in each.
 
 **Root keys.** The bottom row `z x c v b n m , . -` plays the roots of `q w e r t y u i o p`, and the home row
 `a s d f g h j k l ö ä '` the roots of `1 2 3 4 5 6 7 8 9 0 + ´`, each the note of the chord key it lies under, and
-the notes with no chord of their own on the keys of the number row they would have had: otonal `f` F♭, `h` G𝄪, `k` B♭, and
-`<` B♯; utonal `a` D𝄫, `s` D↓, `f` F𝄫, `h` G♯ and `l` D↓′. A root is never completed to a chord at a wide cursor, so a left hand can play the root and a
+the notes with no chord of their own on the keys of the number row they would have had: otonal `f` F♭, `h` G𝄪, `j` B♭ and
+`l` B♯; utonal `a` D𝄫, `d` D↓, `g` G♯ and `ä` F𝄫′. A root is never completed to a chord at a wide cursor, so a left hand can play the root and a
 right hand the chord. A root held under a chord key is the chord's lowest note and is not played again: the chord is decided
 at once, over it, turned over it if the root is one of its notes (an inversion) and otherwise written as the chord of the key with
 the root below it (a slash chord, named for the chord and the root). Not Caps Lock, the backtick or `§`: those are the note-off keys.
