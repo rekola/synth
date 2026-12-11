@@ -2745,7 +2745,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
 	  return true;
 	}
 
-        bool is_off = e.key == Key::CapsLock || e.key == '`'; // the backtick where a terminal sends no Caps Lock
+        bool is_off = e.key == Key::CapsLock || e.key == '<'; // the key left of Z where a terminal sends no Caps Lock
         bool is_lost = e.key == '?'; // a note whose pitch is gone
         bool is_lacuna = e.key == '~'; // a span of missing notes
         bool is_delete = e.key == Key::Delete || e.key == Key::Backspace;
