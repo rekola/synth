@@ -36,6 +36,8 @@ class NullAudio : public AudioAPI {
 
   // Blocks handed to play() so far.
   size_t blocksPlayed() const { return blocks_played_.load(std::memory_order_relaxed); }
+  // Of those, the ones that carried any sound.
+  size_t soundBlocks() const { return sound_blocks_.load(std::memory_order_relaxed); }
 
  private:
   using Clock = std::chrono::steady_clock;
@@ -43,6 +45,7 @@ class NullAudio : public AudioAPI {
   size_t block_frames_;
   int periods_;
   std::atomic<size_t> blocks_played_{0}; // read by the thread that watches it
+  std::atomic<size_t> sound_blocks_{0};
   uint64_t xruns_ = 0;
   // When the next block is due; starts at the first wait().
   Clock::time_point next_block_;

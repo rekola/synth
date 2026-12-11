@@ -24,9 +24,19 @@ NullAudio::wait(Notifier & wake, bool, int timeout_ms) {
   return result;
 }
 
-void
-NullAudio::play(const AudioBuffer &, Logger &) {
+void NullAudio::play(const AudioBuffer & data, Logger &) {
+  bool sounding = false;
+  for (int c = 0; c < data.numberOfChannels() && !sounding; c++) {
+    const float * samples = data.getChannelData(c);
+    for (int i = 0; i < data.numberOfFrames(); i++) {
+      if (samples[i] != 0.0f) {
+        sounding = true;
+        break;
+      }
+    }
+  }
   blocks_played_.fetch_add(1, std::memory_order_relaxed);
+  if (sounding) sound_blocks_.fetch_add(1, std::memory_order_relaxed);
   // The device plays one block per period and holds `periods_` of them: this
   // block was due to be written when the queue still held one, so by the time
   // `next_block_` (when the queued ones run out) has passed, it ran dry.

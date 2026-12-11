@@ -112,3 +112,45 @@ TEST(player_loop_with_render_threads_plays_live_notes_and_follows_the_selected_t
   queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::TERMINATE));
   audio_thread.join();
 }
+
+// Blocks between a live note being sent and the first one carrying it.
+static int blocksToFirstSound(Controller & controller, NullAudio & audio, int track_id, bool through_chord_player) {
+  auto deadline = steady_clock::now() + seconds(10);
+  auto sounding = audio.soundBlocks();
+  auto start = audio.blocksPlayed();
+  if (through_chord_player) {
+    controller.chordPlayer().press(1, track_id, 0, 60, std::nullopt, false, false);
+  } else {
+    controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getActiveBufferName(), track_id, 0, 60, 100));
+  }
+  while (audio.soundBlocks() == sounding && steady_clock::now() < deadline) this_thread::sleep_for(milliseconds(1));
+  return static_cast<int>(audio.blocksPlayed() - start);
+}
+
+TEST(a_note_on_the_selected_track_is_heard_within_a_block_or_two_with_render_threads) {
+  ChannelConfiguration config(48000, 1);
+  Controller controller(config);
+  controller.setRenderBuffering({2, 2048});
+  controller.switchToBuffer(controller.freshBufferName());
+  auto & song = controller.getSong();
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+  int first = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  song.addTrack(make_unique<InstrumentTrack>(0));
+  song.setCurrentTrackId(first);
+
+  NullAudio audio(48000, 2, 256);
+  Player player(controller.getChannelConfiguration(), &controller);
+  thread audio_thread([&] { player.play(audio); });
+  controller.syncMonitoring();
+  auto deadline = steady_clock::now() + seconds(10);
+  while (audio.blocksPlayed() < 40 && steady_clock::now() < deadline) this_thread::sleep_for(milliseconds(5));
+  int direct = blocksToFirstSound(controller, audio, first, false);
+  controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_ALL_NOTES, controller.getActiveBufferName(), 0, 0));
+  this_thread::sleep_for(milliseconds(300));
+  int chord = blocksToFirstSound(controller, audio, first, true);
+  fprintf(stderr, "blocks to first sound: direct %d, chord player %d\n", direct, chord);
+  controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::TERMINATE));
+  audio_thread.join();
+  CHECK(direct <= 3);
+  CHECK(chord <= 3);
+}
