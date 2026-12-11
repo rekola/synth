@@ -595,21 +595,36 @@ See `launchpad.md` for the gestures.
 ### Note keyboard
 
 The laptop/PC keyboard plays notes on the row `q w e r t y u i o p` and the
-rows around it. In an otonal or utonal song all eighteen notes of the scale
-are on keys, with the same layout shape in both (spellings as in
-[extended-diamond.md](extended-diamond.md)). The keys are staggered, so a key
-on the number row sits between two keys of the `q` row, and the note on it
-lies between theirs:
+rows around it; the layout is made for a Finnish keyboard, and a US one lacks
+`´` and the root keys `ö ä <`. In an otonal or utonal song all eighteen notes of the scale
+are on keys, in two layouts that run in parallel: each key holds an otonal note or the utonal note nearest to it in pitch (neither is the other reversed; spellings as in
+[extended-diamond.md](extended-diamond.md)). The keys of the `q` row and the number row play a note with its
+chord at a wide cursor; the bottom row and the home row play roots alone (below). The number row is
+staggered, so a key on it sits between two keys of the `q` row, and the note on it
+lies between theirs. The `q` row has only core notes: the seven of the 7-note step of the scale on
+`q w e r t y u`, then the tonic and two more notes an octave up on `i o p`.
 
-| Key | `q` | `1` | `a` | `2` | `w` | `3` | `e` | `4` | `r` | `f` | `5` | `g` | `t` | `6` | `y` | `7` | `u` | `8` | `k` | `l` | `i` | `o` | `p` |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| otonal | C | D𝄫 | D♭↓ | D | D♯ | D𝄪 | E | F♭ | F | | F♯↑ | F𝄪 | G | G𝄪 | A | | A♯↑ | B♭ | B | B♯ | C′ | D♯′ | E′ |
-| utonal | C | D𝄫 | D♭↓ | D↓ | E𝄫 | | E♭ | F𝄫 | F | G𝄫 | G♭↓ | | G | G♯ | A♭ | A♭↑ | B𝄫 | B♭↓ | B | B♯ | C′ | E𝄫′ | E♭′ |
+| Key | `q` | `w` | `e` | `r` | `t` | `y` | `u` | `i` | `o` | `p` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| otonal | C | D♯ | E | F | G | A | A♯↑ | C′ | D♯′ | E′ |
+| utonal | C | E𝄫 | E♭ | F | G | A♭ | B𝄫 | C′ | E𝄫′ | E♭′ |
 
-The seven core notes (the 7-note step of the scale) are on the `q` row, the
-notes between them on the number row (the tritone on `5`, between F and G), and
-the notes that cluster round the tonic and the tritone on `1` and the home row
-below (`a`, `f`, `g`; not Caps Lock, the backtick or `§`, the note-off keys), with B and B♯ on `k` and `l`.
+| Key | `1` | `2` | `3` | `4` | `5` | `6` | `7` | `8` | `9` | `0` | `+` | `´` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| otonal | D𝄫 | D | D𝄪 | | F♯↑ | | B | | D′ | D𝄪′ | D♭↓ | F𝄪 |
+| utonal | | | B | | G♭↓ | | A♭↑ | B♭↓ | | B♯ | D♭↓ | G𝄫 |
+
+The upper octave follows the lower one: `9` and `0` lie between `i o` and `o p` as `2` and `3` lie between `q w` and `w e`.
+A note with no chord of its own has no chord key, only a root key: otonal F♭, G𝄪, B♭ and B♯, utonal D𝄫, D↓, F𝄫, G♯ and D↓′.
+C, F and G are the same notes in both scales, while D𝄫, D♭↓, B and B♯ are names that stand for a different ratio in each.
+
+**Root keys.** The bottom row `z x c v b n m , . -` plays the roots of `q w e r t y u i o p`, and the home row
+`a s d f g h j k l ö ä '` the roots of `1 2 3 4 5 6 7 8 9 0 + ´`, each the note of the chord key it lies under, and
+the notes with no chord of their own on the keys of the number row they would have had: otonal `f` F♭, `h` G𝄪, `k` B♭, and
+`<` B♯; utonal `a` D𝄫, `s` D↓, `f` F𝄫, `h` G♯ and `l` D↓′. A root is never completed to a chord at a wide cursor, so a left hand can play the root and a
+right hand the chord. A root held under a chord key is the chord's lowest note and is not played again: the chord is decided
+at once, over it, turned over it if the root is one of its notes (an inversion) and otherwise written as the chord of the key with
+the root below it (a slash chord, named for the chord and the root). Not Caps Lock, the backtick or `§`: those are the note-off keys.
 The table is the layout in the key of C. A key stands for a ratio of the scale's
 gamut, not for a fixed note: `q` is the tonic (1/1) in whatever key the song is
 in, and each other key is its ratio above it. In a song in A otonal `q` writes
@@ -617,11 +632,9 @@ A and `e` (5/4) writes C♯, each with the correction that brings it to exactly
 that ratio, and playing a key sounds the exact ratio. The octave is counted from
 the tonic: `q` in the current octave is the tonic in that octave, and the keys
 above it rise from there. Chord entry takes the ratios of the keys pressed.
-In the key of C nothing is different. The bottom row `z x c v b n m ,` plays the
-root alone: each key is the note of the `q w e r t y u i` key above it, but is
-never completed to a chord at a wide cursor. With the chord keys on the `q` row
-this gives an accordion's bass and chords, such as a waltz with the root on beat
-1 and the chord on beats 2 and 3. (In 12, 19 and 31-EDO four keys whose
+In the key of C nothing is different. With the chords on the `q` row and the
+roots on the bottom row this gives an accordion's bass and chords, such as a waltz
+with the root on beat 1 and the chord on beats 2 and 3. (In 12, 19 and 31-EDO four keys whose
 name is a step off the nearest step of their ratio now give that step.)
 
 In a **diamond** song the 13 notes are on two rows like a piano: the eight

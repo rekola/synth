@@ -1480,7 +1480,8 @@ TEST(unarmed_chord_over_a_held_root_is_turned_over_it) {
   f.widen(3);
   auto events = soundOf(f, "bq");
   CHECK(soundingAfter(events) == (V{G, Asu, 53 + C, 53 + E}));
-  CHECK(std::count(playedValues(events).begin(), playedValues(events).end(), G) == 1);
+  auto played = playedValues(events);
+  CHECK(std::count(played.begin(), played.end(), G) == 1);
 }
 
 TEST(chord_entry_downward_chord_over_a_root_has_no_note_twice) {
@@ -1537,7 +1538,9 @@ TEST(unarmed_root_over_a_held_chord_does_not_join_it) {
   f.down('v');
   f.up('q');
   auto events = soundOf(f, "r");
-  CHECK(soundingAfter(events) == (V{F, A, 53 + C, 53 + Ds}));
+  // The held root keeps sounding, as it was: the chord is worked out over it and nothing is cut or replaced.
+  CHECK(soundingAfter(events) == (V{A, 53 + C, 53 + Ds}));
+  CHECK(std::none_of(events.begin(), events.end(), [](const Sound & e) { return !e.play; }));
 }
 
 // Disarmed, a wide cursor still completes the keys to a chord, which only sounds.

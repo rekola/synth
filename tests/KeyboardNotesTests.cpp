@@ -16,8 +16,8 @@ cellui::Input key(int id) {
 
 TEST(keyboard_notes_31edo_utonal) {
   CHECK(keyToMidiNote(key('q'), Tuning::EDO31, Scale::UTONAL) == "C");
-  CHECK(keyToMidiNote(key('a'), Tuning::EDO31, Scale::UTONAL) == "D♭↓");
-  CHECK(keyToMidiNote(key('2'), Tuning::EDO31, Scale::UTONAL) == "D↓");
+  CHECK(keyToMidiNote(key('+'), Tuning::EDO31, Scale::UTONAL) == "D♭↓");
+  CHECK(rootKeyName('s', Scale::UTONAL) == "D↓");
   CHECK(keyToMidiNote(key('e'), Tuning::EDO31, Scale::UTONAL) == "E♭");
 }
 
@@ -27,8 +27,8 @@ TEST(keyboard_notes_otonal_and_utonal_have_a_key_for_each_note) {
   for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
     auto names = scaleDegreeNames(scale);
     std::set<std::string> played;
-    for (int id = 32; id < 127; id++) {
-      std::string name(keyToMidiNote(key(id), Tuning::EDO31, scale));
+    for (int id = 32; id < 256; id++) {
+      std::string name(keyNoteName(id, Tuning::EDO31, scale));
       if (name.empty()) continue;
       while (!name.empty() && name.back() == '\'') name.pop_back();
       CHECK(std::find(names.begin(), names.end(), name) != names.end());
@@ -37,13 +37,19 @@ TEST(keyboard_notes_otonal_and_utonal_have_a_key_for_each_note) {
     CHECK(played.size() == 18);
     CHECK(played == std::set<std::string>(names.begin(), names.end()));
   }
+  CHECK(keyToMidiNote(key('9'), Tuning::EDO53, Scale::OTONAL) == "D'");
+  CHECK(keyToMidiNote(key('0'), Tuning::EDO53, Scale::OTONAL) == "D𝄪'");
+  CHECK(rootKeyName('l', Scale::UTONAL) == "D↓'");
+  CHECK(keyToMidiNote(key('0'), Tuning::EDO53, Scale::UTONAL) == "B♯");
+  CHECK(keyToMidiNote(key('+'), Tuning::EDO53, Scale::OTONAL) == "D♭↓");
+  CHECK(keyToMidiNote(key('+'), Tuning::EDO53, Scale::UTONAL) == "D♭↓");
   CHECK(keyToMidiNote(key('5'), Tuning::EDO53, Scale::OTONAL) == "F♯↑");
   CHECK(keyToMidiNote(key('5'), Tuning::EDO53, Scale::UTONAL) == "G♭↓");
   // Every note is a different key of 53-EDO, and the keys are the scale's.
   for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
     std::set<int> keys;
-    for (int id = 32; id < 127; id++) {
-      std::string name(keyToMidiNote(key(id), Tuning::EDO53, scale));
+    for (int id = 32; id < 256; id++) {
+      std::string name(keyNoteName(id, Tuning::EDO53, scale));
       if (name.empty() || name.back() == '\'') continue;
       keys.insert(Note::stringToKey(Tuning::EDO53, name) - Note::stringToKey(Tuning::EDO53, "C"));
     }
@@ -182,11 +188,32 @@ TEST(keyboard_notes_other_layouts_give_no_ratio) {
   CHECK(!keyToNote('x', Tuning::PERCUSSION, Scale::NONE, 0, 4).has_value());
 }
 
-TEST(keyboard_notes_bottom_row_mirrors_the_q_row_as_roots) {
+// The bottom row and the home row are the roots of the q row and the number row; a note with no
+// chord of its own has only its root.
+TEST(keyboard_notes_root_keys_mirror_the_chord_keys) {
   for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
-    CHECK(rootRowKey('z', scale) == 'q');
-    CHECK(rootRowKey(',', scale) == 'i');
-    CHECK(rootRowKey('q', scale) == 0);
+    CHECK(rootKeyName('z', scale) == keyToMidiNote('q', Tuning::EDO53, scale));
+    CHECK(rootKeyName(',', scale) == "C'");
+    CHECK(rootKeyName('-', scale) == keyToMidiNote('p', Tuning::EDO53, scale));
+    CHECK(rootKeyName('j', scale) == keyToMidiNote('7', Tuning::EDO53, scale));
+    CHECK(rootKeyName(0xE4, scale) == "D♭↓");
+    CHECK(rootKeyName('\'', scale) == keyToMidiNote(0xB4, Tuning::EDO53, scale));
+    CHECK(keyToMidiNote('z', Tuning::EDO53, scale).empty());
+    CHECK(!isRootKey('q', scale));
   }
-  CHECK(rootRowKey('z', Scale::DIAMOND) == 0);
+  CHECK(!isRootKey('z', Scale::DIAMOND));
+  CHECK(rootKeyName('f', Scale::OTONAL) == "F♭");
+  CHECK(rootKeyName('h', Scale::OTONAL) == "G𝄪");
+  CHECK(rootKeyName('k', Scale::OTONAL) == "B♭");
+  CHECK(rootKeyName('<', Scale::OTONAL) == "B♯");
+  CHECK(rootKeyName('a', Scale::UTONAL) == "D𝄫");
+  CHECK(rootKeyName('s', Scale::UTONAL) == "D↓");
+  CHECK(rootKeyName('f', Scale::UTONAL) == "F𝄫");
+  CHECK(rootKeyName('h', Scale::UTONAL) == "G♯");
+  // A note with no chord of its own has no chord key.
+  for (auto name : {"F♭", "G𝄪", "B♭", "B♯"}) {
+    bool chord_key = false;
+    for (int id = 32; id < 256; id++) chord_key = chord_key || keyToMidiNote(id, Tuning::EDO53, Scale::OTONAL) == name;
+    CHECK(!chord_key);
+  }
 }
