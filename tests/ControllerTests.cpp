@@ -13,6 +13,7 @@
 #include "../src/ambisonic/ChannelConfiguration.h"
 #include "../src/state/PlaybackInfo.h"
 #include "../src/state/TrackInfo.h"
+#include "../src/playback/ClipPlayer.h"
 #include "../src/playback/PlaybackControlEvent.h"
 
 #include <algorithm>
@@ -2202,4 +2203,59 @@ TEST(a_threshold_arm_pins_the_selection_on_its_track_until_it_is_cancelled_or_tr
   CHECK(song.isTrackPinned());
   controller.clearThresholdArmed(); // input crossed the threshold
   CHECK(!song.isTrackPinned());
+}
+
+// Arming a sample track's clip slot from the clip grid or a Launchpad pad, with another track
+// selected: the arm selects the slot's track before its take pins the selection, so the track
+// waiting for input is the live one.
+TEST(arming_a_sample_clip_slot_selects_its_track_from_the_clip_grid_and_a_pad) {
+  ChannelConfiguration config(8000, 1);
+  for (bool from_pad : {false, true}) {
+    Controller controller(config);
+    controller.switchToBuffer(controller.freshBufferName());
+    auto & song = controller.getSong();
+    auto note_id = song.addTrack(std::make_unique<InstrumentTrack>(0)).getInternalId();
+    auto sample_id = song.addTrack(std::make_unique<SampleTrack>()).getInternalId();
+    if (from_pad) {
+      // Armed (which selects it), then the selection moved on, then its pad pressed.
+      controller.armTrack(sample_id);
+      song.setCurrentTrackId(note_id);
+      controller.getClipPlayer().triggerClip(sample_id, 0);
+    } else {
+      song.setCurrentTrackId(note_id);
+      controller.setClipGridFocused(true);
+      controller.setClipGridCursor(sample_id, 0);
+      controller.sendCommand("toggle-record-arm");
+    }
+    CHECK(controller.isThresholdArmed());
+    CHECK(controller.isClipRecording(sample_id));
+    CHECK(song.getCurrentTrackId() == sample_id);
+    CHECK(controller.getLiveTrackId() == sample_id);
+    CHECK(song.isTrackPinned());
+  }
+}
+
+// A threshold take that has begun keeps the selection pinned until it ends: the arm's pin gives
+// way to the take's, not to nothing.
+TEST(a_threshold_take_in_the_arrangement_keeps_the_selection_pinned_until_it_ends) {
+  ChannelConfiguration config(8000, 1);
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  auto & song = controller.getSong();
+  auto note_id = song.addTrack(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  auto sample_id = song.addTrack(std::make_unique<SampleTrack>()).getInternalId();
+  song.setCurrentTrackId(note_id);
+
+  controller.armThresholdRecording(sample_id);
+  // What UI::handleThresholdRecordingTriggeredEvent() does as the input crosses the threshold.
+  controller.startRecording();
+  controller.clearThresholdArmed();
+  CHECK(song.isTrackPinned());
+  song.setCurrentTrackId(note_id);
+  CHECK(song.getCurrentTrackId() == sample_id);
+
+  controller.stopRecording();
+  CHECK(!song.isTrackPinned());
+  song.setCurrentTrackId(note_id);
+  CHECK(song.getCurrentTrackId() == note_id);
 }

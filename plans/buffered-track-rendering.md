@@ -175,9 +175,14 @@ running or queued take **pins** the selection (`Controller::syncTrackPin()` ->
 `Song::setTrackPinned()`): the cursor cannot leave the take's track, so the live
 track, the armed track and the recording track stay one track for the whole
 take. So does a **threshold arm**: arming selects the sample track and pins the
-selection until the arm is cancelled or triggers, so the track waiting for input
-is the live (realtime) one and the notes on any other track are not the ones
-made late.
+selection until the arm is cancelled or triggers, and the take that the trigger
+starts (`Controller::isRecording()`) holds it until it ends, so the track waiting
+for or taking input is the live (realtime) one and the notes on any other track
+are not the ones made late. The arm comes before the slot's clip take, which pins
+the selection where it is (the clip grid and a pad press arm both). If another
+track's take already holds the selection, it stays there: the armed track is not
+the live one, and its monitored input is heard a lead late (the take is not
+affected).
 
 **3. `toggle-record-arm` is one command with a priority list.** Whatever is in
 progress is stopped first, whichever track is selected: a running sample take
