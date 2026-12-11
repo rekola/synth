@@ -248,7 +248,7 @@ set(CELLUI_ENABLE_GTK ${SYNTH_ENABLE_GTK})
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG 698387cd950d84e0196aeecee3436b1714767186)
+  GIT_TAG 53d3811f37bc4a80b024aa760e95ab8382390448)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
