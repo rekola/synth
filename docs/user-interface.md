@@ -601,7 +601,7 @@ are on keys, with the same layout shape in both (spellings as in
 on the number row sits between two keys of the `q` row, and the note on it
 lies between theirs:
 
-| Key | `q` | `1` | `s` | `2` | `w` | `3` | `e` | `4` | `r` | `f` | `5` | `g` | `t` | `6` | `y` | `7` | `u` | `8` | `k` | `l` | `i` | `o` | `p` |
+| Key | `q` | `1` | `a` | `2` | `w` | `3` | `e` | `4` | `r` | `f` | `5` | `g` | `t` | `6` | `y` | `7` | `u` | `8` | `k` | `l` | `i` | `o` | `p` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | otonal | C | D𝄫 | D♭↓ | D | D♯ | D𝄪 | E | F♭ | F | | F♯↑ | F𝄪 | G | G𝄪 | A | | A♯↑ | B♭ | B | B♯ | C′ | D♯′ | E′ |
 | utonal | C | D𝄫 | D♭↓ | D↓ | E𝄫 | | E♭ | F𝄫 | F | G𝄫 | G♭↓ | | G | G♯ | A♭ | A♭↑ | B𝄫 | B♭↓ | B | B♯ | C′ | E𝄫′ | E♭′ |
@@ -609,7 +609,7 @@ lies between theirs:
 The seven core notes (the 7-note step of the scale) are on the `q` row, the
 notes between them on the number row (the tritone on `5`, between F and G), and
 the notes that cluster round the tonic and the tritone on `1` and the home row
-below (`s`, `f`, `g`; not `a`, the note-off key), with B and B♯ on `k` and `l`.
+below (`a`, `f`, `g`; not Caps Lock, the backtick or `§`, the note-off keys), with B and B♯ on `k` and `l`.
 The table is the layout in the key of C. A key stands for a ratio of the scale's
 gamut, not for a fixed note: `q` is the tonic (1/1) in whatever key the song is
 in, and each other key is its ratio above it. In a song in A otonal `q` writes
@@ -628,7 +628,7 @@ In a **diamond** song the 13 notes are on two rows like a piano: the eight
 otonal ones on the `q` row, the five utonal ones on the number row, each on the
 digit between the keys of its two neighbours in pitch. Read along the rows the
 keys run `q 2 w 3 e r t 6 y 7 u 8 i` and rise in pitch; `o` is the tonic of the
-next octave. No other key gives a note (`a` is note-off).
+next octave. No other key gives a note (Caps Lock, the backtick or `§` (the key left of `1`) is note-off).
 
 | Key | `q` | `2` | `w` | `3` | `e` | `r` | `t` | `6` | `y` | `7` | `u` | `8` | `i` | `o` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
