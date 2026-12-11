@@ -702,3 +702,72 @@ TEST(render_workers_say_how_they_are_scheduled) {
   auto description = workers.describe();
   CHECK(description.rfind("render worker: ", 0) == 0);
 }
+
+TEST(a_track_becoming_realtime_does_not_make_the_callback_wait_for_other_workers) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  const int frames = 128;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(2048);
+  state.setRenderWorkers(2);
+  state.setIsPlaying(true);
+  for (int block = 0; block < 50; block++) {
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+  }
+  // Wait for every job so far to be done, then make the other worker busy for a while.
+  state.quiesceWorkers();
+  // Workers are by id modulo their number: pick a track on the other worker than ids[0].
+  int other = fixture.ids[0] % 2 == fixture.ids[1] % 2 ? fixture.ids[2] : fixture.ids[1];
+  CHECK(other % 2 != fixture.ids[0] % 2);
+  state.postToWorkerForTest(other, [] { std::this_thread::sleep_for(std::chrono::milliseconds(50)); });
+  state.renderBlock(frames, fixture.song, *mixer); // that worker's next job queues behind it
+  mixer->encode();
+  state.setRealtimeTrack(fixture.ids[0]);
+  auto start = std::chrono::steady_clock::now();
+  state.renderBlock(frames, fixture.song, *mixer);
+  mixer->encode();
+  auto took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+  CHECK(took < 20.0);
+  // The handover completes later, without a late block: the track's own worker was not busy.
+  for (int block = 0; block < 40; block++) {
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+  }
+  CHECK(state.lateHandovers() == 0);
+}
+
+TEST(a_track_whose_worker_is_busy_is_taken_over_late_and_counted_rather_than_waited_for) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  const int frames = 128;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(2048);
+  state.setRenderWorkers(2);
+  state.setIsPlaying(true);
+  for (int block = 0; block < 50; block++) {
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+  }
+  state.quiesceWorkers();
+  // The worker of ids[0] is held up for far longer than the lead lasts.
+  state.postToWorkerForTest(fixture.ids[0], [] { std::this_thread::sleep_for(std::chrono::milliseconds(400)); });
+  state.renderBlock(frames, fixture.song, *mixer); // its next job queues behind the sleeper
+  mixer->encode();
+  state.setRealtimeTrack(fixture.ids[0]);
+  double worst = 0;
+  for (int block = 0; block < 30; block++) {
+    auto start = std::chrono::steady_clock::now();
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+    worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+  }
+  CHECK(worst < 20.0);
+  CHECK(state.lateHandovers() > 0);
+}

@@ -288,6 +288,7 @@ class SongState : public TrackState {
       fifos_.clear();
       ahead_.clear();
       worker_owned_.clear();
+      job_progress_.clear();
       control_queues_.clear();
       render_contexts_.clear();
       block_ops_.clear();
@@ -300,6 +301,8 @@ class SongState : public TrackState {
   void setRenderWorkers(int threads) {
     quiesceWorkers();
     workers_.reset();
+    worker_owned_.clear();
+    job_progress_.clear();
     if (threads > 0) workers_ = std::make_unique<RenderWorkers>(threads);
   }
   // Tests: after every block wait for the workers, so the result does not
@@ -309,6 +312,9 @@ class SongState : public TrackState {
   // them (a gap in that track's sound), and times the audio thread found a
   // worker's queue full. Both are what to tune the lead against.
   uint64_t lateChunks() const { return late_chunks_; }
+  // Blocks where a track going realtime found its worker still busy and the callback
+  // held back from taking it over rather than wait.
+  uint64_t lateHandovers() const { return handover_late_; }
   std::string describeWorkers() const { return workers_ ? workers_->describe() : std::string(); }
   uint64_t workerOverflows() const { return workers_ ? workers_->overflows() : 0; }
   // Tests: runs `job` on the worker that renders track `track_id`, ahead of the
@@ -1749,6 +1755,15 @@ private:
     while (views_.size() > 1 && views_[1].first <= heard) views_.pop_front();
   }
   std::unordered_set<int> worker_owned_; // tracks a worker may be rendering
+  // Jobs posted for a track and jobs its worker has finished: the callback
+  // takes a track's state back only when they are equal, never by waiting.
+  struct JobProgress {
+    uint64_t posted = 0;           // the audio thread only
+    std::atomic<uint64_t> done{0}; // bumped by the worker at the end of a job
+    bool finished() const { return done.load(std::memory_order_acquire) == posted; }
+  };
+  std::unordered_map<int, std::shared_ptr<JobProgress>> job_progress_;
+  uint64_t handover_late_ = 0;
   // Buffered tracks are rendered at the moment the playhead is a lead before
   // where they sound; the realtime track is rendered at the playhead, so its
   // own events are scheduled a lead later to match.
@@ -1782,6 +1797,10 @@ private:
     TrackState * track = &child;
     TrackFifo * out = &fifo;
     RenderWorkers * pool_of_workers = workers_.get();
+    auto & progress = job_progress_[id];
+    if (!progress) progress = std::make_shared<JobProgress>();
+    progress->posted++;
+    std::shared_ptr<JobProgress> done_count = progress;
     const int64_t position = play_position_ + render_ahead_;
     const uint32_t epoch = epoch_;
     workers_->post(id, [=]() {
@@ -1796,6 +1815,7 @@ private:
       while (out->queued() >= out->capacity() && !pool_of_workers->stopping()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
       out->push(position, std::move(data), epoch);
       board->publish(track->summarize(id));
+      done_count->done.fetch_add(1, std::memory_order_release);
     });
   }
 
@@ -1837,6 +1857,7 @@ private:
         ++it;
       else {
         worker_owned_.erase(it->first);
+        job_progress_.erase(it->first);
         it = ahead_.erase(it);
       }
     }
@@ -1854,8 +1875,22 @@ private:
         if (gap && play_position_ >= data_expected_from_[id]) late_chunks_++;
         continue;
       }
-      // The callback renders this track: a worker that had it is finished first.
-      if (worker_owned_.erase(id)) workers_->waitIdle();
+      // The callback renders this track: once the worker has finished its jobs, which
+      // it has by the time the FIFO's lead has played out. Until then nothing here
+      // touches the track's state.
+      if (worker_owned_.count(id)) {
+        if (job_progress_[id]->finished()) {
+          worker_owned_.erase(id);
+        } else {
+          auto & fifo = fifoFor(id, frames, play_position_ + ahead);
+          // The render position stays where it is as the playhead moves on, but not
+          // past the playhead: a worker that is still busy then makes this a late block.
+          if (ahead - frames < frames) handover_late_++;
+          ahead_[id] = std::max(ahead - frames, frames);
+          heard.push_back(fifo.read(play_position_, frames, getChannelConfiguration()));
+          continue;
+        }
+      }
       if (auto queue = control_queues_.find(id); queue != control_queues_.end()) queue->second->drain(*child, pool);
       if (ahead == 0 && target == 0) {
         heard.push_back(renderFed(*child, id, frames, pool));

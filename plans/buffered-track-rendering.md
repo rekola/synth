@@ -72,7 +72,7 @@ the sequencer's context into a job and posts it; the worker drains the track's
 control queue, applies the ops, takes the entries, renders, shifts its context,
 pushes the chunk (waiting for FIFO room, never dropping) and publishes the
 summary. The audio thread waits for the workers only where the track tree
-changes (`quiesceWorkers()`: a structure rebuild, `setBuffered(false)`,
+changes (never when the selection changes) (`quiesceWorkers()`: a structure rebuild, `setBuffered(false)`,
 `setRenderWorkers()`, `CLEAR_VOICES`). `suggestedRenderWorkers(cores)`: two
 cores stay free, at most four, none on one core; `cellui::availableCoreCount()`
 gives the cores the process may use.
@@ -109,7 +109,14 @@ when the selection changes: no render for a lead's worth of blocks when a track
 becomes realtime (its FIFO plays out), extra chunks in the callback when it
 stops being so; pattern events are scheduled with lead `R - ahead`. A test
 switches the track mid-song, with and without workers, and gets the unswitched
-output. Per-track `worker_owned_` says whether a worker may be running it.
+output. Per-track `worker_owned_` says whether a worker may be running it. The
+callback never waits for a worker to take a track over: each track counts the
+jobs posted and the jobs its worker has finished (`JobProgress`), and the
+callback touches the track's state (its control queue, rendering, summary) only
+once they are equal, which they are long before the FIFO's lead has played out.
+If the worker is still busy when the render position would reach the playhead,
+the callback holds the position at one block ahead, renders nothing, and counts
+it (`lateHandovers()`); that block is a gap like a late chunk.
 
 **Player.** `--render-threads N|auto` (default auto; 0 is the old callback-only
 path) and `--render-lead` turn buffering on for every buffer's `SongState`
