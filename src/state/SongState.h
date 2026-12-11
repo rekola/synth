@@ -294,7 +294,6 @@ class SongState : public TrackState {
       render_contexts_.clear();
       block_ops_.clear();
       block_op_seek_.clear();
-      seek_at_.clear();
       delayed_ops_.clear();
     }
   }
@@ -1714,59 +1713,29 @@ private:
   // A seek: what was rendered ahead for the old position is dropped, the
   // playhead hears it fade out and the new position fade in a lead later.
   void dropRenderedAhead() {
+    if (buffered_ && render_ahead_ > 0) seek_ops_pending_ = true;
+    // A cursor moved while stopped changes nothing that is heard: nothing is being scheduled.
+    if (!is_playing_) return;
     epoch_++;
     for (auto & [id, fifo] : fifos_) {
       fifo->cut(play_position_ + TrackFifo::kFadeFrames, epoch_);
       data_expected_from_[id] = play_position_ + aheadOf(id); // the first chunk of the new position
     }
-    // The track the callback renders at the playhead is heard the same way: its old
-    // position fades out, it is silent for the lead (while the events already queued
-    // for it play out, as the buffered tracks' workers have already run theirs), and the
-    // new position fades in. The seek's own changes to the song-wide state reach it
-    // then too.
-    if (buffered_ && render_ahead_ > 0) {
-      seek_ops_pending_ = true;
-      for (int id : top_level_ids_)
-        if (aheadOf(id) == 0) seek_at_[id] = SeekMute{play_position_, -1};
+    // The track the callback renders at the playhead has no FIFO to cut: what the sequencer queued
+    // for it from the cut on belongs to the position the transport has left, so it is dropped (its
+    // sounding voices ring on, as unbuffered, and live notes and monitored input are not touched).
+    // The events of the new position come a lead later, as for every other track.
+    for (int id : top_level_ids_) {
+      if (aheadOf(id) != 0) continue;
+      if (auto it = track_contexts_.find(id); it != track_contexts_.end()) it->second.dropQueuedFrom(TrackFifo::kFadeFrames);
+      if (auto it = render_contexts_.find(id); it != render_contexts_.end()) it->second.dropQueuedFrom(TrackFifo::kFadeFrames);
     }
   }
-  struct SeekMute {
-    int64_t at = 0;    // where the playhead was at the seek
-    int64_t ends = -1; // where the old position's last chunk ends (known at the first block)
-  };
-  std::unordered_map<int, SeekMute> seek_at_; // by realtime track, from its last seek
-  bool seek_ops_pending_ = false;             // the next rescan's changes are a seek's
-  bool seek_ops_ = false;                     // globalOp() is being called for a seek
+  bool seek_ops_pending_ = false; // the next rescan's changes are a seek's
+  bool seek_ops_ = false;         // globalOp() is being called for a seek
   // A seek's changes to the song-wide state, held for the realtime tracks until the
   // lead has passed: by the playhead they would come a lead before the events of the new position.
   std::unordered_map<int, std::vector<std::pair<int64_t, std::function<void(RenderContext &)>>>> delayed_ops_;
-
-  // The gain of a realtime track's output t frames after a seek, as the FIFO of a buffered
-  // track gives it: the chunk the cut falls in is heard whole and fades out over its last
-  // kFadeFrames, then silence until the new position's first chunk, which fades in.
-  float seekGain(int64_t t, int64_t ends) const {
-    const int fade = TrackFifo::kFadeFrames;
-    if (t < ends - fade) return 1.0f;
-    if (t < ends) return static_cast<float>(ends - t) / static_cast<float>(fade + 1);
-    if (t < render_ahead_) return 0.0f;
-    if (t < render_ahead_ + fade) return static_cast<float>(t - render_ahead_) / static_cast<float>(fade);
-    return 1.0f;
-  }
-  void applySeekGain(int id, AudioBuffer & data, int frames) {
-    auto it = seek_at_.find(id);
-    if (it == seek_at_.end()) return;
-    auto & seek = it->second;
-    const int64_t t0 = play_position_ - seek.at;
-    if (seek.ends < 0) seek.ends = (TrackFifo::kFadeFrames + frames - 1) / frames * frames; // chunks are blocks
-    if (t0 >= render_ahead_ + TrackFifo::kFadeFrames) {
-      seek_at_.erase(it);
-      return;
-    }
-    for (int c = 0; c < data.numberOfChannels(); c++) {
-      float * samples = data.getChannelData(c);
-      for (int i = 0; i < frames; i++) samples[i] *= seekGain(t0 + i, seek.ends);
-    }
-  }
 
   uint64_t late_chunks_ = 0;
   std::unordered_map<int, int64_t> data_expected_from_; // by track: where its FIFO is due to hold data
@@ -1973,7 +1942,6 @@ private:
     for (auto & [id, child] : getChildren()) {
       const int target = targetAhead(id);
       const int ahead = ahead_.try_emplace(id, target).first->second;
-      if (target != 0) seek_at_.erase(id);
       const bool steady = ahead == target && target > 0;
       if (steady && workers_) {
         auto & fifo = fifoFor(id, frames, play_position_ + ahead);
@@ -2005,9 +1973,7 @@ private:
       }
       if (auto queue = control_queues_.find(id); queue != control_queues_.end()) drainControls(*queue->second, *child, pool);
       if (ahead == 0 && target == 0) {
-        auto data = renderFed(*child, id, frames, pool);
-        applySeekGain(id, data, frames);
-        heard.push_back(std::move(data));
+        heard.push_back(renderFed(*child, id, frames, pool));
         summaries_[id].publish(child->summarize(id));
         continue;
       }

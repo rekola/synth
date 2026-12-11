@@ -487,6 +487,23 @@ class RenderContext {
     from.global_slides_.clear();
   }
 
+  // Drops everything queued for `frame` and after (block-relative): what the sequencer made
+  // for a position the transport has left. Voices already sounding are not touched.
+  void dropQueuedFrom(int frame) {
+    auto drop = [frame](auto & timelines) {
+      for (auto & [track_id, timeline] : timelines) timeline.erase(timeline.lower_bound(frame), timeline.end());
+    };
+    drop(pending_events_);
+    drop(pending_azimuth_ticks_);
+    drop(pending_pitch_slides_);
+    drop(pending_pitch_glides_);
+    drop(pending_overtone_glides_);
+    drop(pending_controls_);
+    drop(pending_sample_events_);
+    pending_bpm_.erase(pending_bpm_.lower_bound(frame), pending_bpm_.end());
+    global_slides_.erase(std::remove_if(global_slides_.begin(), global_slides_.end(), [frame](const GlobalSlide & slide) { return slide.start >= frame; }), global_slides_.end());
+  }
+
   // A copy with the song-wide state but nothing queued: for a context that
   // will collect what the sequencer queues from now on.
   RenderContext withoutQueued() const {

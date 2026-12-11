@@ -823,43 +823,173 @@ TEST(a_late_worker_that_lines_up_with_the_blocks_fades_instead_of_stepping) {
   CHECK(worst < natural + loud / 16.0f);
 }
 
-TEST(a_seek_silences_the_realtime_track_for_the_lead_like_the_buffered_ones) {
+namespace {
+// A live note on a track, the way Player handles PLAY_NOTE.
+void liveNote(SongState & state, Song & song, int track_id, int column, int note) {
+  auto content = song.readContent();
+  auto track = content->tracks->master->getChildByInternalId(track_id);
+  auto tuning = content->scalars.tuning;
+  Note written(note, 100);
+  NoteCoordinate coordinate(state.getSongStructure().getOrdinalFor(*track), 1000 + column, column);
+  state.onTrack<InstrumentTrackState>(track_id, &*content->tracks->pool, [=](InstrumentTrackState & track_state, const InstrumentPool * pool) {
+    auto instrument = track_state.getInstrumentSource(*pool);
+    if (instrument) track_state.noteOn(column, *instrument, tuning, written.getVelocityAsFloat(), written.getValue(), coordinate, NoteOverride());
+  });
+}
+
+float peakOf(const AudioBuffer & out) {
+  float peak = 0;
+  for (int i = 0; i < out.numberOfFrames(); i++) peak = max(peak, fabsf(out.getChannelData(0)[i]));
+  return peak;
+}
+
+struct OneSineTrack {
+  Song song;
+  int id = 0;
+  OneSineTrack() {
+    song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+    id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  }
+};
+} // namespace
+
+TEST(a_cursor_move_while_stopped_does_not_touch_what_the_selected_track_is_playing) {
   ChannelConfiguration config(48000, 1);
-  ThreeTrackSong fixture;
-  auto arrangement = fixture.song.getArrangement();
-  arrangement.setCommand(4, fixture.ids[0], Command("ZT60"));
-  arrangement.setCommand(8, fixture.ids[1], Command("YU20"));
-  const int lead = 2048, frames = 128, seek_block = 250;
-  auto render = [&](int workers, optional<int> realtime) {
+  OneSineTrack fixture;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(2048);
+  state.setRenderWorkers(2);
+  state.setRealtimeTrack(fixture.id);
+  vector<float> peaks, steps;
+  auto block = [&] {
+    state.renderBlock(128, fixture.song, *mixer);
+    auto out = mixer->encode();
+    peaks.push_back(peakOf(out));
+    for (int i = 1; i < out.numberOfFrames(); i++) steps.push_back(fabsf(out.getChannelData(0)[i] - out.getChannelData(0)[i - 1]));
+  };
+  for (int i = 0; i < 40; i++) block();
+  liveNote(state, fixture.song, fixture.id, 0, 69);
+  for (int i = 0; i < 26; i++) {
+    if (i == 3) state.setPosition(1); // the cursor moves, the transport is stopped
+    block();
+  }
+  float quietest = 1;
+  for (size_t i = 44; i < peaks.size(); i++) quietest = min(quietest, peaks[i]);
+  CHECK(quietest > 0.03f); // the held note never drops out (a block of a 440 Hz sine peaks at 0.04 at its quietest)
+  float biggest_step = *max_element(steps.begin(), steps.end());
+  CHECK(biggest_step < 0.1f); // and its level does not jump
+}
+
+TEST(a_live_note_struck_right_after_a_seek_while_playing_sounds_at_once) {
+  ChannelConfiguration config(48000, 1);
+  OneSineTrack fixture;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(2048);
+  state.setRenderWorkers(2);
+  state.setRealtimeTrack(fixture.id);
+  state.setIsPlaying(true);
+  for (int i = 0; i < 40; i++) {
+    state.renderBlock(128, fixture.song, *mixer);
+    mixer->encode();
+  }
+  state.setPosition(1);
+  liveNote(state, fixture.song, fixture.id, 0, 69);
+  state.renderBlock(128, fixture.song, *mixer);
+  CHECK(peakOf(mixer->encode()) > 0.0f);
+}
+
+namespace {
+// A sine track with a note at row 0 and, in the second column, one at `late_row`; `later` is a note on
+// the new position, the row the seeks go to.
+struct SeekSong {
+  Song song;
+  int id = 0;
+  SeekSong(bool with_old_event, bool with_new_event) {
+    song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+    id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+    auto arrangement = song.getArrangement();
+    arrangement.setNote(0, id, 0, Note(57, 100));
+    if (with_old_event) arrangement.setNote(20, id, 1, Note(72, 100));
+    if (with_new_event) arrangement.setNote(100, id, 1, Note(76, 100));
+  }
+};
+} // namespace
+
+TEST(after_a_seek_while_playing_the_realtime_track_plays_no_event_queued_for_the_old_position) {
+  ChannelConfiguration config(48000, 1);
+  const int lead = 2048, frames = 128;
+  auto render = [&](SeekSong & fixture, int seek_block, int blocks) {
     auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
     SongState state(config);
     state.initialize(fixture.song);
     state.setBuffered(true);
     state.setRenderAhead(lead);
-    state.setRealtimeTrack(realtime);
-    state.setRenderWorkers(workers);
+    state.setRealtimeTrack(fixture.id);
+    state.setRenderWorkers(2);
     state.setWorkersLockstep(true);
     state.setIsPlaying(true);
     vector<float> left;
-    for (int block = 0; block < 600; block++) {
-      if (block == seek_block) state.setPosition(5);
+    for (int block = 0; block < blocks; block++) {
+      if (block == seek_block) state.setPosition(200);
       state.renderBlock(frames, fixture.song, *mixer);
       auto out = mixer->encode();
       left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + frames);
     }
     return left;
   };
-  for (int workers : {0, 2}) {
-    auto buffered = render(workers, nullopt), live = render(workers, fixture.ids[0]);
-    float quiet = 0, loud = 0, worst = 0;
-    for (size_t i = 0; i < buffered.size(); i++) loud = max(loud, fabsf(buffered[i]));
-    // The lead after the seek: nothing is heard from the old position (but its fade out).
-    for (size_t i = (seek_block + 1) * frames; i < (seek_block + lead / frames) * frames; i++) quiet = max(quiet, fabsf(live[i]));
-    for (size_t i = seek_block * frames; i < buffered.size(); i++) worst = max(worst, fabsf(live[i] - buffered[i]));
-    CHECK(loud > 0.01f);
-    CHECK(quiet == 0.0f);
-    CHECK(worst < 1e-4f);
+  SeekSong with_event(true, false), without_event(false, false);
+  // When the row-20 note is heard on its track: where the two songs first differ.
+  auto a = render(with_event, -1, 1500), b = render(without_event, -1, 1500);
+  size_t onset = 0;
+  while (onset < a.size() && a[onset] == b[onset]) onset++;
+  CHECK(onset < a.size());
+  // It was queued a lead before: a seek in that window must leave it out.
+  for (int offset : {1500, 1000, 500}) {
+    const int seek_block = static_cast<int>((onset - static_cast<size_t>(offset)) / frames);
+    auto x = render(with_event, seek_block, 1500), y = render(without_event, seek_block, 1500);
+    float worst = 0;
+    for (size_t i = static_cast<size_t>(seek_block + 2) * frames; i < x.size(); i++) worst = max(worst, fabsf(x[i] - y[i]));
+    CHECK(worst < 1e-6f);
   }
+}
+
+TEST(after_a_seek_while_playing_the_new_position_comes_in_a_lead_later_on_the_realtime_track_too) {
+  ChannelConfiguration config(48000, 1);
+  const int lead = 2048, frames = 128, seek_block = 200;
+  auto render = [&](SeekSong & fixture, optional<int> realtime) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(fixture.song);
+    state.setBuffered(true);
+    state.setRenderAhead(lead);
+    state.setRealtimeTrack(realtime);
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int block = 0; block < 400; block++) {
+      if (block == seek_block) state.setPosition(100);
+      state.renderBlock(frames, fixture.song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + frames);
+    }
+    return left;
+  };
+  SeekSong with_new(false, true), without_new(false, false);
+  auto onset = [&](optional<int> realtime) {
+    auto a = render(with_new, realtime), b = render(without_new, realtime);
+    size_t i = static_cast<size_t>(seek_block) * frames;
+    while (i < a.size() && fabsf(a[i] - b[i]) < 1e-6f) i++;
+    return i;
+  };
+  const auto buffered = onset(nullopt), live = onset(0);
+  CHECK(buffered < 400u * frames);
+  CHECK(buffered >= static_cast<size_t>(seek_block) * frames + lead);
+  CHECK(live == buffered);
 }
 
 namespace {
@@ -877,10 +1007,10 @@ struct MonitoredRamp {
   }
   // Calls `before(block, state)` ahead of each block's input; returns the output of the first channel.
   template <typename F>
-  vector<float> run(SongState & state, int blocks, F before) {
+  vector<float> run(SongState & state, int blocks, F before, bool playing = true) {
     auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
     state.initialize(song);
-    state.setIsPlaying(true);
+    state.setIsPlaying(playing);
     vector<float> heard;
     vector<float> input(kFrames);
     int next = 0;
@@ -1096,4 +1226,20 @@ TEST(a_context_gets_the_song_wide_changes_once_per_block_when_its_track_leaves_t
   // The reference context, the leaving track's (rendered twice, given the change once) and the
   // third's; the track going to the playhead renders nothing this block.
   CHECK(calls == 3);
+}
+
+TEST(monitored_input_keeps_sounding_across_a_cursor_move_while_stopped) {
+  MonitoredRamp fixture;
+  SongState state(fixture.config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(1024);
+  state.setRealtimeTrack(fixture.track_id);
+  state.setRenderWorkers(2);
+  state.setWorkersLockstep(true);
+  auto heard = fixture.run(state, 200, [](int block, SongState & s) {
+    if (block == 100) s.setPosition(7); }, false);
+  auto reading = MonitoredRamp::read(heard, 20 * 128);
+  CHECK(reading.sounding > 150 * 128);
+  CHECK(reading.disturbances == 0);
 }
