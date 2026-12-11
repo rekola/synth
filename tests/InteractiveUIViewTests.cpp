@@ -4,6 +4,8 @@
 #include <thread>
 #include "../src/model/SendFader.h"
 #include "TestFramework.h"
+#include <cellui/BufferPlane.h>
+#include <cellui/ImageSlot.h>
 
 #include "InteractiveUIFixture.h"
 #include "../src/model/ArrangementOps.h"
@@ -1829,6 +1831,112 @@ TEST(the_channel_meter_slot_shows_nothing_in_live_view_and_after_a_cleared_hold)
   sink->levels({0.5f, 0.25f}, "MA");
   f.ui->step();
   CHECK(pictures() == before + 1);
+}
+
+// A dialog's blurred backdrop over the meter pauses it: its picture stays, and the visualization thread draws no more
+// until the dialog closes.
+TEST(the_channel_meter_is_paused_under_a_dialogs_backdrop_and_resumes_after) {
+  cellui::DisplayInfo display;
+  display.pictures = true;
+  display.cell_px_height = 16;
+  display.cell_px_width = 8;
+  UIFixture f("", UI::View::ARRANGEMENT, display);
+  auto & sink = static_cast<MeterSlotSink &>(*f.ui->meterSink());
+  sink.levels({0.5f, 0.25f}, "MA");
+  f.ui->step();
+  auto pictures = [&] {
+    size_t n = 0;
+    for (auto & p : f.terminal.images()) if (!p.image->stretched()) n++;
+    return n;
+  };
+  const size_t shown = pictures();
+  const uint64_t drawn = sink.drawn();
+  f.inModal([&] {
+    f.ui->step();  // the frame with the backdrop pauses the slot
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    sink.levels({0.9f, 0.9f}, "MA");
+    CHECK(sink.drawn() == drawn);
+    CHECK(pictures() >= shown);  // the picture is still there
+    f.press(cellui::Key::Escape);
+  });
+  f.execute("about");
+  f.ui->step();
+  std::this_thread::sleep_for(std::chrono::milliseconds(40));
+  sink.levels({0.9f, 0.9f}, "MA");
+  CHECK(sink.drawn() == drawn + 1);
+}
+
+// A publish the slot refuses (paused between wanted() and publish()) is not a drawn reading: after the resume
+// the meter shows the level it was given, with no further change in it.
+TEST(the_channel_meter_redraws_after_a_refused_publish_once_the_slot_resumes) {
+  cellui::StyleProvider styles;
+  cellui::CellBuffer cells(10, 40);
+  cellui::BufferPlane root(cells, styles);
+  root.setCellPixelSize(16, 8);
+  cellui::ImageSlot slot(root, 0, 0, 2, 9);
+  slot.setAllowed(true);
+  MeterSlotSink sink(slot.writer());
+  sink.setLive(true);
+  auto shown = [&] {
+    root.refresh();
+    CHECK(root.images().size() == 1);
+    return root.images().empty() ? std::vector<uint32_t>{} : root.images()[0].image->pixels;
+  };
+  sink.levels({0.2f, 0.2f}, "MA");
+  CHECK(sink.drawn() == 1);
+  const auto before = shown();
+
+  sink.setBeforePublishForTest([&] { slot.setPaused(true); });
+  sink.levels({0.9f, 0.9f}, "MA");  // refused
+  CHECK(sink.drawn() == 1);
+  CHECK(shown() == before);
+  sink.setBeforePublishForTest({});
+  slot.setPaused(false);
+  sink.levels({0.9f, 0.9f}, "MA");  // the same reading again
+  CHECK(sink.drawn() == 2);
+  CHECK(shown() != before);
+}
+
+// The app's provider is snapshotted as itself, so a writer may cast it to reach the tracker's colours; the copy
+// does not follow later changes of the live one.
+TEST(the_synth_style_provider_snapshots_as_itself_and_the_copy_never_changes) {
+  StyleProvider live;
+  auto snap = live.snapshot();
+  auto * mine = dynamic_cast<const StyleProvider *>(snap.get());
+  CHECK(mine != nullptr);
+  const auto clip = mine ? mine->clip_playing_color : cellui::Color();
+  live.applyTheme(Theme::light());
+  CHECK(mine && mine->clip_playing_color == clip);
+  CHECK(!(live.clip_playing_color == clip) || live.window_bg_color != mine->window_bg_color);
+}
+
+// A new theme is a new snapshot: the meter is drawn again in the new colours with no change in its level.
+TEST(the_channel_meter_redraws_in_the_new_colours_after_a_theme_change) {
+  cellui::StyleProvider styles;
+  cellui::CellBuffer cells(10, 40);
+  cellui::BufferPlane root(cells, styles);
+  root.setCellPixelSize(16, 8);
+  cellui::ImageSlot slot(root, 0, 0, 2, 9);
+  slot.setAllowed(true);
+  MeterSlotSink sink(slot.writer());
+  sink.setLive(true);
+  sink.levels({0.6f, 0.6f}, "MA");
+  root.refresh();
+  const uint32_t background = root.images()[0].image->pixels[0];  // a corner: the window's colour
+  const int width = root.images()[0].image->width;
+  uint64_t drawn = sink.drawn();
+  styles.applyTheme(cellui::Theme::light());
+  root.restyleSlots();
+  sink.levels({0.6f, 0.6f}, "MA");
+  CHECK(sink.drawn() > drawn);
+  root.refresh();
+  CHECK(root.images()[0].image->pixels[0] != background);
+  drawn = sink.drawn();
+  slot.setRect(0, 0, 2, 7);  // a new size, too
+  sink.levels({0.6f, 0.6f}, "MA");
+  CHECK(sink.drawn() > drawn);
+  root.refresh();
+  CHECK(root.images()[0].image->width < width);
 }
 
 // A display with no pictures keeps the meter in cells, fed by the result events, and the sink takes nothing.
