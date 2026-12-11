@@ -1,9 +1,9 @@
 #ifndef _FLOATTEXT_H_
 #define _FLOATTEXT_H_
 
-#include <cellui/NumberParse.h>
 #include <fmt/format.h>
 
+#include <charconv>
 #include <string>
 
 // A float as the text a song file or a parameter bag keeps. Never the
@@ -23,7 +23,7 @@ inline float parse(const char * text) {
   const char * end = text;
   while (*end) end++;
   float value = 0.0f;
-  if (cellui::parseFloat(text, end, value).ec != std::errc()) return 0.0f;
+  if (std::from_chars(text, end, value).ec != std::errc()) return 0.0f;
   return value;
 }
 inline float parse(const std::string & text) { return parse(text.c_str()); }
