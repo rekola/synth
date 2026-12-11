@@ -109,18 +109,17 @@ inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale)
         return "C'";
     }
   } else if (scale == Scale::OTONAL || scale == Scale::UTONAL) {
-    // The scale's eighteen notes, on a Finnish keyboard. The keys of the q row and the number
-    // row play a note's whole chord at a wide cursor; the bottom row and the home row play
-    // roots alone (rootKeyName()). The q row has only the core: the seven of it on q w e r t y u,
-    // then the tonic and two more notes an octave up on i o p. The number row, staggered above,
-    // has the notes that lie between neighbouring core notes: 2 D (D↓), 3 D𝄪 (utonal: B), 5 the
-    // tritone, 7 B (utonal: A♭↑), 8 B♭↓ (utonal), and by the octave 9 D' and 0 D𝄪' (utonal: B♯),
-    // each between the keys of its neighbours as 2 and 3 are; the notes clustered around the tonic
-    // and the tritone are on 1 (D𝄫), + (D♭↓) and ´ (otonal F𝄪; utonal G𝄫). A note with no chord
-    // of its own has no key here, only a root: otonal F♭, G𝄪, B♭ and B♯, utonal D𝄫, D↓, F𝄫, G♯
-    // and D↓'. The layouts run in parallel: each key holds an otonal note or the utonal note
-    // nearest to it in pitch, and neither is the other reversed. C, F and G are the same notes
-    // in both scales; D𝄫, D♭↓, B and B♯ are names that stand for a different ratio in each.
+    // The scale's notes, on a Finnish keyboard. The keys of the q row and the number row play a
+    // note's whole chord at a wide cursor; the bottom row and the home row play roots alone
+    // (rootKeyName()). The q row has only the core: the seven of it on q w e r t y u, then the
+    // tonic and two more notes an octave up on i o p. The number row has the notes that lie
+    // between them, each near its own pitch: D♭↓ on 2 and D (otonal) on 3, B on 8 (otonal; utonal
+    // also B♯ on 9), F𝄪 (otonal) or G𝄫 (utonal) on 4 and 5, and by the octave D𝄪' (otonal) and
+    // F♯↑' or G♭↓' on 0 and ´. A note with no chord of its own has no key here, only a root: otonal
+    // F♭, G𝄪, B♭ and B♯, utonal D𝄫, D↓, G♯ and F𝄫'. The layouts run in parallel: each key holds an
+    // otonal note or the utonal note nearest to it in pitch, and neither is the other reversed.
+    // C, F, G and D♭↓ are the same notes in both scales; D𝄫, B and B♯ are names that stand for a
+    // different ratio in each.
     const bool otonal = scale == Scale::OTONAL;
     switch (key) {
       case 'q':
@@ -128,35 +127,37 @@ inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale)
       case '1':
         return otonal ? "D𝄫" : "";
       case '2':
-        return otonal ? "D" : "";
+        return "D♭↓";
       case 'w':
         return otonal ? "D♯" : "E𝄫";
       case '3':
-        return otonal ? "D𝄪" : "B";
+        return otonal ? "D" : "";
       case 'e':
         return otonal ? "E" : "E♭";
       case 'r':
         return "F";
+      case '4':
+        return otonal ? "" : "G𝄫";
       case '5':
-        return otonal ? "F♯↑" : "G♭↓";
+        return otonal ? "F𝄪" : "";
       case 't':
         return "G";
       case 'y':
         return otonal ? "A" : "A♭";
+      case '6':
+        return otonal ? "" : "A♭↑";
       case '7':
-        return otonal ? "B" : "A♭↑";
+        return otonal ? "" : "B♭↓";
       case 'u':
         return otonal ? "A♯↑" : "B𝄫";
       case '8':
-        return otonal ? "" : "B♭↓";
+        return "B";
       case '9':
-        return otonal ? "D'" : "";
+        return otonal ? "" : "B♯";
       case '0':
-        return otonal ? "D𝄪'" : "B♯";
-      case '+':
-        return "D♭↓";
+        return otonal ? "D𝄪'" : "";
       case 0xB4: // ´
-        return otonal ? "F𝄪" : "G𝄫";
+        return otonal ? "F♯↑'" : "G♭↓'";
       case 'i':
         return "C'";
       case 'o':
@@ -245,7 +246,6 @@ inline const std::string_view rootKeyName(int key, Scale scale) {
   else if (key == 0xF6) chord_key = '0'; // ö
   else if (key == 0xE4) chord_key = '+'; // ä
   else if (key == '\'') chord_key = 0xB4;
-  else if (key == '<') return otonal ? "B♯" : "";
   if (chord_key == 0) return "";
   auto name = keyToMidiNote(chord_key, Tuning::EDO53, scale);
   if (!name.empty()) return name;
@@ -253,16 +253,20 @@ inline const std::string_view rootKeyName(int key, Scale scale) {
   switch (chord_key) {
     case '1':
       return otonal ? "" : "D𝄫";
-    case '2':
+    case '3':
       return otonal ? "" : "D↓";
     case '4':
-      return otonal ? "F♭" : "F𝄫";
+      return otonal ? "F♭" : "";
+    case '5':
+      return otonal ? "" : "G♯";
     case '6':
-      return otonal ? "G𝄪" : "G♯";
-    case '8':
+      return otonal ? "G𝄪" : "";
+    case '7':
       return otonal ? "B♭" : "";
     case '9':
-      return otonal ? "" : "D↓'";
+      return otonal ? "B♯" : "";
+    case '+':
+      return otonal ? "" : "F𝄫'";
   }
   return "";
 }
