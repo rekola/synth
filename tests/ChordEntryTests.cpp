@@ -604,7 +604,7 @@ TEST(chord_entry_at_five_columns_writes_five_note_chords) {
     CHECK(f.row(0) == (V{C, E, G, Asu, 53 + C})); // the run 4:5:6:7:8 from C
   }
   {
-    // F𝄪 has no run: the chord it owns, with its first note repeated an octave on.
+    // F♯↑ has no run: the 7♯9 it owns, with its first note repeated an octave on.
     ChordFixture f;
     f.widen(4);
     f.down('5');
@@ -612,9 +612,8 @@ TEST(chord_entry_at_five_columns_writes_five_note_chords) {
     f.up('5');
     auto row = f.row(0);
     CHECK(row.size() == 5);
-    CHECK(row == (V{82, 70, 65, 39, 29}));
-    CHECK(f.shows("F𝄪 subharmonic 7♯9"));
-
+    CHECK(row == (V{26, 38, 43, 69, 79}));
+    CHECK(f.shows("F♯↑ 7♯9"));
     CHECK(!f.shows("with octave"));
   }
   {
