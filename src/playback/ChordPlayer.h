@@ -9,16 +9,16 @@
 class Controller;
 
 // Sounds notes played from any source (a computer key, a pad, MIDI) without
-// writing them. With a chord width above one the keys played together are
-// completed to a chord of the scale, which is named and sounds as a quick
-// arpeggio. Owned by the Controller and ticked once per UI frame, so it works
-// whatever widget or UI has the input.
+// writing them. A root key sounds its note as played. With a chord width above
+// one a body key is completed at once to a chord of the scale, named, voiced over
+// the root held, and sounding as a minimal arpeggio; a later body key replaces
+// the body, and a root never changes it. Owned by the Controller and ticked once
+// per UI frame, so it works whatever widget or UI has the input.
 class ChordPlayer {
  public:
   static constexpr int kMaxWidth = 6;
-  static constexpr std::chrono::milliseconds kCompletionInterval{40};
   static constexpr std::chrono::milliseconds kAuditionTime{600};
-  // The gap between the notes of a completion: just enough to break their phases.
+  // The gap between the notes of a body: just enough to break their phases.
   static constexpr std::chrono::milliseconds kArpeggioStep{6};
 
   explicit ChordPlayer(Controller & controller) : controller_(controller) {}
@@ -29,15 +29,15 @@ class ChordPlayer {
   // Whether a note on the track is completed to a chord (the width is above one and the track is pitched).
   bool completes(int track_id) const;
 
-  // A key goes down: the note sounds, and with a wide width the keys played together are completed.
-  // `key` names it for release(); `release_reported`: a release will follow, else the note stops by itself.
-  // `root_only` sounds the note alone whatever the width.
+  // A key goes down: the note sounds as played (`root_only`, or any note when no chord is made),
+  // or is the body of a chord that sounds at once. `key` names it for release();
+  // `release_reported`: a release will follow, else the note stops by itself.
   void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false);
   bool holds(int key) const { return held_.count(key) != 0; }
   void release(int key);
-  // Applies a completion that is due and ends what has sounded long enough.
+  // Plays what is due and ends what has sounded long enough.
   void tick();
-  bool active() const { return play_.pending || audition_.active || !arpeggio_.values.empty() || !held_.empty(); }
+  bool active() const { return audition_.active || !arpeggio_.values.empty() || !held_.empty(); }
   // A note column of the track sounding for this player.
   bool columnInUse(int track_id, int column) const;
   // Ends everything it sounds.
@@ -46,28 +46,17 @@ class ChordPlayer {
  private:
   struct Held {
     int track_id;
-    int column;
-    bool root = false;     // a root key's note (`root_only`): a chord key played with it joins it
-    bool in_chord = false; // counted among the keys of the open chord
+    int column;           // -1 for a body key: its notes are the body's
+    bool root = false;    // a root key's note
+    bool body = false;    // the key whose chord sounds while it is held
     int note = 0;
     std::optional<std::size_t> ratio;
+    int order = 0;
   };
-  struct Play {
-    bool open = false;
-    bool hold = false;    // releases are reported
-    bool pending = false; // the completion is still to come
+  struct Body {
     int track_id = -1;
-    int column = 0;
-    int width = 1;
-    int held = 0;
-    int bass = -1; // a root key held under the chord: the chord is voiced over it
-    std::vector<int> silent; // given notes never sounded by themselves: the chord was decided at once
-    std::vector<int> given;
-    std::map<int, std::size_t> ratios;
-    std::map<int, int> voice_of;
-    std::vector<int> voices; // sounding with no release to end them
-    std::vector<int> added;  // the completion's own notes, held while a key is, ended with the last
-    std::chrono::steady_clock::time_point deadline;
+    int key = -1;
+    std::vector<int> columns; // sounding with the key
   };
   struct Audition {
     bool active = false;
@@ -78,22 +67,23 @@ class ChordPlayer {
   struct Arpeggio {
     int track_id = -1;
     int from_column = 0;
+    bool with_key = false;   // the notes belong to the body, else to the audition
     std::vector<int> values; // still to sound, rising
     std::chrono::steady_clock::time_point next;
-    std::chrono::steady_clock::duration interval{};
   };
 
   int freeColumn(int track_id, int from) const;
   void playNote(int track_id, int column, int note);
   void stopNote(int track_id, int column);
-  void apply();
+  void stopBody();
   void playArpeggio(std::chrono::steady_clock::time_point now);
   void endAudition();
 
   Controller & controller_;
   int width_ = 1;
+  int next_order_ = 0;
   std::map<int, Held> held_; // by key, for those whose release is reported
-  Play play_;
+  Body body_;
   Audition audition_;
   Arpeggio arpeggio_;
 };
