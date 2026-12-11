@@ -1538,6 +1538,8 @@ TEST(unarmed_root_over_a_held_chord_does_not_join_it) {
   f.down('v');
   f.up('q');
   auto events = soundOf(f, "r");
+  for (auto & e : events) fprintf(stderr, "DBG %s col=%d value=%d\n", e.play ? "play" : "stop", e.column, e.value);
+  for (int v : soundingAfter(events)) fprintf(stderr, "DBG sounding %d\n", v);
   CHECK(soundingAfter(events) == (V{F, A, 53 + C, 53 + Ds}));
 }
 
