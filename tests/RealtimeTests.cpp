@@ -1346,3 +1346,43 @@ TEST(a_threshold_armed_tracks_monitored_input_is_live_when_it_is_the_selection) 
   CHECK(!state.runsInCallback(note_id));
   controller.disarmThresholdRecording();
 }
+
+TEST(a_job_dropped_for_want_of_room_does_not_lose_its_song_wide_changes) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(1024);
+  state.setRealtimeTrack(fixture.ids[1]);
+  state.setRenderWorkers(2);
+  state.setIsPlaying(true);
+  auto block = [&] {
+    state.renderBlock(128, fixture.song, *mixer);
+    mixer->encode();
+  };
+  for (int i = 0; i < 30; i++) block();
+  // The worker that renders ids[0] (and ids[2]) is held and its queue filled.
+  promise<void> release;
+  auto released = release.get_future().share();
+  CHECK(state.postToWorkerForTest(fixture.ids[0], [released] { released.wait(); }));
+  int filled = 0;
+  while (state.postToWorkerForTest(fixture.ids[0], [] {})) filled++;
+  CHECK(filled > 100);
+  mutex lock;
+  set<const RenderContext *> reached;
+  state.globalOpForTest([&](RenderContext & context) {
+    lock_guard<mutex> guard(lock);
+    reached.insert(&context);
+  });
+  block(); // the jobs of ids[0] and ids[2] find no room
+  CHECK(state.workerOverflows() > 0);
+  release.set_value();
+  state.quiesceWorkers();
+  for (int i = 0; i < 4; i++) block(); // the next jobs bring what was dropped
+  state.quiesceWorkers();
+  // The reference context and the renderer's own for each of the two tracks the workers render (the
+  // third is rendered by the callback, which has the change at once as well).
+  CHECK(reached.size() == 4);
+}

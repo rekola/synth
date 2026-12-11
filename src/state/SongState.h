@@ -290,6 +290,7 @@ class SongState : public TrackState {
       ahead_.clear();
       worker_owned_.clear();
       job_progress_.clear();
+      carried_ops_.clear();
       control_queues_.clear();
       render_contexts_.clear();
       block_ops_.clear();
@@ -306,6 +307,7 @@ class SongState : public TrackState {
     workers_.reset();
     worker_owned_.clear();
     job_progress_.clear();
+    carried_ops_.clear();
     if (threads > 0) workers_ = std::make_unique<RenderWorkers>(threads);
   }
   // Tests: after every block wait for the workers, so the result does not
@@ -322,8 +324,8 @@ class SongState : public TrackState {
   uint64_t workerOverflows() const { return workers_ ? workers_->overflows() : 0; }
   // Tests: runs `job` on the worker that renders track `track_id`, ahead of the
   // jobs posted after it (a way to make that worker late).
-  void postToWorkerForTest(int track_id, std::function<void()> job) {
-    if (workers_) workers_->post(track_id, std::move(job));
+  bool postToWorkerForTest(int track_id, std::function<void()> job) {
+    return workers_ && workers_->post(track_id, std::move(job));
   }
   // The audio thread's way of changing what a worker may be using: waits until
   // every job posted so far has run. Not for the steady state.
@@ -1797,6 +1799,7 @@ private:
     bool finished() const { return done.load(std::memory_order_acquire) == posted; }
   };
   std::unordered_map<int, std::shared_ptr<JobProgress>> job_progress_;
+  std::unordered_map<int, std::vector<std::function<void(RenderContext &)>>> carried_ops_; // by track: a dropped job's song-wide changes
   uint64_t handover_late_ = 0;
   // Buffered tracks are rendered at the moment the playhead is a lead before
   // where they sound; the realtime track is rendered at the playhead, so its
@@ -1819,6 +1822,7 @@ private:
   // tree changes (quiesceWorkers()).
   void postToWorker(TrackState & child, int id, int frames, const std::shared_ptr<const CompiledTracks> & tracks,
                     const std::shared_ptr<const std::vector<std::function<void(RenderContext &)>>> & ops, TrackFifo & fifo) {
+    std::shared_ptr<const std::vector<std::function<void(RenderContext &)>>> job_ops = ops;
     auto & queued = contextFor(id);
     auto entries = std::make_shared<RenderContext>(std::move(queued));
     queued = entries->withoutQueued();
@@ -1827,6 +1831,13 @@ private:
     RenderContext * context = &render_it->second;
     ControlQueue * controls = nullptr;
     if (auto queue = control_queues_.find(id); queue != control_queues_.end()) controls = queue->second.get();
+    // Changes to the song-wide state that a job dropped for want of room carried: this one brings them.
+    auto & carried = carried_ops_[id];
+    if (!carried.empty()) {
+      auto merged = std::make_shared<std::vector<std::function<void(RenderContext &)>>>(carried);
+      if (ops) merged->insert(merged->end(), ops->begin(), ops->end());
+      job_ops = merged;
+    }
     const uint64_t control_limit = controls ? controls->posted() : 0; // the calls made for this chunk
     TrackSummaryBoard * board = &summaries_[id];
     TrackState * track = &child;
@@ -1843,8 +1854,8 @@ private:
         controls->drain(*track, pool, control_limit);
         if (controls->takeOverflow()) releaseAllVoices(*track); // a call was dropped: a release may have been
       }
-      if (ops)
-        for (auto & op : *ops) op(*context);
+      if (job_ops)
+        for (auto & op : *job_ops) op(*context);
       context->takeQueuedFrom(*entries);
       auto data = track->render(frames, pool, *context);
       context->updateFrameOffset(-frames);
@@ -1856,7 +1867,12 @@ private:
     });
     if (posted) {
       progress->posted++;
+      carried.clear();
     } else {
+      // Kept for the next job to apply first, in order; the chunk's queued events are dropped on
+      // purpose (they cannot be put back at the right frames), and the notes they might have ended
+      // are let go below.
+      if (job_ops) carried = *job_ops;
       // The worker's queue is full, which takes a thousand chunks: this one is skipped, as
       // if it were late, and the notes its events may have ended are let go.
       auto & queue = control_queues_[id];
