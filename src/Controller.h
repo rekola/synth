@@ -854,6 +854,9 @@ class Controller {
   // (Song::getCurrentTrackId()). A running take pins the selection, so the
   // take's track stays the live one until it is disarmed.
   std::optional<int> getLiveTrackId() const;
+  // The track the audio thread renders at the playhead: the live track, or the sample track a
+  // threshold arm is waiting on (its input must stay live whatever is selected).
+  std::optional<int> getRealtimeTrackId() const;
   bool isMonitoring(int track_id) const;
   // Pins the active song's selection while any clip take runs.
   void syncTrackPin();

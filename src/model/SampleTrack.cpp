@@ -134,8 +134,8 @@ private:
   int release_length_frames_;
 };
 
-// The monitored live input - reads the block SampleTrackState::
-// setMonitorInput() last handed over, silence past its end. A transport
+// The monitored live input - reads the stream SampleTrackState::
+// setMonitorInput() appends to, silence when it has run dry. A transport
 // stop's stopNote()/killNote() leave it alone (monitoring isn't playback);
 // only the state's own `ending` flag fades it out.
 class InputMonitorVoice : public PositionedVoice {
@@ -149,8 +149,19 @@ public:
 
   AudioBuffer render(int frames) override {
     if (static_cast<int>(dry_.size()) != frames) dry_.resize(static_cast<size_t>(frames));
+    if (input_.skipped) {
+      input_.skipped = false;
+      crossfade_frames_ = kCrossfadeFrames;
+    }
     for (int k = 0; k < frames; k++) {
-      float sample = input_.read_pos < input_.samples.size() ? input_.samples[input_.read_pos++] : 0.0f;
+      float sample = 0.0f;
+      input_.pull(sample);
+      if (crossfade_frames_ > 0) {
+        // Over a jump in the stream: from where the old one stopped to the new one.
+        float weight = 1.0f - static_cast<float>(crossfade_frames_--) / static_cast<float>(kCrossfadeFrames);
+        sample = last_sample_ * (1.0f - weight) + sample * weight;
+      }
+      last_sample_ = sample;
       if (input_.ending) {
         if (fade_frames_ > 0) fade_frames_--;
         else active_ = false;
@@ -169,8 +180,11 @@ public:
 
 private:
   static constexpr float kFadeSeconds = 0.01f;
+  static constexpr int kCrossfadeFrames = 64;
 
   SampleTrackState::MonitorInput & input_;
+  float last_sample_ = 0.0f;
+  int crossfade_frames_ = 0;
   vector<float> dry_;
   int fade_length_frames_;
   int fade_frames_ = 0; // fades in from silence too
@@ -401,11 +415,11 @@ void SampleTrackState::triggerVoice(const SampleContent & content, int song_temp
   addVoice(voice_id, move(voice));
 }
 
-void
-SampleTrackState::setMonitorInput(const float * samples, int frames) {
-  monitor_input_.samples.assign(samples, samples + frames);
-  monitor_input_.read_pos = 0;
+void SampleTrackState::setMonitorInput(const float * samples, int frames, bool live) {
+  if (!hasActiveVoice(kMonitorVoiceId)) monitor_input_.clear();
   monitor_input_.ending = false;
+  monitor_input_.append(samples, frames);
+  if (live) monitor_input_.keepNewest(static_cast<size_t>(frames));
   if (hasActiveVoice(kMonitorVoiceId)) return;
   auto position = getPosition();
   if (position.extent < 0.0f) position.extent = 0.0f;

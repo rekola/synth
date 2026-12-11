@@ -52,12 +52,43 @@ public:
   // and the input plays as this track's third voice (kMonitorVoiceId),
   // through its position, sends and effects like a clip does.
   // stopMonitoring() fades it out.
+  // The input is a stream: blocks are appended as they are captured and the voice
+  // reads from it, so a block handed over late, or two rendered in one block, loses
+  // nothing and repeats nothing; a reader with nothing to read gets silence.
   struct MonitorInput {
-    std::vector<float> samples;
-    size_t read_pos = 0;
+    static constexpr size_t kCapacity = size_t(1) << 14;
+    std::vector<float> ring; // made when the first block arrives
+    uint64_t read = 0, write = 0;
     bool ending = false;
+    bool skipped = false; // the reader was moved on: the voice crossfades over the jump
+
+    void clear() { read = write = 0; }
+    void append(const float * samples, int frames) {
+      if (ring.empty()) ring.assign(kCapacity, 0.0f);
+      for (int i = 0; i < frames; i++) ring[static_cast<size_t>(write++) % kCapacity] = samples[i];
+      if (write - read > kCapacity) {
+        read = write - kCapacity; // the oldest is dropped
+        skipped = true;
+      }
+    }
+    // Moves the reader up to the newest `frames`: what a track the callback renders at the
+    // playhead does with the backlog it built up while it was moving off a worker.
+    void keepNewest(size_t frames) {
+      if (write - read > frames) {
+        read = write - frames;
+        skipped = true;
+      }
+    }
+    bool pull(float & sample) {
+      if (read >= write) return false;
+      sample = ring[static_cast<size_t>(read++) % kCapacity];
+      return true;
+    }
   };
-  void setMonitorInput(const float * samples, int frames);
+  // Appends one block of captured input. `live`: the callback renders this track at the
+  // playhead, so only the newest block is kept; a backlog from before the track
+  // became realtime is skipped (the one place input is dropped).
+  void setMonitorInput(const float * samples, int frames, bool live = false);
   void stopMonitoring() { monitor_input_.ending = true; }
 
   // Splits the block at every RenderContext::getPendingSampleEvents()

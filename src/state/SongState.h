@@ -383,6 +383,8 @@ class SongState : public TrackState {
   // True when onTrack() runs now, in the calling (audio callback) thread,
   // so a caller can skip building what only a queued call needs.
   bool runsInCallback(int track_id) const { return !buffered_ || isRealtimeTrack(track_id); }
+  // True when the track is a buffered one that the callback renders at the playhead.
+  bool isRealtimeTrackNow(int track_id) const { return buffered_ && isRealtimeTrack(track_id); }
 
   // Runs `f(T&, pool)` on the state of track `track_id`: now when its tracks
   // are not buffered or it is the realtime track, else at the start of its
@@ -1850,6 +1852,7 @@ private:
     RenderContext * context = &render_it->second;
     ControlQueue * controls = nullptr;
     if (auto queue = control_queues_.find(id); queue != control_queues_.end()) controls = queue->second.get();
+    const uint64_t control_limit = controls ? controls->posted() : 0; // the calls made for this chunk
     TrackSummaryBoard * board = &summaries_[id];
     TrackState * track = &child;
     TrackFifo * out = &fifo;
@@ -1862,7 +1865,7 @@ private:
     const uint32_t epoch = epoch_;
     workers_->post(id, [=]() {
       const InstrumentPool & pool = *tracks->pool;
-      if (controls) controls->drain(*track, pool);
+      if (controls) controls->drain(*track, pool, control_limit);
       if (ops)
         for (auto & op : *ops) op(*context);
       context->takeQueuedFrom(*entries);

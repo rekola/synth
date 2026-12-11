@@ -130,7 +130,10 @@ after each push and one block is pulled per render, so it adds between one
 and two blocks (at 128 frames and 48 kHz, 2.7 to 5.3 ms). This has not been
 measured end to end on hardware; the figure above is the design's, not a
 measurement. `tests/RealtimeTests.cpp` checks that, once warm, a monitored
-input never reaches `malloc`.
+input never reaches `malloc`. A sample track the audio thread renders a lead
+ahead (not selected, with a threshold arm elsewhere) hears the input that lead
+later, as a stream with nothing lost or repeated; the track a threshold arm
+waits on is rendered at the playhead whatever is selected.
 
 ### Results
 

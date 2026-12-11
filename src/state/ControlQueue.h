@@ -1,7 +1,9 @@
 #ifndef _CONTROLQUEUE_H_
 #define _CONTROLQUEUE_H_
 
+#include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <cstddef>
 #include <functional>
 #include <vector>
@@ -33,10 +35,14 @@ class ControlQueue {
     return true;
   }
 
-  // Consumer: runs everything posted so far, in order.
-  void drain(TrackState & track, const InstrumentPool & pool) {
+  // How many calls have been posted so far: what a job made now is to run, no more
+  // (a worker behind by a block must not run the calls made for the next one).
+  uint64_t posted() const { return tail_.load(std::memory_order_acquire); }
+
+  // Consumer: runs the calls posted so far, or up to `limit` of them (a count from posted()), in order.
+  void drain(TrackState & track, const InstrumentPool & pool, uint64_t limit = UINT64_MAX) {
     auto head = head_.load(std::memory_order_relaxed);
-    auto tail = tail_.load(std::memory_order_acquire);
+    auto tail = std::min<uint64_t>(tail_.load(std::memory_order_acquire), limit);
     for (; head < tail; head++) {
       auto & slot = slots_[head % slots_.size()];
       slot(track, &pool);

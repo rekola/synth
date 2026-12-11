@@ -861,3 +861,141 @@ TEST(a_seek_silences_the_realtime_track_for_the_lead_like_the_buffered_ones) {
     CHECK(worst < 1e-4f);
   }
 }
+
+namespace {
+// A monitoring sample track fed a ramp the way Player::feedMonitoredInput() feeds it, and what is heard.
+struct MonitoredRamp {
+  ChannelConfiguration config{48000, 1};
+  Song song;
+  int track_id = 0;
+  int other_id = 0;
+  static constexpr int kFrames = 128;
+  MonitoredRamp() {
+    song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+    track_id = song.addTrack(make_unique<SampleTrack>()).getInternalId();
+    other_id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  }
+  // Calls `before(block, state)` ahead of each block's input; returns the output of the first channel.
+  template <typename F>
+  vector<float> run(SongState & state, int blocks, F before) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    state.initialize(song);
+    state.setIsPlaying(true);
+    vector<float> heard;
+    vector<float> input(kFrames);
+    int next = 0;
+    for (int block = 0; block < blocks; block++) {
+      before(block, state);
+      for (auto & v : input) v = 1e-5f * static_cast<float>(++next);
+      if (state.runsInCallback(track_id)) {
+        const bool live = state.isRealtimeTrackNow(track_id);
+        state.onTrack<SampleTrackState>(track_id, [&, live](SampleTrackState & t) { t.setMonitorInput(input.data(), kFrames, live); });
+      } else {
+        state.onTrack<SampleTrackState>(track_id, [copy = input](SampleTrackState & t) { t.setMonitorInput(copy.data(), kFrames); });
+      }
+      state.renderBlock(kFrames, song, *mixer);
+      auto out = mixer->encode();
+      heard.insert(heard.end(), out.getChannelData(0), out.getChannelData(0) + kFrames);
+    }
+    return heard;
+  }
+  struct Reading {
+    int repeats = 0, skips = 0, sounding = 0;
+    int disturbances = 0; // runs of repeats or skips (a crossfade over a jump is one)
+  };
+  // Reads the heard samples back as ramp positions: the track's gain is the median step of the
+  // output (the ramp steps by 1e-5), the position of a sample its value over that.
+  static Reading read(const vector<float> & heard, size_t from) {
+    vector<float> steps;
+    for (size_t i = from + 1; i < heard.size(); i++)
+      if (heard[i] > 0 && heard[i - 1] > 0) steps.push_back(heard[i] - heard[i - 1]);
+    Reading r;
+    if (steps.empty()) return r;
+    nth_element(steps.begin(), steps.begin() + static_cast<long>(steps.size() / 2), steps.end());
+    const float unit = steps[steps.size() / 2];
+    float last = -1;
+    int quiet_for = 1000;
+    for (size_t i = from; i < heard.size(); i++) {
+      if (heard[i] <= 0) continue;
+      r.sounding++;
+      quiet_for++;
+      if (last > 0) {
+        long advance = lround((heard[i] - last) / unit); // ramp positions moved on since the last sound
+        if (advance <= 0) r.repeats++;
+        if (advance > 1) r.skips++;
+        if (advance != 1) {
+          if (quiet_for > 128) r.disturbances++;
+          quiet_for = 0;
+        }
+      }
+      last = heard[i];
+    }
+    return r;
+  }
+};
+} // namespace
+
+TEST(monitored_input_on_a_buffered_track_that_is_not_selected_arrives_whole_and_in_order) {
+  for (int workers : {0, 2}) {
+    MonitoredRamp fixture;
+    SongState state(fixture.config);
+    state.initialize(fixture.song);
+    state.setBuffered(true);
+    state.setRenderAhead(1024);
+    state.setRealtimeTrack(fixture.other_id);
+    state.setRenderWorkers(workers);
+    if (workers) state.setWorkersLockstep(true);
+    auto heard = fixture.run(state, 200, [](int, SongState &) {});
+    auto reading = MonitoredRamp::read(heard, 20 * 128);
+    CHECK(reading.sounding > 100 * 128);
+    CHECK(reading.repeats == 0);
+    CHECK(reading.skips == 0);
+  }
+}
+
+TEST(monitored_input_loses_nothing_when_a_worker_runs_behind) {
+  MonitoredRamp fixture;
+  SongState state(fixture.config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(2048);
+  state.setRealtimeTrack(fixture.other_id);
+  state.setRenderWorkers(1);
+  auto heard = fixture.run(state, 300, [&](int block, SongState & s) {
+    // The worker is held for a few blocks now and then, without being late.
+    if (block % 40 == 20) s.postToWorkerForTest(fixture.track_id, [] { std::this_thread::sleep_for(std::chrono::milliseconds(6)); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(2)); // about a block's time
+  });
+  auto reading = MonitoredRamp::read(heard, 30 * 128);
+  CHECK(state.lateChunks() == 0);
+  CHECK(reading.sounding > 50 * 128);
+  CHECK(reading.repeats == 0);
+  CHECK(reading.skips == 0);
+}
+
+TEST(monitored_input_follows_the_track_across_a_realtime_switch_both_ways) {
+  for (int workers : {0, 2}) {
+    MonitoredRamp fixture;
+    SongState state(fixture.config);
+    state.initialize(fixture.song);
+    state.setBuffered(true);
+    state.setRenderAhead(1024);
+    state.setRealtimeTrack(fixture.other_id);
+    state.setRenderWorkers(workers);
+    if (workers) state.setWorkersLockstep(true);
+    auto heard = fixture.run(state, 400, [&](int block, SongState & s) {
+      if (block == 100) s.setRealtimeTrack(fixture.track_id);
+      if (block == 250) s.setRealtimeTrack(fixture.other_id);
+    });
+    // Nothing is ever repeated. Only moving to the playhead skips input (the lead's worth, to be live
+    // again, at one place); moving away leaves a silent gap, not a skip.
+    auto reading = MonitoredRamp::read(heard, 20 * 128);
+    CHECK(reading.sounding > 200 * 128);
+    CHECK(reading.disturbances == 1); // the jump to the live edge
+    // Live again, it is the newest block: the samples heard at the end are the last ones fed.
+    // (Switching away at 250 delays them again by the lead, so look just before that.)
+    float newest = 0;
+    for (int i = 0; i < 128; i++) newest = max(newest, heard[static_cast<size_t>(249 * 128 + i)]);
+    CHECK(newest > 1e-5f * static_cast<float>(248 * 128) * 0.01f); // sounding
+  }
+}

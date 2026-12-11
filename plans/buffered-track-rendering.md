@@ -204,7 +204,17 @@ the edges. Each block read (`audio.record()`) goes to:
   FIFO (trimmed to two blocks) and the next block's `feedMonitoredInput()` hands
   one block to every monitoring sample track of the active buffer
   (`SampleTrackState::setMonitorInput()`), where it plays as the track's third
-  voice (`kMonitorVoiceId`) through its position, sends and effects. A track in
+  voice (`kMonitorVoiceId`) through its position, sends and effects. The track
+  keeps the input as a stream (a ring the voice reads from, silence when it has
+  run dry), so a block handed over late, or two chunks rendered in one block,
+  neither loses nor repeats input. Each worker job runs only the calls posted
+  before it (`ControlQueue::drain()` up to the count taken when the job is
+  posted), so a worker a block behind still gets each block at its own chunk.
+  On the track the callback renders at the playhead only the newest block is
+  kept: becoming realtime skips the backlog built while the track moved off its
+  worker (about a lead of input, crossfaded over 64 frames), the one place
+  input is dropped; leaving realtime plays silence for the lead, then the
+  stream. A track in
   another buffer gets `stopMonitoring()` (it fades out): only the active buffer
   hears the input;
 - a **take**, if recording: a `RecordEvent` to the UI thread, which appends to
@@ -227,8 +237,11 @@ The input loudness (the VU while armed) is set on the recording track as well.
 - Live notes reach the realtime track at once and every other track a lead
   late (`onTrack`). The live track is the armed track during a take (pinned), so
   a take is always on the realtime track.
-- A monitoring sample track is the live track when armed; one that is `In` but
-  not selected gets the input a lead late, queued with a copy of the block.
+- A monitoring sample track is the realtime track when it is the selected one or
+  when a threshold arm waits on it (`Controller::getRealtimeTrackId()`: the
+  selection is not pinned, the arm's track is made realtime whatever is
+  selected); one that is `In` but not selected gets the input a lead late,
+  queued with a copy of the block.
 - Capture and the monitor FIFO are in the callback and unchanged; nothing in the
   buffering lowers the monitoring floor (capture period, the FIFO's slack, the
   playback period).
