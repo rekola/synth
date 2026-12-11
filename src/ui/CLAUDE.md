@@ -478,7 +478,7 @@ covers a command, a key, a pad and autoplay alike.
   meter's smoothing, draws its picture with its own canvas context and publishes it to a `cellui::ImageSlot` over the meter's
   rectangle, so it reaches the screen with no hop through the UI thread (`VisualizationThread::setMeterSink()`, `UI::meterSink()`).
   The UI thread decides: `updateMeterSlot()` allows the slot in Arrangement view with the scopes shown while the link profile has the meter
-  (or in its hold), sets the writer's rate from `autonomous_fps` and says whether the meter is live; the result events then leave the meter
+  (or in its hold), sets the writer's rate from `autonomous_fps` and says whether the meter is live; the sink draws from the slot's `snapshot()` (size, scale and colours; redrawn when its generation differs from the one it last published, and a refused publish is not counted as drawn), and the app's `InteractiveUI::applyTheme()` and reduced-motion changes say `Application::stylesChanged()`, which hands every writer a new snapshot of the synth `StyleProvider` (cast it back to reach the tracker's colours); the result events then leave the meter
   alone (`meterOnSlot()`), and the frame hook shows a frame for a `fresh()` slot. A display with no pictures, and headless, keep the cell
   meter fed by the result events; the spectrum and heatmap are drawn on the UI thread as before.
 - **Scopes**: the channel meter's legend (`ChannelMeter`) is the sparkline's own label (`SparklineLook::label`), written over the bars on the bottom row and not a row of its own; the cell version draws the bars in octants or sextants, like the heatmap.
