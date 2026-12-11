@@ -4,6 +4,7 @@
 #include "../util/RtHeap.h"
 #include "../util/ThreadSupport.h"
 
+#include <fmt/format.h>
 #include <cstdlib>
 #include <ctime>
 
@@ -98,10 +99,7 @@ CallbackStats::format(const Summary & s) {
   std::snprintf(render, sizeof(render), " late_chunks=%llu worker_overflows=%llu", static_cast<unsigned long long>(s.late_chunks), static_cast<unsigned long long>(s.worker_overflows));
   text += render;
   if (s.capture_reads > 0) {
-    char capture[160];
-    std::snprintf(capture, sizeof(capture), " capture_reads=%llu capture_max_ms=%.4f capture_overruns=%llu",
-                  static_cast<unsigned long long>(s.capture_reads), s.capture_max_ms, static_cast<unsigned long long>(s.capture_overruns));
-    text += capture;
+    text += fmt::format(" capture_reads={} capture_max_ms={:.4f} capture_overruns={}", s.capture_reads, s.capture_max_ms, s.capture_overruns);
   }
   text += " hist[%period]:";
   char item[64];
@@ -122,10 +120,8 @@ CallbackStats::reportLoop() {
     wake_.wait_for(lock, std::chrono::seconds(1), [this] { return stop_; });
     auto s = summary();
     double window_max_ms = static_cast<double>(window_max_ns_.exchange(0, std::memory_order_relaxed)) / 1e6;
-    std::fprintf(file_, "blocks=%llu period_ms=%.3f max_ms=%.4f over_half=%llu over_period=%llu xruns=%llu heap_allocs=%llu\n",
-                 static_cast<unsigned long long>(s.callbacks - last_callbacks), s.period_ms, window_max_ms,
-                 static_cast<unsigned long long>(s.over_half_period), static_cast<unsigned long long>(s.over_period),
-                 static_cast<unsigned long long>(s.xruns - last_xruns), static_cast<unsigned long long>(s.heap_allocations - last_allocs));
+    fmt::print(file_, "blocks={} period_ms={:.3f} max_ms={:.4f} over_half={} over_period={} xruns={} heap_allocs={}\n", s.callbacks - last_callbacks, s.period_ms,
+               window_max_ms, s.over_half_period, s.over_period, s.xruns - last_xruns, s.heap_allocations - last_allocs);
     std::fflush(file_);
     last_callbacks = s.callbacks;
     last_xruns = s.xruns;

@@ -21,6 +21,7 @@
 #include "util/RtHeap.h"
 #include "util/ThreadSupport.h"
 
+#include <fmt/format.h>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -106,9 +107,9 @@ void report(const char * label, std::vector<double> & ms, double period_ms) {
   std::sort(ms.begin(), ms.end());
   double sum = 0;
   for (double v : ms) sum += v;
-  std::printf("%-12s n=%zu mean=%.4f p50=%.4f p99=%.4f p99.9=%.4f max=%.4f ms  (period %.3f ms: mean %.1f%%, p99 %.1f%%, max %.1f%%)\n", label, ms.size(), sum / static_cast<double>(ms.size()),
-              percentile(ms, 0.5), percentile(ms, 0.99), percentile(ms, 0.999), ms.back(), period_ms, 100.0 * sum / static_cast<double>(ms.size()) / period_ms,
-              100.0 * percentile(ms, 0.99) / period_ms, 100.0 * ms.back() / period_ms);
+  fmt::print("{:<12} n={} mean={:.4f} p50={:.4f} p99={:.4f} p99.9={:.4f} max={:.4f} ms  (period {:.3f} ms: mean {:.1f}%, p99 {:.1f}%, max {:.1f}%)\n", label, ms.size(),
+             sum / static_cast<double>(ms.size()), percentile(ms, 0.5), percentile(ms, 0.99), percentile(ms, 0.999), ms.back(), period_ms,
+             100.0 * sum / static_cast<double>(ms.size()) / period_ms, 100.0 * percentile(ms, 0.99) / period_ms, 100.0 * ms.back() / period_ms);
 }
 
 } // namespace
@@ -225,7 +226,7 @@ int main(int argc, char * argv[]) {
     rt_heap::leave();
   }).join();
 
-  std::printf("%s: %d frames (%.3f ms), %d blocks after %d warm-up\n", path.c_str(), frames, period_ms, blocks, warmup);
+  fmt::print("{}: {} frames ({:.3f} ms), {} blocks after {} warm-up\n", path, frames, period_ms, blocks, warmup);
   auto all_copy = all_ms;
   report("all blocks", all_copy, period_ms);
   report("live-note", live_ms, period_ms);
@@ -234,9 +235,8 @@ int main(int argc, char * argv[]) {
     report("  send bus", phase_report[1], period_ms);
     report("  decode (encode())", phase_report[2], period_ms);
   }
-  std::printf("operator new calls in callbacks: %llu (%.1f per block), frees %llu, served by malloc instead of the pool: %llu, foreign frees: %llu\n", static_cast<unsigned long long>(allocations),
-              static_cast<double>(allocations) / blocks, static_cast<unsigned long long>(frees), static_cast<unsigned long long>(misses),
-              static_cast<unsigned long long>(rt_heap::stats().foreign_frees));
+  fmt::print("operator new calls in callbacks: {} ({:.1f} per block), frees {}, served by malloc instead of the pool: {}, foreign frees: {}\n", allocations,
+             static_cast<double>(allocations) / blocks, frees, misses, rt_heap::stats().foreign_frees);
 
   if (sites) {
     std::vector<const Site *> ordered;
