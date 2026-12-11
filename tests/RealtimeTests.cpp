@@ -1516,6 +1516,325 @@ TEST(a_worker_that_sleeps_is_woken_and_one_that_runs_is_not_signalled_but_still_
   CHECK(done.load() == posted);
 }
 
+// ---- The realtime set ----
+
+namespace {
+void send(Player & player, PlaybackControlEvent event) { player.handlePlaybackControlEvent(event); }
+// Plays ThreeTrackSong buffered with `change(block, state)` run ahead of each block, and unbuffered, and
+// says how far the buffered output (a lead late) is from the unbuffered one.
+struct SetComparison {
+  float worst = 1, loud = 0;
+  uint64_t late = 0;
+};
+template <typename F>
+SetComparison compareWithUnbuffered(int workers, F change, int blocks = 500, int lead = 2048) {
+  ChannelConfiguration config(48000, 1);
+  const int frames = 128;
+  ThreeTrackSong fixture;
+  auto render = [&](bool buffered, uint64_t * late) {
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(fixture.song);
+    state.setBuffered(buffered);
+    if (buffered) {
+      state.setRenderAhead(lead);
+      state.setRealtimeHoldFrames(0);
+      if (workers) {
+        state.setRenderWorkers(workers);
+        state.setWorkersLockstep(true);
+      }
+    }
+    state.setIsPlaying(true);
+    vector<float> left;
+    for (int block = 0; block < blocks; block++) {
+      if (buffered) change(block, state, fixture.ids);
+      state.renderBlock(frames, fixture.song, *mixer);
+      auto out = mixer->encode();
+      left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + frames);
+    }
+    if (late) *late = state.lateChunks();
+    return left;
+  };
+  SetComparison result;
+  auto plain = render(false, nullptr), buffered = render(true, &result.late);
+  result.worst = 0;
+  const size_t shift = static_cast<size_t>(lead);
+  for (size_t i = 0; i + shift < plain.size(); i++) {
+    result.worst = max(result.worst, fabsf(plain[i] - buffered[i + shift]));
+    result.loud = max(result.loud, fabsf(plain[i]));
+  }
+  return result;
+}
+} // namespace
+
+TEST(two_tracks_at_the_playhead_at_once_sound_as_unbuffered_with_and_without_workers) {
+  for (int workers : {0, 2}) {
+    auto r = compareWithUnbuffered(workers, [](int block, SongState & state, const vector<int> & ids) {
+      if (block == 0) state.setRealtimeTracks({ids[0], ids[2]});
+    });
+    CHECK(r.loud > 0.01f);
+    CHECK(r.worst < 1e-6f);
+    CHECK(r.late == 0);
+  }
+}
+
+TEST(a_track_joining_while_another_leaves_sounds_as_unbuffered_in_both_directions) {
+  for (int workers : {0, 2}) {
+    auto r = compareWithUnbuffered(workers, [](int block, SongState & state, const vector<int> & ids) {
+      if (block == 0) state.setRealtimeTracks({ids[0], ids[1]});
+      if (block == 100) state.setRealtimeTracks({ids[1], ids[2]});         // ids[0] leaves as ids[2] joins
+      if (block == 103) state.setRealtimeTracks({ids[0], ids[2]});         // ids[1] leaves and ids[0] comes back, mid-move
+      if (block == 200) state.setRealtimeTracks({});                       // all leave at once
+      if (block == 260) state.setRealtimeTracks({ids[0], ids[1], ids[2]}); // all join at once
+      if (block == 330) state.setRealtimeTracks({ids[2]});
+    });
+    CHECK(r.loud > 0.01f);
+    CHECK(r.worst < 1e-6f);
+    CHECK(r.late == 0);
+  }
+}
+
+TEST(a_track_no_longer_wanted_stays_for_the_hold_and_while_a_live_voice_sounds) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(1024);
+  state.setRenderWorkers(2);
+  state.setWorkersLockstep(true);
+  state.setRealtimeHoldFrames(40 * 128);
+  state.setIsPlaying(true);
+  auto block = [&](int n = 1) {
+    for (int i = 0; i < n; i++) {
+      state.renderBlock(128, fixture.song, *mixer);
+      mixer->encode();
+    }
+  };
+  const int a = fixture.ids[0], b = fixture.ids[1];
+  state.setRealtimeTracks({a, b});
+  block(30);
+  CHECK(state.runsInCallback(a) && state.runsInCallback(b));
+
+  // `a` is no longer wanted: it stays for the hold, `b` is untouched.
+  state.setRealtimeTracks({b});
+  block(35);
+  CHECK(state.getRealtimeTracks() == vector<int>({a, b}));
+  CHECK(state.runsInCallback(a));
+  block(10);
+  CHECK(state.getRealtimeTracks() == vector<int>({b}));
+  CHECK(!state.runsInCallback(a));
+  block(20); // and has moved back to its worker
+  CHECK(!state.runsInCallback(a));
+
+  // Wanted again inside the hold: it never left.
+  state.setRealtimeTracks({a, b});
+  block(30);
+  state.setRealtimeTracks({b});
+  block(20);
+  state.setRealtimeTracks({a, b});
+  block(60);
+  CHECK(state.getRealtimeTracks() == vector<int>({a, b}));
+
+  // A voice a live note started keeps it past the hold, until it has ended.
+  auto content = fixture.song.readContent();
+  state.onTrack<InstrumentTrackState>(a, &*content->tracks->pool, [&](InstrumentTrackState & track_state, const InstrumentPool * pool) {
+    NoteOverride live;
+    live.live = true;
+    track_state.noteOn(5, *track_state.getInstrumentSource(*pool), content->scalars.tuning, 0.8f, 69, NoteCoordinate(0, 99, 5), live);
+  });
+  state.setRealtimeTracks({b});
+  block(200);
+  CHECK(state.getRealtimeTracks() == vector<int>({a, b})); // held by the sounding note
+  state.onTrack<InstrumentTrackState>(a, [](InstrumentTrackState & track_state) { track_state.noteOff(5); });
+  block(400);
+  CHECK(state.getRealtimeTracks() == vector<int>({b}));
+  CHECK(state.lateChunks() == 0);
+}
+
+// A live note for a track that is not in the set: the note itself is heard a lead late, as any
+// buffered track's is, and the track joins, so the next one is not.
+TEST(a_live_note_for_a_buffered_track_joins_it_to_the_set_and_the_next_is_not_late) {
+  ChannelConfiguration config(48000, 1);
+  Controller controller(config);
+  controller.setRenderBuffering({2, 1024, 0});
+  controller.switchToBuffer(controller.freshBufferName());
+  auto buffer_name = controller.getActiveBufferName();
+  auto & song = controller.getSong();
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+  int idle = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  int target = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  Player player(config, &controller);
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  send(player, PlaybackControlEvent(PlaybackControlEvent::SET_REALTIME_TRACK, buffer_name, idle, 1));
+  auto * state = player.getLiveStateForTest(buffer_name);
+  CHECK(state != nullptr);
+  if (!state) return;
+  // Player sets buffering up once its loop knows the block size; here it is done by hand.
+  state->setBuffered(true);
+  state->setRenderAhead(1024);
+  state->setRenderWorkers(2);
+  state->setWorkersLockstep(true);
+  state->setRealtimeTracks({idle});
+  auto block = [&] {
+    state->renderBlock(128, song, *mixer);
+    return peakOf(mixer->encode());
+  };
+  for (int i = 0; i < 20; i++) block();
+  CHECK(state->getRealtimeTracks() == vector<int>({idle}));
+  CHECK(!state->runsInCallback(target));
+
+  send(player, PlaybackControlEvent(PlaybackControlEvent::PLAY_NOTE, buffer_name, target, 0, 60, 100));
+  CHECK(state->getRealtimeTracks() == vector<int>({idle, target})); // wanted by nobody, held as the fallback
+  int first_sound = -1;
+  for (int i = 0; i < 24 && first_sound < 0; i++)
+    if (block() > 0) first_sound = i;
+  CHECK(first_sound >= 1024 / 128 - 1); // a lead late
+  CHECK(first_sound <= 1024 / 128 + 1);
+  CHECK(state->runsInCallback(target));
+  send(player, PlaybackControlEvent(PlaybackControlEvent::STOP_NOTE, buffer_name, target, 0));
+  for (int i = 0; i < 400; i++) block();
+
+  // Now at the playhead: the next note sounds in the first block after it arrives.
+  send(player, PlaybackControlEvent(PlaybackControlEvent::PLAY_NOTE, buffer_name, target, 0, 64, 100));
+  CHECK(block() > 0);
+}
+
+// Two live sources playing the one track (two controllers an octave apart, the keyboard and a pad):
+// every note sounds in the callback it arrives in, none cuts another.
+TEST(notes_from_two_live_sources_on_the_realtime_track_both_sound_in_the_callback_they_arrive_in) {
+  ChannelConfiguration config(48000, 1);
+  Controller controller(config);
+  controller.setRenderBuffering({2, 1024, 0});
+  controller.switchToBuffer(controller.freshBufferName());
+  auto buffer_name = controller.getActiveBufferName();
+  auto & song = controller.getSong();
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+  int selected = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  song.addTrack(make_unique<InstrumentTrack>(0));
+  Player player(config, &controller);
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  send(player, PlaybackControlEvent(PlaybackControlEvent::SET_REALTIME_TRACK, buffer_name, selected, 1));
+  auto * state = player.getLiveStateForTest(buffer_name);
+  CHECK(state != nullptr);
+  if (!state) return;
+  // Player sets buffering up once its loop knows the block size; here it is done by hand.
+  state->setBuffered(true);
+  state->setRenderAhead(1024);
+  state->setRenderWorkers(2);
+  state->setWorkersLockstep(true);
+  state->setRealtimeTracks({selected});
+  for (int i = 0; i < 20; i++) {
+    state->renderBlock(128, song, *mixer);
+    mixer->encode();
+  }
+  CHECK(state->runsInCallback(selected));
+  // One source's note, then in the next callback a second source's, an octave up, on its own column.
+  send(player, PlaybackControlEvent(PlaybackControlEvent::PLAY_NOTE, buffer_name, selected, 0, 60, 100));
+  state->renderBlock(128, song, *mixer);
+  CHECK(peakOf(mixer->encode()) > 0);
+  send(player, PlaybackControlEvent(PlaybackControlEvent::PLAY_NOTE, buffer_name, selected, 7, 72, 100));
+  state->renderBlock(128, song, *mixer);
+  mixer->encode();
+  unordered_map<int, vector<ActiveVoiceInfo>> voices;
+  state->getAllActiveVoices(voices);
+  CHECK(voices[selected].size() == 2); // both sounding, the second in the block it arrived in
+  // And two notes arriving in the same callback.
+  send(player, PlaybackControlEvent(PlaybackControlEvent::PLAY_NOTE, buffer_name, selected, 1, 64, 100));
+  send(player, PlaybackControlEvent(PlaybackControlEvent::PLAY_NOTE, buffer_name, selected, 8, 76, 100));
+  state->renderBlock(128, song, *mixer);
+  mixer->encode();
+  voices.clear();
+  state->getAllActiveVoices(voices);
+  CHECK(voices[selected].size() == 4);
+}
+
+// A sample track that monitors the input but is not the selection is in the set, and its input is
+// heard in the callback it is read in, not a lead later.
+TEST(monitored_input_on_a_track_in_the_set_arrives_in_the_same_callback) {
+  for (bool in_set : {false, true}) {
+    MonitoredRamp fixture;
+    SongState state(fixture.config);
+    state.initialize(fixture.song);
+    state.setBuffered(true);
+    state.setRenderAhead(1024);
+    state.setRenderWorkers(2);
+    state.setWorkersLockstep(true);
+    if (in_set)
+      state.setRealtimeTracks({fixture.other_id, fixture.track_id}); // the selection and the monitored track
+    else
+      state.setRealtimeTracks({fixture.other_id});
+    auto heard = fixture.run(state, 200, [](int, SongState &) {});
+    // The ramp steps by 1e-5 a sample, scaled by the track's gain: a sample's position in the
+    // ramp is its value over the median step. In the set, the block's own input is what sounds.
+    vector<float> steps;
+    for (size_t i = 100 * 128 + 1; i < heard.size(); i++)
+      if (heard[i] > 0 && heard[i - 1] > 0) steps.push_back(heard[i] - heard[i - 1]);
+    CHECK(!steps.empty());
+    if (steps.empty()) continue;
+    nth_element(steps.begin(), steps.begin() + static_cast<long>(steps.size() / 2), steps.end());
+    const float unit = steps[steps.size() / 2];
+    const size_t at = 150 * 128 + 64;
+    const double position = heard[at] / unit; // which input sample is heard here
+    const double now = static_cast<double>(at + 1);
+    if (in_set)
+      CHECK(fabs(position - now) < 3);
+    else
+      CHECK(now - position > 800); // a lead (1024 frames) behind
+  }
+}
+
+// What Controller::syncMonitoring() asks the audio thread to render at the playhead.
+TEST(the_controller_wants_the_selection_the_armed_track_and_monitored_sample_tracks_at_the_playhead) {
+  ChannelConfiguration config(48000, 1);
+  Controller controller(config);
+  controller.setRenderBuffering({2, 1024, 0});
+  controller.switchToBuffer(controller.freshBufferName());
+  auto & song = controller.getSong();
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+  int a = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  int b = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  int sample = song.addTrack(make_unique<SampleTrack>()).getInternalId();
+  int other = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  auto sorted = [](vector<int> v) {
+    sort(v.begin(), v.end());
+    return v;
+  };
+
+  song.setCurrentTrackId(a);
+  CHECK(controller.getRealtimeTrackIds() == vector<int>({a}));
+  controller.armTrack(b); // arming selects it; the cursor may then leave
+  song.setCurrentTrackId(other);
+  CHECK(controller.getRealtimeTrackIds() == sorted({b, other}));
+  controller.disarmTrack(b);
+  CHECK(controller.getRealtimeTrackIds() == vector<int>({other}));
+  // Monitor In on a sample track that is not selected.
+  controller.cycleTrackMonitor(sample); // Auto -> In
+  CHECK(controller.getRealtimeTrackIds() == sorted({sample, other}));
+  controller.cycleTrackMonitor(sample); // In -> Off
+  CHECK(controller.getRealtimeTrackIds() == vector<int>({other}));
+
+  // syncMonitoring() sends only what changed.
+  auto & queue = controller.getPlaybackEventQueue();
+  auto drain = [&] {
+    vector<pair<int, int>> sent;
+    while (auto event = queue.tryPop())
+      if (event->getType() == PlaybackControlEvent::SET_REALTIME_TRACK) sent.push_back({event->getParameter1(), event->getParameter2()});
+    return sent;
+  };
+  drain();
+  controller.syncMonitoring();
+  CHECK((drain() == vector<pair<int, int>>{{other, 1}}));
+  controller.syncMonitoring();
+  CHECK(drain().empty());
+  song.setCurrentTrackId(a);
+  controller.syncMonitoring();
+  auto sent = drain();
+  sort(sent.begin(), sent.end());
+  CHECK((sent == vector<pair<int, int>>{{other, 0}, {a, 1}} || sent == vector<pair<int, int>>{{a, 1}, {other, 0}}));
+}
+
 TEST(a_pattern_break_with_a_pitch_slide_running_across_it_carries_the_pitch_through) {
   ChannelConfiguration config(48000, 1);
   const int lead = 2048, frames = 128, blocks = 300;

@@ -49,6 +49,8 @@ struct NoteOverride {
   int overtone_frames = 0;
   bool overtone_instant = false;
   float azimuth = 0, extent = 0, detune_cents = 0;
+  // A live note (Player's PLAY_NOTE), not a pattern's: its voice is tagged (VoiceState::isLive()).
+  bool live = false;
 };
 
 // A pattern note's own on/off, resolved (tuning/velocity/note_value)

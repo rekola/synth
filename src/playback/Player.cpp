@@ -423,6 +423,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
         // coordinate does.
         // A note of a just scale sounds at its exact ratio, as it is written.
         NoteOverride note_override;
+        note_override.live = true;
         if (is_note_on && tuning != Tuning::PERCUSSION) {
           // The correction a recorded note would be written with.
           if (auto cents = content->scalars.scale_corrections.forNote(note.getValue())) {
@@ -432,6 +433,8 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
             }
           }
         }
+        // A track that is not in the realtime set joins it, so the next note is not a lead late.
+        if (is_note_on) state.noteLiveInput(track->getInternalId());
         NoteCoordinate coordinate(state.getSongStructure().getOrdinalFor(*track), is_note_on ? live_note_counter_++ : 0, column);
         float pressure = velocity::toFloat(midi_velocity);
         // On the track's own thread, with the pool it renders with: getInstrumentSource() is
@@ -554,8 +557,8 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     }
     break;
 
-    case PlaybackControlEvent::SET_LIVE_TRACK:
-      state.setRealtimeTrack(ev.getParameter1() < 0 ? std::nullopt : std::optional<int>(ev.getParameter1()));
+    case PlaybackControlEvent::SET_REALTIME_TRACK:
+      state.wantRealtimeTrack(ev.getParameter1(), ev.getParameter2() != 0);
       break;
 
     case PlaybackControlEvent::SET_TRACK_MONITORING: {

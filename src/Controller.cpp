@@ -1152,6 +1152,30 @@ Controller::verifyPublishedContent() {
   }
 }
 
+std::vector<int>
+Controller::getRealtimeTrackIds() const {
+  auto song = getCurrentSong();
+  if (!song) return {};
+  std::set<int> ids;
+  // Where live notes go: the selection (a take pins it).
+  if (auto live = getLiveTrackId()) ids.insert(*live);
+  // Where a take goes, whether or not it is the selection.
+  if (armed_track_) ids.insert(*armed_track_);
+  if (threshold_armed_ || isRecording()) ids.insert(getRecordingTrackId());
+  auto playable = song->getPlayableTrackIds();
+  // What hears the input: a sample track while it monitors.
+  for (int track_id : playable) {
+    auto track = song->getMasterTrack().getChildByInternalId(track_id);
+    if (track && track->getType() == TrackType::SAMPLE && isMonitoring(track_id)) ids.insert(track_id);
+  }
+  for (int i = 0; i < render_buffering_.realtime_tracks && i < static_cast<int>(playable.size()); i++) ids.insert(playable[static_cast<size_t>(i)]);
+  std::vector<int> out;
+  for (int track_id : ids) {
+    if (song->getMasterTrack().getChildByInternalId(track_id)) out.push_back(track_id);
+  }
+  return out;
+}
+
 void
 Controller::syncMonitoring() {
   verifyPublishedContent();
@@ -1166,18 +1190,23 @@ Controller::syncMonitoring() {
     monitored_buffer_ = buffer;
   }
 
-  // The track live input reaches is the one rendered at the playhead.
+  // The tracks live input may reach are rendered at the playhead; only changes are sent.
   if (render_buffering_.threads > 0) {
-    int live = getLiveTrackId().value_or(-1);
-    if (render_buffering_.realtime_tracks > 0) {
-      auto ids = getSong().getPlayableTrackIds();
-      if (!ids.empty()) live = *ids.begin();
+    auto wanted = getRealtimeTrackIds();
+    // Another buffer's tracks are no longer wanted: they leave after their hold, like any.
+    for (auto & [name, tracks] : realtime_sent_) {
+      if (name == buffer) continue;
+      for (int track_id : tracks) queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_REALTIME_TRACK, name, track_id, 0));
+      tracks.clear();
     }
-    if (buffer != live_track_buffer_ || live != live_track_sent_) {
-      queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_LIVE_TRACK, buffer, live, 0));
-      live_track_buffer_ = buffer;
-      live_track_sent_ = live;
+    auto & sent = realtime_sent_[buffer];
+    for (int track_id : sent) {
+      if (!std::binary_search(wanted.begin(), wanted.end(), track_id)) queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_REALTIME_TRACK, buffer, track_id, 0));
     }
+    for (int track_id : wanted) {
+      if (!std::binary_search(sent.begin(), sent.end(), track_id)) queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_REALTIME_TRACK, buffer, track_id, 1));
+    }
+    sent = std::move(wanted);
   }
 
   auto & song = getSong();

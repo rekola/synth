@@ -143,6 +143,15 @@ public:
     return data;
   }
 
+  // Voices a live note started that are still sounding (a release's tail included).
+  int liveVoiceCount() const {
+    int n = 0;
+    for (auto & [column, voices] : voices_)
+      for (auto & voice : voices)
+        if (voice->isLive() && voice->isActive()) n++;
+    return n;
+  }
+
   bool hasActiveVoice(int column) const {
     auto it = voices_.find(column);
     if (it == voices_.end()) return false;
