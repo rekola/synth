@@ -684,7 +684,7 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
     if (e.repeat) return true;
     runDetailsAction(DetailsAction::TOGGLE_TARGET_PICKER);
     return true;
-  } else if (e.key == Key::CapsLock) {
+  } else if (e.key == Key::CapsLock || e.key == '`') {
     // The dedicated note-off key (matches PatternEditor's own note-entry
     // convention - see its own is_off comment; Caps Lock is no key of
     // InputEvent::toMidiNote()'s pitched-note table for exactly this

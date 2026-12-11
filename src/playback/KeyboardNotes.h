@@ -114,7 +114,7 @@ inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale)
     // row, staggered above, has the notes that lie between neighbouring core
     // notes: 2 D (D↓), 3 D𝄪, 4 F♭ (F𝄫), 5 the tritone, 6 G𝄪 (G♯), 7 A♭↑ (utonal),
     // 8 B♭ (B♭↓). The notes clustered around the tonic and the tritone are on
-    // 1 (D𝄫), the home row below (s D♭↓; f G𝄫 (utonal); g F𝄪 (otonal)) and, by
+    // 1 (D𝄫), the home row below (a D♭↓; f G𝄫 (utonal); g F𝄪 (otonal)) and, by
     // the octave, k B and l B♯. The two layouts mirror each other.
     const bool otonal = scale == Scale::OTONAL;
     switch (key) {
@@ -122,7 +122,7 @@ inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale)
         return "C";
       case '1':
         return "D𝄫";
-      case 's':
+      case 'a':
         return "D♭↓";
       case '2':
         return otonal ? "D" : "D↓";
