@@ -748,7 +748,8 @@ InteractiveUI::initializeWidgets() {
   });
   // The info bar's own colors - this widget sits inline in that bar (see
   // layout()), and must blend into it.
-  octave_control_ = make_shared<cellui::Spinner>(getPlane(), cellui::Spinner::Form::COMPACT, "Octave:", constants::MIN_OCTAVE, constants::MAX_OCTAVE, [this] { return getController().getGlobalOctave(); }, [this](int v) { getController().setGlobalOctave(v); }, styles_.info_line_bg_color, styles_.info_line_fg_color);
+  octave_control_ = make_shared<cellui::Spinner>(getPlane(), cellui::Spinner::Form::COMPACT, "", constants::MIN_OCTAVE, constants::MAX_OCTAVE, [this] { return getController().getGlobalOctave(); }, [this](int v) { getController().setGlobalOctave(v); }, styles_.info_line_bg_color, styles_.info_line_fg_color);
+  octave_control_->setTooltip("Octave");
 
   // Children of this root, so the dispatcher's hit test finds them and
   // events posted to the root reach them.
