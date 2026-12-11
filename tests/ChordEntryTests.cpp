@@ -2,6 +2,8 @@
 
 #include "InteractiveUIFixture.h"
 
+#include <set>
+
 #include "../src/model/ArrangementOps.h"
 #include "../src/model/LeafTrack.h"
 
@@ -1470,6 +1472,40 @@ TEST(escape_then_a_letter_is_meta_and_takes_the_arming_back) {
   f.down('q');
   f.up('q');
   CHECK(f.blank(0));
+}
+
+// Disarmed too, a held root is the bass of the chord played over it, and is not played again.
+TEST(unarmed_chord_over_a_held_root_is_turned_over_it) {
+  ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
+  f.widen(3);
+  auto events = soundOf(f, "bq");
+  CHECK(soundingAfter(events) == (V{G, Asu, 53 + C, 53 + E}));
+  CHECK(std::count(playedValues(events).begin(), playedValues(events).end(), G) == 1);
+}
+
+TEST(chord_entry_downward_chord_over_a_root_has_no_note_twice) {
+  ChordFixture f(Scale::UTONAL);
+  f.widen(4);
+  f.down('v');
+  f.down('q');
+  f.wait();
+  f.up('q');
+  f.up('v');
+  // The C subharmonic seventh with the root F: no note twice.
+  auto row = f.row(0);
+  CHECK(row[0] == F);
+  CHECK(std::set<int>(row.begin(), row.end()).size() == row.size());
+}
+
+// A root played while the chord before it is still held starts a new chord of its own.
+TEST(unarmed_root_over_a_held_chord_does_not_join_it) {
+  ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
+  f.widen(3);
+  soundOf(f, "q");
+  f.down('v');
+  f.up('q');
+  auto events = soundOf(f, "r");
+  CHECK(soundingAfter(events) == (V{F, A, 53 + C, 53 + Ds}));
 }
 
 // Disarmed, a wide cursor still completes the keys to a chord, which only sounds.

@@ -4912,31 +4912,9 @@ void PatternEditor::applyChordCompletion(bool released) {
   chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
   auto result = chords::complete(scale, s.given, s.width, s.ratios);
   // A root held under a chord key is its bass: the chord the key gives, turned so the root is lowest, if the root is one of its notes.
-  if (s.bass >= 0 && s.given.size() == 2 && scale.edo() > 0) {
-    const int edo = scale.edo();
+  if (s.bass >= 0 && s.given.size() == 2) {
     int other = s.given[0] == s.bass ? s.given[1] : s.given[0];
-    auto alone = chords::complete(scale, {other}, s.width, s.ratios);
-    if (alone.status == chords::Status::OK) {
-      auto & c = alone.chords[0];
-      auto same = [&](int a, int b) { return ((a - b) % edo + edo) % edo == 0; };
-      if (std::any_of(c.notes.begin(), c.notes.end(), [&](int n) { return same(n, s.bass); })) {
-        std::vector<std::pair<int, std::size_t>> voiced;
-        for (std::size_t i = 0; i < c.notes.size(); i++) {
-          int n = c.notes[i];
-          if (same(n, s.bass)) n = s.bass;
-          else while (n < s.bass) n += edo;
-          voiced.emplace_back(n, c.ratios[i]);
-        }
-        std::sort(voiced.begin(), voiced.end());
-        c.notes.clear();
-        c.ratios.clear();
-        for (auto & [n, r] : voiced) {
-          c.notes.push_back(n);
-          c.ratios.push_back(r);
-        }
-        result = alone;
-      }
-    }
+    result = chords::completeOver(scale, s.bass, other, s.width, s.ratios);
   }
   if (result.status == chords::Status::NO_CHORD) controller.log("No chord of the scale contains these notes");
   if (result.status != chords::Status::OK) return;

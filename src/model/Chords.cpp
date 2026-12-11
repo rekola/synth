@@ -955,4 +955,32 @@ Result complete(const ScaleChords & scale, vector<int> given, int size, const ma
   return fallback.status == Status::OK ? fallback : result;
 }
 
+Result completeOver(const ScaleChords & scale, int bass, int other, int size, const map<int, size_t> & known) {
+  const int edo = scale.edo();
+  auto together = [&] { return complete(scale, {bass, other}, size, known); };
+  if (edo <= 0) return together();
+  auto alone = complete(scale, {other}, size, known);
+  if (alone.status != Status::OK) return together();
+  auto & c = alone.chords[0];
+  auto same = [&](int a, int b) { return ((a - b) % edo + edo) % edo == 0; };
+  if (std::none_of(c.notes.begin(), c.notes.end(), [&](int n) { return same(n, bass); })) return together();
+  std::vector<std::pair<int, size_t>> voiced;
+  for (size_t i = 0; i < c.notes.size(); i++) {
+    int n = c.notes[i];
+    if (same(n, bass)) n = bass;
+    else while (n < bass) n += edo;
+    voiced.emplace_back(n, c.ratios[i]);
+  }
+  std::sort(voiced.begin(), voiced.end());
+  // A downward chord has its first note twice, an octave apart: turned over the bass they meet.
+  voiced.erase(std::unique(voiced.begin(), voiced.end(), [](const auto & x, const auto & y) { return x.first == y.first; }), voiced.end());
+  c.notes.clear();
+  c.ratios.clear();
+  for (auto & [n, r] : voiced) {
+    c.notes.push_back(n);
+    c.ratios.push_back(r);
+  }
+  return alone;
+}
+
 } // namespace chords

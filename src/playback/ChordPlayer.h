@@ -45,6 +45,10 @@ class ChordPlayer {
   struct Held {
     int track_id;
     int column;
+    bool root = false;     // a root key's note (`root_only`): a chord key played with it joins it
+    bool in_chord = false; // counted among the keys of the open chord
+    int note = 0;
+    std::optional<std::size_t> ratio;
   };
   struct Play {
     bool open = false;
@@ -54,6 +58,7 @@ class ChordPlayer {
     int column = 0;
     int width = 1;
     int held = 0;
+    int bass = -1; // a root key held under the chord: the chord is voiced over it
     std::vector<int> given;
     std::map<int, std::size_t> ratios;
     std::map<int, int> voice_of;
