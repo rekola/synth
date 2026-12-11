@@ -78,6 +78,18 @@ if(SYNTH_ENABLE_SANITIZERS)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
+# ThreadSanitizer. Cannot be combined with ASan, so it is a configuration of
+# its own (build/tsan). The system's Cairo, Pango and ALSA are not
+# instrumented: TSan sees their locks, not their internals.
+option(SYNTH_ENABLE_TSAN "Build with -fsanitize=thread" OFF)
+if(SYNTH_ENABLE_TSAN)
+  if(SYNTH_ENABLE_SANITIZERS)
+    message(FATAL_ERROR "SYNTH_ENABLE_TSAN cannot be combined with SYNTH_ENABLE_SANITIZERS (ASan and TSan exclude each other)")
+  endif()
+  add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=thread)
+endif()
+
 # Engine library: song model, playback, instruments and effects. Has no
 # dependency on the terminal UI or audio device (ALSA), so it can
 # be linked into the test suite and any future offline tooling.
@@ -236,7 +248,7 @@ set(CELLUI_ENABLE_GTK ${SYNTH_ENABLE_GTK})
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG 9e5c6dc2fc1205ce868084d6eabf94425fe3b36d)
+  GIT_TAG 698387cd950d84e0196aeecee3436b1714767186)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
@@ -335,6 +347,7 @@ if(SYNTH_BUILD_INTERACTIVE)
     target_sources(synth_ui PRIVATE
       src/ui/InteractiveUI.cpp
       src/ui/ChannelMeter.cpp
+      src/ui/MeterSlotSink.cpp
       src/ui/OutlineView.cpp
       src/ui/PatternEditor.cpp
       src/ui/ArrangementGrid.cpp

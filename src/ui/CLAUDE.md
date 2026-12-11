@@ -474,6 +474,13 @@ covers a command, a key, a pad and autoplay alike.
   makes the moved track the current one, which the grids' cursors follow.
   `ClipCard.h` is how a clip looks on a grid wherever one shows (slot, block,
   ghost): a card lifted off the grid so the display lights and shadows it.
+- **The meter on a slot**: where the display has pictures (`MeterSlotSink`, `ChannelLevels`) the visualization thread keeps the
+  meter's smoothing, draws its picture with its own canvas context and publishes it to a `cellui::ImageSlot` over the meter's
+  rectangle, so it reaches the screen with no hop through the UI thread (`VisualizationThread::setMeterSink()`, `UI::meterSink()`).
+  The UI thread decides: `updateMeterSlot()` allows the slot in Arrangement view with the scopes shown while the link profile has the meter
+  (or in its hold), sets the writer's rate from `autonomous_fps` and says whether the meter is live; the result events then leave the meter
+  alone (`meterOnSlot()`), and the frame hook shows a frame for a `fresh()` slot. A display with no pictures, and headless, keep the cell
+  meter fed by the result events; the spectrum and heatmap are drawn on the UI thread as before.
 - **Scopes**: the channel meter's legend (`ChannelMeter`) is the sparkline's own label (`SparklineLook::label`), written over the bars on the bottom row and not a row of its own; the cell version draws the bars in octants or sextants, like the heatmap.
   The spectrum is a `cellui::LineChart` fed by
   `spectrum_curve::values()` (`ui/SpectrumCurve.h`: dBFS bins on a log axis,

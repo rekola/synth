@@ -2,6 +2,7 @@
 #define _VISUALIZATIONTHREAD_H_
 
 #include "AudioBlockEvent.h"
+#include "MeterSink.h"
 #include "../dsp/SpectrumAnalyzer.h"
 #include "../dsp/DiracAnalyzer.h"
 #include "../ambisonic/MixerType.h"
@@ -55,6 +56,9 @@ class VisualizationThread {
     rest_results_limit_ = kSettleSeconds * sample_rate / std::max(frame_count, 1);
   }
 
+  // Where the channel meter's levels also go (null: nowhere). Set before run().
+  void setMeterSink(std::shared_ptr<MeterSink> sink) { meter_sink_ = std::move(sink); }
+
   void handleAudioBlockEvent(AudioBlockEvent & ev);
 
   // Poll loop over Controller::getVisualizationQueue(), mirroring
@@ -65,6 +69,7 @@ class VisualizationThread {
 
  private:
   Controller * controller_;
+  std::shared_ptr<MeterSink> meter_sink_;
   SpectrumAnalyzer spectrum_;
   std::unique_ptr<DiracAnalyzer> dirac_; // constructed by configure() - needs sample_rate, unknown at this object's own construction time
   int dirac_last_pushed_frame_ = 0;      // SS1's every-3rd-analysis-frame render-throttle - see handleAudioBlockEvent()

@@ -10,17 +10,7 @@ void ChannelMeter::setLevels(const std::vector<float> & rms, const std::string &
   show(label);
 }
 
-void ChannelMeter::feed(const std::vector<float> & rms) {
-  auto now = std::chrono::steady_clock::now();
-  auto dt = std::min(std::chrono::duration<float>(now - last_update_).count(), 0.25f);
-  last_update_ = now;
-  for (size_t i = 0; i < kMaxChannels; i++) {
-    auto & channel = channels_[i];
-    float level = i < rms.size() ? rms[i] : 0.0f;
-    channel.reading.fraction = level_meter::fraction(channel.ballistics.update(level, dt));
-    channel.reading.peak = channel.peak_hold.update(channel.reading.fraction, dt);
-  }
-}
+void ChannelMeter::feed(const std::vector<float> & rms) { levels_.feed(rms, std::chrono::steady_clock::now()); }
 
 void ChannelMeter::show(const std::string & label) {
   auto [rows, cols] = getDim();
@@ -32,13 +22,6 @@ void ChannelMeter::show(const std::string & label) {
   // The bars take every row; the legend is the chart's own, over the bottom one.
   cellui::SparklineLook look{styles.window_bg_color, std::nullopt, label};
   // One sparkline, two bars to a cell, as many as fit.
-  std::vector<cellui::SparklineReading> readings;
-  for (size_t i = 0; i < std::min(kMaxChannels, static_cast<size_t>(2 * cols)); i++) readings.push_back(channels_[i].reading);
+  auto readings = levels_.readings(static_cast<size_t>(2 * cols));
   charts_.drawSparkline(getPlane(), 0, 0, rows, readings, look, 0, rows, 1);
-}
-
-bool ChannelMeter::atRest() const {
-  return std::all_of(channels_.begin(), channels_.end(), [](const Channel & c) {
-    return c.reading.fraction == 0.0f && c.reading.peak == 0.0f;
-  });
 }

@@ -3,7 +3,7 @@
 #include <cellui/Charts.h>
 #include <cellui/Widget.h>
 
-#include "LevelMeter.h"
+#include "ChannelLevels.h"
 
 #include <array>
 #include <chrono>
@@ -16,9 +16,7 @@
 class ChannelMeter : public cellui::Widget {
  public:
   // The channels there is room for: order-3 ambisonic plus AuxA/AuxB.
-  static constexpr size_t kMaxChannels = 18;
-  // The bars fall faster than the other meters', to follow the scope row's quick spectrum.
-  static constexpr float kReleaseDbPerSecond = 70.0f;
+  static constexpr size_t kMaxChannels = ChannelLevels::kMaxChannels;
 
   ChannelMeter(cellui::Plane & parent, const cellui::Charts & charts) : Widget(parent), charts_(charts) {}
 
@@ -34,21 +32,15 @@ class ChannelMeter : public cellui::Widget {
   // True when every bar and peak marker has fallen to nothing, so a further
   // silent reading would change nothing; until then setLevels() has to keep
   // being called for the bars to keep falling.
-  bool atRest() const;
+  bool atRest() const { return levels_.atRest(); }
 
   // Forgets every level and peak. Redraws, with the legend `label`.
   void clear(const std::string & label) {
-    channels_ = {};
+    levels_.clear();
     setLevels({}, label);
   }
 
  private:
-  struct Channel {
-    level_meter::Ballistics ballistics{kReleaseDbPerSecond};
-    level_meter::PeakHold peak_hold;
-    cellui::SparklineReading reading;
-  };
   const cellui::Charts & charts_;
-  std::array<Channel, kMaxChannels> channels_;
-  std::chrono::steady_clock::time_point last_update_;
+  ChannelLevels levels_;
 };

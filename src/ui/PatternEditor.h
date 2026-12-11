@@ -454,9 +454,8 @@ private:
   int columns_track_id_ = -1;
   void syncNoteColumns(const Song & song);
 
-  // One entry with a cursor wider than a column: the notes played together,
-  // which the editor completes to a chord of the song's scale once no
-  // further key has come for kCompletionInterval or every key is released.
+  // One entry with a cursor wider than a column: a body key, completed at once to a chord of
+  // the song's scale (over the root held, if any) and written after the roots played before it.
   struct ChordEntry {
     bool open = false;
     bool hold = false;    // the display reports key releases
@@ -480,6 +479,11 @@ private:
     std::chrono::steady_clock::time_point start; // the first key
   };
   ChordEntry chord_entry_;
+  // The roots played on a row, written as played one column each; a body starts after them.
+  RowAddress roots_row_{-1, -1};
+  int roots_count_ = 0;
+  int roots_base_ = 0;
+  int next_root_order_ = 0;
   // A chord played with the cursor wider than a column while disarmed: the notes sound and the completion
   // is played for a moment, nothing is written.
   // A chord written after its keys were released, sounding for a moment.
@@ -491,14 +495,11 @@ private:
   };
   Audition audition_;
   static constexpr std::chrono::milliseconds kAuditionTime{600};
-  static constexpr std::chrono::milliseconds kCompletionInterval{40};
   // The gap between the notes of a completion: just enough to break their phases.
   static constexpr std::chrono::milliseconds kArpeggioStep{6};
   // The notes a completion added, sounding one after another from the lowest.
-  // The first comes with the completion, kCompletionInterval after the key
-  // (or as long after it as a quick tap lasted), and each gap after that is
-  // half the one before. Only the sound is spread out; the notes are written
-  // at once. A gap shorter than a frame of the display is not kept apart.
+  // The first comes with the key and each gap after that is kArpeggioStep; the same gaps are
+  // written as the notes' delays. A gap shorter than a frame of the display is not kept apart.
   struct Arpeggio {
     int track_id = -1;
     int from_column = 0;
@@ -506,7 +507,7 @@ private:
     std::vector<int> values;  // still to sound, rising
     std::chrono::steady_clock::time_point next;
     std::chrono::steady_clock::duration interval{}; // the gap before the note last played
-    // With a cursor of more rows: when each value sounds, one row apart as in playback (no halving).
+    // With a cursor of more rows: when each value sounds, one row apart as in playback .
     std::vector<std::chrono::steady_clock::time_point> times;
   };
   Arpeggio arpeggio_;

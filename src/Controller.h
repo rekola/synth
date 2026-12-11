@@ -293,12 +293,17 @@ class Controller {
     clip_selected.emit(track_id, clip_index);
   }
 
+  // A sample take keeps the selection pinned on its track while it runs (syncTrackPin()).
   std::shared_ptr<AudioBuffer> startRecording() {
     current_sample = std::make_shared<AudioBuffer>(1, 0);
+    syncTrackPin();
     return current_sample;
   }
 
-  void stopRecording() { current_sample.reset(); }
+  void stopRecording() {
+    current_sample.reset();
+    syncTrackPin();
+  }
   bool isRecording() const { return current_sample.get() != nullptr; }
   // Per-buffer (which track is armed follows whichever buffer is active -
   // see recording_track_ids_' own comment): a live mirror, swapped for the
@@ -345,7 +350,11 @@ class Controller {
   // setRecordingTrackId() already maintains - only one take (threshold-
   // armed or otherwise) can ever be in progress at once.
   // An arm selects its track and pins the selection (as a take does), so the track
-  // waiting for input is the live one; disarming, cancelling and the trigger unpin it.
+  // waiting for input is the live one; disarming and cancelling unpin it, and a trigger hands
+  // the pin to the take (isRecording()). Arm before starting the slot's clip take, which pins
+  // the selection where it is. With another track's take already holding the selection, the
+  // selection stays there: the arm waits on a track that is not the live one, and what it
+  // monitors is heard a lead late (the take itself is not affected).
   void armThresholdRecording(int track_id) {
     threshold_armed_ = true;
     recording_track_id = track_id;
@@ -868,7 +877,8 @@ class Controller {
   // take's track stays the live one until it is disarmed.
   std::optional<int> getLiveTrackId() const;
   bool isMonitoring(int track_id) const;
-  // Pins the active song's selection while any clip take runs.
+  // Pins the active song's selection while a take runs or waits: a clip take, a queued one, a
+  // threshold arm, a sample take (isRecording()).
   void syncTrackPin();
   // Tells the audio thread which SampleTracks of the active buffer hear
   // the live audio input now, sending only what changed. Called once per

@@ -160,8 +160,9 @@ ClipPlayer::triggerSampleCapture(int track_id, int clip_index) {
   }
   // Another track owns the capture pipeline.
   if (controller_.isRecording() || controller_.isThresholdArmed()) return true;
-  controller_.armClipTrackRecording(track_id, clip_index);
+  // The arm first: it selects the track, which the clip take then pins.
   controller_.armThresholdRecording(track_id);
+  controller_.armClipTrackRecording(track_id, clip_index);
   return true;
 }
 

@@ -379,8 +379,9 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
       // yet. Populating the clip slot directly, with no arrangement
       // placement or transport start, mirrors the ordinary
       // transport-tied behavior it otherwise gets.
-      if (clip_grid_focused_) armClipTrackRecording(track_id, clip_grid_clip_index_);
+      // The arm first: it selects the track, which the clip take then pins.
       armThresholdRecording(track_id);
+      if (clip_grid_focused_) armClipTrackRecording(track_id, clip_grid_clip_index_);
       // No auto-started transport for a clip take - Player.cpp
       // already starts ALSA capture off isThresholdArmed() alone,
       // independent of isPlaying(), so there's nothing the transport needs
@@ -1110,7 +1111,7 @@ void Controller::disarmArrangementRecord() {
 }
 
 void Controller::syncTrackPin() {
-  if (auto song = getCurrentSong()) song->setTrackPinned(isAnyClipRecording() || clip_player_.hasQueuedTake() || isThresholdArmed());
+  if (auto song = getCurrentSong()) song->setTrackPinned(isAnyClipRecording() || clip_player_.hasQueuedTake() || isThresholdArmed() || isRecording());
 }
 
 std::optional<int>

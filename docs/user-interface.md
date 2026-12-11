@@ -422,26 +422,29 @@ subharmonic diminished triad on the lowest take the triad's name ("C major");
 other chords written short say how many notes they have. One entry is one
 undo step.
 
-A played note is written and sounds as its key goes down. The completion
-comes when no further key has been pressed for about 0.04 s, or when the keys
-are all released, whichever is first. The added notes are written together
-and sound one after another from the lowest, each gap half the one before:
-with C held, E follows 0.04 s after the key press, G 0.02 s after E and the
-fourth note 0.01 s after G. A key sounds its own pitch at once; when the completion is ready, what sounds is compared with what is written, by exact pitch (a note in another octave is another note): a sounding note that is not written stops at that moment, a written one that is not sounding follows in the arpeggio, and one already sounding carries on. So the top note of a hanging chord is always played, even though the key sounded it an octave lower, and at width 6 the note below the played one comes first. After a quick tap, released before the 0.04 s
-have passed, the time the key was down takes the place of the 0.04 s, and
-the chord rings on for a moment. The gaps are kept only as finely as the
-display draws frames, so the shortest ones can run together. Keys
-released while notes are still to come end the chord there. Another key
-pressed while keys are held works the chord out again from the held notes.
-The cursor steps on when the keys are released. On a terminal that reports
-no key releases the completion comes when the 0.04 s have passed, and the
-cursor steps on then.
+**Root and body.** The keys of the `q` row and the number row are *body* keys: the chord is
+worked out when the key goes down, with nothing waiting for more keys, and it is
+written and sounds at once. The bottom row and the home row are *root* keys: each
+is written and sounds exactly as played, one column each, and nothing completes it. A body key pressed
+while a root is held is voiced over the lowest root held: the chord is turned over
+it when it is one of its notes, and otherwise the chord of the key is written with
+the root below it ("chord / root"); the root itself is not played again. Only the
+body is ever changed by the program. A new body key replaces the body (its notes stop and the
+new ones sound), a root pressed after it is added after the body's columns and never
+retriggers it, and a new root is added to the old one (both stay). With no root held the body has its
+own voicing. Letting go of a root leaves the body sounding; the body sounds as
+long as its key is held, and a quick tap rings on for a moment.
 
-Nothing is added when the cursor is one column wide, when you play as many
-notes as the cursor is wide or more (all are written, the track gaining
-columns if it needs them), when the lowest note is not a note of the scale,
-and when no chord of the degree contains all the notes, which the status line
-says. Other scales have no chords: the cursor widens all the same, and notes
+The body's notes sound lowest first a few thousandths of a second apart, just enough to break
+their phases, and the same gaps are written into the notes as their delays, so playback
+sounds as the keys did. With a cursor of more rows the notes are written down the
+rows as before, one to a row, and sound as playback will play them. The cursor steps on when the
+keys are released; on a terminal that reports no key releases it steps at once.
+One entry is one undo step.
+
+Nothing is completed when the cursor is one column wide, when the key is not a note of the
+scale, and when no chord of the degree exists, which the status line says (the note is written as played).
+Other scales have no chords: the cursor widens all the same, and notes
 played together are written side by side as they are played.
 
 ## Chord palette
