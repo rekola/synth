@@ -596,6 +596,24 @@ TEST(terminal_ui_song_settings_drop_down_may_cross_the_dialog_boundary) {
   f.execute("song-settings");
 }
 
+// A click in the dialog is the dialog's: the widget under it keeps the focus.
+TEST(terminal_ui_song_settings_clicks_leave_the_focus_under_the_dialog) {
+  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  auto before = f.terminal.info().focus;
+  f.inModal([&] {
+    f.ui->step();
+    for (int y = 2; y < 38; y += 6)
+      for (int x : {3, 60, 115}) {
+        f.terminal.pushMouse(y, x, cellui::Key::Button1);
+        f.terminal.pushMouse(y, x, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+        f.ui->step();
+      }
+    f.press(cellui::Key::Escape);
+  });
+  f.execute("song-settings");
+  CHECK(f.terminal.info().focus == before);
+}
+
 TEST(terminal_ui_song_settings_cancel_changes_nothing) {
   UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
   auto & song = f.controller->getSong();

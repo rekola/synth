@@ -806,7 +806,8 @@ InteractiveUI::initializeWidgets() {
   // A fresh left press makes the widget under it the active one, and ends
   // an octave edit it leaves; the press itself still reaches that widget.
   key_connections_.push_back(on<cellui::MouseDown>([this](const cellui::MouseDown & e, cellui::EventContext &) {
-    if (e.button == 1 || e.button == 3) activateAt(e.row, e.col);
+    // A dialog's clicks are its own: they must not move the focus under it.
+    if ((e.button == 1 || e.button == 3) && !activeModal() && !anyModalOpen()) activateAt(e.row, e.col);
     return Handled::no;
   },
                                                    cellui::Phase::capture));
