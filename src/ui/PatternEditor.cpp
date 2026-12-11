@@ -4827,12 +4827,12 @@ bool PatternEditor::enterChordKey(const cellui::KeyDown & e, int track_id, int m
     for (auto & [key, note] : active_keyboard_notes_) note.chord = false;
   }
 
-  // The root held, the first one pressed, is the chord's lowest note; it has sounded and stays as it is.
+  // The lowest root held is the chord's bass; it has sounded and stays as it is.
   s.bass = -1;
   s.ratios.clear();
   const ActiveKeyboardNote * root = nullptr;
   for (auto & [key, note] : active_keyboard_notes_) {
-    if (note.root && note.track_id == track_id && (!root || note.order < root->order)) root = &note;
+    if (note.root && note.track_id == track_id && (!root || note.value < root->value)) root = &note;
   }
   if (root) {
     s.bass = root->value;

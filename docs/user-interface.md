@@ -426,7 +426,7 @@ undo step.
 worked out when the key goes down, with nothing waiting for more keys, and it is
 written and sounds at once. The bottom row and the home row are *root* keys: each
 is written and sounds exactly as played, one column each, and nothing completes it. A body key pressed
-while a root is held is voiced over the first root held: the chord is turned over
+while a root is held is voiced over the lowest root held: the chord is turned over
 it when it is one of its notes, and otherwise the chord of the key is written with
 the root below it ("chord / root"); the root itself is not played again. Only the
 body is ever changed by the program. A new body key replaces the body (its notes stop and the

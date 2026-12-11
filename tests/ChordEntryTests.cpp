@@ -1457,3 +1457,19 @@ TEST(chord_entry_roots_are_added_to_the_body_and_never_change_it) {
     f.up('q');
   }
 }
+
+// The lowest root held is the bass, whichever was pressed first.
+TEST(chord_entry_the_lowest_root_held_is_the_bass) {
+  for (bool armed : {false, true}) {
+    ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, armed);
+    f.widen(4);
+    auto events = soundOf(f, "xzq"); // roots D♯ then C, then the C chord
+    auto played = playedValues(events);
+    // Neither root is played again, and the body is the C chord over C.
+    CHECK(std::count(played.begin(), played.end(), C) == 1);
+    CHECK(std::count(played.begin(), played.end(), Ds) == 1);
+    CHECK(std::count(played.begin(), played.end(), E) == 1);
+    CHECK(f.shows("C harmonic seventh"));
+    CHECK(!f.shows("/ D♯"));
+  }
+}

@@ -72,10 +72,10 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   auto track = song.getMasterTrack().getChildByInternalId(track_id);
   if (!track) return;
   chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
-  // The root held, the first one pressed, is the chord's lowest note; it has sounded and stays as it is.
+  // The lowest root held is the chord's bass; it has sounded and stays as it is.
   const Held * root = nullptr;
   for (auto & [k, h] : held_) {
-    if (h.root && h.track_id == track_id && (!root || h.order < root->order)) root = &h;
+    if (h.root && h.track_id == track_id && (!root || h.note < root->note)) root = &h;
   }
   std::map<int, std::size_t> known;
   if (ratio) known[note] = *ratio;
