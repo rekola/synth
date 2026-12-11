@@ -1890,6 +1890,7 @@ TEST(the_channel_meter_redraws_after_a_refused_publish_once_the_slot_resumes) {
   sink.levels({0.9f, 0.9f}, "MA");  // refused
   CHECK(sink.drawn() == 1);
   CHECK(shown() == before);
+  CHECK(sink.pendingForTest());  // the refused reading is still to be drawn, not counted as drawn
   sink.setBeforePublishForTest({});
   slot.setPaused(false);
   sink.levels({0.9f, 0.9f}, "MA");  // the same reading again

@@ -57,6 +57,7 @@ class InteractiveUI : public UI {
   void applyTheme(const Theme & theme) override;
   std::shared_ptr<MeterSink> meterSink() override { return meter_sink_; }
   Theme::Hints themeHints() const override;
+  void setStylesReducedMotion(bool reduced);
   void setReducedMotion(bool reduced) override;
   // The app's choices for a link class (see PerformanceProfile.h).
   void applyProfile(cellui::LinkClass cls);
@@ -164,7 +165,7 @@ class InteractiveUI : public UI {
   const cellui::Charts & charts_;
   std::shared_ptr<cellui::StatusLine> status_line_;
 
-  StyleProvider & styles_;
+  const StyleProvider & styles_;  // read only: edited through Application::editStyles()
 
   // Auto-scaling brightness reference for the DirAC heatmap - see
   // handleVisualizationResultEvent()'s own comment on why this needs to

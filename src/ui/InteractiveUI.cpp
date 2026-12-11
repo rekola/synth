@@ -438,7 +438,7 @@ InteractiveUI::InteractiveUI(cellui::Application & app)
       backend_(app.backend()),
       root_plane_(app.root()),
       charts_(app.charts()),
-      styles_(static_cast<StyleProvider &>(app.styles())),
+      styles_(static_cast<const StyleProvider &>(app.styles())),
       dispatcher_((app.setRootWidget(*this), app.input())),
       key_reader_(app.keyReader()) {
   // Something that closes on a bare Escape gets it at once, rather than when
@@ -647,8 +647,7 @@ Theme::Hints InteractiveUI::themeHints() const {
 
 void
 InteractiveUI::applyTheme(const Theme & theme) {
-  styles_.applyTheme(theme);
-  app_.stylesChanged();
+  app_.editStyles([&](cellui::StyleProvider & styles) { static_cast<StyleProvider &>(styles).applyTheme(theme); });
   if (!hasPlane()) return;
   setFgColor(styles_.window_fg_color);
   setBgColor(styles_.window_bg_color);
@@ -659,11 +658,14 @@ InteractiveUI::applyTheme(const Theme & theme) {
   force_next_render_ = true;
 }
 
+void InteractiveUI::setStylesReducedMotion(bool reduced) {
+  if (reduced == styles_.reduced_motion) return;
+  app_.editStyles([&](cellui::StyleProvider & styles) { styles.reduced_motion = reduced; });
+}
+
 void InteractiveUI::setReducedMotion(bool reduced) {
   user_reduced_motion_ = reduced;
-  const bool changed = styles_.reduced_motion != (user_reduced_motion_ || profile_.reduced_motion);
-  styles_.reduced_motion = user_reduced_motion_ || profile_.reduced_motion;
-  if (changed) app_.stylesChanged();
+  setStylesReducedMotion(user_reduced_motion_ || profile_.reduced_motion);
   force_next_render_ = true;
 }
 
@@ -680,8 +682,7 @@ void InteractiveUI::applyProfile(cellui::LinkClass cls) {
   if (arrangement_grid_) arrangement_grid_->setPageScroll(profile_.page_scroll);
   bool reduced = user_reduced_motion_ || profile_.reduced_motion;
   if (reduced == styles_.reduced_motion) return;
-  styles_.reduced_motion = reduced;
-  app_.stylesChanged();
+  setStylesReducedMotion(reduced);
   force_next_render_ = true;
 }
 

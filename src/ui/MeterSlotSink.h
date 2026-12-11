@@ -35,6 +35,8 @@ class MeterSlotSink : public MeterSink {
   // For tests: pictures published, and a call made just before each publish (to close the slot's door in the
   // gap between wanted() and publish() that a real UI thread can hit).
   uint64_t drawn() const { return drawn_.load(std::memory_order_relaxed); }
+  // Whether something is still to be drawn: a reading, or a snapshot newer than the last picture's.
+  bool pendingForTest() const { return dirty_ || writer_.snapshot()->generation != drawn_generation_; }
   void setBeforePublishForTest(std::function<void()> fn) { before_publish_ = std::move(fn); }
 
  private:
