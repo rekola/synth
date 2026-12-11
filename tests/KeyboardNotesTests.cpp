@@ -16,7 +16,7 @@ cellui::Input key(int id) {
 
 TEST(keyboard_notes_31edo_utonal) {
   CHECK(keyToMidiNote(key('q'), Tuning::EDO31, Scale::UTONAL) == "C");
-  CHECK(keyToMidiNote(key('s'), Tuning::EDO31, Scale::UTONAL) == "D♭↓");
+  CHECK(keyToMidiNote(key('a'), Tuning::EDO31, Scale::UTONAL) == "D♭↓");
   CHECK(keyToMidiNote(key('2'), Tuning::EDO31, Scale::UTONAL) == "D↓");
   CHECK(keyToMidiNote(key('e'), Tuning::EDO31, Scale::UTONAL) == "E♭");
 }

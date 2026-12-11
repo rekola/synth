@@ -90,14 +90,22 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
       }
     }
   }
-  if (std::find(s.given.begin(), s.given.end(), note) != s.given.end()) {
-    // The root held under its own chord key: the chord is still to be completed.
-    if (!s.pending) {
-      s.pending = true;
-      s.deadline = std::chrono::steady_clock::now() + kCompletionInterval;
+  // A root held under the chord key: the chord is decided at once, over the root, and the key's own
+  // note is never sounded by itself.
+  if (s.bass >= 0 && s.hold && s.given.size() == 1 && s.given[0] == s.bass) {
+    if (note != s.bass) {
+      s.given.push_back(note);
+      s.silent.push_back(note);
+      if (ratio) s.ratios[note] = *ratio;
+      Held h{track_id, -1};
+      h.in_chord = true;
+      held_[key] = h;
+      s.held++;
     }
+    apply();
     return;
   }
+  if (std::find(s.given.begin(), s.given.end(), note) != s.given.end()) return;
   s.given.push_back(note);
   if (ratio) s.ratios[note] = *ratio;
   int voice = freeColumn(track_id, s.column);
@@ -118,7 +126,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
 void ChordPlayer::release(int key) {
   auto it = held_.find(key);
   if (it == held_.end()) return;
-  stopNote(it->second.track_id, it->second.column);
+  if (it->second.column >= 0) stopNote(it->second.track_id, it->second.column);
   bool in_chord = it->second.in_chord;
   held_.erase(it);
   // The last key of a chord lets go: a completion still to come is made now.
@@ -166,15 +174,16 @@ void ChordPlayer::apply() {
   arpeggio_.track_id = s.track_id;
   arpeggio_.from_column = s.column;
   for (auto value : chord.notes) {
-    if (std::find(s.given.begin(), s.given.end(), value) == s.given.end()) arpeggio_.values.push_back(value);
+    if (std::find(s.given.begin(), s.given.end(), value) == s.given.end() || std::find(s.silent.begin(), s.silent.end(), value) != s.silent.end()) arpeggio_.values.push_back(value);
   }
   std::sort(arpeggio_.values.begin(), arpeggio_.values.end());
   // A sounding pitch the chord does not use stops now.
   for (auto value : s.given) {
     auto voice = s.voice_of.find(value);
+    if (std::find(s.silent.begin(), s.silent.end(), value) != s.silent.end()) continue;
     if (std::find(chord.notes.begin(), chord.notes.end(), value) == chord.notes.end() && voice != s.voice_of.end()) stopNote(s.track_id, voice->second);
   }
-  arpeggio_.interval = kCompletionInterval;
+  arpeggio_.interval = kArpeggioStep;
   arpeggio_.next = now;
   audition_.active = true;
   audition_.track_id = s.track_id;
@@ -194,7 +203,6 @@ void ChordPlayer::playArpeggio(std::chrono::steady_clock::time_point now) {
     else
       audition_.columns.push_back(column);
     arpeggio_.values.erase(arpeggio_.values.begin());
-    arpeggio_.interval /= 2;
     arpeggio_.next += arpeggio_.interval;
   }
 }

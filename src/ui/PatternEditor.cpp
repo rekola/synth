@@ -4853,14 +4853,24 @@ bool PatternEditor::enterChordKey(const cellui::KeyDown & e, int track_id, int m
       }
     }
   }
-  if (std::find(s.given.begin(), s.given.end(), midi_note) != s.given.end()) {
-    // The root held under its own chord key: the chord is still to be completed.
-    if (!s.applied && !s.pending) {
-      s.pending = true;
-      s.deadline = e.timestamp + kCompletionInterval;
+  // A root held under the chord key: the chord is decided at once, over the root, and the key's own note
+  // is never sounded by itself.
+  if (s.bass >= 0 && s.hold && !s.applied && s.given.size() == 1 && s.given[0] == s.bass) {
+    if (midi_note != s.bass) {
+      s.given.push_back(midi_note);
+      s.silent.push_back(midi_note);
+      if (ratio) s.ratios[midi_note] = *ratio;
+      ActiveKeyboardNote held{freeVoiceColumn(track_id, s.column), controller.getPlaybackInfo().getAbsolutePosition(), track_id};
+      held.value = midi_note;
+      held.chord = true;
+      held.order = s.next_order++;
+      active_keyboard_notes_[e.key] = held;
     }
+    applyChordCompletion(false);
+    if (!transport_owns_row) pending_step_ = edit_step_size;
     return true;
   }
+  if (std::find(s.given.begin(), s.given.end(), midi_note) != s.given.end()) return true;
   s.given.push_back(midi_note);
   if (ratio) s.ratios[midi_note] = *ratio;
 
@@ -4949,7 +4959,7 @@ void PatternEditor::applyChordCompletion(bool released) {
   auto last_time = now;
   for (int i = 0; i < count; i++) {
     auto value = chord.notes[static_cast<size_t>(i)];
-    if (std::find(s.given.begin(), s.given.end(), value) != s.given.end()) continue;
+    if (std::find(s.given.begin(), s.given.end(), value) != s.given.end() && std::find(s.silent.begin(), s.silent.end(), value) == s.silent.end()) continue;
     arpeggio_.values.push_back(value);
     // With more rows the notes sound as playback will play them: note i in row i.
     if (rows > 1) {
@@ -4961,16 +4971,12 @@ void PatternEditor::applyChordCompletion(bool released) {
   // A sounding pitch that is not written (a note in another octave is another note) stops now.
   for (auto value : s.given) {
     auto kept = s.voice_of.find(value);
+    if (std::find(s.silent.begin(), s.silent.end(), value) != s.silent.end()) continue;
     if (std::find(chord.notes.begin(), chord.notes.end(), value) == chord.notes.end() && kept != s.voice_of.end()) {
       controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller.getActiveBufferName(), s.track_id, kept->second));
     }
   }
-  arpeggio_.interval = kCompletionInterval;
-  if (released && s.hold) {
-    // A tap shorter than the interval sets the pace: as long as the key was down.
-    auto down = now - (s.deadline - kCompletionInterval);
-    arpeggio_.interval = std::clamp<std::chrono::steady_clock::duration>(down, std::chrono::milliseconds(10), kCompletionInterval);
-  }
+  arpeggio_.interval = kArpeggioStep;
   arpeggio_.next = now;
   if (rows > 1) arpeggio_.interval = std::chrono::steady_clock::duration::zero();
   if (released) {
@@ -4995,8 +5001,6 @@ void PatternEditor::playArpeggio(std::chrono::steady_clock::time_point now) {
       arpeggio_.times.erase(arpeggio_.times.begin());
       continue;
     }
-    // Each gap is half the one before.
-    arpeggio_.interval /= 2;
     arpeggio_.next += arpeggio_.interval;
   }
 }

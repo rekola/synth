@@ -470,6 +470,7 @@ private:
     int written = 0; // note columns written, from `column`
     int next_order = 0;
     int bass = -1;                 // a root key held under the chord: the chord is voiced over it
+    std::vector<int> silent;       // given notes that were never sounded: the chord was decided at once
     std::vector<int> given;        // the notes played, in the order played
     std::map<int, std::size_t> ratios; // the gamut note a played key gave, by note value
     std::map<int, int> voice_of;       // the column a played key's note sounds on, by note value
@@ -491,6 +492,8 @@ private:
   Audition audition_;
   static constexpr std::chrono::milliseconds kAuditionTime{600};
   static constexpr std::chrono::milliseconds kCompletionInterval{40};
+  // The gap between the notes of a completion: just enough to break their phases.
+  static constexpr std::chrono::milliseconds kArpeggioStep{6};
   // The notes a completion added, sounding one after another from the lowest.
   // The first comes with the completion, kCompletionInterval after the key
   // (or as long after it as a quick tap lasted), and each gap after that is
