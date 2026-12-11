@@ -23,16 +23,26 @@ measured without a sound card.
 ./build/synth --render-threads 2 --render-lead 2048 song.xml
 ```
 
-With `--render-threads N` (on by default, see below) every track but the selected one is
-rendered by N worker threads a *lead* (`--render-lead`, in frames, rounded up to
-whole blocks) ahead of the playhead and played from a buffer; the selected
-track is rendered in the callback as before. Notes played live on the selected
-track keep the short latency above, and the rest of the song is heard one lead
-late (2048 frames is 43 ms at 48 kHz), which also keeps a busy track from
-causing an underrun. Selecting another track moves the work over without a
-gap, and without the callback waiting for any worker: a worker still busy with the
-track after a whole lead costs a counted late block instead. Changes to a track other than the selected one (a Launchpad control, a
-note on another track) are heard a lead later too. The default is `--render-threads auto` (`--render-threads 0` turns it off): it picks the count from the cores the process may use
+With `--render-threads N` (on by default, see below) every track but those in the
+*realtime set* is rendered by N worker threads a *lead* (`--render-lead`, in
+frames, rounded up to whole blocks) ahead of the playhead and played from a
+buffer; the tracks in the set are rendered in the callback as before. A track is in
+the set while it is the selected track, the armed track (or the track a take
+is pinned to), or a sample track that monitors the input (Monitor In, also when
+another track is selected). It joins when that becomes true, not on its first
+note, and leaves ten seconds after it stops being true and only when none of
+its live notes still sounds, so it does not flip back and forth when you move
+the cursor. Notes played live on a track in the set keep the short latency
+above, and the rest of the song is heard one lead late (2048 frames is 43 ms at
+48 kHz), which also keeps a busy track from causing an underrun. Moving the
+selection, arming or monitoring moves the work over without a gap, and
+without the callback waiting for any worker: a worker still busy with the
+track after a whole lead costs a counted late block instead. Every live note
+source (every Launchpad, MIDI input, the keyboard, the chord player, auditions)
+plays the selected track. A live note for a track outside the set, in the one
+frame the cursor is ahead of the selection, is heard a lead late, and the track
+joins the set. Changes to a track outside the set (a Launchpad control on
+another track) are heard a lead later too. The default is `--render-threads auto` (`--render-threads 0` turns it off): it picks the count from the cores the process may use
 (affinity and container limits count): two cores stay free for the callback and the UI,
 at most four workers, none on a single core (`suggestedRenderWorkers()`). A track is never
 split between workers, so more threads than heavy tracks gain nothing; if gaps remain, a
@@ -162,8 +172,9 @@ It uses the system's default ALSA device at 128 frames x 2 periods and compares
 track at the playhead); `--modes off,on,on:1,on:2,on:4` picks others,
 `--playback-device NAME` another device (see `--list-devices`), `--null-audio`
 the clock-paced one the tables below were made with. `--realtime-tracks N` is
-the option behind `on:N`: it keeps the first N tracks rendered at the playhead
-whatever is selected.
+the option behind `on:N`: it keeps the first N tracks in the realtime set
+whatever is selected. Each track in the set costs the callback about 0.1 ms on
+the heavy song (`realtime_mean_ms` and `realtime_tracks` in the summary).
 
 ### Monitoring the input
 
@@ -175,12 +186,9 @@ after each push and one block is pulled per render, so it adds between one
 and two blocks (at 128 frames and 48 kHz, 2.7 to 5.3 ms). This has not been
 measured end to end on hardware; the figure above is the design's, not a
 measurement. `tests/RealtimeTests.cpp` checks that, once warm, a monitored
-input never reaches `malloc`. A sample track the audio thread renders a lead
-ahead (an `In` track that is not selected) hears the input that lead later, as a
-stream with nothing lost or repeated. A threshold arm pins the selection on its
-track, and so does the take it starts, so the track waiting for or taking input
-is the one rendered at the playhead (unless another track's take already holds
-the selection: then the armed track's input is heard a lead late).
+input never reaches `malloc`. A monitoring sample track is in the realtime set, selected or not, so its
+input is played in the callback it is read in. A threshold arm pins the
+selection on its track, and so does the take it starts.
 
 ### Results
 
@@ -210,7 +218,9 @@ the same machine), the callback as a share of the 2.667 ms period:
 | --- | --- | --- | --- | --- | --- | --- |
 | everything in the callback | 30 % | 76.8 % | 129.1 % | 693.6 % | 149 | n/a |
 | rendered ahead, none live | 6 % | 13.6 % | 64.6 % | 133.8 % | 14 | 0 |
-| rendered ahead, 1 track live | 10 % | 22.8 % | 76.8 % | 133.2 % | 27 | 0 |
+| rendered ahead, 1 track live | 9 % | 19.2 % | 54.3 % | 120.8 % | 9 | 0 |
+| rendered ahead, 2 tracks live | 11 % | 27.1 % | 54.3 % | 345.1 % | 19 | 0 |
+| rendered ahead, 4 tracks live | 15 % | 38.4 % | 91.3 % | 390.1 % | 32 | 0 |
 
 The maxima and the underruns are the VM's scheduler (a callback's wall time
 against its CPU time, and underruns in seconds whose slowest callback was
