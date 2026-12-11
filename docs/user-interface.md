@@ -609,7 +609,7 @@ lies between theirs:
 The seven core notes (the 7-note step of the scale) are on the `q` row, the
 notes between them on the number row (the tritone on `5`, between F and G), and
 the notes that cluster round the tonic and the tritone on `1` and the home row
-below (`a`, `f`, `g`; not Caps Lock or `<`, the note-off keys), with B and B♯ on `k` and `l`.
+below (`a`, `f`, `g`; not Caps Lock, the backtick or `§`, the note-off keys), with B and B♯ on `k` and `l`.
 The table is the layout in the key of C. A key stands for a ratio of the scale's
 gamut, not for a fixed note: `q` is the tonic (1/1) in whatever key the song is
 in, and each other key is its ratio above it. In a song in A otonal `q` writes
@@ -628,7 +628,7 @@ In a **diamond** song the 13 notes are on two rows like a piano: the eight
 otonal ones on the `q` row, the five utonal ones on the number row, each on the
 digit between the keys of its two neighbours in pitch. Read along the rows the
 keys run `q 2 w 3 e r t 6 y 7 u 8 i` and rise in pitch; `o` is the tonic of the
-next octave. No other key gives a note (Caps Lock, or `<`, the key left of Z on a Nordic keyboard, is note-off).
+next octave. No other key gives a note (Caps Lock, the backtick or `§` (the key left of `1`) is note-off).
 
 | Key | `q` | `2` | `w` | `3` | `e` | `r` | `t` | `6` | `y` | `7` | `u` | `8` | `i` | `o` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
