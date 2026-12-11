@@ -186,7 +186,7 @@ class AudioBuffer final {
     const int new_stride = strideFor(new_size);
     auto new_data = allocate(channels_, new_stride);
     auto frames_to_copy = frames_ < new_size ? frames_ : new_size;
-    for (int j = 0; j < channels_; j++) {
+    for (int j = 0; j < channels_ && frames_to_copy > 0; j++) {
       memcpy(new_data + static_cast<size_t>(j) * static_cast<size_t>(new_stride), getChannelData(j), static_cast<size_t>(frames_to_copy) * sizeof(float));
     }
     alignedFree(data_);

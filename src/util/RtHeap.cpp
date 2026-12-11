@@ -235,7 +235,10 @@ allocate(size_t size, size_t alignment) {
     rt_audit::noteMiss(size);
   }
 #endif
-  if (alignment <= alignof(std::max_align_t)) return std::malloc(size ? size : 1);
+  // Never smaller than a Link: a block freed on a real-time thread is chained
+  // through its own first bytes.
+  if (size < sizeof(Link)) size = sizeof(Link);
+  if (alignment <= alignof(std::max_align_t)) return std::malloc(size);
 #ifdef _WIN32
   return nullptr; // RtHeapNew.cpp is empty there: nothing asks for an aligned block
 #else
