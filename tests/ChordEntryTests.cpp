@@ -1538,9 +1538,9 @@ TEST(unarmed_root_over_a_held_chord_does_not_join_it) {
   f.down('v');
   f.up('q');
   auto events = soundOf(f, "r");
-  for (auto & e : events) fprintf(stderr, "DBG %s col=%d value=%d\n", e.play ? "play" : "stop", e.column, e.value);
-  for (int v : soundingAfter(events)) fprintf(stderr, "DBG sounding %d\n", v);
-  CHECK(soundingAfter(events) == (V{F, A, 53 + C, 53 + Ds}));
+  // The held root keeps sounding, as it was: the chord is worked out over it and nothing is cut or replaced.
+  CHECK(soundingAfter(events) == (V{A, 53 + C, 53 + Ds}));
+  CHECK(std::none_of(events.begin(), events.end(), [](const Sound & e) { return !e.play; }));
 }
 
 // Disarmed, a wide cursor still completes the keys to a chord, which only sounds.
