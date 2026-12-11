@@ -1,5 +1,6 @@
 #include <set>
 #include <chrono>
+#include <atomic>
 #include <thread>
 #include "../src/model/SendFader.h"
 #include "TestFramework.h"
@@ -1745,6 +1746,98 @@ TEST(scopes_that_have_gone_silent_paint_once_and_then_ask_for_no_frames) {
   f.ui->handleVisualizationResultEvent(scopeResult(1.0f, 0));
   f.terminal.eventLoop().iterate(false);
   CHECK(asked == 1);
+}
+
+// Where the display has pictures the visualization thread draws the meter itself and publishes it: it shows with
+// no result event delivered to the UI thread.
+TEST(the_channel_meter_is_drawn_by_the_visualization_thread_and_shown_without_a_result_event) {
+  cellui::DisplayInfo display;
+  display.pictures = true;
+  display.cell_px_height = 16;
+  display.cell_px_width = 8;
+  UIFixture f("", UI::View::ARRANGEMENT, display);
+  auto sink = f.ui->meterSink();
+  CHECK(sink && sink->takesMeter());
+  auto pictures = [&] {
+    size_t n = 0;
+    for (auto & p : f.terminal.images()) if (!p.image->stretched()) n++;
+    return n;
+  };
+  size_t before = pictures();
+  std::thread viz([&] { for (int i = 0; i < 5; i++) sink->levels({0.5f, 0.25f, 0.5f, 0.25f}, "M4A"); });
+  viz.join();
+  f.terminal.eventLoop().iterate(false);  // the frame the publish asked for
+  f.ui->step();
+  CHECK(pictures() == before + 1);
+}
+
+// The visualization thread draws while the UI thread runs frames and the view changes (meant for ThreadSanitizer too).
+TEST(the_channel_meter_is_drawn_on_another_thread_while_the_ui_runs_frames_and_changes_view) {
+  cellui::DisplayInfo display;
+  display.pictures = true;
+  display.cell_px_height = 16;
+  display.cell_px_width = 8;
+  UIFixture f("", UI::View::ARRANGEMENT, display);
+  auto sink = f.ui->meterSink();
+  std::atomic<bool> stop{false};
+  std::thread viz([&] {
+    float level = 0.1f;
+    while (!stop.load()) {
+      level = level > 0.9f ? 0.1f : level + 0.05f;
+      sink->levels({level, 0.5f * level, level, 0.25f}, "M4A");
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  });
+  for (int i = 0; i < 40; i++) {
+    f.terminal.eventLoop().iterate(false);
+    f.ui->step();
+    if (i % 10 == 9) f.press(Key::Tab);
+    std::this_thread::sleep_for(std::chrono::milliseconds(3));
+  }
+  stop = true;
+  viz.join();
+  CHECK(static_cast<MeterSlotSink &>(*sink).drawn() > 0);
+}
+
+TEST(the_channel_meter_slot_shows_nothing_in_live_view_and_after_a_cleared_hold) {
+  cellui::DisplayInfo display;
+  display.pictures = true;
+  display.cell_px_height = 16;
+  display.cell_px_width = 8;
+  UIFixture f("", UI::View::ARRANGEMENT, display);
+  auto sink = f.ui->meterSink();
+  auto pictures = [&] {
+    size_t n = 0;
+    for (auto & p : f.terminal.images()) if (!p.image->stretched()) n++;
+    return n;
+  };
+  size_t before = pictures();
+  sink->levels({0.5f, 0.25f}, "MA");
+  f.ui->step();
+  CHECK(pictures() == before + 1);
+  f.press(Key::Tab);  // Live View: the meter is not on screen, so its picture is gone (the dials are pictures too)
+  f.ui->step();
+  size_t in_live = pictures();
+  sink->levels({0.5f, 0.25f}, "MA");  // a writer that was late: refused, not kept
+  f.ui->step();
+  CHECK(pictures() == in_live);
+  f.press(Key::Tab);  // and back: nothing shows until the next publish
+  f.ui->step();
+  CHECK(pictures() == before);
+  // The next block's levels draw it (the writer's own rate limit holds back the first, a frame's time after the last).
+  std::this_thread::sleep_for(std::chrono::milliseconds(40));
+  sink->levels({0.5f, 0.25f}, "MA");
+  f.ui->step();
+  CHECK(pictures() == before + 1);
+}
+
+// A display with no pictures keeps the meter in cells, fed by the result events, and the sink takes nothing.
+TEST(the_channel_meter_stays_in_cells_where_the_display_has_no_pictures) {
+  UIFixture f("", UI::View::ARRANGEMENT);
+  auto sink = f.ui->meterSink();
+  CHECK(sink && !sink->takesMeter());
+  sink->levels({0.5f, 0.25f}, "MA");
+  CHECK(static_cast<MeterSlotSink &>(*sink).drawn() == 0);
 }
 
 // --- Dragging a clip in the clip grid (the window only) ---

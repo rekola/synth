@@ -11,6 +11,7 @@
 #include <cellui/ThreadPosts.h>
 
 #include <functional>
+#include <memory>
 #include <map>
 #include <set>
 #include <optional>
@@ -34,6 +35,7 @@ class LaunchpadButtonEvent;
 class MidiEvent;
 class VisualizationResultEvent;
 class UI;
+class MeterSink;
 
 class StatusLogger : public Logger {
 public:
@@ -54,6 +56,9 @@ private:
 class UI : public UIElement {
  public:
   explicit UI() : logger_(this) { initializeCommands(); }
+
+  // Where the visualization thread may draw the channel meter itself (null: it does not).
+  virtual std::shared_ptr<MeterSink> meterSink() { return nullptr; }
 
   virtual void refresh() = 0;
   virtual void render() = 0;

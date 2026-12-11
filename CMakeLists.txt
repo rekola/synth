@@ -248,7 +248,7 @@ set(CELLUI_ENABLE_GTK ${SYNTH_ENABLE_GTK})
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG 1baef29072f15d0d867da915f78252ae29a21fb9)
+  GIT_TAG e5d7ff2be2109d643f0b98388d9a680af9eeb425)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
@@ -347,6 +347,7 @@ if(SYNTH_BUILD_INTERACTIVE)
     target_sources(synth_ui PRIVATE
       src/ui/InteractiveUI.cpp
       src/ui/ChannelMeter.cpp
+      src/ui/MeterSlotSink.cpp
       src/ui/OutlineView.cpp
       src/ui/PatternEditor.cpp
       src/ui/ArrangementGrid.cpp
