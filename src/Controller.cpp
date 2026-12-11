@@ -1110,7 +1110,7 @@ void Controller::disarmArrangementRecord() {
 }
 
 void Controller::syncTrackPin() {
-  if (auto song = getCurrentSong()) song->setTrackPinned(isAnyClipRecording() || clip_player_.hasQueuedTake());
+  if (auto song = getCurrentSong()) song->setTrackPinned(isAnyClipRecording() || clip_player_.hasQueuedTake() || isThresholdArmed());
 }
 
 std::optional<int>
@@ -1118,12 +1118,6 @@ Controller::getLiveTrackId() const {
   auto song = getCurrentSong();
   if (!song) return std::nullopt;
   return song->getCurrentTrackId();
-}
-
-std::optional<int>
-Controller::getRealtimeTrackId() const {
-  if (isThresholdArmed() && getRecordingTrackId() >= 0) return getRecordingTrackId();
-  return getLiveTrackId();
 }
 
 bool
@@ -1173,7 +1167,7 @@ Controller::syncMonitoring() {
 
   // The track live input reaches is the one rendered at the playhead.
   if (render_buffering_.threads > 0) {
-    const int live = getRealtimeTrackId().value_or(-1);
+    const int live = getLiveTrackId().value_or(-1);
     if (buffer != live_track_buffer_ || live != live_track_sent_) {
       queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_LIVE_TRACK, buffer, live, 0));
       live_track_buffer_ = buffer;
