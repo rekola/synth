@@ -791,8 +791,8 @@ TEST(off_key_releases_every_column_under_the_cursor) {
     f.press(cellui::Key::Up);
     f.widen(2);
     f.controller->getSong().breakTypingRun();
-    f.down('a');
-    f.up('a');
+    f.down('`');
+    f.up('`');
     auto offs = [&](int r) {
       auto target = resolveEditTarget(f.controller->getSong(), f.track_id, r);
       int n = 0;
@@ -1495,6 +1495,38 @@ TEST(chord_entry_downward_chord_over_a_root_has_no_note_twice) {
   auto row = f.row(0);
   CHECK(row[0] == F);
   CHECK(std::set<int>(row.begin(), row.end()).size() == row.size());
+}
+
+// With a root held the chord is decided at once: the key's own pitch never sounds by itself, so nothing is cut
+// and no note is replaced, armed or not.
+TEST(chord_over_a_held_root_sounds_without_a_correction) {
+  for (bool armed : {false, true}) {
+    ChordFixture f(Scale::UTONAL, cellui::KeymapProfile::TERMINAL, armed);
+    f.widen(4);
+    auto events = soundOf(f, "vq");
+    CHECK(std::none_of(events.begin(), events.end(), [](const Sound & e) { return !e.play; }));
+    auto played = playedValues(events);
+    CHECK(std::count(played.begin(), played.end(), F) == 1);
+    CHECK(std::count(played.begin(), played.end(), C) == 0);
+    auto sounding = soundingAfter(events);
+    CHECK(sounding.size() == 4);
+    CHECK(sounding[0] == F);
+  }
+}
+
+// A root that is no note of the chord is its bass: the chord of the key, over the root.
+TEST(chord_over_a_root_outside_it_is_a_slash_chord) {
+  ChordFixture f(Scale::UTONAL);
+  f.widen(4);
+  f.down('n'); // A♭
+  f.down('t'); // G
+  f.wait();
+  f.up('t');
+  f.up('n');
+  auto row = f.row(0);
+  CHECK(row[0] == 36 + 0); // A♭ is the lowest note
+  CHECK(f.shows("/ A♭"));
+  CHECK(!f.shows("A♭ major seventh"));
 }
 
 // A root played while the chord before it is still held starts a new chord of its own.

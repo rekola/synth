@@ -959,11 +959,38 @@ Result completeOver(const ScaleChords & scale, int bass, int other, int size, co
   const int edo = scale.edo();
   auto together = [&] { return complete(scale, {bass, other}, size, known); };
   if (edo <= 0) return together();
+  auto same = [&](int a, int b) { return ((a - b) % edo + edo) % edo == 0; };
+  auto slash = [&](Completion & c) {
+    auto at = known.find(bass);
+    if (at != known.end() && !same(other, bass)) c.name += " / " + scale.noteName(at->second);
+  };
   auto alone = complete(scale, {other}, size, known);
   if (alone.status != Status::OK) return together();
   auto & c = alone.chords[0];
-  auto same = [&](int a, int b) { return ((a - b) % edo + edo) % edo == 0; };
-  if (std::none_of(c.notes.begin(), c.notes.end(), [&](int n) { return same(n, bass); })) return together();
+  if (std::none_of(c.notes.begin(), c.notes.end(), [&](int n) { return same(n, bass); })) {
+    // The root is no note of the chord: the chord the key gives, over the root as its lowest note.
+    auto at = known.find(bass);
+    if (at == known.end()) return together();
+    alone = complete(scale, {other}, std::max(size - 1, 2), known);
+    if (alone.status != Status::OK) return together();
+    auto & over = alone.chords[0];
+    std::vector<std::pair<int, size_t>> voiced{{bass, at->second}};
+    for (size_t i = 0; i < over.notes.size(); i++) {
+      int n = over.notes[i];
+      while (n <= bass) n += edo;
+      voiced.emplace_back(n, over.ratios[i]);
+    }
+    std::sort(voiced.begin(), voiced.end());
+    voiced.erase(std::unique(voiced.begin(), voiced.end(), [](const auto & x, const auto & y) { return x.first == y.first; }), voiced.end());
+    over.notes.clear();
+    over.ratios.clear();
+    for (auto & [n, r] : voiced) {
+      over.notes.push_back(n);
+      over.ratios.push_back(r);
+    }
+    slash(over);
+    return alone;
+  }
   std::vector<std::pair<int, size_t>> voiced;
   for (size_t i = 0; i < c.notes.size(); i++) {
     int n = c.notes[i];
@@ -980,6 +1007,7 @@ Result completeOver(const ScaleChords & scale, int bass, int other, int size, co
     c.notes.push_back(n);
     c.ratios.push_back(r);
   }
+  slash(c);
   return alone;
 }
 

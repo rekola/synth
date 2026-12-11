@@ -18,6 +18,8 @@ class ChordPlayer {
   static constexpr int kMaxWidth = 6;
   static constexpr std::chrono::milliseconds kCompletionInterval{40};
   static constexpr std::chrono::milliseconds kAuditionTime{600};
+  // The gap between the notes of a completion: just enough to break their phases.
+  static constexpr std::chrono::milliseconds kArpeggioStep{6};
 
   explicit ChordPlayer(Controller & controller) : controller_(controller) {}
 
@@ -59,6 +61,7 @@ class ChordPlayer {
     int width = 1;
     int held = 0;
     int bass = -1; // a root key held under the chord: the chord is voiced over it
+    std::vector<int> silent; // given notes never sounded by themselves: the chord was decided at once
     std::vector<int> given;
     std::map<int, std::size_t> ratios;
     std::map<int, int> voice_of;
