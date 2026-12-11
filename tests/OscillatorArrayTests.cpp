@@ -599,7 +599,8 @@ TEST(oscillator_array_scatters_the_cloud_per_note) {
       auto a1 = OscillatorVoice::cloudPoint(centre, radius, b, rings, &coord_a);
       auto a2 = OscillatorVoice::cloudPoint(centre, radius, b, rings, &coord_a);
       auto other = OscillatorVoice::cloudPoint(centre, radius, b, rings, &coord_b);
-      if (a1.azimuth == a2.azimuth && a1.elevation == a2.elevation) same++;
+      // Not bit for bit: the compiler may round each inlined copy differently.
+      if (fabsf(a1.azimuth - a2.azimuth) < 1e-4f && fabsf(a1.elevation - a2.elevation) < 1e-4f) same++;
       if (fabsf(a1.azimuth - other.azimuth) > 1e-3f || fabsf(a1.elevation - other.elevation) > 1e-3f) different++;
 
       // Inside the ellipse (azimuth radius r, elevation radius r / 3).

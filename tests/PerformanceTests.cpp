@@ -290,9 +290,15 @@ TEST(performance_erode_reaches_the_track) {
   float clean = s.renderPeak(4096, 0);
   s.state.setPerformance(s.track_id, PerformanceEffect::ERODE, 127);
   s.renderPeak(44100 / 4);
-  float eroded = s.renderPeak(44100);
-  CHECK(std::isfinite(eroded));
-  CHECK(fabsf(eroded - clean) > 1e-3f);
+  // Erode leaves gaps: some blocks of the second go quiet. (Its loudest
+  // block may by chance still match the clean peak, so that is no test.)
+  int quiet_blocks = 0;
+  for (int b = 0; b < 44100 / 256; b++) {
+    float block_peak = s.renderPeak(256);
+    CHECK(std::isfinite(block_peak));
+    if (block_peak < 0.01f * clean) quiet_blocks++;
+  }
+  CHECK(quiet_blocks > 0);
   s.state.setPerformance(s.track_id, PerformanceEffect::ERODE, performance::kRelease);
   s.renderPeak(4096);
   CHECK_NEAR(s.renderPeak(4096, 0), clean, 1e-4f);
