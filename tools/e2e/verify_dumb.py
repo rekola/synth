@@ -122,9 +122,9 @@ with tempfile.TemporaryDirectory() as tmp:
     check(lines[0].startswith("Tuning 53-EDO") and lines[1:8] == ["Tuning:", "  12-EDO", "  19-EDO", "  24-EDO", "  31-EDO", "  53-EDO *", "Give one of these after the command's name"]
           and lines[8].startswith("Tuning 19-EDO") and lines[9:13] == ["19-EDO is already in use", '"1" is ambiguous:', "  12-EDO", "  19-EDO"] and lines[13] == 'No choice named "x"',
           "a choice command lists its choices with the one in use marked, takes a label or a unique prefix, and says what matched nothing or too much: %r" % out)
-    rc, out, err = run("set-song-tuning 53\nset-song-scale nis tu\nset-song-scale zz\nselect-theme\nselect-theme ORIG\n")
+    rc, out, err = run("set-song-tuning 53\nset-song-scale nis tu\nset-song-scale zz\nselect-theme\nselect-theme LIG\n")
     lines = out.split("\n")
-    check(lines[1:3] == ["Scale Nis tuhrim", 'No choice named "zz"'] and lines[-2] == "Theme original",
+    check(lines[1:3] == ["Scale Nis tuhrim", 'No choice named "zz"'] and lines[-2] == "Theme light",
           "a choice is typed without its accents and in any case: %r" % out)
 
     rc, out, err = run("launch-sc\n")

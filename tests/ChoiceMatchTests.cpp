@@ -19,7 +19,7 @@ TEST(choice_match_takes_a_unique_prefix_and_lists_the_ambiguous_ones) {
 }
 
 TEST(choice_match_ignores_case_and_surrounding_blanks) {
-  std::vector<std::string> themes = {"dark", "light", "original"};
+  std::vector<std::string> themes = {"dark", "light", "ansi16"};
   CHECK(matchChoice(themes, "  LIGHT ").index == 1);
-  CHECK(matchChoice(themes, "or").index == 2);
+  CHECK(matchChoice(themes, "an").index == 2);
 }
