@@ -1,14 +1,29 @@
 #include "TestFramework.h"
 
+#include <charconv>
+#include <string_view>
+
 int g_test_failures = 0;
 int g_test_checks = 0;
 
 int main(int argc, char * argv[]) {
   int failed_tests = 0;
-  // An optional argument runs only the tests whose name contains it.
+  // An optional first argument runs only the tests whose name contains it.
   std::string filter = argc > 1 ? argv[1] : "";
+  // An optional second argument "K/N" runs part K of N (every N-th test from K), so a slow run can be split into
+  // files that are run, and lost, one at a time.
+  size_t part = 0, parts = 1;
+  if (argc > 2) {
+    const std::string_view spec = argv[2];
+    const size_t slash = spec.find('/');
+    if (slash == std::string_view::npos) return 2;
+    if (std::from_chars(spec.data(), spec.data() + slash, part).ec != std::errc() || std::from_chars(spec.data() + slash + 1, spec.data() + spec.size(), parts).ec != std::errc()) return 2;
+  }
+  if (parts == 0 || part >= parts) return 2;
+  size_t index = 0;
 
   for (auto & tc : testRegistry()) {
+    if (index++ % parts != part) continue;
     if (!filter.empty() && tc.name.find(filter) == std::string::npos) continue;
     int before = g_test_failures;
     std::printf("--- %s ---\n", tc.name.c_str());

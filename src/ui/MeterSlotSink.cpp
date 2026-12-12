@@ -28,10 +28,10 @@ void MeterSlotSink::levels(const std::vector<float> & rms, const std::string & l
     last_label_ = label;
     dirty_ = true;
   }
-  if (!dirty_ || now - last_publish_ < std::chrono::nanoseconds(min_interval_ns_.load(std::memory_order_acquire))) return;
+  if (!dirty_ || !rate_.due(now)) return;
   if (!draw(*snapshot, label)) return;  // refused: still to draw, and nothing counted as drawn
   dirty_ = false;
-  last_publish_ = now;
+  rate_.published(now);
   has_drawn_ = true;
   drawn_generation_ = snapshot->generation;
 }

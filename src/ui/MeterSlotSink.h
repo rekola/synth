@@ -2,6 +2,7 @@
 
 #include "../playback/MeterSink.h"
 #include "ChannelLevels.h"
+#include "SlotRate.h"
 
 #include <cellui/ImageSlot.h>
 
@@ -22,7 +23,7 @@ class MeterSlotSink : public MeterSink {
   // UI thread.
   // The meter is being fed (the link allows it and Arrangement view shows it). Off, what is shown stays as it is.
   void setLive(bool live) { live_.store(live, std::memory_order_release); }
-  void setMinInterval(std::chrono::nanoseconds gap) { min_interval_ns_.store(gap.count(), std::memory_order_release); }
+  void setMinInterval(std::chrono::nanoseconds gap) { rate_.setMinInterval(gap); }
   // Forget the bars, as when the meter comes back after being cleared.
   void reset() { reset_.store(true, std::memory_order_release); }
 
@@ -45,7 +46,7 @@ class MeterSlotSink : public MeterSink {
 
   cellui::ImageSlotWriter writer_;
   std::atomic<bool> live_{false}, reset_{false};
-  std::atomic<int64_t> min_interval_ns_{0};
+  SlotRate rate_;
   std::atomic<uint64_t> drawn_{0};
 
   // The visualization thread's alone.
@@ -55,5 +56,4 @@ class MeterSlotSink : public MeterSink {
   bool dirty_ = false, has_drawn_ = false;
   uint64_t drawn_generation_ = 0;  // the snapshot the last published picture was drawn from
   std::function<void()> before_publish_;
-  std::chrono::steady_clock::time_point last_publish_;
 };
