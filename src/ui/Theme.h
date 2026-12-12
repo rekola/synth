@@ -9,9 +9,7 @@
 #include <optional>
 #include <string>
 
-// How a track's identity colour is made from its ordinal: the original steps
-// the HSL hue by the golden angle at a fixed saturation and lightness. The
-// modern one has one OKLCH lightness and, for each of the first eight tracks,
+// How a track's identity colour is made from its ordinal: one OKLCH lightness and, for each of the first eight tracks,
 // a hue and a chroma picked to keep the closest two as different as can be on
 // the screen and on the Launchpad's pads, with the hues clear of the clip
 // state colours: one colour per family (orange, olive, cyan, blue, purple,
@@ -19,16 +17,14 @@
 // later tracks step the hue by the golden ratio over the arcs the states leave
 // free, so a track never looks like a playing or a recording clip.
 struct TrackPalette {
-  enum class Model { GOLDEN_HSL,
-                     OKLCH_TABLE,
+  enum class Model { OKLCH_TABLE,
                      ANSI };
-  Model model = Model::GOLDEN_HSL;
-  float lightness = 0.42f;
-  float saturation_or_chroma = 0.35f;
+  Model model = Model::OKLCH_TABLE;
+  float lightness = 0.585f;
+  float saturation_or_chroma = 0.12f;
   // ANSI: how many entries of kAnsiOrder it cycles through (12 on a 16-colour terminal, the six hues on an 8-colour one).
   int ansi_colours = 12;
 
-  static TrackPalette original() { return {Model::GOLDEN_HSL, 0.42f, 0.35f}; }
   static TrackPalette modern() { return {Model::OKLCH_TABLE, 0.585f, 0.12f}; }
   // A fixed table of the terminal's own colours, in the order that keeps the first N tracks as different as
   // the palette allows for every N: the six hues alternating warm and cool, then their bright forms.
@@ -38,7 +34,6 @@ struct TrackPalette {
   // The model's own hue, in degrees.
   float hue(int ordinal) const {
     if (model == Model::ANSI) return color(ordinal).hslHue();
-    if (model == Model::GOLDEN_HSL) return std::fmod(static_cast<float>(ordinal) * 137.50776f, 360.0f);
     if (ordinal < kTableSize) return kTable[ordinal].hue;
     constexpr float arcs[2][2] = {{62.0f, 110.0f}, {180.0f, 352.0f}};
     float t = std::fmod(0.5f + static_cast<float>(ordinal - kTableSize) * 0.6180339887f, 1.0f);
@@ -60,8 +55,7 @@ struct TrackPalette {
   }
   Color color(int ordinal) const {
     if (model == Model::ANSI) return cellui::ansi16Color(ansiIndex(ordinal));
-    return model == Model::GOLDEN_HSL ? Color::fromHSL(hue(ordinal), saturation_or_chroma, lightness)
-                                      : Color::fromOklchClipped(lightness, chroma(ordinal), hue(ordinal));
+    return Color::fromOklchClipped(lightness, chroma(ordinal), hue(ordinal));
   }
   // The same colour's HSL hue, and the saturation a pad shows it with: a pad
   // has only its primaries, so a muted colour is shown less saturated.
@@ -104,23 +98,13 @@ struct SynthPalette {
   Color grid_bar_fg;
   Color grid_bar_bg;
 
-  TrackPalette tracks = TrackPalette::original();
-
-  // Columns of a grid are told apart by a line between them; without lines
-  // each column body is a panel surface with a gutter of the base surface
-  // between. (The tracker view keeps its lines either way.)
-  bool grid_lines = true;
-
-  // A track header is the raised surface with a narrow slice of the track's
-  // colour at its left, instead of a block of that colour.
-  bool track_chips = false;
+  TrackPalette tracks = TrackPalette::modern();
 
   Color command_column;
   // An effect command the engine doesn't accept (Command::isValid()).
   Color invalid_command;
   Color text_on_track;
-  // Track flags, the mark on a track Live View has taken over, locators and
-  // the master track's bar.
+  // Track flags, the mark on a track Live View has taken over, and locators.
   Color mute;
   Color solo;
   Color monitor;
@@ -128,7 +112,6 @@ struct SynthPalette {
   Color locator;
   Color locator_bg;
   Color locator_mark;
-  Color master_track;
   // The pattern editor's data columns: local fx, velocity, delay.
   Color data_fx;
   Color data_velocity;
@@ -158,7 +141,6 @@ struct SynthPalette {
     p.locator = Color("#e03030");
     p.locator_bg = Color("#702020");
     p.locator_mark = Color("#c8c8c8");
-    p.master_track = Color("#533918");
     p.data_fx = Color("#d65cd6");
     p.data_velocity = Color("#bfa426");
     p.data_delay = Color("#42c1ea");
@@ -172,8 +154,6 @@ struct SynthPalette {
   static SynthPalette dark(const cellui::Theme & t) {
     SynthPalette p = base();
     p.tracks = TrackPalette::modern();
-    p.grid_lines = false;
-    p.track_chips = true;
     p.state_playing = Color("#009722");
     p.state_playing_dim = Color("#668666");
     p.state_recording = Color("#e23532");
@@ -192,7 +172,6 @@ struct SynthPalette {
     p.locator = t.text_primary;
     p.locator_bg = t.surface_raised;
     p.locator_mark = t.text_secondary;
-    p.master_track = t.surface_overlay;
     p.data_fx = Color("#c58be0");
     p.data_velocity = Color("#d4b03c");
     p.data_delay = Color("#6cc4e0");
@@ -248,7 +227,6 @@ struct SynthPalette {
       p.locator = c(15);
       p.locator_bg = c(8);
       p.locator_mark = c(7);
-      p.master_track = c(8);
       p.comma_up = c(11);
       p.comma_down = c(12);
     } else {
@@ -265,7 +243,6 @@ struct SynthPalette {
       p.locator = t.text_primary;
       p.locator_bg = c(7);
       p.locator_mark = c(8);
-      p.master_track = c(7);
       p.comma_up = c(3);
       p.comma_down = c(4);
     }

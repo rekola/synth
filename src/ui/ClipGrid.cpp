@@ -415,7 +415,7 @@ ClipGrid::startTrackRename(const Song & song, const std::vector<int> & track_ids
   // The field covers the name in the header's label, after the chip and the
   // "T<N> " prefix; render() draws the same label.
   SongStructure structure(song);
-  const int chip_width = synthStyles().track_chips ? 1 : 0;
+  const int chip_width = 1;
   auto name_area_width = kColWidth - kHeaderFlagsWidth - chip_width;
   auto field = track_name_edit::field(synthStyles(), structure.getBaselineInfo(track_id), track->getName(), 0, col_x + chip_width, name_area_width);
   renaming_track_id_ = track_id;
@@ -774,7 +774,7 @@ void ClipGrid::startTrackDrag(const DragCandidate & candidate, const cellui::Mou
   drag_version_++;
   ghost_ = std::make_unique<cellui::DragGhost>(overlayParent(), 1, kColWidth, grab_y, grab_x, [label, chip](cellui::Plane & plane, int y, int x, bool) {
     auto & st = ::synthStyles(plane);
-    const int chip_width = st.track_chips ? 1 : 0;
+    const int chip_width = 1;
     plane.setLift(st.theme.elevation.card);
     plane.setFgColor(st.window_accent_fg_color);
     plane.setBgColor(st.heading_bg_color);
@@ -1258,7 +1258,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
     // reserved for its clip cells alone.
     // With chips the track's colour is a half-cell slice at the left of the
     // header (StyleProvider::trackChipColor()).
-    const int chip_width = styles.track_chips ? 1 : 0;
+    const int chip_width = 1;
     auto name_width = kColWidth - kHeaderFlagsWidth - chip_width;
     // -1 is the header row's own physical value (physicalFor()'s own
     // comment) - never a real physical_row inside the loop below, so this
@@ -1468,7 +1468,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
                         physical_row == clip_rows + kDirectionDivider;
 
       if (is_divider) {
-        text = dividerLine(styles, physical_row - clip_rows);
+        text = dividerLine(physical_row - clip_rows);
         fg = styles.window_border_color;
       } else if (physical_row == clip_rows + kDirectionLabel) { // Direction label (decorative)
         text = fmt::format("{:>4}{:>5}{:>6}", "Az", "El", "Dist");
@@ -1499,9 +1499,9 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
 
     setFgColor(styles.window_border_color);
     setBgColor(styles.heading_bg_color); // the header row's own backdrop, not the plain window background below it
-    putDivider(header_plane, styles, 0, x + kColWidth, true);
+    putDivider(header_plane, styles, 0, x + kColWidth);
     // Dividers belong to no track, so no track's clip mark reaches them.
-    for (auto y = 0; y < drawn_rows; y++) putDivider(body_plane, styles, y, x + kColWidth, false);
+    for (auto y = 0; y < drawn_rows; y++) putDivider(body_plane, styles, y, x + kColWidth);
   }
 
   inline_editor_.paintBackdrop();
@@ -1597,7 +1597,7 @@ ClipGrid::renderMasterColumn(const StyleProvider & styles, int x, int rows, bool
     }
     std::string text;
     if (offset == kSendsDivider || offset == kMainDivider || offset == kDirectionDivider) {
-      text = dividerLine(styles, offset);
+      text = dividerLine(offset);
       fg = styles.window_border_color;
     } else if (offset == kDirectionValue) {
       // The master has no position; its second addressable row stops
@@ -1612,28 +1612,26 @@ ClipGrid::renderMasterColumn(const StyleProvider & styles, int x, int rows, bool
   renderDials(styles, x, rows, num_tracks, master.getInternalId(), master.getSends());
 
   // The trailing divider every column has, the header's in its backdrop.
-  putDivider(header_plane, styles, 0, x + kColWidth, true);
-  for (auto y = 0; y < rows && first_row_ + y < physicalRowCount(); y++) putDivider(body_plane, styles, y, x + kColWidth, false);
+  putDivider(header_plane, styles, 0, x + kColWidth);
+  for (auto y = 0; y < rows && first_row_ + y < physicalRowCount(); y++) putDivider(body_plane, styles, y, x + kColWidth);
 }
 
-// The column after a track: a line in the header's backdrop and the window's,
-// or a gutter of the window's own colour when the theme has no grid lines.
-void ClipGrid::putDivider(cellui::Plane & plane, const StyleProvider & styles, int y, int x, bool header) {
+// The column after a track: a gutter of the window's own colour.
+void ClipGrid::putDivider(cellui::Plane & plane, const StyleProvider & styles, int y, int x) {
   plane.setFgColor(styles.window_border_color);
-  plane.setBgColor(header && styles.grid_lines ? styles.heading_bg_color : styles.window_bg_color);
-  plane.putstr(y, x, styles.grid_lines ? "│" : " ");
+  plane.setBgColor(styles.window_bg_color);
+  plane.putstr(y, x, " ");
 }
 
-// A divider row's text: the lines of the grid when the theme has them; the one
-// under the Sends is always a rule, setting them apart from the track's other
+// A divider row's text: blank, but the one under the Sends is always a rule, setting them apart from the track's other
 // parameters.
-std::string ClipGrid::dividerLine(const StyleProvider & styles, int offset) const {
+std::string ClipGrid::dividerLine(int offset) const {
   if (offset == kMainDivider) {
     std::string rule;
     for (int i = 0; i < kColWidth; i++) rule += "─";
     return rule;
   }
-  return std::string(static_cast<size_t>(kColWidth), styles.grid_lines ? '-' : ' ');
+  return std::string(static_cast<size_t>(kColWidth), ' ');
 }
 
 void ClipGrid::putDialGroupRow(const StyleProvider & styles, int y, int x, int offset) {

@@ -93,11 +93,6 @@ TEST(the_first_modern_tracks_differ_from_each_other_and_on_the_pads) {
   }
 }
 
-TEST(the_modern_themes_show_a_track_as_a_slice_on_its_header) {
-  CHECK(StyleProvider(Theme::dark()).track_chips);
-  CHECK(StyleProvider(Theme::light()).track_chips);
-}
-
 TEST(the_header_slice_is_a_shade_of_the_track_colour_toward_the_text) {
   StyleProvider d(Theme::dark()), l(Theme::light());
   for (int i = 0; i < 8; i++) {
@@ -113,7 +108,6 @@ TEST(themes_are_found_by_name_with_their_palettes) {
   Theme t;
   CHECK(!Theme::byName("original", t));
   CHECK(Theme::byName("dark", t));
-  CHECK(!t.palette.grid_lines);
   CHECK(Theme::byName("light", t));
   CHECK(same(t.base.surface_base, "#f2f3f7"));
   CHECK(!Theme::byName("neon", t));

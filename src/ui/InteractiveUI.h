@@ -267,7 +267,7 @@ class InteractiveUI : public UI {
   // on the panel colour (apart from the menu bar's), the text one cell in; with
   // `ends_in_divider` (lines between the columns on) it ends in a half block
   // over the divider column to its right.
-  void drawScopeTitle(int row, int col, int width, const std::string & text, bool ends_in_divider);
+  void drawScopeTitle(int row, int col, int width, const std::string & text);
   // The global octave stepper - see Spinner.h and Controller::
   // getGlobalOctave(). Lives inline in the info bar's own row (see
   // layout()), always-on and click-activatable like pattern_editor_.

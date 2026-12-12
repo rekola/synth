@@ -1157,17 +1157,12 @@ InteractiveUI::commandCompletions(std::string_view prefix) const {
   return result;
 }
 
-void InteractiveUI::drawScopeTitle(int row, int col, int width, const std::string & text, bool ends_in_divider) {
+void InteractiveUI::drawScopeTitle(int row, int col, int width, const std::string & text) {
   const auto & bg = styles_.heading_bg_color;
   setFgColor(styles_.window_accent_fg_color);
   setBgColor(bg);
   putstr(row, col, std::string(static_cast<size_t>(width), ' '));
   putstr(row, col + 1, text);
-  if (ends_in_divider && styles_.grid_lines) {
-    setFgColor(bg);
-    setBgColor(styles_.window_bg_color);
-    putstr(row, col + width, "▌");
-  }
 }
 
 void
@@ -1233,16 +1228,16 @@ InteractiveUI::layout() {
   // the workspace below covers these rows instead.)
   setFgColor(styles_.window_border_color);
   setBgColor(styles_.window_bg_color);
-  const char * divider_glyph = styles_.grid_lines ? "│" : " ";
+  const char * divider_glyph = " ";
   for (int row = 0; show_scopes && row < scope_rows; row++) putstr(scope_row + row, matrix_divider_x, divider_glyph);
   for (int row = scope_row; show_scopes && row <= band_chart_row + kScopeHeight - 1; row++) {
     putstr(row, heatmap_x - 1, divider_glyph);
     putstr(row, meter_x - 1, divider_glyph);
   }
   if (show_scopes) {
-    drawScopeTitle(scope_row, column_x, kSpectrumWidth, "Spectrum", false);
-    drawScopeTitle(scope_row, heatmap_x, kHeatmapWidth, "DirAC", false);
-    drawScopeTitle(scope_row, meter_x, kMeterWidth, "Level", false);
+    drawScopeTitle(scope_row, column_x, kSpectrumWidth, "Spectrum");
+    drawScopeTitle(scope_row, heatmap_x, kHeatmapWidth, "DirAC");
+    drawScopeTitle(scope_row, meter_x, kMeterWidth, "Level");
   }
   // The workspace below the scope row. A widget the current view doesn't
   // show gets the same rect as a visible one instead of being shrunk to
@@ -1268,7 +1263,7 @@ InteractiveUI::layout() {
       // carries the header row's backdrop across to the clip grid's.
       setFgColor(styles_.window_border_color);
       for (int row = 0; row < workspace_rows; row++) {
-        setBgColor(row == 0 && styles_.grid_lines ? styles_.heading_bg_color : styles_.window_bg_color);
+        setBgColor(styles_.window_bg_color);
         putstr(workspace_row + row, outline_cols - 1, divider_glyph);
       }
     }
@@ -1279,8 +1274,8 @@ InteractiveUI::layout() {
       int chart_row = workspace_row + outline_rows + 1;
       int heatmap_row = chart_row + kScopeHeight + 1;
       // A title bar above each scope, like the outline's heading.
-      drawScopeTitle(chart_row - 1, 0, scope_x_width, "Spectrum", true);
-      drawScopeTitle(heatmap_row - 1, 0, scope_x_width, "DirAC", true);
+      drawScopeTitle(chart_row - 1, 0, scope_x_width, "Spectrum");
+      drawScopeTitle(heatmap_row - 1, 0, scope_x_width, "DirAC");
       chart_->resize(kScopeHeight, scope_x_width).move(chart_row, 0);
       heatmap_->resize(kScopeHeight, scope_x_width).move(heatmap_row, 0);
     } else {
