@@ -37,6 +37,7 @@ class VisualizationResultEvent;
 class UI;
 class MeterSink;
 class SpectrumSink;
+class DiracSink;
 
 class StatusLogger : public Logger {
 public:
@@ -61,6 +62,7 @@ class UI : public UIElement {
   // Where the visualization thread may draw the channel meter itself (null: it does not).
   virtual std::shared_ptr<MeterSink> meterSink() { return nullptr; }
   virtual std::shared_ptr<SpectrumSink> spectrumSink() { return nullptr; }
+  virtual std::shared_ptr<DiracSink> diracSink() { return nullptr; }
 
   virtual void refresh() = 0;
   virtual void render() = 0;

@@ -543,6 +543,7 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
     if (meter_rows_ > 0) meter_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);  // the cell's size in pixels may differ
     updateMeterSlot();
     updateSpectrumSlot();
+    updateHeatmapSlot();
   }));
   display_connections_.push_back(app_.focus_changed.connect([this](bool) { force_next_render_ = true; }));
   display_connections_.push_back(app_.closed.connect([this] { close_ui_ = true; }));
@@ -569,6 +570,9 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   spectrum_slot_ = cellui::ImageSlot(getPlane(), 0, 0, kScopeHeight, 1, app_.frameRequester());
   spectrum_slot_.setPauseUnderBackdrop(true);
   spectrum_sink_ = std::make_shared<SpectrumSlotSink>(spectrum_slot_.writer());
+  heatmap_slot_ = cellui::ImageSlot(getPlane(), 0, 0, kScopeHeight, 1, app_.frameRequester());
+  heatmap_slot_.setPauseUnderBackdrop(true);
+  heatmap_sink_ = std::make_shared<HeatmapSlotSink>(heatmap_slot_.writer());
   heatmap_ = charts_.heatmap(getPlane(), DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
 
   // The heatmap's axis extremes, written over the grid: elevation at the top
@@ -680,6 +684,7 @@ void InteractiveUI::applyProfile(cellui::LinkClass cls) {
   if (previous.meter && !profile_.meter) meter_off_since_ = now, meter_cleared_ = false;
   updateMeterSlot();
   updateSpectrumSlot();
+  updateHeatmapSlot();
   backend_.setPointerDetail(profile_.hover, profile_.pointer_shapes);
   if (pattern_editor_) pattern_editor_->setPageScroll(profile_.page_scroll);
   if (arrangement_grid_) arrangement_grid_->setPageScroll(profile_.page_scroll);
@@ -1225,6 +1230,7 @@ InteractiveUI::layout() {
   meter_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);
   updateMeterSlot();
   updateSpectrumSlot();
+  updateHeatmapSlot();
 
   // Single-column dividers between the grid and the scopes and between the
   // heatmap and the meter, and the scopes' title bars - drawn once here
@@ -1842,6 +1848,8 @@ InteractiveUI::blankScopes() {
   meter_sink_->reset();
   spectrum_slot_.clear();
   spectrum_sink_->reset();
+  heatmap_slot_.clear();
+  heatmap_sink_->reset();
   last_fft_.clear();
   last_brightness_.clear();
   last_saturation_.clear();
@@ -1861,6 +1869,21 @@ void InteractiveUI::updateMeterSlot() {
   meter_sink_->setLive(profile_.meter);
   meter_sink_->setMinInterval(std::chrono::nanoseconds(std::chrono::seconds(1)) / std::max(1, profile_.autonomous_fps));
   meter_slot_.setAllowed(allow);
+}
+
+void InteractiveUI::updateHeatmapSlot() {
+  if (!heatmap_sink_ || !heatmap_slot_.open()) return;
+  const bool allow = scopes_on_screen_ && (profile_.scopes || !scopes_cleared_);
+  if (allow) {
+    auto [row, col] = heatmap_->getPosition();
+    auto [rows, cols] = heatmap_->getDim();
+    heatmap_slot_.setRect(row, col, rows, cols);
+  }
+  if (allow && !heatmap_slot_.allowed()) heatmap_sink_->reset();
+  heatmap_sink_->setLive(profile_.scopes);
+  heatmap_sink_->setMinInterval(std::chrono::nanoseconds(std::chrono::seconds(1)) / std::max(1, profile_.autonomous_fps));
+  heatmap_slot_.setAllowed(allow);
+  if (heatmapOnSlot()) heatmap_->setVisible(false);
 }
 
 void InteractiveUI::updateSpectrumSlot() {
@@ -1932,7 +1955,10 @@ void InteractiveUI::handleVisualizationResultEvent(const VisualizationResultEven
       heatmap_->commit();
       spectrum_slot_.clear();
       spectrum_sink_->reset();
+      heatmap_slot_.clear();
+      heatmap_sink_->reset();
       updateSpectrumSlot();
+      updateHeatmapSlot();
       last_fft_.clear();
       last_brightness_.clear();
       last_saturation_.clear();
@@ -1969,7 +1995,7 @@ void InteractiveUI::handleVisualizationResultEvent(const VisualizationResultEven
       spectrum_blank_ = silent;
     }
 
-    if (profile_.scopes && ev.hasDiracGrid()) {
+    if (profile_.scopes && !heatmapOnSlot() && ev.hasDiracGrid()) {
       // displayed[cell] = the grid's own
       // directional energy plus the per-band diffuse haze, spread
       // uniformly across every cell (one shared scalar summed from all 8
@@ -2311,7 +2337,7 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     if (components) count("frame:components-asked-redraw");
     render_pending |= components;
     // The meter's picture published since the last frame.
-    render_pending |= meter_slot_.fresh() || spectrum_slot_.fresh();
+    render_pending |= meter_slot_.fresh() || spectrum_slot_.fresh() || heatmap_slot_.fresh();
     // A colour still easing needs the next frame even if nothing else wakes
     // the loop.
     if ((getView() == View::LIVE && (clip_grid_->isAnimating() || outline_view_->isAnimating())) || pattern_editor_->isAnimating() || getController().chordPlayer().active() ||

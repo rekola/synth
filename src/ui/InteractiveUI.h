@@ -24,6 +24,7 @@
 #include <cellui/ImageSlot.h>
 #include "MeterSlotSink.h"
 #include "SpectrumSlotSink.h"
+#include "HeatmapSlotSink.h"
 #include <cellui/BufferPlane.h>
 #include <cellui/CellBuffer.h>
 
@@ -58,6 +59,7 @@ class InteractiveUI : public UI {
   void applyTheme(const Theme & theme) override;
   std::shared_ptr<MeterSink> meterSink() override { return meter_sink_; }
   std::shared_ptr<SpectrumSink> spectrumSink() override { return spectrum_sink_; }
+  std::shared_ptr<DiracSink> diracSink() override { return heatmap_sink_; }
   Theme::Hints themeHints() const override;
   void setReducedMotion(bool reduced) override;
   // The app's choices for a link class (see PerformanceProfile.h).
@@ -162,6 +164,8 @@ class InteractiveUI : public UI {
   std::shared_ptr<MeterSlotSink> meter_sink_;
   cellui::ImageSlot spectrum_slot_;
   std::shared_ptr<SpectrumSlotSink> spectrum_sink_;
+  cellui::ImageSlot heatmap_slot_;
+  std::shared_ptr<HeatmapSlotSink> heatmap_sink_;
   int meter_row_ = 0, meter_col_ = 0, meter_rows_ = 0, meter_cols_ = 0;
   std::shared_ptr<cellui::HeatmapChart> heatmap_;
   // The scopes in the versions this terminal shows.
@@ -234,6 +238,9 @@ class InteractiveUI : public UI {
   // The same for the spectrum, whose slot lies over its chart's rectangle in either view.
   bool spectrumOnSlot() const { return spectrum_slot_.open() && spectrum_slot_.geometry().cell_width > 0; }
   void updateSpectrumSlot();
+  // The same for the heatmap.
+  bool heatmapOnSlot() const { return heatmap_slot_.open() && heatmap_slot_.geometry().cell_width > 0; }
+  void updateHeatmapSlot();
   // Whether the spectrum/heatmap are on screen, as of the last layout().
   bool scopes_on_screen_ = true;
   // Set when the scopes come back on screen: what they hold is from before

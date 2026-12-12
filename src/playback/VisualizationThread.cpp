@@ -85,6 +85,7 @@ VisualizationThread::handleAudioBlockEvent(AudioBlockEvent & ev) {
   if (meter_sink_) meter_sink_->levels(channel_loudness, result->getMeterLabel());
   result->setChannelLoudness(std::move(channel_loudness));
   if (spectrum_sink_) spectrum_sink_->flush();
+  if (dirac_sink_) dirac_sink_->flush();
 
   // The FFT reads a fresh solo decode of the *active* buffer's own
   // raw_bus, not ev.getMaster() (the true combined signal actually
@@ -134,6 +135,7 @@ VisualizationThread::handleAudioBlockEvent(AudioBlockEvent & ev) {
     for (int b = 0; b < DiracAnalyzer::kNumBands; b++) diffuse_energy[static_cast<size_t>(b)] = dirac_->getDiffuseEnergy(b);
 
     result->setDiracGrid(dirac_->getGrid(), diffuse_energy);
+    if (dirac_sink_) dirac_sink_->grid(dirac_->getGrid(), diffuse_energy);
     dirac_zero_sent_ = dirac_->atRest();
   }
 

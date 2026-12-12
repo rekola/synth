@@ -480,12 +480,16 @@ covers a command, a key, a pad and autoplay alike.
   The UI thread decides: `updateMeterSlot()` allows the slot in Arrangement view with the scopes shown while the link profile has the meter
   (or in its hold), sets the writer's rate from `autonomous_fps` and says whether the meter is live; the sink draws from the slot's `snapshot()` (size, scale and colours; redrawn when its generation differs from the one it last published, and a refused publish is not counted as drawn), and the app's `InteractiveUI::applyTheme()` and reduced-motion changes say `Application::stylesChanged()`, which hands every writer a new snapshot of the synth `StyleProvider` (cast it back to reach the tracker's colours); the result events then leave the meter
   alone (`meterOnSlot()`), and the frame hook shows a frame for a `fresh()` slot. A display with no pictures, and headless, keep the cell
-  meter fed by the result events; the heatmap is drawn on the UI thread as before.
+  meter fed by the result events; the heatmap too (below).
   The spectrum is on a slot the same way (`SpectrumSlotSink`, `SpectrumSink`, `UI::spectrumSink()`, `updateSpectrumSlot()`): the slot lies over the
   spectrum chart's rectangle in either view and the cell chart under it is hidden; the sink draws `spectrum_curve::values()` through the trace painter from the writer snapshot,
   keeps the UI path's skips (an unchanged analysis, a curve no pixel of which moved, silence painted once and never before a sound) and is flushed every audio block so
   an analysis the rate held back is drawn without waiting for the next. The slot opts in to pausing under a backdrop. The rate the UI passes (`setMinInterval()`) is one shared
   `SlotRate` for every sink, which the rate limiting by consumption will replace.
+  The DirAC heatmap is on a slot the same way (`HeatmapSlotSink`, `DiracSink`, `UI::diracSink()`, `updateHeatmapSlot()`): the sink keeps the brightness reference (running maximum, log1p of the
+  ratio, quantised at 1/512 and taken when a cell moved by 4), paints the empty grid once under `kDisplayFloor` and never before a sound, and each publish is a whole new picture
+  (`heatmap_image::renderPicture()` with the four axis labels; float where the display takes them). Its figures: about 0.35 ms to make (the first, with canvas text start-up, up to 10 ms), 248x80 px
+  for 31x5 cells at 8x16 px, 79 KB as 8-bit and 317 KB as float.
 - **Scopes**: the channel meter's legend (`ChannelMeter`) is the sparkline's own label (`SparklineLook::label`), written over the bars on the bottom row and not a row of its own; the cell version draws the bars in octants or sextants, like the heatmap.
   The spectrum is a `cellui::LineChart` fed by
   `spectrum_curve::values()` (`ui/SpectrumCurve.h`: dBFS bins on a log axis,
