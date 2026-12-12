@@ -84,6 +84,7 @@ VisualizationThread::handleAudioBlockEvent(AudioBlockEvent & ev) {
   // result still carries the levels, which the UI thread uses where there is no such display.
   if (meter_sink_) meter_sink_->levels(channel_loudness, result->getMeterLabel());
   result->setChannelLoudness(std::move(channel_loudness));
+  if (spectrum_sink_) spectrum_sink_->flush();
 
   // The FFT reads a fresh solo decode of the *active* buffer's own
   // raw_bus, not ev.getMaster() (the true combined signal actually
@@ -119,6 +120,7 @@ VisualizationThread::handleAudioBlockEvent(AudioBlockEvent & ev) {
   if (spectrum_.addData(active_master)) {
     spectrum_.reset();
     result->setFFT(spectrum_.calculateFFT(), spectrum_.binHz());
+    if (spectrum_sink_) spectrum_sink_->fft(result->getFFT(), result->getFFTBinHz());
   }
 
   dirac_->process(ev.getRawBus());
