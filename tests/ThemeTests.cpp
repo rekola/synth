@@ -31,78 +31,13 @@ double contrast(const Color & a, const Color & b) {
 }
 } // namespace
 
-TEST(dark_theme_keeps_the_values_the_widgets_always_used) {
-  StyleProvider s(Theme::original());
-  CHECK(same(s.highlight_fg_color, "#000000"));
-  CHECK(same(s.highlight_bg_color, "#bcd4e0"));
-  CHECK(same(s.highlight_unfocused_bg_color, "#3a4a54"));
-  CHECK(same(s.window_border_color, "#323232"));
-  CHECK(same(s.window_fg_color, "#9e9e9e"));
-  CHECK(same(s.window_bg_color, "#111111"));
-  CHECK(same(s.window_accent_fg_color, "#ffffff"));
-  CHECK(same(s.window_accent_bg_color, "#292929"));
-  CHECK(same(s.window_beat_accent_fg_color, "#c4c4c4"));
-  CHECK(same(s.window_beat_accent_bg_color, "#232323"));
-  CHECK(same(s.window_bar_accent_fg_color, "#ffffff"));
-  CHECK(same(s.window_bar_accent_bg_color, "#323232"));
-  CHECK(same(s.clip_playing_color, "#50e070"));
-  CHECK(same(s.clip_paused_color, "#2e7a3e"));
-  CHECK(same(s.clip_recording_color, "#ff3c3c"));
-  CHECK(same(s.clip_armed_color, "#a04040"));
-  CHECK(same(s.heading_bg_color, "#3d3d3d"));
-}
-
-TEST(dark_theme_keeps_the_other_colours_too) {
-  StyleProvider s(Theme::original());
-  CHECK(same(s.cursor_tint_color, "#d0ecff"));
-  CHECK(same(s.cursor_row_tint_color, "#90b8cc"));
-  CHECK(same(s.command_column_color, "#c67610"));
-  CHECK(same(s.clip_text_color, "#ffffff"));
-  CHECK(same(s.reader_text_color, "#c080c0"));
-  CHECK(same(s.info_line_fg_color, "#1e1e1e"));
-  CHECK(same(s.info_line_bg_color, "#787878"));
-  CHECK(same(s.level_full_color, "#e01040"));
-  CHECK(same(s.level_active_color, "#10e040"));
-  CHECK(same(s.level_low_color, "#0b5f2a"));
-  CHECK(same(s.level_mid_color, "#0f9a3a"));
-  CHECK(same(s.line_low_color, "#1e5fd0"));
-  CHECK(same(s.line_high_color, "#7af0d8"));
-  CHECK(same(s.mute_color, "#ff5a5a"));
-  CHECK(same(s.solo_color, "#ffdc5a"));
-  CHECK(same(s.monitor_color, "#5ad2ff"));
-  CHECK(same(s.clip_override_color, "#ff9a3c"));
-  CHECK(same(s.locator_color, "#e03030"));
-  CHECK(same(s.locator_bg_color, "#702020"));
-  CHECK(same(s.locator_mark_color, "#c8c8c8"));
-  CHECK(same(s.button_fg_color, "#ffffff"));
-  CHECK(same(s.button_bg_color, "#c04080"));
-  CHECK(same(s.button_pressed_bg_color, "#7a2850"));
-  CHECK(same(s.row_pressed_bg_color, "#486270"));
-  CHECK(same(s.master_track_color, "#533918"));
-  CHECK(same(s.menu_bg_color, "#7f347f"));
-  CHECK(same(s.menu_section_bg_color, "#000000"));
-  CHECK(same(s.plane_base_bg_color, "#200020"));
-  CHECK(same(s.picker_bg_color, "#202020"));
-  CHECK(same(s.picker_fg_color, "#c0c0c0"));
-  CHECK(same(s.data_fx_color, "#d65cd6"));
-  CHECK(same(s.data_velocity_color, "#bfa426"));
-  CHECK(same(s.data_delay_color, "#42c1ea"));
-  CHECK(same(s.comma_up_color, "#ff8a3d"));
-  CHECK(same(s.comma_down_color, "#5ea0ff"));
-}
-
 TEST(a_theme_changes_the_ramps_and_flags_too) {
-  Theme t = Theme::original();
+  Theme t = Theme::dark();
   t.base.level_low = Color("#010203");
   t.palette.mute = Color("#040506");
   StyleProvider s(t);
   CHECK(same(s.levelColor(0.0f), "#010203"));
   CHECK(same(s.mute_color, "#040506"));
-}
-
-TEST(the_original_track_colours_are_the_golden_angle_hsl_ones) {
-  auto p = Theme::original().palette.tracks;
-  for (int i = 0; i < 8; i++) CHECK(same(p.color(i), Color::fromHSL(std::fmod(i * 137.50776f, 360.0f), 0.35f, 0.42f)));
 }
 
 TEST(the_modern_track_colours_are_the_token_table) {
@@ -158,8 +93,7 @@ TEST(the_first_modern_tracks_differ_from_each_other_and_on_the_pads) {
   }
 }
 
-TEST(only_the_modern_themes_show_a_track_as_a_slice_on_its_header) {
-  CHECK(!StyleProvider(Theme::original()).track_chips);
+TEST(the_modern_themes_show_a_track_as_a_slice_on_its_header) {
   CHECK(StyleProvider(Theme::dark()).track_chips);
   CHECK(StyleProvider(Theme::light()).track_chips);
 }
@@ -175,20 +109,9 @@ TEST(the_header_slice_is_a_shade_of_the_track_colour_toward_the_text) {
   }
 }
 
-TEST(only_the_original_theme_draws_lines_between_grid_columns) {
-  StyleProvider o(Theme::original()), d(Theme::dark()), l(Theme::light());
-  CHECK(o.grid_lines);
-  CHECK(same(o.grid_bg_color, o.window_bg_color));
-  CHECK(!d.grid_lines);
-  CHECK(same(d.grid_bg_color, d.theme.surface_panel));
-  CHECK(!l.grid_lines);
-  CHECK(same(l.grid_bg_color, l.theme.surface_panel));
-}
-
 TEST(themes_are_found_by_name_with_their_palettes) {
   Theme t;
-  CHECK(Theme::byName("original", t));
-  CHECK(t.palette.grid_lines);
+  CHECK(!Theme::byName("original", t));
   CHECK(Theme::byName("dark", t));
   CHECK(!t.palette.grid_lines);
   CHECK(Theme::byName("light", t));

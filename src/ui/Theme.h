@@ -137,7 +137,8 @@ struct SynthPalette {
   Color comma_up;
   Color comma_down;
 
-  static SynthPalette original() {
+  // What the modern looks start from: the first look's roles.
+  static SynthPalette base() {
     SynthPalette p;
     p.state_playing = Color("#50e070");
     p.state_playing_dim = Color("#2e7a3e");
@@ -169,7 +170,7 @@ struct SynthPalette {
   // The modern look, given the generic theme it goes with (some roles are
   // that theme's own tones).
   static SynthPalette dark(const cellui::Theme & t) {
-    SynthPalette p = original();
+    SynthPalette p = base();
     p.tracks = TrackPalette::modern();
     p.grid_lines = false;
     p.track_chips = true;
@@ -278,7 +279,6 @@ struct Theme {
   cellui::Theme base;
   SynthPalette palette;
 
-  static Theme original() { return {cellui::Theme::original(), SynthPalette::original()}; }
   static Theme dark() {
     auto t = cellui::Theme::dark();
     return {t, SynthPalette::dark(t)};
@@ -301,9 +301,7 @@ struct Theme {
 
   // The names a setting or command line can give. "ansi16" and "ansi8" take the terminal's own colours from `hints`.
   static bool byName(const std::string & name, Theme & out, const Hints & hints = {}) {
-    if (name == "original")
-      out = original();
-    else if (name == "dark")
+    if (name == "dark")
       out = dark();
     else if (name == "light")
       out = light();
