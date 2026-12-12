@@ -3242,7 +3242,7 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 	auto pit = track_parents.find(own_leaf->getInternalId());
 	auto direct_parent = pit != track_parents.end() ? pit->second : nullptr;
 	// The new look carries any wrapper's box down to its content.
-	track = (direct_parent && (direct_parent->getType() == TrackType::MASTER || styles.track_chips)) ? direct_parent : nullptr;
+	track = (direct_parent && true) ? direct_parent : nullptr;
       }
       auto it = all_track_info.find(track_id);
       auto w = it != all_track_info.end() ? it->second.getTrackWidth() : 0;
@@ -3275,21 +3275,10 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
     const int master_depth = song.getMasterTrack().getDepth();
     auto track_base_color = [&](const Track * t) -> Color {
       auto vis_info = get_track_info(t);
-      if (level == 0 && vis_info && vis_info->color_ordinal_ >= 0) return styles.track_chips ? styles.heading_bg_color : vis_info->getColor(styles.tracks);
-      // Fixed, not depth-shaded grey like every other ancestor box below -
-      // there's only ever one master per song.
-      // The new look leaves non-leaf tracks flat, not raised.
-      // The master stays the window's own colour; each level inside it is a
-      // step brighter, toward the leaves.
-      if (styles.track_chips) return styles.window_bg_color.blend(0.02f * static_cast<float>(std::min(master_depth - t->getDepth(), 6)), styles.theme.text_primary);
-      if (t->getType() == TrackType::MASTER) return styles.master_track_color;
-      // Each extra nesting level lightens the grey by one step, so an
-      // outer wrapping effect's box reads visually "further out" than
-      // what's nested inside it - clamped so a very deep chain doesn't
-      // run off into full white.
-      auto step = std::min(t->getDepth(), 6);
-      auto v = 0x30 + step * 0x10;
-      return Color(v, v, std::min(v + 0x10, 255));
+      if (level == 0 && vis_info && vis_info->color_ordinal_ >= 0) return styles.heading_bg_color;
+      // Non-leaf tracks are flat, not raised: the master stays the window's own colour and each level
+      // inside it is a step brighter, toward the leaves.
+      return styles.window_bg_color.blend(0.02f * static_cast<float>(std::min(master_depth - t->getDepth(), 6)), styles.theme.text_primary);
     };
     // The background color renderHeading() actually draws for `t`'s own
     // heading segment - track_base_color() above, brightened toward
@@ -3311,65 +3300,20 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
       auto base = track_base_color(t);
       return t->getInternalId() == selected_id ? base.blend(0.22f * focus_, styles.cursor_tint_color) : base;
     };
-    // A faint "transparent black" tint over whatever background is
-    // actually drawn (segment_color() - selection brighten included, not
-    // the flat track_base_color()) - every idle-status indicator's own
-    // look: Mute/Solo's OFF glyphs and the effect ancestor row's own idle
-    // activity dot. All of them read lighter automatically once the
-    // track is selected, rather than staying a fixed color indifferent
-    // to that.
-    auto faint_color = [&](const Track * t) { return segment_color(t).blend(0.275f, Color(0, 0, 0)); };
-    // The color a divider's right half should show: whatever heading
-    // segment starts right after index `idx` in `tracks`, or - past the
-    // last one actually drawn, where the locator column's own
-    // heading starts - the plain window background already pre-filled
-    // at the top of this function.
-    auto next_segment_color = [&](int idx) -> Color {
-      if (idx + 1 < static_cast<int>(tracks.size())) return segment_color(tracks[static_cast<size_t>(idx + 1)]);
-      return styles.window_bg_color;
-    };
-    // A "│" divider can only carry one color, but the cell it sits in
-    // belongs half to the segment ending there and half to the one
-    // starting right after it - "▌" (U+258C, left half block) lets the
-    // foreground color paint the left half and the background color
-    // paint the right half, so the divider shows both heading colors
-    // exactly instead of whichever one happened to draw last. Except
-    // when the two halves are the *same* color (e.g. two same-depth
-    // effect boxes sitting side by side) - then "▌" would render as one
-    // seamless block with no visible seam at all, so a plain black "│"
-    // takes its place instead, so there's still a border to see.
-    auto draw_edge = [&](int row, int col, const Color & left_color, const Color & right_color) {
-      // The new look has elevation, so no half block: the groove between
-      // boxes is a whole cell of the window, carrying the body's divider line
-      // up through the heading.
-      if (styles.track_chips) {
-	setFgColor(styles.window_border_color);
-	setBgColor(styles.window_bg_color);
-	putstr(row, col, "│");
-	return;
-      }
-      bool same = left_color.toSrgb8() == right_color.toSrgb8();
-      if (same) {
-	setFgColor(0x00, 0x00, 0x00);
-	setBgColor(right_color);
-	putstr(row, col, "│");
-      } else {
-	setFgColor(left_color);
-	setBgColor(right_color);
-	putstr(row, col, "▌");
-      }
-    };
-    auto draw_divider = [&](int row, int col, const Track * left, int idx) {
+    auto draw_divider = [&](int row, int col, const Track * left) {
       // A flat box has no groove of its own to draw: a one-cell column of it
       // (a wrapper's own column beside its content) is just more of the box.
       auto left_info = left ? get_track_info(left) : nullptr;
-      if (styles.track_chips && left && level == 0 && !(left_info && left_info->color_ordinal_ >= 0)) {
+      if (left && level == 0 && !(left_info && left_info->color_ordinal_ >= 0)) {
         setBgColor(segment_color(left));
         putstr(row, col, " ");
         putstr(row + 1, col, " ");
         return;
       }
-      draw_edge(row, col, segment_color(left), next_segment_color(idx));
+      // The groove between boxes is a whole cell of the window, carrying the body's divider line up through the heading.
+      setFgColor(styles.window_border_color);
+      setBgColor(styles.window_bg_color);
+      putstr(row, col, "│");
     };
     // The per-track sparkline next to a leaf's instrument name - a single
     // vertical cell, filling bottom-up in the right part of the cell (flush
@@ -3388,7 +3332,6 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
     // row - drawn once, for tracks[0] (the first actually-visible
     // segment - see the loop building tracks[] above), not once per
     // iteration.
-    bool drew_left_edge = false;
 
     auto current_pos = gutterWidth();
     for (auto i = 0; i < static_cast<int>(tracks.size()); i++) {
@@ -3397,21 +3340,6 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
       auto track = tracks[static_cast<size_t>(i)];
       auto actual_width = track_widths[static_cast<size_t>(i)];
 
-      if (!drew_left_edge) {
-	// The row-number gutter (renderRow()'s own "│" at column 4) has no
-	// heading-row counterpart - columns 0-4 up here are still just the
-	// plain window background. Mark that same boundary here too, same
-	// "▌" two-color trick as every other divider in this function:
-	// window_bg_color on the left (the gutter itself has no heading
-	// color of its own - plain black would read darker than the
-	// window background used everywhere else for "nothing here") and
-	// this row's first visible heading color on the right. Drawn over
-	// column 4, not column 5, so the heading content actually drawn
-	// below still starts exactly where it always has.
-	// With a colour slice the header needs no marker before it.
-	if (!styles.track_chips && gutterWidth() > 0) draw_edge(heading_height - 2 - level, gutterWidth() - 1, styles.window_bg_color, segment_color(track));
-	drew_left_edge = true;
-      }
 
       if (track) {
 	if (level == 0) {
@@ -3428,10 +3356,9 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 	  bool is_color_eligible = vis_info && vis_info->color_ordinal_ >= 0;
 	  bool is_collapsed = track->isCollapsed();
 
-	  // The heading text: white on the track's colour, or the theme's
-	  // text on the raised surface when the colour is only a slice.
-	  const bool chip = styles.track_chips && is_color_eligible;
-	  const Color heading_fg = styles.track_chips ? styles.window_accent_fg_color : Color(0xff, 0xff, 0xff);
+	  // The heading text: the theme's text on the raised surface, the track's colour only a slice.
+	  const bool chip = is_color_eligible;
+	  const Color heading_fg = styles.window_accent_fg_color;
 	  const int chip_width = chip ? 1 : 0;
 	  setFgColor(heading_fg);
 	  setBgColor(segment_color(track));
@@ -3462,7 +3389,7 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 	    // at the screen edge. Nothing to draw but its own trailing
 	    // divider, same "no room" fallback as the ancestor-row branch
 	    // further down.
-	    draw_divider(heading_height - 2 - level, current_pos, track, i);
+	    draw_divider(heading_height - 2 - level, current_pos, track);
 	  } else {
             // std::max(0, ...): a narrow enough column (actual_width < 3) would
             // otherwise make text_width negative, and it's used below both as a
@@ -3543,13 +3470,12 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 	      track_name_screen_width_ = text_width;
 	    }
 	    if (has_mute_solo) {
-	      // OFF: faint_color() - see its own comment. ON: unchanged -
-	      // the glyph blends into the header instead.
-	      auto off_color = styles.track_chips ? styles.theme.text_disabled : faint_color(track);
-	      if (is_muted) setFgColor(styles.track_chips ? styles.mute_color : Color(0, 0, 0));
+	      // OFF: the disabled text colour.
+	      auto off_color = styles.theme.text_disabled;
+	      if (is_muted) setFgColor(styles.mute_color);
 	      else setFgColor(off_color);
 	      putstr(heading_height - 2 - level, flags_pos, "M");
-	      if (is_solo) setFgColor(styles.track_chips ? styles.solo_color : Color(0, 0, 0));
+	      if (is_solo) setFgColor(styles.solo_color);
 	      else setFgColor(off_color);
 	      putstr(heading_height - 2 - level, flags_pos + 1, "S");
 	    }
@@ -3557,7 +3483,7 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
             // a side effect, and nothing else in this branch relies on them
             // afterward. The divider is the groove between headers.
             setLift(0);
-            draw_divider(heading_height - 2 - level, flags_pos + (has_mute_solo ? 2 : 0), track, i);
+            draw_divider(heading_height - 2 - level, flags_pos + (has_mute_solo ? 2 : 0), track);
 
 	    // The track's colour as a half-cell slice at the left of both heading
 	    // lines; the other half of its cell is a margin before the text.
@@ -3575,9 +3501,7 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 	    // as visibly less prominent than every other track's own actual
 	    // instrument name.
 	    bool is_fixed_percussion_label = track->getType() == TrackType::PERCUSSION_CONTROL;
-	    if (styles.track_chips) setFgColor(is_fixed_percussion_label ? styles.theme.text_disabled : styles.window_accent_fg_color);
-	    else if (is_fixed_percussion_label) setFgColor(0x78, 0x78, 0x78);
-	    else setFgColor(0xf0, 0xf0, 0xf0);
+	    setFgColor(is_fixed_percussion_label ? styles.theme.text_disabled : styles.window_accent_fg_color);
 	    setBgColor(chip ? segment_color(track) : styles.window_bg_color);
 	    // The line's blanks (the selection tint included), so the surface runs
 	    // across it up to the divider.
@@ -3612,7 +3536,7 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
             }
 	    // The divider on the instrument line too, so the line is closed.
             setLift(0);
-            if (chip) draw_divider(heading_height - 2 - level + 1, current_pos + actual_width - 1, track, i);
+            if (chip) draw_divider(heading_height - 2 - level + 1, current_pos + actual_width - 1, track);
 	  }
 	} else if (actual_width <= 1) {
 	  // No room for even the "▸"/"◂" collapse toggle, let alone the
@@ -3621,7 +3545,7 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 	  // reached via horizontal scroll truncating the segment down to a
 	  // sliver at the screen edge. Nothing to draw but its own trailing
 	  // divider, at its one and only column.
-	  draw_divider(heading_height - 2 - level, current_pos, track, i);
+	  draw_divider(heading_height - 2 - level, current_pos, track);
 	} else {
 	  std::string name = track->getElementName();
 	  auto & track_info = info.getTrackInfo(track->getInternalId());
@@ -3632,7 +3556,7 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 	  // narrow segment drops the dot before it drops the toggle.
 	  // A flat box gets a blank column in front, so its toggle doesn't touch
 	  // the neighbour's edge.
-	  const int margin = styles.track_chips ? 1 : 0;
+	  const int margin = 1;
 	  auto remaining = actual_width - 3 - margin;
 	  // The dot reports whether a per-track effect is currently doing
 	  // anything - only ever meaningful for an actual Effect (a Group's
@@ -3653,10 +3577,9 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 	    name = Utf8::truncateToWidth(name, element_name_width);
 	    name = Utf8::padToWidth(name, element_name_width);
 
-	    // White, matching the heading text - a heading control, not a
-	    // status indicator (contrast the dot below, or the level-0 title
+	    // Plain text, a heading control and not a status indicator (contrast the dot below, or the level-0 title
 	    // bar's own M/S glyphs).
-	    setFgColor(styles.track_chips ? styles.theme.text_primary : Color(0xff, 0xff, 0xff));
+	    setFgColor(styles.theme.text_primary);
 	    putstr(heading_height - 2 - level, current_pos, std::string(static_cast<size_t>(margin), ' '));
 	    putstr(heading_height - 2 - level, current_pos + margin, track->isCollapsed() ? "▸ " : "◂ ");
 	    putstr(heading_height - 2 - level, current_pos + margin + 2, name);
@@ -3673,20 +3596,19 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
               } else if (track_info.isActive()) {
                 setFgColor(styles.level_active_color);
               } else {
-                // Idle: faint_color() - see its own comment - rather than a
-		// fixed grey.
-		setFgColor(styles.track_chips ? styles.theme.text_disabled : faint_color(track));
+                // Idle: the disabled text colour.
+		setFgColor(styles.theme.text_disabled);
               }
               putstr(heading_height - 2 - level, current_pos + margin + 2 + element_name_width, "•");
 	    }
 	  } else {
-	    setFgColor(styles.track_chips ? segment_color(track) : Color(0, 0, 0));
+	    setFgColor(segment_color(track));
 	    putstr(heading_height - 2 - level, current_pos, string(static_cast<size_t>(actual_width - 1), ' '));
 	  }
           // Drawn last for both branches - see the level 0 branch's own
           // comment on why. At the segment's own last column regardless of
           // how the budget above split up the rest of it.
-          draw_divider(heading_height - 2 - level, current_pos + actual_width - 1, track, i);
+          draw_divider(heading_height - 2 - level, current_pos + actual_width - 1, track);
 	}
       }
       

@@ -25,9 +25,7 @@ class StyleProvider : public cellui::StyleProvider {
     cellui::StyleProvider::applyTheme(t.base);
     const SynthPalette & p = t.palette;
     tracks = p.tracks;
-    grid_lines = p.grid_lines;
-    track_chips = p.track_chips;
-    grid_bg_color = p.grid_lines ? t.base.surface_base : t.base.surface_panel;
+    grid_bg_color = t.base.surface_panel;
     window_beat_accent_fg_color = p.grid_beat_fg;
     window_beat_accent_bg_color = p.grid_beat_bg;
     window_bar_accent_fg_color = p.grid_bar_fg;
@@ -46,7 +44,6 @@ class StyleProvider : public cellui::StyleProvider {
     locator_color = p.locator;
     locator_bg_color = p.locator_bg;
     locator_mark_color = p.locator_mark;
-    master_track_color = p.master_track;
     data_fx_color = p.data_fx;
     data_velocity_color = p.data_velocity;
     data_delay_color = p.data_delay;
@@ -54,11 +51,7 @@ class StyleProvider : public cellui::StyleProvider {
     comma_down_color = p.comma_down;
   }
 
-  // Whether grid columns have a line between them, and the colour of a
-  // column's body: the window's, or a panel surface over the gutters.
-  bool grid_lines = true;
-  // Track headers carry the track's colour as a slice, not a block.
-  bool track_chips = false;
+  // The colour of a grid column's body: a panel surface over the gutters.
   Color grid_bg_color;
 
   // A track's identity colour, from the theme's palette.
@@ -133,7 +126,6 @@ class StyleProvider : public cellui::StyleProvider {
 
   // The pattern editor's master-track ancestor row (a whole title bar, not
   // text on a dark background).
-  Color master_track_color;
 
   // The pattern editor's data columns: local fx, velocity, delay.
   Color data_fx_color;

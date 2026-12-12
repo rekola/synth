@@ -310,14 +310,14 @@ class ClipGrid : public UIElement {
   void renderDials(const StyleProvider & styles, int x, int rows, int column, int track_id, const SendLevels & sends);
   // One row of the Sends or Main group (`offset` rows below the clip rows):
   // its background, and the Sends caption.
-  std::string dividerLine(const StyleProvider & styles, int offset) const;
+  std::string dividerLine(int offset) const;
   void putDialGroupRow(const StyleProvider & styles, int y, int x, int offset);
   // A column's level meter and peak marker in its last cell, over
   // whichever of its kMeterRows rows are on screen.
   void renderMeter(const StyleProvider & styles, int x, int rows, int track_id);
   // Edits the send of the column under the cursor - 0: Main, 1: A, 2: B - a
   // track's, or the master's (the dry mix and the send bus's returns).
-  void putDivider(cellui::Plane & plane, const StyleProvider & styles, int y, int x, bool header);
+  void putDivider(cellui::Plane & plane, const StyleProvider & styles, int y, int x);
   // What Enter or a click does on the
   // cell under the cursor.
   void activateCell(const Song & song, const std::vector<int> & track_ids);
