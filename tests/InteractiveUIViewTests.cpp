@@ -13,6 +13,7 @@
 #include "../src/ui/CommandDescriptions.h"
 #include "../src/playback/VisualizationResultEvent.h"
 #include "../src/ui/SpectrumSlotSink.h"
+#include "../src/ui/HeatmapSlotSink.h"
 
 #include <chrono>
 #include <cmath>
@@ -2146,6 +2147,164 @@ TEST(the_spectrum_stays_in_cells_where_the_display_has_no_pictures) {
   CHECK(sink && !sink->takesSpectrum());
   sink->fft(flatSpectrum(-10.0f), 50.0f);
   CHECK(static_cast<SpectrumSlotSink &>(*sink).drawn() == 0);
+}
+
+namespace {
+
+// A DirAC grid with one hot cell at `cell` of height `level`, and no diffuse energy.
+std::array<float, DiracAnalyzer::kGridSize> hotCell(size_t cell, float level) {
+  std::array<float, DiracAnalyzer::kGridSize> grid{};
+  grid[cell] = level;
+  return grid;
+}
+
+const std::array<float, DiracAnalyzer::kNumBands> kNoDiffuse{};
+
+} // namespace
+
+TEST(the_heatmap_is_drawn_by_the_visualization_thread_and_shown_without_a_result_event) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto sink = f.ui->diracSink();
+  CHECK(sink && sink->takesGrid());
+  auto & slot_sink = static_cast<HeatmapSlotSink &>(*sink);
+  size_t before = placedPictures(f);
+  std::thread viz([&] { sink->grid(hotCell(100, 50.0f), kNoDiffuse); });
+  viz.join();
+  f.terminal.eventLoop().iterate(false);
+  f.ui->step();
+  CHECK(placedPictures(f) == before + 1);
+  CHECK(slot_sink.drawn() == 1);
+  CHECK(slot_sink.lastPictureBytes() > 0);
+
+  // The same grid again: the reference only decays and no cell moved enough. A cell that moves is drawn.
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  sink->grid(hotCell(100, 50.0f), kNoDiffuse);
+  CHECK(slot_sink.drawn() == 1);
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  auto moved = hotCell(100, 50.0f);
+  moved[400] = 40.0f;
+  sink->grid(moved, kNoDiffuse);
+  CHECK(slot_sink.drawn() == 2);
+}
+
+// Under the display floor the empty grid is painted once, if something was shown before, and then left alone.
+TEST(the_heatmap_slot_paints_the_empty_grid_once_and_never_before_a_sound) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto & sink = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
+  sink.grid(hotCell(100, 0.0f), kNoDiffuse);
+  CHECK(sink.drawn() == 0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  sink.grid(hotCell(100, 50.0f), kNoDiffuse);
+  CHECK(sink.drawn() == 1);
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  sink.grid(hotCell(100, 0.0f), kNoDiffuse);
+  CHECK(sink.drawn() == 2);
+  for (int i = 0; i < 4; i++) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    sink.grid(hotCell(100, 1e-6f), kNoDiffuse);
+  }
+  CHECK(sink.drawn() == 2);
+}
+
+TEST(the_heatmap_slot_draws_a_held_back_grid_on_the_next_flush) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto & sink = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
+  sink.grid(hotCell(100, 50.0f), kNoDiffuse);
+  CHECK(sink.drawn() == 1);
+  sink.grid(hotCell(900, 50.0f), kNoDiffuse);  // inside the gap
+  CHECK(sink.drawn() == 1);
+  CHECK(sink.pendingForTest());
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  sink.flush();
+  CHECK(sink.drawn() == 2);
+  CHECK(!sink.pendingForTest());
+}
+
+TEST(the_heatmap_slot_is_left_the_heatmap_and_follows_the_scopes_off_screen) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto & sink = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
+  sink.grid(hotCell(100, 50.0f), kNoDiffuse);
+  f.ui->step();
+  size_t shown = placedPictures(f);
+  VisualizationResultEvent ev;
+  ev.setDiracGrid(hotCell(700, 80.0f), kNoDiffuse);
+  ev.setChannelLoudness({0.0f});
+  f.ui->handleVisualizationResultEvent(ev);  // the cell heatmap is not fed
+  f.ui->step();
+  CHECK(placedPictures(f) == shown);
+  f.execute("toggle-scopes");
+  f.ui->step();
+  size_t hidden = placedPictures(f);
+  CHECK(hidden < shown);
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  const auto drawn = sink.drawn();
+  sink.grid(hotCell(300, 50.0f), kNoDiffuse);
+  CHECK(sink.drawn() == drawn);
+}
+
+TEST(the_heatmap_slot_is_live_views_too) {
+  UIFixture f("", UI::View::LIVE, pictureDisplay());
+  auto & sink = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
+  f.ui->step();
+  sink.grid(hotCell(100, 50.0f), kNoDiffuse);
+  CHECK(sink.drawn() == 1);
+  f.press(Key::Tab);
+  f.ui->step();
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  sink.grid(hotCell(500, 50.0f), kNoDiffuse);
+  CHECK(sink.drawn() == 2);
+}
+
+TEST(the_heatmap_is_paused_under_a_dialogs_backdrop_and_redrawn_after) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto & sink = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
+  sink.grid(hotCell(100, 50.0f), kNoDiffuse);
+  f.ui->step();
+  const auto drawn = sink.drawn();
+  f.inModal([&] {
+    f.ui->step();
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    sink.grid(hotCell(900, 50.0f), kNoDiffuse);
+    CHECK(sink.drawn() == drawn);
+    f.press(cellui::Key::Escape);
+  });
+  f.execute("about");
+  f.ui->step();
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  sink.flush();
+  CHECK(sink.drawn() == drawn + 1);
+}
+
+TEST(the_heatmap_is_drawn_on_another_thread_while_the_ui_runs_frames_and_changes_view) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto sink = f.ui->diracSink();
+  std::atomic<bool> stop{false};
+  std::thread viz([&] {
+    size_t cell = 0;
+    while (!stop.load()) {
+      cell = (cell + 37) % DiracAnalyzer::kGridSize;
+      sink->grid(hotCell(cell, 50.0f), kNoDiffuse);
+      sink->flush();
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  });
+  for (int i = 0; i < 40; i++) {
+    f.terminal.eventLoop().iterate(false);
+    f.ui->step();
+    if (i % 10 == 9) f.press(Key::Tab);
+    std::this_thread::sleep_for(std::chrono::milliseconds(3));
+  }
+  stop = true;
+  viz.join();
+  CHECK(static_cast<HeatmapSlotSink &>(*sink).drawn() > 0);
+}
+
+TEST(the_heatmap_stays_in_cells_where_the_display_has_no_pictures) {
+  UIFixture f("", UI::View::ARRANGEMENT);
+  auto sink = f.ui->diracSink();
+  CHECK(sink && !sink->takesGrid());
+  sink->grid(hotCell(100, 50.0f), kNoDiffuse);
+  CHECK(static_cast<HeatmapSlotSink &>(*sink).drawn() == 0);
 }
 
 // --- Dragging a clip in the clip grid (the window only) ---
