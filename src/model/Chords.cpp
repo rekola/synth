@@ -623,7 +623,7 @@ string ScaleChords::noteName(size_t gamut_index) const {
 
 string ScaleChords::chordName(const Entry & entry) const {
   auto name = noteName(entry.root) + " " + kindName(entry.kind);
-  if (entry.root != entry.notes[0]) name += " / " + noteName(entry.notes[0]);
+  if (entry.root != entry.notes[0]) name += " from " + noteName(entry.notes[0]);
   return name;
 }
 
@@ -748,6 +748,10 @@ static Result completeIn(const ScaleChords & scale, vector<int> given, int size,
     if (repeat) return;
 
     chord.name = scale.chordName(*entry);
+    chord.root = entry->root;
+    chord.downward = downward;
+    chord.altered = entry->kind == Kind::SEVENTH_SUS2 || entry->kind == Kind::SUBHARMONIC_SEVENTH_SUS2 || entry->kind == Kind::SEVEN_SHARP_NINE || entry->kind == Kind::SUBHARMONIC_SEVEN_SHARP_NINE || entry->kind == Kind::SEVEN_SHARP_NINE_FIFTH || entry->kind == Kind::SUBHARMONIC_SEVEN_SHARP_NINE_FIFTH;
+    chord.whole = entry->notes;
     if (written.size() < entry->notes.size()) {
       optional<string> triad;
       if (written.size() == 3) {
@@ -826,6 +830,8 @@ static Result completeIn(const ScaleChords & scale, vector<int> given, int size,
       }
       if (any_of(result.chords.begin(), result.chords.end(), [&](const Completion & c) { return c.notes == chord.notes && c.ratios == chord.ratios; })) return;
       const bool up = direction == Direction::UPWARD;
+      chord.root = *low_degree;
+      chord.downward = !up;
       const string root = scale.noteName(*low_degree);
       const string family = up ? "harmonic" : "subharmonic";
       switch (notes.size()) {
@@ -956,15 +962,41 @@ Result complete(const ScaleChords & scale, vector<int> given, int size, const ma
 }
 
 Result completeOver(const ScaleChords & scale, int bass, int other, int size, const map<int, size_t> & known) {
-  const int edo = scale.edo();
-  if (edo <= 0) return complete(scale, {bass, other}, size, known);
-  // The chord of the key as it stands: never inverted or re-voiced for the bass, which has a column of its own.
-  auto alone = complete(scale, {other}, size, known);
-  if (alone.status != Status::OK) return complete(scale, {bass, other}, size, known);
-  auto & c = alone.chords[0];
-  auto at = known.find(bass);
-  if (at != known.end() && ((other - bass) % edo + edo) % edo != 0) c.name += " / " + scale.noteName(at->second);
-  return alone;
+  if (scale.edo() <= 0) return complete(scale, {bass, other}, size, known);
+  auto result = complete(scale, {other}, size, known);
+  if (result.status != Status::OK) return result;
+  auto ratio_of = [&](int value) -> optional<size_t> {
+    if (auto it = known.find(value); it != known.end()) return it->second;
+    return scale.noteAt(value);
+  };
+  auto bass_note = ratio_of(bass);
+  auto key_note = ratio_of(other);
+  if (!bass_note || !key_note) return result;
+  // The two notes must be at an interval of the gamut, whatever their octaves.
+  const auto between = (ratioOf(*key_note) / ratioOf(*bass_note)).reduced();
+  bool fits = false;
+  for (size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) fits = fits || ratioOf(i).reduced() == between;
+  if (!fits) {
+    Result none;
+    none.status = Status::NO_CHORD_OVER_BASS;
+    none.message = "No chord over the bass " + scale.noteName(*bass_note) + " with " + scale.noteName(*key_note);
+    return none;
+  }
+  auto same_note = [](size_t a, size_t b) { return a == b || ratioOf(a).reduced() == ratioOf(b).reduced(); };
+  // A key that owns no chord (the chord is named after another note) gives one that contains the bass first (not a suspended or sharp-nine chord).
+  if (result.chords[0].root != *key_note) {
+    for (size_t i = 0; i < result.chords.size(); i++) {
+      if (result.chords[i].altered) continue;
+      auto & notes = result.chords[i].whole.empty() ? result.chords[i].ratios : result.chords[i].whole;
+      if (std::any_of(notes.begin(), notes.end(), [&](size_t note) { return same_note(note, *bass_note); })) {
+        std::rotate(result.chords.begin(), result.chords.begin() + static_cast<std::ptrdiff_t>(i), result.chords.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+        break;
+      }
+    }
+  }
+  auto & chosen = result.chords[0];
+  if (chosen.downward || !same_note(chosen.root, *bass_note)) chosen.name += " / " + scale.noteName(*bass_note);
+  return result;
 }
 
 } // namespace chords

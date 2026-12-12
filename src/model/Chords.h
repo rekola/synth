@@ -103,7 +103,7 @@ class ScaleChords {
   // A scale note's name, without an octave: the gamut's spelling on C, the
   // tuning's name for its key elsewhere.
   std::string noteName(std::size_t gamut_index) const;
-  // "C harmonic seventh", "F harmonic seventh / D♯", "F harmonic ninth / C".
+  // "C harmonic seventh", "F harmonic seventh from D♯", "F harmonic ninth from C".
   std::string chordName(const Entry & entry) const;
 
  private:
@@ -120,6 +120,10 @@ struct Completion {
   std::vector<std::size_t> ratios; // each note's gamut index, as `notes`
   std::string name;
   bool borrowed = false; // a note of it is borrowed from the other scale; the name says so
+  std::size_t root = 0;  // the gamut note the chord is named after
+  bool downward = false;
+  bool altered = false; // a suspended or sharp-nine chord: a bass does not choose it
+  std::vector<std::size_t> whole; // every note of the chord as the list has it, before it is cut to the width (empty for a run)
 };
 
 enum class Status {
@@ -128,12 +132,14 @@ enum class Status {
   NOT_A_DEGREE,   // the lowest given note is not a note of the scale
   NOTHING_TO_ADD, // as many given notes as the chord may have, or more
   NO_CHORD,       // no chord of the degree contains every given note
+  NO_CHORD_OVER_BASS, // the bass and the key's note are not at an interval of the gamut (`Result::message` says which notes)
 };
 
 struct Result {
   Status status = Status::NO_SCALE;
   // The completion first, then the alternatives; no two alike.
   std::vector<Completion> chords;
+  std::string message; // what the status line says for a status with no chord
 };
 
 // Completes the given notes (note values, in any order) to chords of `size`
@@ -150,8 +156,14 @@ struct Result {
 // note its key holds.
 Result complete(const ScaleChords & scale, std::vector<int> given, int size, const std::map<int, std::size_t> & known = {});
 
-// The chord of the other note, as it is with no bass: never inverted or re-voiced for the bass, which
-// has a column of its own and takes none of the chord's. The name tells the bass.
+// The chord a key gives over a bass, which has a column of its own: never inverted or re-voiced for it.
+// 1. The bass and the key's note must stand at an interval that is a ratio of the gamut, whatever their
+//    octaves; if not there is no chord (NO_CHORD_OVER_BASS) and only the two notes are to sound.
+// 2. A key that owns a chord gives it, as with no bass.
+// 3. A key that owns none gives the first chord it belongs to that contains the bass (the whole chord counts,
+//    before it is cut to `size`; not a suspended or sharp-nine chord), else its usual first.
+// The name ends "/ bass", left out where the bass is the root of an upward chord. With no ratio known
+// for the bass, or the key, it is the chord of the key as it is.
 Result completeOver(const ScaleChords & scale, int bass, int other, int size, const std::map<int, std::size_t> & known = {});
 
 } // namespace chords

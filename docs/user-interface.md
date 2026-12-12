@@ -416,7 +416,7 @@ The chord is written from the cursor's first column, in the order of its columns
 row, the added notes with the velocity and delay of the played ones; every
 column under the cursor is rewritten, and one the chord does not use is
 emptied. The status line shows its name: "C harmonic seventh", or "F harmonic
-seventh / D♯" for a chord read upward from another of its notes. Three notes
+seventh from D♯" for a chord read upward from another of its notes (a bass shows after a slash: "C harmonic seventh / F"). Three notes
 that make a major, minor, narrow major, narrow minor, septimal diminished or
 subharmonic diminished triad on the lowest take the triad's name ("C major");
 other chords written short say how many notes they have. One entry is one
@@ -428,7 +428,13 @@ written and sounds at once. The bottom row and the home row are *root* keys: eac
 is written and sounds exactly as played, one column each, and nothing completes it. A body key pressed
 while a root is held is the chord of the key as it is with no root: never turned over the root
 or voiced again for it, and the root has a column of its own, so a width of four writes the root and four more notes
-("chord / root" in the name when the root is not the chord's own); a chord note at exactly the root's pitch is the root and is not played again.
+(the name ends "/ root" unless the root is the root of an upward chord); a chord note at exactly the root's pitch is the root and is not played again.
+
+The root chooses the chord. With a root held, a chord key works as follows. The root and the key's own note must stand at an interval that is a ratio of the
+gamut, whatever their octaves; if they do not, no chord is made: only the two notes sound and are written, and the status line says "No chord over the bass A with F♭". A key that
+owns a chord gives it, the same as with no root ("C harmonic seventh / F"); a key that owns none (the chord is named after another note, "D subharmonic seventh from F♭") gives the first
+of its chords that contains the root (not a suspended or sharp-nine one, and the whole chord counts, before it is cut to the width), else its usual first. A chord name says "from X" for the note of the key
+it is read from when that is not the note it is named after, and "/ X" for the root: "D subharmonic seventh from F♭ / D".
 Only the
 body is ever changed by the program. A new body key replaces the body (its notes stop and the
 new ones sound), a root pressed after it is added after the body's columns and never

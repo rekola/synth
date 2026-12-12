@@ -233,37 +233,37 @@ Otonal, on C (transpose with the tonic):
 
 | Degree | Five-note chords |
 |---|---|
-| C | F harmonic ninth / C, F major ninth / C, C 7♯9 with fifth, C harmonic ninth, C subharmonic harmonic ninth, C major ninth, A subharmonic major ninth / C, C subharmonic 7♯9 with fifth |
-| D♭↓ | A subharmonic harmonic ninth / D♭↓ |
-| D | C harmonic ninth / D, C subharmonic harmonic ninth / D, C major ninth / D |
-| D♯ | F harmonic ninth / D♯, C 7♯9 with fifth / D♯, C subharmonic 7♯9 with fifth / D♯ |
-| E | F major ninth / E, C 7♯9 with fifth / E, C harmonic ninth / E, A subharmonic harmonic ninth / E, C major ninth / E, A subharmonic major ninth / E |
-| F♭ | C subharmonic harmonic ninth / F♭ |
+| C | F harmonic ninth from C, F major ninth from C, C 7♯9 with fifth, C harmonic ninth, C subharmonic harmonic ninth, C major ninth, A subharmonic major ninth from C, C subharmonic 7♯9 with fifth |
+| D♭↓ | A subharmonic harmonic ninth from D♭↓ |
+| D | C harmonic ninth from D, C subharmonic harmonic ninth from D, C major ninth from D |
+| D♯ | F harmonic ninth from D♯, C 7♯9 with fifth from D♯, C subharmonic 7♯9 with fifth from D♯ |
+| E | F major ninth from E, C 7♯9 with fifth from E, C harmonic ninth from E, A subharmonic harmonic ninth from E, C major ninth from E, A subharmonic major ninth from E |
+| F♭ | C subharmonic harmonic ninth from F♭ |
 | F | F harmonic ninth, F major ninth |
-| F♯↑ | C subharmonic 7♯9 with fifth / F♯↑ |
-| G | F harmonic ninth / G, F major ninth / G, C 7♯9 with fifth / G, C harmonic ninth / G, A subharmonic harmonic ninth / G, C subharmonic harmonic ninth / G, C major ninth / G, A subharmonic major ninth / G, C subharmonic 7♯9 with fifth / G |
-| A | F harmonic ninth / A, F major ninth / A, A subharmonic harmonic ninth, A subharmonic major ninth |
-| A♯↑ | C 7♯9 with fifth / A♯↑, C harmonic ninth / A♯↑, C subharmonic 7♯9 with fifth / A♯↑ |
-| B♭ | C subharmonic harmonic ninth / B♭ |
-| B | A subharmonic harmonic ninth / B, C major ninth / B, A subharmonic major ninth / B |
+| F♯↑ | C subharmonic 7♯9 with fifth from F♯↑ |
+| G | F harmonic ninth from G, F major ninth from G, C 7♯9 with fifth from G, C harmonic ninth from G, A subharmonic harmonic ninth from G, C subharmonic harmonic ninth from G, C major ninth from G, A subharmonic major ninth from G, C subharmonic 7♯9 with fifth from G |
+| A | F harmonic ninth from A, F major ninth from A, A subharmonic harmonic ninth, A subharmonic major ninth |
+| A♯↑ | C 7♯9 with fifth from A♯↑, C harmonic ninth from A♯↑, C subharmonic 7♯9 with fifth from A♯↑ |
+| B♭ | C subharmonic harmonic ninth from B♭ |
+| B | A subharmonic harmonic ninth from B, C major ninth from B, A subharmonic major ninth from B |
 
 Utonal, on C:
 
 | Degree | Five-note chords |
 |---|---|
-| C | F subharmonic harmonic ninth / C, F subharmonic major ninth / C, E𝄫 subharmonic 7♯9 with fifth / C, B♭↓ harmonic ninth / C, B♭↓ subharmonic harmonic ninth / C, D♭↓ major ninth / C, B♭↓ subharmonic major ninth / C, E𝄫 7♯9 with fifth / C |
-| D♭↓ | D♭↓ harmonic ninth, D♭↓ major ninth, B♭↓ subharmonic major ninth / D♭↓ |
-| D↓ | B♭↓ harmonic ninth / D↓ |
-| E𝄫 | E𝄫 subharmonic 7♯9 with fifth, B♭↓ subharmonic harmonic ninth / E𝄫, E𝄫 7♯9 with fifth |
-| E♭ | F subharmonic harmonic ninth / E♭, F subharmonic major ninth / E♭, D♭↓ harmonic ninth / E♭, D♭↓ major ninth / E♭ |
-| F | F subharmonic harmonic ninth, F subharmonic major ninth, E𝄫 subharmonic 7♯9 with fifth / F, D♭↓ harmonic ninth / F, B♭↓ harmonic ninth / F, B♭↓ subharmonic harmonic ninth / F, D♭↓ major ninth / F, B♭↓ subharmonic major ninth / F, E𝄫 7♯9 with fifth / F |
-| G♭↓ | E𝄫 7♯9 with fifth / G♭↓ |
-| G | F subharmonic harmonic ninth / G, F subharmonic major ninth / G |
-| G♯ | B♭↓ harmonic ninth / G♯ |
-| A♭ | F subharmonic major ninth / A♭, E𝄫 subharmonic 7♯9 with fifth / A♭, D♭↓ harmonic ninth / A♭, B♭↓ subharmonic harmonic ninth / A♭, D♭↓ major ninth / A♭, B♭↓ subharmonic major ninth / A♭ |
-| B𝄫 | F subharmonic harmonic ninth / B𝄫, E𝄫 subharmonic 7♯9 with fifth / B𝄫, E𝄫 7♯9 with fifth / B𝄫 |
+| C | F subharmonic harmonic ninth from C, F subharmonic major ninth from C, E𝄫 subharmonic 7♯9 with fifth from C, B♭↓ harmonic ninth from C, B♭↓ subharmonic harmonic ninth from C, D♭↓ major ninth from C, B♭↓ subharmonic major ninth from C, E𝄫 7♯9 with fifth from C |
+| D♭↓ | D♭↓ harmonic ninth, D♭↓ major ninth, B♭↓ subharmonic major ninth from D♭↓ |
+| D↓ | B♭↓ harmonic ninth from D↓ |
+| E𝄫 | E𝄫 subharmonic 7♯9 with fifth, B♭↓ subharmonic harmonic ninth from E𝄫, E𝄫 7♯9 with fifth |
+| E♭ | F subharmonic harmonic ninth from E♭, F subharmonic major ninth from E♭, D♭↓ harmonic ninth from E♭, D♭↓ major ninth from E♭ |
+| F | F subharmonic harmonic ninth, F subharmonic major ninth, E𝄫 subharmonic 7♯9 with fifth from F, D♭↓ harmonic ninth from F, B♭↓ harmonic ninth from F, B♭↓ subharmonic harmonic ninth from F, D♭↓ major ninth from F, B♭↓ subharmonic major ninth from F, E𝄫 7♯9 with fifth from F |
+| G♭↓ | E𝄫 7♯9 with fifth from G♭↓ |
+| G | F subharmonic harmonic ninth from G, F subharmonic major ninth from G |
+| G♯ | B♭↓ harmonic ninth from G♯ |
+| A♭ | F subharmonic major ninth from A♭, E𝄫 subharmonic 7♯9 with fifth from A♭, D♭↓ harmonic ninth from A♭, B♭↓ subharmonic harmonic ninth from A♭, D♭↓ major ninth from A♭, B♭↓ subharmonic major ninth from A♭ |
+| B𝄫 | F subharmonic harmonic ninth from B𝄫, E𝄫 subharmonic 7♯9 with fifth from B𝄫, E𝄫 7♯9 with fifth from B𝄫 |
 | B♭↓ | B♭↓ harmonic ninth, B♭↓ subharmonic harmonic ninth, B♭↓ subharmonic major ninth |
-| B | D♭↓ harmonic ninth / B |
+| B | D♭↓ harmonic ninth from B |
 
 ### The 7sus2 and the subharmonic 7♯9
 
@@ -281,7 +281,7 @@ are their roots or top notes.
 A harmonic seventh (4:5:6:7) is named by its root, the lowest note; a subharmonic
 seventh (1/4:1/5:1/6:1/7) is named by its top note, its root too. The status
 line and the chord palette use it: C E G A♯↑ is "C harmonic seventh", and C D♯
-F♯↑ A♯↑ is "A♯↑ subharmonic seventh" ("A♯↑ subharmonic seventh / C" read upward from C).
+F♯↑ A♯↑ is "A♯↑ subharmonic seventh" ("A♯↑ subharmonic seventh from C" read upward from C).
 
 ## Borrowed chords
 

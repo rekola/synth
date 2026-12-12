@@ -296,7 +296,7 @@ TEST(chord_palette_steps_through_the_chords_of_the_entry_just_made) {
   // The subharmonic seventh A♯↑ hangs from an octave above the played C, so it is cut to its top three
   // notes, which fall from the first column.
   CHECK(f.row(0) == (V{53 + C, Asu, Fsu}));
-  CHECK(f.shows("A♯↑ subharmonic seventh / C (3 notes)"));
+  CHECK(f.shows("A♯↑ subharmonic seventh from C (3 notes)"));
   f.press(cellui::Key::Down);
   CHECK(f.row(0) == (V{C, E, F}));
   f.press(cellui::Key::Down);
@@ -788,7 +788,7 @@ TEST(the_palette_writes_a_subharmonic_chord_from_the_played_note) {
   f.meta('/');
   CHECK(f.row(0) == (V{53, 36, 22, 10}));
   f.press(cellui::Key::Down);
-  CHECK(f.shows("G subharmonic seventh / C"));
+  CHECK(f.shows("G subharmonic seventh from C"));
   CHECK(f.row(0) == (V{53, 41, 31, 14})); // C5 B𝄫4 G4 E♭4
   f.press(cellui::Key::Down);
   CHECK(f.row(0) == (V{0, 10, 27, 41})); // E𝄫 harmonic seventh read upward from C, as before
@@ -1052,7 +1052,7 @@ TEST(borrowed_chords_are_switched_in_the_chord_palette) {
   f.wait();
   f.up('e');
   auto before = f.row(0);
-  CHECK(before == (V{E, G, Asu, 53 + C})); // E: C harmonic seventh / E, as ever
+  CHECK(before == (V{E, G, Asu, 53 + C})); // E: C harmonic seventh from E, as ever
   f.meta('/');
   CHECK(f.shows("☐ Borrowed chords"));
   {
@@ -1601,4 +1601,26 @@ TEST(a_key_or_pad_is_routed_by_the_split) {
   CHECK(routePad(split, 3, true).track_id == 3 && routePad(split, 3, true).root);
   CHECK(routePad(split, 3, false).track_id == 9 && !routePad(split, 3, false).root);
   CHECK(routePad(none, 7, true).track_id == 7);
+}
+
+// A bass that shares no interval of the gamut with the chord key's note gives no chord: the two notes alone sound and are written.
+TEST(a_bass_that_fits_no_chord_of_the_key_plays_only_the_two_notes) {
+  for (bool armed : {false, true}) {
+    ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, armed);
+    f.widen(3);
+    auto events = soundOf(f, "fy"); // the root F♭, then the chord key A
+    CHECK(sorted(playedValues(events)).size() == 2);
+    CHECK(f.shows("No chord over the bass F♭ with A"));
+    if (armed) {
+      f.up('y');
+      f.up('f');
+      auto row = f.row(0);
+      CHECK(std::count_if(row.begin(), row.end(), [](int v) { return v != -1; }) == 2);
+    }
+  }
+  // Over a bass that fits, the chord is named for both.
+  ChordFixture g(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
+  g.widen(3);
+  soundOf(g, "vq"); // F, then the chord key C
+  CHECK(g.shows("C harmonic seventh / F"));
 }

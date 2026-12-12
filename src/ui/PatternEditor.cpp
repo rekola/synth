@@ -4901,6 +4901,7 @@ void PatternEditor::applyChordCompletion(bool released) {
     controller.log(chord.name);
   } else {
     if (result.status == chords::Status::NO_CHORD) controller.log("No chord of the scale contains these notes");
+    if (result.status == chords::Status::NO_CHORD_OVER_BASS) controller.log(result.message);
     body.push_back(key_note); // no chord to make: the note as played
     if (auto it = s.ratios.find(key_note); it != s.ratios.end()) body_ratios.push_back(it->second);
   }

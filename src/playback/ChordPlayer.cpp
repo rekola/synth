@@ -98,6 +98,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     }
   } else {
     if (result.status == chords::Status::NO_CHORD) controller_.log("No chord of the scale contains these notes");
+    if (result.status == chords::Status::NO_CHORD_OVER_BASS) controller_.log(result.message);
     values.push_back(note); // no chord to make: the note as played
   }
   std::sort(values.begin(), values.end());
