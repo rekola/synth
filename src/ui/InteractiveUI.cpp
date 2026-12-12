@@ -2219,7 +2219,7 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   // backend for one (requestFrame()), which calls frameHandler below when it
   // is time (the window's frame clock, the terminal link's pace), and the
   // requests made before then are one frame.
-  auto animating = [&]() { return (clip_grid_ && getView() == View::LIVE && clip_grid_->scrolling()) || (arrangement_grid_ && arrangement_grid_->animating()) || (outline_view_ && outline_view_->animating()) || (activeModal() && activeModal()->animating()); };
+  auto animating = [&]() { return (clip_grid_ && getView() == View::LIVE && clip_grid_->scrolling()) || (arrangement_grid_ && arrangement_grid_->animating()) || (outline_view_ && outline_view_->animating()) || (activeModal() && activeModal()->animating()) || octave_control_->animating(); };
   auto last_frame = std::chrono::steady_clock::now();
   bool render_pending = false; // a redraw asked for, drawn by the next frame
   // Between events that ask for nothing, frames come this seldom: the widgets
