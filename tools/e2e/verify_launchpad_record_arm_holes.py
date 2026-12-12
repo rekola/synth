@@ -92,7 +92,7 @@ lines = clip_grid_text.splitlines()
 # leading glyph (ClipGrid.cpp's own " ⏹"/"▸" icons) as the row's very
 # first non-space character - not by a fixed row/column offset (the exact
 # screen position depends on window layout), and not by a plain substring
-# search either: the status line's own "Octave: ◂ 4 ▸" also contains "▸".
+# search either: the status line's own octave stepper "◂ 4 ▸" also contains "▸".
 empty_lines = [l for l in lines if l.strip().startswith("⏹")]
 check("row 0 (an empty filler backfilled by Song::ensureClipAt()) shows the plain empty-slot icon",
       len(empty_lines) > 0, clip_grid_text)

@@ -752,7 +752,8 @@ InteractiveUI::initializeWidgets() {
   });
   // The info bar's own colors - this widget sits inline in that bar (see
   // layout()), and must blend into it.
-  octave_control_ = make_shared<cellui::Spinner>(getPlane(), cellui::Spinner::Form::COMPACT, "Octave:", constants::MIN_OCTAVE, constants::MAX_OCTAVE, [this] { return getController().getGlobalOctave(); }, [this](int v) { getController().setGlobalOctave(v); }, styles_.info_line_bg_color, styles_.info_line_fg_color);
+  octave_control_ = make_shared<cellui::Spinner>(getPlane(), cellui::Spinner::Form::COMPACT, "", constants::MIN_OCTAVE, constants::MAX_OCTAVE, [this] { return getController().getGlobalOctave(); }, [this](int v) { getController().setGlobalOctave(v); }, styles_.info_line_bg_color, styles_.info_line_fg_color);
+  octave_control_->setTooltip("Octave");
 
   // Children of this root, so the dispatcher's hit test finds them and
   // events posted to the root reach them.
@@ -1057,7 +1058,8 @@ InteractiveUI::initializeWidgets() {
   app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Up", "double-clip-length");
   app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Down", "halve-clip-length");
 
-  assert(app_.keymap().allBoundIn(commands_));
+  // A name is run from this class's registry or the application's own (command-palette, redraw-screen).
+  assert(app_.keymap().allBoundIn({&commands_, &app_.commands()}));
 
   // Lets StatusLine's M-x path (Controller::sendCommand, which only reaches
   // Controller/Song-level state) also invoke commands owned by this class or

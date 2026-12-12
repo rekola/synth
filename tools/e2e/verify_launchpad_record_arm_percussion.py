@@ -76,7 +76,7 @@ print(clip_grid_text)
 
 # ClipGrid.cpp's own populated-clip icon ("▸"), as a row's own first
 # non-space character - not a plain substring search, since the status
-# line's own "Octave: ◂ 4 ▸" also contains "▸" - and not the pattern
+# line's own octave stepper "◂ 4 ▸" also contains "▸" - and not the pattern
 # editor's master heading ("▌▸ master"), which starts with one too
 # should its leading edge ever be missed in the dump.
 lines = clip_grid_text.splitlines()

@@ -779,13 +779,13 @@ TEST(terminal_ui_a_drag_stays_with_the_widget_the_press_started_on) {
 }
 
 namespace {
-// The screen cell (row, column) of `glyph` on the line with the octave stepper.
+// The screen cell (row, column) of `glyph` in the octave stepper, which ends the row above the status line.
 bool findOctaveGlyph(UIFixture & f, const char * glyph, int & row, int & col) {
   auto lines = f.lines();
-  for (size_t y = 0; y < lines.size(); ++y) {
-    if (lines[y].find("Octave:") == std::string::npos) continue;
-    auto at = lines[y].find(glyph);
-    if (at == std::string::npos) return false;
+  // The info bar is the row above the status line, which may be blank and so not listed.
+  for (size_t y = lines.size(); y-- > 0 && y + 3 >= lines.size();) {
+    auto at = lines[y].rfind(glyph);
+    if (at == std::string::npos) continue;
     int cells = 0;
     for (size_t i = 0; i < at; ++i) cells += (static_cast<unsigned char>(lines[y][i]) & 0xC0) != 0x80;
     row = static_cast<int>(y);
@@ -810,6 +810,23 @@ TEST(terminal_ui_octave_arrows_step_without_taking_the_focus) {
   clickCell(f, row, col);
   CHECK(f.controller->getGlobalOctave() == octave);
   CHECK(f.terminal.info().focus == focus);
+}
+
+// The octave stepper has no label: its tooltip says what it is, once the pointer has rested on it.
+TEST(terminal_ui_octave_stepper_is_named_by_a_tooltip_not_a_label) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  f.app->tooltips().setHoverDelay(std::chrono::milliseconds(0));
+  int row = 0, col = 0;
+  CHECK(findOctaveGlyph(f, "▸", row, col));
+  CHECK(f.terminal.text().find("Octave") == std::string::npos);
+  f.terminal.pushMotion(row, col);
+  f.ui->step();
+  f.ui->step();
+  CHECK(f.terminal.text().find("Octave") != std::string::npos);
+  // A key press hides it.
+  f.press(cellui::Key::Down);
+  f.ui->step();
+  CHECK(f.terminal.text().find("Octave") == std::string::npos);
 }
 
 // A click on the octave field takes the focus and starts an edit; a click
