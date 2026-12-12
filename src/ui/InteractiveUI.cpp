@@ -542,6 +542,7 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
     force_next_render_ = true;
     if (meter_rows_ > 0) meter_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);  // the cell's size in pixels may differ
     updateMeterSlot();
+    updateSpectrumSlot();
   }));
   display_connections_.push_back(app_.focus_changed.connect([this](bool) { force_next_render_ = true; }));
   display_connections_.push_back(app_.closed.connect([this] { close_ui_ = true; }));
@@ -565,6 +566,9 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   // A dialog's blurred backdrop over the picture would be remade for every new one: the picture stays while it is up.
   meter_slot_.setPauseUnderBackdrop(true);
   meter_sink_ = std::make_shared<MeterSlotSink>(meter_slot_.writer());
+  spectrum_slot_ = cellui::ImageSlot(getPlane(), 0, 0, kScopeHeight, 1, app_.frameRequester());
+  spectrum_slot_.setPauseUnderBackdrop(true);
+  spectrum_sink_ = std::make_shared<SpectrumSlotSink>(spectrum_slot_.writer());
   heatmap_ = charts_.heatmap(getPlane(), DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
 
   // The heatmap's axis extremes, written over the grid: elevation at the top
@@ -675,6 +679,7 @@ void InteractiveUI::applyProfile(cellui::LinkClass cls) {
   if (previous.scopes && !profile_.scopes) scopes_off_since_ = now, scopes_cleared_ = false;
   if (previous.meter && !profile_.meter) meter_off_since_ = now, meter_cleared_ = false;
   updateMeterSlot();
+  updateSpectrumSlot();
   backend_.setPointerDetail(profile_.hover, profile_.pointer_shapes);
   if (pattern_editor_) pattern_editor_->setPageScroll(profile_.page_scroll);
   if (arrangement_grid_) arrangement_grid_->setPageScroll(profile_.page_scroll);
@@ -1219,6 +1224,7 @@ InteractiveUI::layout() {
   meter_row_ = band_chart_row, meter_col_ = meter_x, meter_rows_ = kScopeHeight, meter_cols_ = kMeterWidth;
   meter_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);
   updateMeterSlot();
+  updateSpectrumSlot();
 
   // Single-column dividers between the grid and the scopes and between the
   // heatmap and the meter, and the scopes' title bars - drawn once here
@@ -1834,6 +1840,8 @@ InteractiveUI::blankScopes() {
   volume_meter_->clear(last_meter_label_);
   meter_slot_.clear();
   meter_sink_->reset();
+  spectrum_slot_.clear();
+  spectrum_sink_->reset();
   last_fft_.clear();
   last_brightness_.clear();
   last_saturation_.clear();
@@ -1853,6 +1861,24 @@ void InteractiveUI::updateMeterSlot() {
   meter_sink_->setLive(profile_.meter);
   meter_sink_->setMinInterval(std::chrono::nanoseconds(std::chrono::seconds(1)) / std::max(1, profile_.autonomous_fps));
   meter_slot_.setAllowed(allow);
+}
+
+void InteractiveUI::updateSpectrumSlot() {
+  if (!spectrum_sink_ || !spectrum_slot_.open()) return;
+  // Over the chart's own place, in whichever view shows it; a spectrum the link switched off keeps its picture for
+  // the hold and is then cleared, as the cell chart is.
+  const bool allow = scopes_on_screen_ && (profile_.scopes || !scopes_cleared_);
+  if (allow) {
+    auto [row, col] = chart_->getPosition();
+    auto [rows, cols] = chart_->getDim();
+    spectrum_slot_.setRect(row, col, rows, cols);
+  }
+  if (allow && !spectrum_slot_.allowed()) spectrum_sink_->reset();
+  spectrum_sink_->setLive(profile_.scopes);
+  spectrum_sink_->setMinInterval(std::chrono::nanoseconds(std::chrono::seconds(1)) / std::max(1, profile_.autonomous_fps));
+  spectrum_slot_.setAllowed(allow);
+  // The picture is the spectrum's: the cell chart under it stays out of the way.
+  if (spectrumOnSlot()) chart_->setVisible(false);
 }
 
 bool InteractiveUI::drawPendingScopes() {
@@ -1904,6 +1930,9 @@ void InteractiveUI::handleVisualizationResultEvent(const VisualizationResultEven
       chart_->clear();
       heatmap_->setGrid(std::vector<float>(DiracAnalyzer::kGridSize, 0.0f), std::vector<float>(DiracAnalyzer::kGridSize, 0.0f));
       heatmap_->commit();
+      spectrum_slot_.clear();
+      spectrum_sink_->reset();
+      updateSpectrumSlot();
       last_fft_.clear();
       last_brightness_.clear();
       last_saturation_.clear();
@@ -1927,7 +1956,7 @@ void InteractiveUI::handleVisualizationResultEvent(const VisualizationResultEven
       changed = true;
     }
 
-    if (profile_.scopes && !ev.getFFT().empty() && ev.getFFT() != last_fft_) {
+    if (profile_.scopes && !spectrumOnSlot() && !ev.getFFT().empty() && ev.getFFT() != last_fft_) {
       last_fft_ = ev.getFFT();
       // Everything under the curve's range draws as an empty curve: painted once, then left alone.
       bool silent = *std::max_element(last_fft_.begin(), last_fft_.end()) < -spectrum_curve::kRangeDb;
@@ -2282,7 +2311,7 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     if (components) count("frame:components-asked-redraw");
     render_pending |= components;
     // The meter's picture published since the last frame.
-    render_pending |= meter_slot_.fresh();
+    render_pending |= meter_slot_.fresh() || spectrum_slot_.fresh();
     // A colour still easing needs the next frame even if nothing else wakes
     // the loop.
     if ((getView() == View::LIVE && (clip_grid_->isAnimating() || outline_view_->isAnimating())) || pattern_editor_->isAnimating() || getController().chordPlayer().active() ||

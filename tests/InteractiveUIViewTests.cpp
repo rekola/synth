@@ -12,6 +12,7 @@
 #include "../src/model/LeafTrack.h"
 #include "../src/ui/CommandDescriptions.h"
 #include "../src/playback/VisualizationResultEvent.h"
+#include "../src/ui/SpectrumSlotSink.h"
 
 #include <chrono>
 #include <cmath>
@@ -1963,6 +1964,188 @@ TEST(the_channel_meter_stays_in_cells_where_the_display_has_no_pictures) {
   CHECK(sink && !sink->takesMeter());
   sink->levels({0.5f, 0.25f}, "MA");
   CHECK(static_cast<MeterSlotSink &>(*sink).drawn() == 0);
+}
+
+namespace {
+
+cellui::DisplayInfo pictureDisplay() {
+  cellui::DisplayInfo display;
+  display.pictures = true;
+  display.cell_px_height = 16;
+  display.cell_px_width = 8;
+  return display;
+}
+
+size_t placedPictures(UIFixture & f) {
+  size_t n = 0;
+  for (auto & p : f.terminal.images()) if (!p.image->stretched()) n++;
+  return n;
+}
+
+// A spectrum of `count` bins at `db`, a ramp over the bins when `tilt` is non-zero.
+std::vector<float> flatSpectrum(float db, float tilt = 0.0f, size_t count = 512) {
+  std::vector<float> out(count, db);
+  for (size_t i = 0; i < count; i++) out[i] += tilt * static_cast<float>(i) / static_cast<float>(count);
+  return out;
+}
+
+} // namespace
+
+// Where the display has pictures the visualization thread draws the spectrum itself and publishes it.
+TEST(the_spectrum_is_drawn_by_the_visualization_thread_and_shown_without_a_result_event) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto sink = f.ui->spectrumSink();
+  CHECK(sink && sink->takesSpectrum());
+  auto & slot_sink = static_cast<SpectrumSlotSink &>(*sink);
+  size_t before = placedPictures(f);
+  std::thread viz([&] {
+    sink->fft(flatSpectrum(-20.0f, -30.0f), 50.0f);
+    sink->flush();
+  });
+  viz.join();
+  f.terminal.eventLoop().iterate(false);
+  f.ui->step();
+  CHECK(placedPictures(f) == before + 1);
+  CHECK(slot_sink.drawn() == 1);
+
+  // The same analysis again, and one no value of which moved a pixel: nothing more is drawn.
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  sink->fft(flatSpectrum(-20.0f, -30.0f), 50.0f);
+  sink->fft(flatSpectrum(-20.0f + 0.001f, -30.0f), 50.0f);
+  CHECK(slot_sink.drawn() == 1);
+  // A real change is drawn once the rate allows.
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  sink->fft(flatSpectrum(-40.0f, -30.0f), 50.0f);
+  CHECK(slot_sink.drawn() == 2);
+}
+
+// Under the curve's range the empty curve is painted once, if something was shown before, and then left alone.
+TEST(the_spectrum_slot_paints_silence_once_and_never_before_a_sound) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto & sink = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
+  sink.fft(flatSpectrum(-120.0f), 50.0f);
+  CHECK(sink.drawn() == 0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  sink.fft(flatSpectrum(-10.0f), 50.0f);
+  CHECK(sink.drawn() == 1);
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  sink.fft(flatSpectrum(-120.0f), 50.0f);
+  CHECK(sink.drawn() == 2);
+  for (int i = 0; i < 5; i++) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    sink.fft(flatSpectrum(-120.0f - static_cast<float>(i)), 50.0f);
+  }
+  CHECK(sink.drawn() == 2);
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  sink.fft(flatSpectrum(-10.0f), 50.0f);
+  CHECK(sink.drawn() == 3);
+}
+
+// An analysis the rate holds back is drawn by the next block's flush, with no new analysis.
+TEST(the_spectrum_slot_draws_a_held_back_analysis_on_the_next_flush) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto & sink = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
+  sink.fft(flatSpectrum(-10.0f), 50.0f);
+  CHECK(sink.drawn() == 1);
+  sink.fft(flatSpectrum(-50.0f), 50.0f);  // inside the gap
+  CHECK(sink.drawn() == 1);
+  CHECK(sink.pendingForTest());
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  sink.flush();
+  CHECK(sink.drawn() == 2);
+  CHECK(!sink.pendingForTest());
+}
+
+// Result events leave the spectrum to the slot, and a slot whose scopes are off screen takes nothing.
+TEST(the_spectrum_slot_is_left_the_spectrum_and_follows_the_scopes_off_screen) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto & sink = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
+  sink.fft(flatSpectrum(-10.0f), 50.0f);
+  f.ui->step();
+  size_t shown = placedPictures(f);
+  VisualizationResultEvent ev;
+  ev.setFFT(flatSpectrum(-30.0f, -20.0f), 50.0f);
+  ev.setChannelLoudness({0.0f});
+  f.ui->handleVisualizationResultEvent(ev);  // the cell chart is not fed
+  f.ui->step();
+  CHECK(placedPictures(f) == shown);
+  f.execute("toggle-scopes");  // off screen: the picture goes and a late writer is refused
+  f.ui->step();
+  size_t hidden = placedPictures(f);
+  CHECK(hidden + 1 == shown);
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  const auto drawn = sink.drawn();
+  sink.fft(flatSpectrum(-5.0f), 50.0f);
+  CHECK(sink.drawn() == drawn);
+  f.ui->step();
+  CHECK(placedPictures(f) == hidden);
+}
+
+// Live View shows the spectrum in its left column: the slot moves there with it.
+TEST(the_spectrum_slot_is_live_views_too) {
+  UIFixture f("", UI::View::LIVE, pictureDisplay());
+  auto & sink = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
+  f.ui->step();
+  sink.fft(flatSpectrum(-10.0f), 50.0f);
+  CHECK(sink.drawn() == 1);
+  f.press(Key::Tab);  // Arrangement view: the scope row is where the chart now lies
+  f.ui->step();
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  sink.fft(flatSpectrum(-30.0f), 50.0f);
+  CHECK(sink.drawn() == 2);
+}
+
+// A dialog's backdrop pauses the spectrum; closing it redraws the latest analysis once.
+TEST(the_spectrum_is_paused_under_a_dialogs_backdrop_and_redrawn_after) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto & sink = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
+  sink.fft(flatSpectrum(-10.0f), 50.0f);
+  f.ui->step();
+  const auto drawn = sink.drawn();
+  f.inModal([&] {
+    f.ui->step();
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    sink.fft(flatSpectrum(-60.0f), 50.0f);
+    CHECK(sink.drawn() == drawn);
+    f.press(cellui::Key::Escape);
+  });
+  f.execute("about");
+  f.ui->step();
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  sink.flush();  // the resume is a new generation: what is shown is redrawn
+  CHECK(sink.drawn() == drawn + 1);
+}
+
+TEST(the_spectrum_is_drawn_on_another_thread_while_the_ui_runs_frames_and_changes_view) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto sink = f.ui->spectrumSink();
+  std::atomic<bool> stop{false};
+  std::thread viz([&] {
+    float level = -60.0f;
+    while (!stop.load()) {
+      level = level > -10.0f ? -60.0f : level + 5.0f;
+      sink->fft(flatSpectrum(level, -20.0f), 50.0f);
+      sink->flush();
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  });
+  for (int i = 0; i < 40; i++) {
+    f.terminal.eventLoop().iterate(false);
+    f.ui->step();
+    if (i % 10 == 9) f.press(Key::Tab);
+    std::this_thread::sleep_for(std::chrono::milliseconds(3));
+  }
+  stop = true;
+  viz.join();
+  CHECK(static_cast<SpectrumSlotSink &>(*sink).drawn() > 0);
+}
+
+TEST(the_spectrum_stays_in_cells_where_the_display_has_no_pictures) {
+  UIFixture f("", UI::View::ARRANGEMENT);
+  auto sink = f.ui->spectrumSink();
+  CHECK(sink && !sink->takesSpectrum());
+  sink->fft(flatSpectrum(-10.0f), 50.0f);
+  CHECK(static_cast<SpectrumSlotSink &>(*sink).drawn() == 0);
 }
 
 // --- Dragging a clip in the clip grid (the window only) ---

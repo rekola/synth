@@ -75,12 +75,13 @@ void audio_thread_func(Controller * controller, AudioAPI * audio) {
   rt_heap::leave();
 }
 
-void visualization_thread_func(Controller * controller, int sample_rate, int frame_count, std::shared_ptr<MeterSink> meter_sink) {
+void visualization_thread_func(Controller * controller, int sample_rate, int frame_count, std::shared_ptr<MeterSink> meter_sink, std::shared_ptr<SpectrumSink> spectrum_sink) {
   setCurrentThreadName("synth-visual");
   // What this thread draws for the meter's slot is not the UI frame's cost.
   cellui::StageStats::markWriterThread();
   VisualizationThread visualization_thread(controller);
   visualization_thread.setMeterSink(std::move(meter_sink));
+  visualization_thread.setSpectrumSink(std::move(spectrum_sink));
   visualization_thread.configure(sample_rate, frame_count);
   visualization_thread.run();
 }
@@ -203,7 +204,7 @@ UI::start(AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad_io, Launch
   getController().setUIInbox(&inbox);
 
   std::thread audio_thread(audio_thread_func, &(getController()), &audio);
-  std::thread visualization_thread(visualization_thread_func, &(getController()), audio.getFrequency(), audio.getFrameCount(), meterSink());
+  std::thread visualization_thread(visualization_thread_func, &(getController()), audio.getFrequency(), audio.getFrameCount(), meterSink(), spectrumSink());
 
   if (autoplay_) {
     if (!getController().getPlaybackInfo().isPlaying()) getController().togglePlaying();
