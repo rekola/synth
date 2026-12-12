@@ -69,6 +69,20 @@ class LaunchpadManager {
   // cached_global_octave_) plus this device's own octave_offset, clamped
   // to [constants::MIN_OCTAVE, constants::MAX_OCTAVE].
   int octave(int device_id) const;
+
+  // Two devices grouped play the selected tracks together as a split keyboard: the root device (the left
+  // hand) plays roots alone, `octave()` holding the root keys' octave offset (Controller::getRootOctaveOffset());
+  // the chord device plays chords. Ungrouped devices follow the one shared cursor as before.
+  enum class Role { NONE, ROOT, CHORD };
+  Role role(int device_id) const;
+  // Reads the keyboard's octave and the root offset from the controller (once per refresh()).
+  void cacheOctaves(const Controller & controller);
+  // The two lowest connected devices become the root and the chord device; false with fewer than two.
+  bool groupDevices();
+  void groupDevices(int root_device, int chord_device);
+  void ungroupDevices();
+  // Exchanges which of the two grouped devices is the root one.
+  bool swapRoles();
   // Adjust this device's own octave_offset by +/-1 - relative to the
   // global octave, not an absolute octave shift.
   void octaveUp(int device_id);
@@ -189,7 +203,7 @@ class LaunchpadManager {
   // input focus and is armed. Called with the note, its 7-bit velocity, press or release and a pad id; returns
   // whether the editor took a press (a release is only offered for a press it took). Only when nothing records
   // and no clip is open for step editing: those paths keep their own writing. Unset where there is no editor.
-  using EditorNoteInput = std::function<bool(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio)>;
+  using EditorNoteInput = std::function<bool(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio, bool root)>;
   void setEditorNoteInput(EditorNoteInput cb) { editor_note_input_ = std::move(cb); }
 
   // DRAW mode only: registers a touch-down on pad (x,y) - starts (or, for a
@@ -537,6 +551,7 @@ class LaunchpadManager {
     // 0 means "follow the global octave exactly". See
     // LaunchpadManager::octave()/cached_global_octave_.
     int octave_offset = 0;
+    Role role = Role::NONE;
     // One pad can hold several entries at once - multi-track record
     // fan-out (handlePadEvent()'s own comment) means a single press can
     // target more than one track's own take simultaneously (the assigned
@@ -1218,6 +1233,7 @@ class LaunchpadManager {
   // refreshLeds(), none of which otherwise need it. See octave()'s own
   // comment.
   int cached_global_octave_ = 4;
+  int cached_root_offset_ = 0; // Controller::getRootOctaveOffset(), once per refresh()
   // Mirrored once per frame from Controller::isMetronomeOn(), for the LED.
   bool cached_metronome_on_ = false;
   // Mirrored once per frame from the Song, for the Tempo/Swing views.

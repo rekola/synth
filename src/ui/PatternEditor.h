@@ -80,7 +80,7 @@ class PatternEditor : public UIElement {
   // A note from a pad controller, entered like a typed note key: at the cursor, then the cursor steps by the
   // edit step. `pad_id` tells the pad's release apart. Returns whether it was taken (not while edit is
   // disarmed or something has the keys; a release only for a press that was taken).
-  bool padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio = std::nullopt);
+  bool padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio = std::nullopt, bool root = false);
   // The focus level is still easing: the loop keeps drawing frames.
   bool isAnimating() const {
     return fades_.active() || focus_fade_drawn_ || rowsShifted() || flash_decaying_ || chord_entry_.pending || palette_drawn_ != chord_palette_.open || (chord_palette_.open && chord_palette_.window.animating()) || audition_.active || !arpeggio_.values.empty();
@@ -615,6 +615,7 @@ private:
     int value;
     int velocity;
     std::optional<std::size_t> ratio; // the pad's gamut note, where the scale has one
+    bool root = false;                // a root device's pad: never completed to a chord
   };
   std::optional<PadNote> pad_note_;
   void setEditArmed(bool armed, bool announce = true);

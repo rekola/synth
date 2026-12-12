@@ -18,6 +18,7 @@
 #include "../model/SongStructure.h"
 #include "../model/ArrangementOps.h"
 #include "../Controller.h"
+#include "../playback/KeySplit.h"
 #include "../util/constants.h"
 #include "../model/Color.h"
 #include "../ui/Theme.h"
@@ -783,7 +784,49 @@ int
 LaunchpadManager::octave(int device_id) const {
   auto * state = findDeviceState(device_id);
   auto offset = state ? state->octave_offset : 0;
+  if (state && state->role == Role::ROOT) offset += cached_root_offset_;
   return LaunchpadLayout::clampOctave(cached_global_octave_, offset);
+}
+
+void LaunchpadManager::cacheOctaves(const Controller & controller) {
+  cached_global_octave_ = controller.getGlobalOctave();
+  cached_root_offset_ = controller.getRootOctaveOffset();
+}
+
+LaunchpadManager::Role
+LaunchpadManager::role(int device_id) const {
+  auto * state = findDeviceState(device_id);
+  return state ? state->role : Role::NONE;
+}
+
+bool LaunchpadManager::groupDevices() {
+  std::vector<int> connected;
+  for (auto & [id, state] : devices_) {
+    if (state.connected) connected.push_back(id);
+  }
+  if (connected.size() < 2) return false;
+  groupDevices(connected[0], connected[1]);
+  return true;
+}
+
+void LaunchpadManager::groupDevices(int root_device, int chord_device) {
+  ungroupDevices();
+  deviceState(root_device).role = Role::ROOT;
+  deviceState(chord_device).role = Role::CHORD;
+}
+
+void LaunchpadManager::ungroupDevices() {
+  for (auto & [id, state] : devices_) state.role = Role::NONE;
+}
+
+bool LaunchpadManager::swapRoles() {
+  bool any = false;
+  for (auto & [id, state] : devices_) {
+    if (state.role == Role::NONE) continue;
+    state.role = state.role == Role::ROOT ? Role::CHORD : Role::ROOT;
+    any = true;
+  }
+  return any;
 }
 
 void
@@ -1773,7 +1816,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   if (ev.getKind() != LaunchpadPadEvent::PRESS && editor_pads_.count(editor_pad)) {
     if (ev.getKind() == LaunchpadPadEvent::RELEASE) {
       editor_pads_.erase(editor_pad);
-      if (editor_note_input_) editor_note_input_(0, 0, false, chordPadKey(static_cast<int>(device_id), ev), std::nullopt);
+      if (editor_note_input_) editor_note_input_(0, 0, false, chordPadKey(static_cast<int>(device_id), ev), std::nullopt, false);
     }
     return;
   }
@@ -1832,13 +1875,17 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     if (auto track = song.getMasterTrack().getChildByInternalId(track_id)) {
       ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords()).noteAt(note_value);
     }
-    if (editor_note_input_ && editor_note_input_(note_value, velocity7, true, chordPadKey(static_cast<int>(device_id), ev), ratio)) {
+    // Grouped, a device is a root or a chord one; with two tracks selected they go one each (KeySplit.h).
+    auto split = controller.getKeySplit();
+    auto route = routePad(split, track_id, role(device_id) == Role::ROOT);
+    if (editor_note_input_ && editor_note_input_(note_value, velocity7, true, chordPadKey(static_cast<int>(device_id), ev), ratio, route.root)) {
       editor_pads_.insert(editor_pad);
       return;
     }
-    // Not written (disarmed, or the editor has no input): a wide chord width still completes pads played together.
-    if (controller.chordPlayer().completes(track_id)) {
-      controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), track_id, 0, note_value, ratio, true);
+    // Not written (disarmed, or the editor has no input): a wide chord width still completes pads played together,
+    // and a split or a grouped device plays through the chord player, which sounds a note as played at width one.
+    if (split.active() || route.root || controller.chordPlayer().completes(route.track_id)) {
+      controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), route.track_id, 0, note_value, ratio, true, route.root, split.active() ? split.root_track : -1);
       chord_pads_.insert(editor_pad);
       return;
     }
@@ -2983,7 +3030,7 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
 
   // Mirrored once per frame, same as the note-capture-armed edge
   // detection below - see cached_global_octave_'s own comment.
-  cached_global_octave_ = controller.getGlobalOctave();
+  cacheOctaves(controller);
   cached_metronome_on_ = controller.isMetronomeOn();
   cached_tempo_ = song.getTempo();
   cached_swing_ = song.getSwing();

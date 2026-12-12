@@ -426,9 +426,10 @@ undo step.
 worked out when the key goes down, with nothing waiting for more keys, and it is
 written and sounds at once. The bottom row and the home row are *root* keys: each
 is written and sounds exactly as played, one column each, and nothing completes it. A body key pressed
-while a root is held is voiced over the lowest root held: the chord is turned over
-it when it is one of its notes, and otherwise the chord of the key is written with
-the root below it ("chord / root"); the root itself is not played again. Only the
+while a root is held is the chord of the key as it is with no root: never turned over the root
+or voiced again for it, and the root has a column of its own, so a width of four writes the root and four more notes
+("chord / root" in the name when the root is not the chord's own); a chord note at exactly the root's pitch is the root and is not played again.
+Only the
 body is ever changed by the program. A new body key replaces the body (its notes stop and the
 new ones sound), a root pressed after it is added after the body's columns and never
 retriggers it, and a new root is added to the old one (both stay). With no root held the body has its
@@ -624,9 +625,11 @@ C, F, G and D♭↓ are the same notes in both scales, while D𝄫, B and B♯ a
 
 **Root keys.** The bottom row `z x c v b n m , . -` plays the roots of `q w e r t y u i o p`, and the home row
 `a s d f g h j k l ö ä` the roots of `1 2 3 4 5 6 7 8 9 0 +`, each the note of the chord key it lies under. A root is never completed to a chord at a wide cursor, so a left hand can play the root and a
-right hand the chord. A root held under a chord key is the chord's lowest note and is not played again: the chord is decided
-at once, over it, turned over it if the root is one of its notes (an inversion) and otherwise written as the chord of the key with
-the root below it (a slash chord, named for the chord and the root). Not Caps Lock, the backtick or `§`: those are the note-off keys.
+right hand the chord. The root keys sound two octaves below the chord keys (the root octave: a harmonic seventh is the overtones 4 to 7 of the note two octaves
+below its root, so the root key plays the chord's fundamental); the offset is relative to the keyboard's octave, so changing that
+moves both, and `root-octave-up`/`root-octave-down` change it (the octave control's tooltip shows it). A root held under a chord key is not turned
+over or merged into the chord: the chord stays as the key gives it, and only a chord note at exactly the root's pitch is the root.
+Not Caps Lock, the backtick or `§`: those are the note-off keys.
 The table is the layout in the key of C. A key stands for a ratio of the scale's
 gamut, not for a fixed note: `q` is the tonic (1/1) in whatever key the song is
 in, and each other key is its ratio above it. In a song in A otonal `q` writes
@@ -636,7 +639,12 @@ the tonic: `q` in the current octave is the tonic in that octave, and the keys
 above it rise from there. Chord entry takes the ratios of the keys pressed.
 In the key of C nothing is different. With the chords on the `q` row and the
 roots on the bottom row this gives an accordion's bass and chords, such as a waltz
-with the root on beat 1 and the chord on beats 2 and 3. (In 12, 19 and 31-EDO four keys whose
+with the root on beat 1 and the chord on beats 2 and 3.
+**Two tracks at once.** Shift+click on a track in Live View adds it to the selected one (shift+click again takes it out; `add-next-track-to-selection`,
+`add-previous-track-to-selection` and `clear-track-selection` do it from the keyboard). With two pitched tracks selected the root keys play the
+lower one (the root track, marked R in its header) and the chord keys the other (the chord track, marked C); the chord is whole, its own
+root included, whatever the root track plays. The keys are only played: armed, the notes are written where the cursor is, as with one track,
+and the status line says the split is played and not written. Moving the cursor off the track ends the selection. (In 12, 19 and 31-EDO four keys whose
 name is a step off the nearest step of their ratio now give that step.)
 
 In a **diamond** song the 13 notes are on two rows like a piano: the eight

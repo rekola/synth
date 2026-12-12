@@ -150,8 +150,8 @@ struct Result {
 // note its key holds.
 Result complete(const ScaleChords & scale, std::vector<int> given, int size, const std::map<int, std::size_t> & known = {});
 
-// The chord of the other note, turned so that `bass` is its lowest note, if the bass is one of its notes
-// (octaves ignored); otherwise the completion of both notes together.
+// The chord of the other note, as it is with no bass: never inverted or re-voiced for the bass, which
+// has a column of its own and takes none of the chord's. The name tells the bass.
 Result completeOver(const ScaleChords & scale, int bass, int other, int size, const std::map<int, std::size_t> & known = {});
 
 } // namespace chords
