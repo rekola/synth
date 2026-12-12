@@ -31,8 +31,8 @@ inline cellui::InlineEditor::Field field(const StyleProvider & styles, const Vis
   f.col = col + prefix_width;
   f.width = std::max(label_cols - prefix_width, 1);
   f.initial_text = name;
-  f.text_color = styles.track_chips ? styles.window_accent_fg_color : styles.clip_text_color;
-  f.backdrop = styles.track_chips ? styles.heading_bg_color : info.getColor(styles.tracks).blend(0.05f, Color(0, 0, 0));
+  f.text_color = styles.window_accent_fg_color;
+  f.backdrop = styles.heading_bg_color;
   return f;
 }
 
