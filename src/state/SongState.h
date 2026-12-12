@@ -17,6 +17,7 @@
 #include "../bus/BusEffectRegistry.h"
 #include "MemoryParameterSource.h"
 #include "../model/SongStructure.h"
+#include "../util/RenderProfile.h"
 #include "../util/constants.h"
 #include "../playback/PerformanceEffect.h"
 #include "../playback/TrackFifo.h"
@@ -290,6 +291,7 @@ class SongState : public TrackState {
       ahead_.clear();
       worker_owned_.clear();
       job_progress_.clear();
+      lateness_.clear();
       carried_ops_.clear();
       control_queues_.clear();
       render_contexts_.clear();
@@ -316,10 +318,48 @@ class SongState : public TrackState {
   // Chunks a worker did not have in a FIFO by the time the playhead reached
   // them (a gap in that track's sound), and times the audio thread found a
   // worker's queue full. Both are what to tune the lead against.
+  // Holes: chunks a worker had not delivered when the playhead reached them. A second
+  // kind is a chunk that was due earlier than that and still had not come when the
+  // block before it was read, so that block's tail was faded out (TrackFifo::read()'s
+  // `faded_early`), but which came before its own span: `lateRecovered()`. Per track too.
   uint64_t lateChunks() const { return late_chunks_; }
+  uint64_t lateRecovered() const { return late_recovered_; }
+  struct TrackLateness {
+    uint64_t holes = 0;
+    uint64_t recovered = 0;
+    bool faded_last = false; // the last read faded early: the next one says whether the chunk came in time
+  };
+  const std::unordered_map<int, TrackLateness> & latenessByTrack() const { return lateness_; }
+  // What the workers' chunks cost, against the lead they have: the time from a job's start
+  // to its chunk being filed (`render`), and from the audio thread posting it to that
+  // (`turnaround`, which includes waiting for a worker busy with another track's chunk).
+  struct WorkerTimes {
+    uint64_t chunks = 0;
+    int64_t render_total_ns = 0, render_max_ns = 0, turnaround_max_ns = 0;
+    uint64_t turnaround_over_quarter_lead = 0, turnaround_over_half_lead = 0; // chunks that used that much of the lead
+  };
+  WorkerTimes workerTimes() const {
+    WorkerTimes t;
+    for (auto & [id, progress] : job_progress_) {
+      t.chunks += progress->chunks.load(std::memory_order_relaxed);
+      t.render_total_ns += progress->render_ns_total.load(std::memory_order_relaxed);
+      t.render_max_ns = std::max(t.render_max_ns, progress->render_ns_max.load(std::memory_order_relaxed));
+      t.turnaround_max_ns = std::max(t.turnaround_max_ns, progress->turnaround_ns_max.load(std::memory_order_relaxed));
+      t.turnaround_over_quarter_lead += progress->over_quarter_lead.load(std::memory_order_relaxed);
+      t.turnaround_over_half_lead += progress->over_half_lead.load(std::memory_order_relaxed);
+    }
+    return t;
+  }
   // Blocks where a track going realtime found its worker still busy and the callback
   // held back from taking it over rather than wait.
   uint64_t lateHandovers() const { return handover_late_; }
+  // Tests: how many seeks have cut the FIFOs.
+  uint32_t transportEpochForTest() const { return epoch_; }
+  // The callback's time on tracks rendered at the playhead (nanoseconds, summed over blocks, and the
+  // worst block's), and how many such tracks the last block had.
+  int64_t realtimeTotalNs() const { return realtime_total_ns_; }
+  int64_t realtimeMaxNs() const { return realtime_max_ns_; }
+  int realtimeTracksInBlock() const { return realtime_in_block_; }
   std::string describeWorkers() const { return workers_ ? workers_->describe() : std::string(); }
   uint64_t workerOverflows() const { return workers_ ? workers_->overflows() : 0; }
   // Tests: runs `job` on the worker that renders track `track_id`, ahead of the
@@ -373,16 +413,65 @@ class SongState : public TrackState {
   }
   int getRenderAhead() const { return render_ahead_; }
 
-  // The one track rendered in the callback, at the playhead, because live
-  // input reaches it (the others are rendered ahead into FIFOs). Its own
-  // pattern events are scheduled a lead later, so it stays in time with the
-  // rest; live notes reach it at once.
-  // `track_id` may be any track: the top-level one it is, or sits under, is it.
-  void setRealtimeTrack(std::optional<int> track_id) {
-    realtime_request_ = track_id;
-    resolveRealtimeTrack();
+  // The realtime set: the top-level tracks rendered in the callback, at the playhead, because
+  // live input may reach them (the others are rendered ahead into FIFOs). A track's own pattern
+  // events are scheduled a lead later, so it stays in time with the rest; live notes reach it at
+  // once. A track joins by moving to the playhead a block at a time, so it is realtime a lead
+  // after it is wanted; until then a live note for it is queued as for any buffered track.
+  // Track ids may be any: the top-level track each is, or sits under, is the one meant.
+  //
+  // The tracks that should be there now. One that stops being wanted stays for the hold time
+  // (kRealtimeHoldSeconds) and for as long as a voice a live note started still sounds, so a
+  // track does not flip back and forth; it then moves back to its worker.
+  void setRealtimeTracks(const std::vector<int> & track_ids) {
+    realtime_request_ = std::unordered_set<int>(track_ids.begin(), track_ids.end());
+    resolveRealtimeTracks();
   }
-  std::optional<int> getRealtimeTrack() const { return realtime_track_; }
+  void wantRealtimeTrack(int track_id, bool wanted) {
+    if (wanted)
+      realtime_request_.insert(track_id);
+    else
+      realtime_request_.erase(track_id);
+    resolveRealtimeTracks();
+  }
+  // The single-track rule, with no hold: exactly this track, or none (tests).
+  void setRealtimeTrack(std::optional<int> track_id) {
+    realtime_request_.clear();
+    if (track_id) realtime_request_.insert(*track_id);
+    resolveRealtimeTracks();
+    for (auto it = realtime_entries_.begin(); it != realtime_entries_.end();) {
+      if (it->second.wanted)
+        ++it;
+      else
+        it = realtime_entries_.erase(it);
+    }
+    refreshLeads();
+  }
+  // A live note-on for `track_id` (the Player calls it for each). A track not in the set joins it
+  // and is held as one that is no longer wanted: the note itself goes through onTrack(), so it is
+  // heard a lead late this once, and the track is at the playhead for the next.
+  void noteLiveInput(int track_id) {
+    if (!buffered_) return;
+    const int top = topLevelOf(track_id);
+    auto it = realtime_entries_.find(top);
+    if (it == realtime_entries_.end()) {
+      realtime_entries_[top].keep_until = play_position_ + realtimeHoldFrames();
+      refreshLeads();
+    } else if (!it->second.wanted) {
+      it->second.keep_until = std::max(it->second.keep_until, play_position_ + realtimeHoldFrames());
+    }
+  }
+  static constexpr double kRealtimeHoldSeconds = 10.0;
+  // Tests: a shorter (or no) hold.
+  void setRealtimeHoldFrames(int64_t frames) { realtime_hold_override_ = frames; }
+  // The top-level tracks in the set, those still moving to or from the playhead included.
+  std::vector<int> getRealtimeTracks() const {
+    std::vector<int> out;
+    for (auto & [top, entry] : realtime_entries_) out.push_back(top);
+    std::sort(out.begin(), out.end());
+    return out;
+  }
+  int getRealtimeTrackCount() const { return static_cast<int>(realtime_entries_.size()); }
   // True when onTrack() runs now, in the calling (audio callback) thread,
   // so a caller can skip building what only a queued call needs.
   bool runsInCallback(int track_id) const { return !buffered_ || isRealtimeTrack(track_id); }
@@ -1035,8 +1124,11 @@ class SongState : public TrackState {
     // once accumulated every one of them into `mixer` unconditionally,
     // bypassing renderChildren()'s solo handling entirely.
     auto phase_start = phase_times_ ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
-    auto data = buffered_ ? renderBuffered(frames, content.tracks)
-                          : renderChildren(frames, *content.tracks->pool, [&](int track_id) -> RenderContext & { return contextFor(track_id); }, getChannelConfiguration());
+    auto context_of = [&](int track_id) -> RenderContext & {
+      render_profile::current = track_id; // for the benchmark's split of a track's time
+      return contextFor(track_id);
+    };
+    auto data = buffered_ ? renderBuffered(frames, content.tracks) : renderChildren(frames, *content.tracks->pool, context_of, getChannelConfiguration());
     if (phase_times_) phase_times_->tracks_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - phase_start).count();
     // The master's Send Main scales the dry mix, not the aux sends feeding
     // the send bus - its returns have their own levels (below).
@@ -1730,6 +1822,7 @@ private:
     for (auto & [id, fifo] : fifos_) {
       fifo->cut(play_position_ + TrackFifo::kFadeFrames, epoch_);
       data_expected_from_[id] = play_position_ + aheadOf(id); // the first chunk of the new position
+      lateness_[id].faded_last = false;
     }
     // The track the callback renders at the playhead has no FIFO to cut: what the sequencer queued
     // for it from the cut on belongs to the position the transport has left, so it is dropped (its
@@ -1747,35 +1840,87 @@ private:
   // lead has passed: by the playhead they would come a lead before the events of the new position.
   std::unordered_map<int, std::vector<std::pair<int64_t, std::function<void(RenderContext &)>>>> delayed_ops_;
 
-  uint64_t late_chunks_ = 0;
+  uint64_t late_chunks_ = 0, late_recovered_ = 0;
+  std::unordered_map<int, TrackLateness> lateness_;
   std::unordered_map<int, int64_t> data_expected_from_; // by track: where its FIFO is due to hold data
   uint32_t epoch_ = 0;        // counts seeks: what a FIFO holds from before one is cut
   int64_t play_position_ = 0; // absolute sample position of the block being rendered
   std::unordered_map<int, std::unique_ptr<TrackFifo>> fifos_;
   std::unordered_map<int, TrackSummaryBoard> summaries_;
   std::unordered_map<int, std::unique_ptr<ControlQueue>> control_queues_;
-  std::optional<int> realtime_track_;   // the top-level track that is
-  std::optional<int> realtime_request_; // what was asked for
-  void resolveRealtimeTrack() {
-    realtime_track_ = realtime_request_;
-    if (realtime_request_)
-      if (auto owner = context_owner_.find(*realtime_request_); owner != context_owner_.end()) realtime_track_ = owner->second;
+  // The realtime set (see setRealtimeTracks()): by top-level track.
+  struct RealtimeEntry {
+    bool wanted = false;    // the request names it
+    int64_t keep_until = 0; // unless wanted: the playhead position before which it stays
+  };
+  std::unordered_map<int, RealtimeEntry> realtime_entries_;
+  std::unordered_set<int> realtime_request_; // ids as asked for, which may be nested tracks
+  int64_t realtime_hold_override_ = -1;
+  int64_t realtimeHoldFrames() const {
+    if (realtime_hold_override_ >= 0) return realtime_hold_override_;
+    return static_cast<int64_t>(kRealtimeHoldSeconds * getChannelConfiguration().getAudioOutSampleRate());
+  }
+  int topLevelOf(int track_id) const {
+    auto owner = context_owner_.find(track_id);
+    return owner == context_owner_.end() ? track_id : owner->second;
+  }
+  // Brings the entries in line with the request: a track newly wanted is in, one no longer wanted
+  // starts its hold.
+  void resolveRealtimeTracks() {
+    std::unordered_set<int> wanted;
+    for (int id : realtime_request_) wanted.insert(topLevelOf(id));
+    for (auto & [top, entry] : realtime_entries_) {
+      const bool now = wanted.count(top) > 0;
+      if (entry.wanted && !now) entry.keep_until = play_position_ + realtimeHoldFrames();
+      entry.wanted = now;
+    }
+    for (int top : wanted) realtime_entries_[top].wanted = true;
     refreshLeads();
+  }
+  // Live voices a track holds, what keeps it in the set past its hold. Only for a track the callback
+  // renders (a worker may be using the others).
+  static int liveVoicesUnder(TrackState & track) {
+    int n = 0;
+    if (auto * leaf = dynamic_cast<LeafTrackState *>(&track)) n += leaf->liveVoiceCount();
+    for (auto & [id, child] : track.getChildren()) n += liveVoicesUnder(*child);
+    return n;
+  }
+  // At the start of a block: the tracks whose hold is over and that no live voice keeps leave the set.
+  void expireRealtimeTracks() {
+    bool changed = false;
+    for (auto it = realtime_entries_.begin(); it != realtime_entries_.end();) {
+      auto & [top, entry] = *it;
+      bool leave = false;
+      if (!entry.wanted && play_position_ >= entry.keep_until) {
+        if (aheadOf(top) != 0 || worker_owned_.count(top)) {
+          leave = true; // not there yet: nothing live can be sounding in it
+        } else if (auto * track = getChildByInternalId(top)) {
+          leave = liveVoicesUnder(*track) == 0;
+        } else {
+          leave = true; // the track is gone
+        }
+      }
+      if (leave) {
+        it = realtime_entries_.erase(it);
+        changed = true;
+      } else {
+        ++it;
+      }
+    }
+    if (changed) refreshLeads();
   }
 
   // True while the callback is the track's renderer at the playhead itself
   // (not while it is still moving towards or away from that).
   bool isRealtimeTrack(int track_id) const {
-    if (!realtime_track_) return false;
-    auto owner = context_owner_.find(track_id);
-    int top = owner == context_owner_.end() ? track_id : owner->second;
-    return top == *realtime_track_ && aheadOf(top) == 0;
+    const int top = topLevelOf(track_id);
+    return realtime_entries_.count(top) && aheadOf(top) == 0;
   }
   // How far a track's render position is ahead of the playhead: the lead for a
   // buffered track, 0 for the realtime one. A change of which track is
   // realtime moves the two apart (or together) one block at a time, the
   // callback rendering extra frames or none, so nothing is cut or repeated.
-  int targetAhead(int top) const { return realtime_track_ && *realtime_track_ == top ? 0 : render_ahead_; }
+  int targetAhead(int top) const { return realtime_entries_.count(top) ? 0 : render_ahead_; }
   int aheadOf(int top) const {
     auto it = ahead_.find(top);
     return it == ahead_.end() ? targetAhead(top) : it->second;
@@ -1800,11 +1945,19 @@ private:
   struct JobProgress {
     uint64_t posted = 0;           // the audio thread only
     std::atomic<uint64_t> done{0}; // bumped by the worker at the end of a job
+    // What the worker's jobs cost (WorkerTimes); written by the worker, read by the audio thread.
+    std::atomic<uint64_t> chunks{0};
+    std::atomic<int64_t> render_ns_total{0}, render_ns_max{0}, turnaround_ns_max{0};
+    std::atomic<uint64_t> over_quarter_lead{0}, over_half_lead{0};
     bool finished() const { return done.load(std::memory_order_acquire) == posted; }
   };
   std::unordered_map<int, std::shared_ptr<JobProgress>> job_progress_;
   std::unordered_map<int, std::vector<std::function<void(RenderContext &)>>> carried_ops_; // by track: a dropped job's song-wide changes
   uint64_t handover_late_ = 0;
+  // What the callback itself spent rendering tracks at the playhead (the realtime ones, and a
+  // track on its way to or from there): summed, and the worst block's.
+  int64_t realtime_block_ns_ = 0, realtime_total_ns_ = 0, realtime_max_ns_ = 0;
+  int realtime_in_block_ = 0;
   // Buffered tracks are rendered at the moment the playhead is a lead before
   // where they sound; the realtime track is rendered at the playhead, so its
   // own events are scheduled a lead later to match.
@@ -1815,6 +1968,7 @@ private:
 
   AudioBuffer renderFed(TrackState & child, int id, int frames, const InstrumentPool & pool) {
     auto & context = feedRenderContext(id);
+    render_profile::current = id;
     auto data = child.render(frames, pool, context);
     context.updateFrameOffset(-frames);
     return data;
@@ -1852,7 +2006,10 @@ private:
     std::shared_ptr<JobProgress> done_count = progress;
     const int64_t position = play_position_ + render_ahead_;
     const uint32_t epoch = epoch_;
+    const auto posted_at = std::chrono::steady_clock::now();
+    const int64_t lead_ns = static_cast<int64_t>(1e9 * render_ahead_ / std::max(1, getChannelConfiguration().getAudioOutSampleRate()));
     const bool posted = workers_->post(id, [=]() {
+      const auto started = std::chrono::steady_clock::now();
       const InstrumentPool & pool = *tracks->pool;
       if (controls) {
         controls->drain(*track, pool, control_limit);
@@ -1863,10 +2020,20 @@ private:
       context->takeQueuedFrom(*entries);
       auto data = track->render(frames, pool, *context);
       context->updateFrameOffset(-frames);
+      auto summary = track->summarize(id);
+      const auto rendered = std::chrono::steady_clock::now();
       // The consumer frees slots as the playhead passes them; wait for one.
       while (out->queued() >= out->capacity() && !pool_of_workers->stopping()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
       out->push(position, std::move(data), epoch);
-      board->publish(track->summarize(id));
+      board->publish(std::move(summary));
+      auto ns = [](auto from, auto to) { return std::chrono::duration_cast<std::chrono::nanoseconds>(to - from).count(); };
+      const int64_t render_ns = ns(started, rendered), turnaround_ns = ns(posted_at, rendered);
+      done_count->chunks.fetch_add(1, std::memory_order_relaxed);
+      if (turnaround_ns > lead_ns / 4) done_count->over_quarter_lead.fetch_add(1, std::memory_order_relaxed);
+      if (turnaround_ns > lead_ns / 2) done_count->over_half_lead.fetch_add(1, std::memory_order_relaxed);
+      done_count->render_ns_total.fetch_add(render_ns, std::memory_order_relaxed);
+      if (render_ns > done_count->render_ns_max.load(std::memory_order_relaxed)) done_count->render_ns_max.store(render_ns, std::memory_order_relaxed);
+      if (turnaround_ns > done_count->turnaround_ns_max.load(std::memory_order_relaxed)) done_count->turnaround_ns_max.store(turnaround_ns, std::memory_order_relaxed);
       done_count->done.fetch_add(1, std::memory_order_release);
     });
     if (posted) {
@@ -1933,6 +2100,9 @@ private:
       fifo_frames_ = frames;
     }
     block_serial_++;
+    expireRealtimeTracks();
+    realtime_block_ns_ = 0;
+    realtime_in_block_ = 0;
     std::vector<AudioBuffer> heard;
     std::shared_ptr<const std::vector<std::function<void(RenderContext &)>>> ops;
     if (workers_ && !block_ops_.empty()) ops = std::make_shared<const std::vector<std::function<void(RenderContext &)>>>(block_ops_);
@@ -1960,6 +2130,7 @@ private:
       else {
         worker_owned_.erase(it->first);
         job_progress_.erase(it->first);
+        lateness_.erase(it->first);
         it = ahead_.erase(it);
       }
     }
@@ -1971,11 +2142,20 @@ private:
         auto & fifo = fifoFor(id, frames, play_position_ + ahead);
         worker_owned_.insert(id);
         postToWorker(*child, id, frames, tracks, ops, fifo);
-        bool gap = false;
+        bool gap = false, faded_early = false;
         fifo.setLookahead(ahead - frames); // what the worker has delivered beyond this block, if it is on time
-        heard.push_back(fifo.read(play_position_, frames, getChannelConfiguration(), &gap));
+        heard.push_back(fifo.read(play_position_, frames, getChannelConfiguration(), &gap, &faded_early));
         // Data was due from `expected` on; a hole after that is a worker that was late.
-        if (gap && play_position_ >= data_expected_from_[id]) late_chunks_++;
+        auto & late = lateness_[id];
+        const bool due = play_position_ >= data_expected_from_[id];
+        if (gap && due) {
+          late_chunks_++;
+          late.holes++;
+        } else if (late.faded_last && !gap) {
+          late_recovered_++;
+          late.recovered++;
+        }
+        late.faded_last = faded_early && due;
         continue;
       }
       // The callback renders this track: once the worker has finished its jobs, which
@@ -1997,8 +2177,11 @@ private:
       }
       if (auto queue = control_queues_.find(id); queue != control_queues_.end()) drainControls(*queue->second, *child, pool);
       if (ahead == 0 && target == 0) {
+        const auto began = std::chrono::steady_clock::now();
         heard.push_back(renderFed(*child, id, frames, pool));
         summaries_[id].publish(child->summarize(id));
+        realtime_block_ns_ += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - began).count();
+        realtime_in_block_++;
         continue;
       }
       // Rendered ahead of the playhead, here (no workers) or while moving
@@ -2014,10 +2197,15 @@ private:
       }
       const int step = std::clamp(target - ahead, -frames, frames);
       const int total = frames + step;
+      const auto began = std::chrono::steady_clock::now();
       for (int done = 0; done < total;) {
         const int n = std::min(frames, total - done);
         fifo.push(play_position_ + ahead + done, renderFed(*child, id, n, pool), epoch_);
         done += n;
+      }
+      if (ahead == 0 || target == 0) { // moving to or from the playhead: the callback's own work
+        realtime_block_ns_ += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - began).count();
+        realtime_in_block_++;
       }
       ahead_[id] = ahead + step;
       summaries_[id].publish(child->summarize(id));
@@ -2025,6 +2213,8 @@ private:
     }
     block_ops_.clear();
     block_op_seek_.clear();
+    realtime_total_ns_ += realtime_block_ns_;
+    realtime_max_ns_ = std::max(realtime_max_ns_, realtime_block_ns_);
     if (workers_ && lockstep_) workers_->waitIdle();
     play_position_ += frames;
     return sumChildren(heard, frames, getChannelConfiguration());
@@ -2161,7 +2351,7 @@ private:
       else
         it = render_contexts_.erase(it);
     }
-    resolveRealtimeTrack();
+    resolveRealtimeTracks();
   }
   void mapContextOwner(const Track & track, int owner) {
     context_owner_[track.getInternalId()] = owner;

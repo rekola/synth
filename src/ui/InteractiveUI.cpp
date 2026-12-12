@@ -562,8 +562,9 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   chart_ = std::make_shared<cellui::LineChart>(getPlane(), charts_);
   volume_meter_ = std::make_shared<ChannelMeter>(getPlane(), charts_);
   meter_slot_ = cellui::ImageSlot(getPlane(), 0, 0, kScopeHeight, static_cast<int>(ChannelMeter::kMaxChannels / 2), app_.frameRequester());
+  // A dialog's blurred backdrop over the picture would be remade for every new one: the picture stays while it is up.
+  meter_slot_.setPauseUnderBackdrop(true);
   meter_sink_ = std::make_shared<MeterSlotSink>(meter_slot_.writer());
-  meter_sink_->setStyles(styles_);
   heatmap_ = charts_.heatmap(getPlane(), DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
 
   // The heatmap's axis extremes, written over the grid: elevation at the top
@@ -647,7 +648,7 @@ Theme::Hints InteractiveUI::themeHints() const {
 void
 InteractiveUI::applyTheme(const Theme & theme) {
   styles_.applyTheme(theme);
-  if (meter_sink_) meter_sink_->setStyles(styles_);
+  app_.stylesChanged();
   if (!hasPlane()) return;
   setFgColor(styles_.window_fg_color);
   setBgColor(styles_.window_bg_color);
@@ -660,7 +661,9 @@ InteractiveUI::applyTheme(const Theme & theme) {
 
 void InteractiveUI::setReducedMotion(bool reduced) {
   user_reduced_motion_ = reduced;
+  const bool changed = styles_.reduced_motion != (user_reduced_motion_ || profile_.reduced_motion);
   styles_.reduced_motion = user_reduced_motion_ || profile_.reduced_motion;
+  if (changed) app_.stylesChanged();
   force_next_render_ = true;
 }
 
@@ -678,6 +681,7 @@ void InteractiveUI::applyProfile(cellui::LinkClass cls) {
   bool reduced = user_reduced_motion_ || profile_.reduced_motion;
   if (reduced == styles_.reduced_motion) return;
   styles_.reduced_motion = reduced;
+  app_.stylesChanged();
   force_next_render_ = true;
 }
 
@@ -1054,7 +1058,8 @@ InteractiveUI::initializeWidgets() {
   app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Up", "double-clip-length");
   app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Down", "halve-clip-length");
 
-  assert(app_.keymap().allBoundIn(commands_));
+  // A name is run from this class's registry or the application's own (command-palette, redraw-screen).
+  assert(app_.keymap().allBoundIn({&commands_, &app_.commands()}));
 
   // Lets StatusLine's M-x path (Controller::sendCommand, which only reaches
   // Controller/Song-level state) also invoke commands owned by this class or

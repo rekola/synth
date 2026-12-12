@@ -684,9 +684,12 @@ class Controller {
   // --render-threads/--render-lead: render each song's tracks ahead of the
   // playhead on `threads` worker threads (0: all in the audio callback).
   // Set before the audio thread starts.
+  // `realtime_tracks` (--realtime-tracks): for measurements, keeps the first N tracks
+  // rendered in the callback whatever is selected, as live playing on N tracks would.
   struct RenderBuffering {
     int threads = 0;
     int lead_frames = 2048;
+    int realtime_tracks = 0;
   };
   RenderBuffering getRenderBuffering() const { return render_buffering_; }
   void setRenderBuffering(RenderBuffering buffering) { render_buffering_ = buffering; }
@@ -886,6 +889,12 @@ class Controller {
   // effect without each having to remember to. Warns about feedback the
   // first time any track starts monitoring.
   void syncMonitoring();
+  // The tracks the audio thread should render at the playhead, sorted: any that live input may
+  // reach or that hears it now. The selection (live notes, chords and pad presses go to it, and
+  // a take pins it), the armed track, the track a threshold arm or a sample take is on, and every
+  // sample track that monitors the input (Monitor In on a track that is not selected included).
+  // syncMonitoring() sends its changes as SET_REALTIME_TRACK.
+  std::vector<int> getRealtimeTrackIds() const;
   // With SYNTH_VERIFY_CONTENT set, compares each open song's published
   // playback content with its model and says so (once) when they differ -
   // a write that never closed a Song::Edit. Part of syncMonitoring()'s
@@ -1462,8 +1471,7 @@ class Controller {
   std::optional<int> armed_track_;
   // syncMonitoring()'s last-sent state.
   std::string monitored_buffer_;
-  std::string live_track_buffer_;
-  int live_track_sent_ = -1;
+  std::map<std::string, std::vector<int>> realtime_sent_; // by buffer: the realtime set last sent (sorted)
   RenderBuffering render_buffering_;
   std::unordered_set<int> monitored_track_ids_;
   std::set<std::string> stale_content_warned_;

@@ -350,10 +350,14 @@ How far ahead of the playhead the buffered tracks are rendered (`--render-lead`)
 the song is heard that much later than it is scheduled, and a track that is
 slow to render has that long to catch up before the listener hears a gap.
 
-**Realtime track**
-With `--render-threads`, the one track (the selection) rendered in the audio
-callback at the playhead, because live notes reach it; every other track is a
-*buffered track*, rendered a lead ahead by a worker thread into its own FIFO.
+**Realtime set** (realtime track)
+With `--render-threads`, the tracks rendered in the audio callback at the
+playhead, because live notes or monitored input reach them: the selected track,
+the armed track or the track a take is pinned to, and a sample track that
+monitors the input. A track joins when that becomes true and leaves ten seconds
+after it stops being so, once none of its live notes sounds. Every other track
+is a *buffered track*, rendered a lead ahead by a worker thread into its own
+FIFO.
 
 **Real-time heap**
 The memory pool the audio thread's `new` and `delete` are served from, so a

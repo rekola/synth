@@ -29,6 +29,11 @@ class VoiceState : public TreeNode<VoiceState> {
     return renderChildren(frames, getChannelConfiguration());
   }
 
+  // A voice a live note started (not a pattern's or a clip's): the realtime set holds a track
+  // while one still sounds (SongState::setRealtimeTracks()).
+  bool isLive() const { return live_; }
+  void setLive(bool live) { live_ = live; }
+
  protected:
   // Kills only the children, for a voice whose own killNote() has nothing
   // else of the base's to do.
@@ -351,6 +356,7 @@ class VoiceState : public TreeNode<VoiceState> {
 
  private:
   float aftertouch_ = 1.0f;
+  bool live_ = false;
 };
 
 #endif

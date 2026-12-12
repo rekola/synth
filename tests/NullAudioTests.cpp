@@ -98,12 +98,13 @@ TEST(player_loop_with_render_threads_plays_live_notes_and_follows_the_selected_t
   Player player(controller.getChannelConfiguration(), &controller);
   thread audio_thread([&] { player.play(audio); });
   auto & queue = controller.getPlaybackEventQueue();
-  queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_LIVE_TRACK, buffer, first, 0));
+  queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_REALTIME_TRACK, buffer, first, 1));
   queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, buffer, first, 0, 60, 100));
   queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, buffer, second, 0, 64, 100));
   auto deadline = steady_clock::now() + seconds(10);
   while (audio.blocksPlayed() < 10 && steady_clock::now() < deadline) this_thread::sleep_for(milliseconds(5));
-  queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_LIVE_TRACK, buffer, second, 0));
+  queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_REALTIME_TRACK, buffer, second, 1));
+  queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_REALTIME_TRACK, buffer, first, 0));
   queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, buffer, first, 0, 67, 100));
   auto mark = audio.blocksPlayed();
   while (audio.blocksPlayed() < mark + 20 && steady_clock::now() < deadline) this_thread::sleep_for(milliseconds(5));

@@ -3,9 +3,11 @@
 // what it asked of the heap. No audio device and no UI thread, so what it
 // measures is the render path alone.
 //
-//   synth_rtbench [--frames N] [--blocks N] [--warmup N] [--sites] [--live N] song.xml
+//   synth_rtbench [--frames N] [--blocks N] [--warmup N] [--sites] [--split] [--live N] song.xml
 //
 // --sites   print the places inside a callback that allocated, most often first
+// --split   per top-level track, the time in its voices and in the effects
+//           wrapped around it (a track's own chain), and the rest of its block
 // --live N  play a note on the first instrument track every N blocks, and
 //           report the blocks that carried one separately
 #include "audio/AudioBuffer.h"
@@ -18,6 +20,7 @@
 #include "state/InstrumentTrackState.h"
 #include "state/SongState.h"
 #include "util/RtAudit.h"
+#include "util/RenderProfile.h"
 #include "util/RtHeap.h"
 #include "util/ThreadSupport.h"
 
@@ -112,11 +115,35 @@ void report(const char * label, std::vector<double> & ms, double period_ms) {
              100.0 * sum / static_cast<double>(ms.size()) / period_ms, 100.0 * percentile(ms, 0.99) / period_ms, 100.0 * ms.back() / period_ms);
 }
 
+// Time added by the render path (render_profile), per top-level track, for the block in hand.
+// A fixed table, so adding to it allocates nothing inside the measured callback.
+struct SplitSink : render_profile::Sink {
+  std::vector<int> ids;
+  std::vector<int64_t> voices_ns, effects_ns;
+  void prepare(std::vector<int> track_ids) {
+    ids = std::move(track_ids);
+    voices_ns.assign(ids.size(), 0);
+    effects_ns.assign(ids.size(), 0);
+  }
+  void add(int track, bool effects, int64_t ns) override {
+    for (size_t i = 0; i < ids.size(); i++) {
+      if (ids[i] == track) {
+        (effects ? effects_ns : voices_ns)[i] += ns;
+        return;
+      }
+    }
+  }
+  void clearBlock() {
+    std::fill(voices_ns.begin(), voices_ns.end(), 0);
+    std::fill(effects_ns.begin(), effects_ns.end(), 0);
+  }
+};
+
 } // namespace
 
 int main(int argc, char * argv[]) {
   int frames = 128, blocks = 20000, warmup = 2000, live_every = 0;
-  bool sites = false;
+  bool sites = false, split = false;
   std::string path;
   for (int i = 1; i < argc; i++) {
     if (!std::strcmp(argv[i], "--frames") && i + 1 < argc) frames = std::atoi(argv[++i]);
@@ -124,10 +151,12 @@ int main(int argc, char * argv[]) {
     else if (!std::strcmp(argv[i], "--warmup") && i + 1 < argc) warmup = std::atoi(argv[++i]);
     else if (!std::strcmp(argv[i], "--live") && i + 1 < argc) live_every = std::atoi(argv[++i]);
     else if (!std::strcmp(argv[i], "--sites")) sites = true;
+    else if (!std::strcmp(argv[i], "--split"))
+      split = true;
     else path = argv[i];
   }
   if (path.empty()) {
-    std::fprintf(stderr, "usage: synth_rtbench [--frames N] [--blocks N] [--warmup N] [--live N] [--sites] song.xml\n");
+    std::fprintf(stderr, "usage: synth_rtbench [--frames N] [--blocks N] [--warmup N] [--live N] [--sites] [--split] song.xml\n");
     return 1;
   }
 
@@ -147,6 +176,9 @@ int main(int argc, char * argv[]) {
   std::vector<double> all_ms, live_ms;
   std::vector<std::vector<double>> phase_report;
   uint64_t allocations = 0, misses = 0, frees = 0;
+  SplitSink split_sink;
+  std::vector<std::vector<double>> track_voices_ms, track_effects_ms;
+  std::vector<std::string> track_names;
 
   std::thread([&] {
     flushDenormalsToZero();
@@ -162,6 +194,19 @@ int main(int argc, char * argv[]) {
     int track_id = -1;
     {
       auto content = song.readContent();
+      if (split) {
+        std::vector<int> ids;
+        for (auto & track : content->tracks->master->getChildren()) {
+          ids.push_back(track->getInternalId());
+          track_names.push_back(fmt::format("track {} ({})", track->getInternalId(), track->getName()));
+        }
+        split_sink.prepare(std::move(ids));
+        track_voices_ms.assign(split_sink.ids.size(), {});
+        track_effects_ms.assign(split_sink.ids.size(), {});
+        for (auto & v : track_voices_ms) v.reserve(static_cast<size_t>(blocks));
+        for (auto & v : track_effects_ms) v.reserve(static_cast<size_t>(blocks));
+        render_profile::sink = &split_sink;
+      }
       for (auto & track : content->tracks->master->getChildren()) {
         if (track->getType() == TrackType::INSTRUMENT_CONTROL) {
           track_id = track->getInternalId();
@@ -202,6 +247,7 @@ int main(int argc, char * argv[]) {
           }
         }
         phases = {};
+        split_sink.clearBlock();
         state.renderBlock(frames, song, *mixer, false);
         auto encode_start = Clock::now();
         auto master = mixer->encode();
@@ -213,11 +259,18 @@ int main(int argc, char * argv[]) {
         }
       }
       double ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+      if (split && b >= 0) {
+        for (size_t i = 0; i < split_sink.ids.size(); i++) {
+          track_voices_ms[i].push_back(static_cast<double>(split_sink.voices_ns[i]) / 1e6);
+          track_effects_ms[i].push_back(static_cast<double>(split_sink.effects_ns[i]) / 1e6);
+        }
+      }
       if (b >= 0) {
         all_ms.push_back(ms);
         if (live) live_ms.push_back(ms);
       }
     }
+    render_profile::sink = nullptr;
     phase_report = {tracks_ms, bus_ms, encode_ms};
     rt_audit::setHook(nullptr);
     allocations = rt_audit::counters().allocations;
@@ -234,6 +287,32 @@ int main(int argc, char * argv[]) {
     report("  tracks (render and sum)", phase_report[0], period_ms);
     report("  send bus", phase_report[1], period_ms);
     report("  decode (encode())", phase_report[2], period_ms);
+  }
+  if (split) {
+    // Mean per block (every block, so a track that is silent for part of the song counts as 0 then).
+    fmt::print("\nper track, mean ms per block (period {:.3f} ms); voices include the track's own mix, effects are the wrapper tracks' processing:\n", period_ms);
+    fmt::print("{:<34} {:>10} {:>10} {:>10} {:>10} {:>9}\n", "track", "voices", "effects", "voices p99", "effects p99", "effects %");
+    double total_voices = 0, total_effects = 0;
+    for (size_t i = 0; i < track_names.size(); i++) {
+      auto mean = [](const std::vector<double> & v) {
+        double sum = 0;
+        for (double x : v) sum += x;
+        return v.empty() ? 0.0 : sum / static_cast<double>(v.size());
+      };
+      double voices = mean(track_voices_ms[i]), effects = mean(track_effects_ms[i]);
+      total_voices += voices;
+      total_effects += effects;
+      auto sorted_voices = track_voices_ms[i], sorted_effects = track_effects_ms[i];
+      std::sort(sorted_voices.begin(), sorted_voices.end());
+      std::sort(sorted_effects.begin(), sorted_effects.end());
+      fmt::print("{:<34} {:>10.4f} {:>10.4f} {:>10.4f} {:>10.4f} {:>8.1f}%\n", track_names[i], voices, effects, percentile(sorted_voices, 0.99), percentile(sorted_effects, 0.99),
+                 voices + effects > 0 ? 100.0 * effects / (voices + effects) : 0.0);
+    }
+    double tracks_mean = 0;
+    for (double x : phase_report[0]) tracks_mean += x;
+    tracks_mean = phase_report[0].empty() ? 0 : tracks_mean / static_cast<double>(phase_report[0].size());
+    fmt::print("{:<34} {:>10.4f} {:>10.4f}   (of {:.4f} ms in all tracks: the rest, {:.4f} ms, is note events, voice construction and the sum)\n", "all", total_voices, total_effects, tracks_mean,
+               tracks_mean - total_voices - total_effects);
   }
   fmt::print("operator new calls in callbacks: {} ({:.1f} per block), frees {}, served by malloc instead of the pool: {}, foreign frees: {}\n", allocations,
              static_cast<double>(allocations) / blocks, frees, misses, rt_heap::stats().foreign_frees);

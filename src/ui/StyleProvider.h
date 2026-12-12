@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 // cellui's generic colours plus the tracker's own (SynthPalette). Every plane
 // of the app is made with one of these, so a widget that needs a tracker role
@@ -14,6 +15,10 @@ class StyleProvider : public cellui::StyleProvider {
  public:
   StyleProvider() { applyTheme(Theme::dark()); }
   explicit StyleProvider(const Theme & initial) { applyTheme(initial); }
+
+  // A copy of this type (the tracker's palette included) for a writer thread; see cellui::StyleProvider::snapshot().
+  // Plain values only: nothing here is computed lazily or cached, so the copy is read-only for good.
+  std::shared_ptr<const cellui::StyleProvider> snapshot() const override { return std::make_shared<const StyleProvider>(*this); }
 
   // Sets every colour from the theme's tokens.
   void applyTheme(const Theme & t) {

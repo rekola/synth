@@ -4,7 +4,7 @@ overlapping chords through oscillator arrays, a filter and PadSynth voices,
 with both sends on. Used to measure the callback (docs/low-latency.md); the
 musical content is deliberately uninteresting.
 
-  make_heavy_song.py [--tracks N] [--chord N] [--rows N] > heavy.xml
+  make_heavy_song.py [--tracks N] [--chord N] [--rows N] [--track-effects] > heavy.xml
 """
 import argparse
 
@@ -18,6 +18,7 @@ def main():
     ap.add_argument("--rows", type=int, default=256)
     ap.add_argument("--every", type=int, default=2, help="rows between chords")
     ap.add_argument("--tempo", type=int, default=140)
+    ap.add_argument("--track-effects", action="store_true", help="wrap every track in a chorus and a compressor (a track's own effects chain)")
     a = ap.parse_args()
 
     out = []
@@ -41,7 +42,15 @@ def main():
     for t in range(a.tracks):
         inst = ["i1", "i2", "i3"][t % 3]
         az = -90 + (180 * t) // max(1, a.tracks - 1)
-        out.append(f'    <track id="t{t}" instrument="{inst}" azimuth="{az}" distance="3" elevation="0" extent="8" sendA="-20" sendB="-14"/>')
+        track = f'<track id="t{t}" instrument="{inst}" azimuth="{az}" distance="3" elevation="0" extent="8" sendA="-20" sendB="-14"/>'
+        if a.track_effects:
+            out.append('    <chorus voices="3" rate="0.5" delay="15" depth="4" mix="0.5">')
+            out.append('      <compressor threshold="-24" ratio="12" knee="12" postgain="-3">')
+            out.append(f"        {track}")
+            out.append("      </compressor>")
+            out.append("    </chorus>")
+        else:
+            out.append(f"    {track}")
     out.append("  </tracks>")
     out.append("  <arrangement>")
     for t in range(a.tracks):
