@@ -45,7 +45,7 @@ class StepHold {
 class Ballistics {
  public:
   static constexpr float kIntegrationSeconds = 0.08f;
-  static constexpr float kReleaseDbPerSecond = 40.0f;
+  static constexpr float kReleaseDbPerSecond = 80.0f;
   static constexpr float kSilenceDb = -100.0f;
 
   Ballistics() = default;
@@ -72,8 +72,8 @@ class Ballistics {
 // meter's 0..1 fraction, so it doesn't depend on the meter's size.
 class PeakHold {
  public:
-  static constexpr float kHoldSeconds = 0.5f;
-  static constexpr float kFallFractionPerSecond = 0.6f;
+  static constexpr float kHoldSeconds = 0.3f;
+  static constexpr float kFallFractionPerSecond = 1.5f;
 
   float update(float fraction, float dt_seconds) {
     if (fraction >= held_) {
