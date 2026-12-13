@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Keep links and hidden data out of public text (commits, PRs, comments).
+"""Keep links, hidden data and hidden prompts out of public text.
 
-This repository is open source, so everything written to GitHub is public.
-Banned: links of any kind, HTML comments, invisible characters, session
-trailers, "Requested by" lines.
+This repository is open source, so everything written to GitHub is public, and
+anything a pull request says may be read by an AI agent. Banned: links of any
+kind, HTML comments and markup, reference-link definitions, character
+references, invisible and bidirectional characters (including Unicode tag
+characters), session trailers and attribution lines.
 
-  check-no-links-or-hidden-data.py            PreToolUse hook: JSON on stdin; exit 2 blocks.
-  check-no-links-or-hidden-data.py --ci       CI: reads PR body and commit messages from
-                                  $PR_BODY and `git log $BASE..$HEAD`.
-  check-no-links-or-hidden-data.py --text F   Check a file ("-" for stdin).
+  check-no-links-or-hidden-data.py           PreToolUse hook: JSON on stdin; exit 2 blocks.
+  check-no-links-or-hidden-data.py --ci      CI: the PR's title, description, commit
+                                             messages and diff, read from GitHub
+                                             ($REPO, $PR_NUMBER, $GH_TOKEN); never
+                                             runs or checks out the PR's own code.
+  check-no-links-or-hidden-data.py --text F  Check a file ("-" for stdin).
 
 The same file is kept in synth, cellui and stocks.
 """
@@ -29,7 +33,22 @@ RULES = [
     (r"Requested by .*project thread", "a 'Requested by ... project thread' line"),
     (r"Generated (with|by) \[?Claude", "a 'Generated with Claude' line"),
     (r"claude-projects-attribution", "the hidden attribution marker"),
+    (r"<\s*/?\s*(details|summary|div|span|p|img|a|script|style|iframe|svg|picture|source|"
+     r"font|meta|link|object|embed|form|input|textarea|template|noscript|center|sub|sup|"
+     r"pre|code|table|tr|td|th|br|hr|h[1-6]|b|i|u|s)\b[^>]*>", "HTML markup"),
+    (r"<![a-zA-Z\[]|<\?", "HTML markup"),
+    (r"\bhidden\b\s*=|\bstyle\s*=\s*[\"']", "a hidden or styled element"),
+    (r"^\s*\[[^\]]+\]:\s*\S", "a reference-link definition"),
+    (r"&#x?[0-9a-fA-F]+;", "a character reference"),
 ]
+
+# In a diff only the characters a reader cannot see matter (source may have
+# links and markup): bidirectional controls, Unicode tag characters,
+# zero-width characters and the like. U+200D (emoji joiner) is let through.
+DIFF_INVISIBLE = re.compile(
+    "[\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f"
+    "\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180e\u3164\ufeff"
+    "\ufff9-\ufffb\U000e0000-\U000e007f\ufe00-\ufe0e\U000e0100-\U000e01ef]")
 
 # The one footer the server appends and nobody can remove (CI only).
 SERVER_FOOTER = re.compile(
@@ -108,22 +127,40 @@ def hook():
     return 0
 
 
+def gh_json(*args):
+    out = subprocess.check_output(["gh", "api", *args], text=True)
+    return out
+
+
 def ci():
+    repo, num = os.environ["REPO"], os.environ["PR_NUMBER"]
     found = []
-    body = os.environ.get("PR_BODY", "")
-    for what in problems(body, ci=True):
+    pr = json.loads(gh_json("repos/%s/pulls/%s" % (repo, num)))
+    for what in problems(pr.get("title") or "", ci=True):
+        found.append("PR title: " + what)
+    for what in problems(pr.get("body") or "", ci=True):
         found.append("PR description: " + what)
-    rng = os.environ.get("COMMIT_RANGE", "")
-    if rng:
-        shas = subprocess.check_output(
-            ["git", "rev-list", "--no-merges", rng], text=True).split()
-        for sha in shas:
-            msg = subprocess.check_output(
-                ["git", "log", "-1", "--format=%B", sha], text=True)
-            for what in problems(msg, ci=True):
-                found.append("commit %s: %s" % (sha[:9], what))
+    commits = gh_json("repos/%s/pulls/%s/commits?per_page=100" % (repo, num),
+                      "--paginate", "--jq", ".[]|{sha, message: .commit.message}")
+    for line in commits.splitlines():
+        c = json.loads(line)
+        for what in problems(c["message"], ci=True):
+            found.append("commit %s: %s" % (c["sha"][:9], what))
+    try:
+        diff = gh_json("repos/%s/pulls/%s" % (repo, num),
+                       "-H", "Accept: application/vnd.github.diff")
+    except subprocess.CalledProcessError:
+        print("Note: the diff is too large to fetch; its characters were not checked.")
+        diff = ""
+    path = ""
+    for line in diff.splitlines():
+        if line.startswith("+++ "):
+            path = line[4:]
+        elif line.startswith("+") and DIFF_INVISIBLE.search(line):
+            chars = sorted({"U+%04X" % ord(c) for c in DIFF_INVISIBLE.findall(line)})
+            found.append("diff %s: invisible character %s" % (path, ", ".join(chars)))
     if found:
-        print("Public text must have no links and no hidden data:")
+        print("No links or hidden data allowed:")
         for f in found:
             print("  " + f)
         return 1

@@ -1,30 +1,41 @@
 name: No links or hidden data in PR text
 
-# The repository is open source: a pull request's description and its commit
-# messages must carry no links and no hidden data.
+# The repository is open source and a pull request may be read by an AI agent:
+# its title, description, commit messages and diff must carry no links, hidden
+# data or hidden prompts.
+#
+# A pull request from this repository is checked by `pull_request`, with the
+# script it brings. One from a fork is checked by `pull_request_target`, which
+# runs the workflow and script on the base branch, so the PR cannot change the
+# check; the job reads the PR only through the API and never checks out or runs
+# its code. It has a read-only token and no secrets.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened]
+
 permissions:
   contents: read
   pull-requests: read
 
-on:
-  pull_request:
-    types: [opened, edited, synchronize, reopened]
-
 jobs:
   no-links-or-hidden-data:
     name: No links or hidden data in PR description and commits
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'pull_request_target' &&
+       github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: ubuntu-24.04
     steps:
+      # The base branch for pull_request_target, the merge commit otherwise.
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-      - name: Check description and commit messages
+          persist-credentials: false
+      - name: Check title, description, commit messages and diff
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          COMMIT_RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
-        run: |
-          # The current description, not the event's copy: a re-run sees edits.
-          PR_BODY=$(gh api "repos/${{ github.repository }}/pulls/$PR_NUMBER" --jq .body)
-          export PR_BODY
-          python3 .claude/hooks/check-no-links-or-hidden-data.py --ci
+        run: python3 .claude/hooks/check-no-links-or-hidden-data.py --ci
