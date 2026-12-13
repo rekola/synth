@@ -1,4 +1,4 @@
-name: Public text
+name: No links or hidden data in PR text
 
 # The repository is open source: a pull request's description and its commit
 # messages must carry no links and no hidden data.
@@ -11,7 +11,8 @@ on:
     types: [opened, edited, synchronize, reopened]
 
 jobs:
-  check:
+  no-links-or-hidden-data:
+    name: No links or hidden data in PR description and commits
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -26,4 +27,4 @@ jobs:
           # The current description, not the event's copy: a re-run sees edits.
           PR_BODY=$(gh api "repos/${{ github.repository }}/pulls/$PR_NUMBER" --jq .body)
           export PR_BODY
-          python3 .claude/hooks/check-public-text.py --ci
+          python3 .claude/hooks/check-no-links-or-hidden-data.py --ci

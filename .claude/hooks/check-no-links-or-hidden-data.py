@@ -5,10 +5,10 @@ This repository is open source, so everything written to GitHub is public.
 Banned: links of any kind, HTML comments, invisible characters, session
 trailers, "Requested by" lines.
 
-  check-public-text.py            PreToolUse hook: JSON on stdin; exit 2 blocks.
-  check-public-text.py --ci       CI: reads PR body and commit messages from
+  check-no-links-or-hidden-data.py            PreToolUse hook: JSON on stdin; exit 2 blocks.
+  check-no-links-or-hidden-data.py --ci       CI: reads PR body and commit messages from
                                   $PR_BODY and `git log $BASE..$HEAD`.
-  check-public-text.py --text F   Check a file ("-" for stdin).
+  check-no-links-or-hidden-data.py --text F   Check a file ("-" for stdin).
 
 The same file is kept in synth, cellui and stocks.
 """
