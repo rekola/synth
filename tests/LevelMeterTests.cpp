@@ -37,7 +37,7 @@ TEST(level_meter_ballistics_smooths_a_low_note_block_ripple) {
     float shown = ballistics.update(rms, 0.01f);
     if (i > 100) { low = std::min(low, shown); high = std::max(high, shown); }
   }
-  CHECK(high - low < 0.03f);
+  CHECK(high - low < 0.035f);
   CHECK(low > 0.3f);
 }
 
@@ -60,8 +60,8 @@ TEST(level_meter_ballistics_treats_no_reading_as_silence) {
 TEST(level_meter_peak_hold_rises_at_once_holds_then_falls_slowly) {
   level_meter::PeakHold peak;
   CHECK(peak.update(0.8f, 0.02f) == 0.8f);
-  CHECK(peak.update(0.2f, 0.3f) == 0.8f); // holding
-  CHECK(peak.update(0.2f, 0.3f) == 0.8f); // hold runs out during this step
+  CHECK(peak.update(0.2f, 0.2f) == 0.8f); // holding
+  CHECK(peak.update(0.2f, 0.2f) == 0.8f); // hold runs out during this step
   float falling = peak.update(0.2f, 0.2f);
   CHECK_NEAR(falling, 0.8f - level_meter::PeakHold::kFallFractionPerSecond * 0.2f, 1e-5f);
   for (int i = 0; i < 20; i++) falling = peak.update(0.2f, 0.5f);

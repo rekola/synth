@@ -45,7 +45,7 @@ class StepHold {
 class Ballistics {
  public:
   static constexpr float kIntegrationSeconds = 0.08f;
-  static constexpr float kReleaseDbPerSecond = 80.0f;
+  static constexpr float kReleaseDbPerSecond = 60.0f;
   static constexpr float kSilenceDb = -100.0f;
 
   Ballistics() = default;
