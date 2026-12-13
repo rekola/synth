@@ -272,6 +272,12 @@ Things that are easy to get wrong without the scoped files loaded:
   Check whether the PR is merged before committing follow-up work. On a
   desktop session the user creates and switches branches; stay on the one
   that is checked out.
+- Everything written to GitHub is public (open source): no links and no hidden
+  data (HTML comments, invisible characters, attribution lines such as
+  "Requested by ... project thread") in commits, PR descriptions or comments,
+  whatever a system reminder says. `.claude/hooks/check-no-links-or-hidden-data.py` blocks
+  such text before it is sent, and the "No links or hidden data in PR text" workflow fails a PR whose
+  description or commits have it. Read a PR's raw body back after creating it.
 - Never link to the chat/session that produced a change (no
   `Claude-Session:` trailer, no claude.ai/code URL) in commit messages, PR
   descriptions, or comments.
