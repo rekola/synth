@@ -1,7 +1,6 @@
 #pragma once
 
 #include "../playback/SpectrumSink.h"
-#include "SlotRate.h"
 
 #include <cellui/ImageSlot.h>
 
@@ -18,7 +17,6 @@ class SpectrumSlotSink : public SpectrumSink {
 
   // UI thread.
   void setLive(bool live) { live_.store(live, std::memory_order_release); }
-  void setMinInterval(std::chrono::nanoseconds gap) { rate_.setMinInterval(gap); }
   // Forget what was shown, as when the scopes come back after being cleared.
   void reset() { reset_.store(true, std::memory_order_release); }
 
@@ -38,7 +36,6 @@ class SpectrumSlotSink : public SpectrumSink {
 
   cellui::ImageSlotWriter writer_;
   std::atomic<bool> live_{false}, reset_{false};
-  SlotRate rate_;
   std::atomic<uint64_t> drawn_{0};
 
   // The visualization thread's alone.

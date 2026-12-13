@@ -1983,6 +1983,12 @@ size_t placedPictures(UIFixture & f) {
   return n;
 }
 
+// One frame composed: a picture a sink published is taken, and its writer is wanted again.
+void consumeFrame(UIFixture & f) {
+  f.terminal.eventLoop().iterate(false);
+  f.ui->step();
+}
+
 // A spectrum of `count` bins at `db`, a ramp over the bins when `tilt` is non-zero.
 std::vector<float> flatSpectrum(float db, float tilt = 0.0f, size_t count = 512) {
   std::vector<float> out(count, db);
@@ -2010,12 +2016,12 @@ TEST(the_spectrum_is_drawn_by_the_visualization_thread_and_shown_without_a_resul
   CHECK(slot_sink.drawn() == 1);
 
   // The same analysis again, and one no value of which moved a pixel: nothing more is drawn.
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  consumeFrame(f);
   sink->fft(flatSpectrum(-20.0f, -30.0f), 50.0f);
   sink->fft(flatSpectrum(-20.0f + 0.001f, -30.0f), 50.0f);
   CHECK(slot_sink.drawn() == 1);
   // A real change is drawn once the rate allows.
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  consumeFrame(f);
   sink->fft(flatSpectrum(-40.0f, -30.0f), 50.0f);
   CHECK(slot_sink.drawn() == 2);
 }
@@ -2026,18 +2032,18 @@ TEST(the_spectrum_slot_paints_silence_once_and_never_before_a_sound) {
   auto & sink = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
   sink.fft(flatSpectrum(-120.0f), 50.0f);
   CHECK(sink.drawn() == 0);
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  consumeFrame(f);
   sink.fft(flatSpectrum(-10.0f), 50.0f);
   CHECK(sink.drawn() == 1);
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  consumeFrame(f);
   sink.fft(flatSpectrum(-120.0f), 50.0f);
   CHECK(sink.drawn() == 2);
   for (int i = 0; i < 5; i++) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    consumeFrame(f);
     sink.fft(flatSpectrum(-120.0f - static_cast<float>(i)), 50.0f);
   }
   CHECK(sink.drawn() == 2);
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  consumeFrame(f);
   sink.fft(flatSpectrum(-10.0f), 50.0f);
   CHECK(sink.drawn() == 3);
 }
@@ -2051,7 +2057,7 @@ TEST(the_spectrum_slot_draws_a_held_back_analysis_on_the_next_flush) {
   sink.fft(flatSpectrum(-50.0f), 50.0f);  // inside the gap
   CHECK(sink.drawn() == 1);
   CHECK(sink.pendingForTest());
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  consumeFrame(f);
   sink.flush();
   CHECK(sink.drawn() == 2);
   CHECK(!sink.pendingForTest());
@@ -2074,7 +2080,7 @@ TEST(the_spectrum_slot_is_left_the_spectrum_and_follows_the_scopes_off_screen) {
   f.ui->step();
   size_t hidden = placedPictures(f);
   CHECK(hidden + 1 == shown);
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  consumeFrame(f);
   const auto drawn = sink.drawn();
   sink.fft(flatSpectrum(-5.0f), 50.0f);
   CHECK(sink.drawn() == drawn);
@@ -2091,7 +2097,7 @@ TEST(the_spectrum_slot_is_live_views_too) {
   CHECK(sink.drawn() == 1);
   f.press(Key::Tab);  // Arrangement view: the scope row is where the chart now lies
   f.ui->step();
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  consumeFrame(f);
   sink.fft(flatSpectrum(-30.0f), 50.0f);
   CHECK(sink.drawn() == 2);
 }
@@ -2105,14 +2111,14 @@ TEST(the_spectrum_is_paused_under_a_dialogs_backdrop_and_redrawn_after) {
   const auto drawn = sink.drawn();
   f.inModal([&] {
     f.ui->step();
-    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    consumeFrame(f);
     sink.fft(flatSpectrum(-60.0f), 50.0f);
     CHECK(sink.drawn() == drawn);
     f.press(cellui::Key::Escape);
   });
   f.execute("about");
   f.ui->step();
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  consumeFrame(f);
   sink.flush();  // the resume is a new generation: what is shown is redrawn
   CHECK(sink.drawn() == drawn + 1);
 }
@@ -2177,10 +2183,10 @@ TEST(the_heatmap_is_drawn_by_the_visualization_thread_and_shown_without_a_result
   CHECK(slot_sink.lastPictureBytes() > 0);
 
   // The same grid again: the reference only decays and no cell moved enough. A cell that moves is drawn.
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  consumeFrame(f);
   sink->grid(hotCell(100, 50.0f), kNoDiffuse);
   CHECK(slot_sink.drawn() == 1);
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  consumeFrame(f);
   auto moved = hotCell(100, 50.0f);
   moved[400] = 40.0f;
   sink->grid(moved, kNoDiffuse);
@@ -2193,14 +2199,14 @@ TEST(the_heatmap_slot_paints_the_empty_grid_once_and_never_before_a_sound) {
   auto & sink = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
   sink.grid(hotCell(100, 0.0f), kNoDiffuse);
   CHECK(sink.drawn() == 0);
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  consumeFrame(f);
   sink.grid(hotCell(100, 50.0f), kNoDiffuse);
   CHECK(sink.drawn() == 1);
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  consumeFrame(f);
   sink.grid(hotCell(100, 0.0f), kNoDiffuse);
   CHECK(sink.drawn() == 2);
   for (int i = 0; i < 4; i++) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    consumeFrame(f);
     sink.grid(hotCell(100, 1e-6f), kNoDiffuse);
   }
   CHECK(sink.drawn() == 2);
@@ -2214,7 +2220,7 @@ TEST(the_heatmap_slot_draws_a_held_back_grid_on_the_next_flush) {
   sink.grid(hotCell(900, 50.0f), kNoDiffuse);  // inside the gap
   CHECK(sink.drawn() == 1);
   CHECK(sink.pendingForTest());
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  consumeFrame(f);
   sink.flush();
   CHECK(sink.drawn() == 2);
   CHECK(!sink.pendingForTest());
@@ -2236,7 +2242,7 @@ TEST(the_heatmap_slot_is_left_the_heatmap_and_follows_the_scopes_off_screen) {
   f.ui->step();
   size_t hidden = placedPictures(f);
   CHECK(hidden < shown);
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  consumeFrame(f);
   const auto drawn = sink.drawn();
   sink.grid(hotCell(300, 50.0f), kNoDiffuse);
   CHECK(sink.drawn() == drawn);
@@ -2250,7 +2256,7 @@ TEST(the_heatmap_slot_is_live_views_too) {
   CHECK(sink.drawn() == 1);
   f.press(Key::Tab);
   f.ui->step();
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  consumeFrame(f);
   sink.grid(hotCell(500, 50.0f), kNoDiffuse);
   CHECK(sink.drawn() == 2);
 }
@@ -2263,14 +2269,14 @@ TEST(the_heatmap_is_paused_under_a_dialogs_backdrop_and_redrawn_after) {
   const auto drawn = sink.drawn();
   f.inModal([&] {
     f.ui->step();
-    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    consumeFrame(f);
     sink.grid(hotCell(900, 50.0f), kNoDiffuse);
     CHECK(sink.drawn() == drawn);
     f.press(cellui::Key::Escape);
   });
   f.execute("about");
   f.ui->step();
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  consumeFrame(f);
   sink.flush();
   CHECK(sink.drawn() == drawn + 1);
 }
@@ -2772,4 +2778,72 @@ TEST(find_file_prompts_for_a_name_and_starts_a_new_file_for_a_missing_one) {
   f.press(Key::Enter);
   CHECK(f.controller->getActiveBufferName() == name);
   CHECK(f.text().find("New file " + name) != std::string::npos);
+}
+
+// A writer draws at most one picture for each frame composed, whatever the rate it is fed at: three scopes fed flat
+// out by their own threads, the UI composing frames at 15 Hz (meant for ThreadSanitizer too).
+TEST(three_scope_writers_fed_flat_out_draw_about_once_per_frame_shown) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto & meter = static_cast<MeterSlotSink &>(*f.ui->meterSink());
+  auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
+  auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
+  f.ui->step();
+  std::atomic<bool> stop{false};
+  std::atomic<uint64_t> readings{0};
+  auto feeder = [&](auto feed) {
+    return std::thread([&, feed] {
+      for (int i = 0; !stop.load(); i++) {
+        feed(i);
+        readings.fetch_add(1);
+      }
+    });
+  };
+  std::thread a = feeder([&](int i) { meter.levels({0.1f + 0.01f * static_cast<float>(i % 80), 0.5f}, "M"); });
+  std::thread b = feeder([&](int i) {
+    spectrum.fft(flatSpectrum(-10.0f - static_cast<float>(i % 60), 20.0f), 50.0f);
+    spectrum.flush();
+  });
+  std::thread c = feeder([&](int i) {
+    heatmap.grid(hotCell(static_cast<size_t>(i * 7) % 400, 10.0f + static_cast<float>(i % 40)), kNoDiffuse);
+    heatmap.flush();
+  });
+  const size_t frames_before = f.terminal.frameCount();
+  const auto m0 = meter.drawn(), s0 = spectrum.drawn(), h0 = heatmap.drawn();
+  constexpr int kFrames = 15;
+  for (int i = 0; i < kFrames; i++) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(66));
+    consumeFrame(f);
+  }
+  stop = true;
+  a.join();
+  b.join();
+  c.join();
+  CHECK(f.terminal.frameCount() - frames_before <= static_cast<size_t>(kFrames));
+  // One picture for a frame, and one more that was waiting when the count began or ended.
+  for (auto drawn : {meter.drawn() - m0, spectrum.drawn() - s0, heatmap.drawn() - h0}) {
+    CHECK(drawn <= static_cast<uint64_t>(kFrames) + 1);
+    CHECK(drawn >= static_cast<uint64_t>(kFrames) / 2);
+  }
+  CHECK(readings.load() > 3 * static_cast<uint64_t>(kFrames));  // the feeds ran far faster than the frames
+}
+
+// A writer under a paused slot (a dialog's backdrop) draws nothing, and once after the resume.
+TEST(a_scope_writer_under_a_paused_slot_draws_nothing_and_once_after_the_resume) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
+  spectrum.fft(flatSpectrum(-10.0f), 50.0f);
+  consumeFrame(f);
+  const auto drawn = spectrum.drawn();
+  f.inModal([&] {
+    consumeFrame(f);
+    consumeFrame(f);  // the compositor pauses the slot under the backdrop
+    for (int i = 0; i < 20; i++) spectrum.fft(flatSpectrum(-20.0f - static_cast<float>(i)), 50.0f);
+    CHECK(spectrum.drawn() == drawn);
+    f.press(cellui::Key::Escape);
+  });
+  f.execute("about");
+  consumeFrame(f);
+  spectrum.flush();
+  spectrum.flush();
+  CHECK(spectrum.drawn() == drawn + 1);  // once; the next waits for a frame
 }
