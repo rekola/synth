@@ -1500,7 +1500,9 @@ TEST(a_worker_that_sleeps_is_woken_and_one_that_runs_is_not_signalled_but_still_
     if (!wait_for(posted)) break;
   }
   CHECK(done.load() == posted);
-  // Bursts, with the worker running behind the producer: none is lost.
+  // Bursts, with the worker running behind the producer inside each burst: none is lost. A burst is
+  // far below the queue's size and is waited for before the next, so a slow worker (a busy machine, a
+  // yield that costs a system call) cannot make post() refuse a job.
   for (int burst = 0; burst < 300; burst++) {
     for (int i = 0; i < 40; i++) {
       CHECK(workers.post(i % 2, [&] {
@@ -1509,11 +1511,11 @@ TEST(a_worker_that_sleeps_is_woken_and_one_that_runs_is_not_signalled_but_still_
       }));
       posted++;
     }
-    if (burst % 7 == 0) this_thread::sleep_for(chrono::microseconds(200));
+    CHECK(wait_for(posted));
   }
-  CHECK(wait_for(posted));
   workers.waitIdle();
   CHECK(done.load() == posted);
+  CHECK(workers.overflows() == 0);
 }
 
 // ---- The realtime set ----
