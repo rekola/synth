@@ -1047,6 +1047,8 @@ InteractiveUI::initializeWidgets() {
   app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+G", "add-group-track");
   app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Shift+D", "add-percussion-track");
   app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-c r", "rename");
+  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-c s", "song-settings");
+  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+,", "song-settings");
   app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-c t", "add-sample-track");
   app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-c T", "add-instrument-track");
   app_.keymap().bindPrefixed(cellui::KeymapProfile::TERMINAL, ctrl_c, cellui::KeyStroke::pack('T', false, false, true, false), "add-instrument-track");

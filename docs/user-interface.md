@@ -26,6 +26,7 @@ works in both. The commands that have one so far:
 | `kill-ring-save` (copy) | Ctrl+C | M-w |
 | `yank` (paste) | Ctrl+V | C-y |
 | `rename` (scene, clip or track, in the clip grid) | Ctrl+R | C-c r |
+| `song-settings` | Ctrl+, | C-c s |
 | `add-sample-track` | Ctrl+T | C-c t |
 | `add-instrument-track` | Ctrl+Shift+T | C-c T |
 | `add-group-track` | Ctrl+G | C-c g |

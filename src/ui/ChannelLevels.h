@@ -15,7 +15,7 @@ class ChannelLevels {
   // The channels there is room for: order-3 ambisonic plus AuxA/AuxB.
   static constexpr size_t kMaxChannels = 18;
   // The bars fall faster than the other meters', to follow the scope row's quick spectrum.
-  static constexpr float kReleaseDbPerSecond = 70.0f;
+  static constexpr float kReleaseDbPerSecond = 140.0f;
 
   // A reading, one linear RMS per channel (missing ones are silent).
   void feed(const std::vector<float> & rms, std::chrono::steady_clock::time_point now) {
