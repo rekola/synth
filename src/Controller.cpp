@@ -536,6 +536,7 @@ void Controller::publishBufferDirectory() {
 }
 
 void Controller::addBuffer(std::shared_ptr<Song> song, const string & name, Song::SaveMark saved_version) {
+  messages_shown_ = false;
   saveActiveBufferState();
   // The real-time player renders this song: it sees only finished edits.
   song->setContentPublished(true);
@@ -655,6 +656,7 @@ Controller::findFile(const string & filename, string * error) {
 
 bool
 Controller::hasUnsavedChanges() const {
+  if (messages_shown_) return false;
   auto song = getCurrentSong();
   if (!song) return false;
   auto it = last_saved_versions_.find(active_buffer_name_);
@@ -662,6 +664,7 @@ Controller::hasUnsavedChanges() const {
 }
 
 bool Controller::isActiveBufferFileReadOnly() const {
+  if (messages_shown_) return false;
   std::error_code ec;
   if (!std::filesystem::is_regular_file(active_buffer_name_, ec)) return false;
 #ifdef _WIN32
@@ -689,6 +692,20 @@ Controller::saveSongAs(const string & filename) {
 
 void
 Controller::switchToBuffer(const string & name) {
+  if (name == kMessagesBufferName) {
+    // Not a song: it is shown in front of the active one, which stays as it is.
+    if (!messages_shown_) {
+      messages_shown_ = true;
+      buffers_changed.emit();
+    }
+    return;
+  }
+  const bool was_messages = messages_shown_;
+  messages_shown_ = false;
+  if (was_messages && name == active_buffer_name_ && songs_.count(name)) {
+    buffers_changed.emit();
+    return;
+  }
   saveActiveBufferState();
   auto & song_id = name;
   bool created = false;
@@ -733,7 +750,7 @@ void
 Controller::cycleBuffer(bool forward) {
   auto names = getBufferNames();
   if (names.size() < 2) return; // nothing else to switch to
-  auto it = std::find(names.begin(), names.end(), active_buffer_name_);
+  auto it = std::find(names.begin(), names.end(), getShownBufferName());
   if (it == names.end()) return; // active_buffer_name_ should always be a real entry; defensive only
   if (forward) {
     ++it;
@@ -749,7 +766,7 @@ string
 Controller::getDefaultSwitchTarget() const {
   auto names = getBufferNames();
   if (names.size() < 2) return "";
-  auto it = std::find(names.begin(), names.end(), active_buffer_name_);
+  auto it = std::find(names.begin(), names.end(), getShownBufferName());
   if (it == names.end()) return ""; // defensive only, see cycleBuffer()'s own comment
   ++it;
   if (it == names.end()) it = names.begin();
@@ -758,6 +775,12 @@ Controller::getDefaultSwitchTarget() const {
 
 bool
 Controller::killActiveBuffer() {
+  // Killing *Messages* only takes it away from in front of the song.
+  if (messages_shown_) {
+    messages_shown_ = false;
+    buffers_changed.emit();
+    return true;
+  }
   // Always keep at least one buffer open.
   if (songs_.size() <= 1) return false;
 
@@ -769,7 +792,7 @@ Controller::killActiveBuffer() {
   }
 
   dropBufferState(song_id);
-  auto remaining = getBufferNames(); // already reflects the song_id erase above
+  auto remaining = getSongNames(); // already reflects the song_id erase above
   active_buffer_name_ = remaining.front(); // name-sorted first remaining buffer
   publishBufferDirectory();
   loadActiveBufferState(active_buffer_name_);

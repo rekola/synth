@@ -20,6 +20,7 @@
 #include "bus/BusEffectRegistry.h"
 #include <cellui/CommandRegistry.h>
 #include "util/constants.h"
+#include "util/MessageLog.h"
 
 #include <cellui/Signal.h>
 #include <cellui/ThreadPosts.h>
@@ -121,11 +122,30 @@ class Controller {
   // (TerminalMenu::refreshBuffers()), select-named-buffer's own completion,
   // and any future buffer-listing command read this rather than songs_
   // directly.
+  // The *Messages* buffer, which is not a song, is among them.
   std::vector<std::string> getBufferNames() const {
+    auto names = getSongNames();
+    names.insert(std::lower_bound(names.begin(), names.end(), std::string(kMessagesBufferName)), kMessagesBufferName);
+    return names;
+  }
+  // The open songs only, in name-sorted order.
+  std::vector<std::string> getSongNames() const {
     std::vector<std::string> names;
     for (auto & [name, song] : songs_) names.push_back(name);
     return names;
   }
+
+  // The name of the buffer holding the history of the status line's messages.
+  // It is a buffer of its own kind: no song, so no song is active in the sense
+  // of being shown, but the active song keeps playing underneath it
+  // (getActiveBufferName() stays the song's).
+  static constexpr const char * kMessagesBufferName = "*Messages*";
+  // Whether the *Messages* buffer is the one in front.
+  bool isMessagesBufferShown() const { return messages_shown_; }
+  // The name of the buffer in front: *Messages*, else the active song's.
+  std::string getShownBufferName() const { return messages_shown_ ? std::string(kMessagesBufferName) : active_buffer_name_; }
+  MessageLog & messageLog() { return message_log_; }
+  const MessageLog & messageLog() const { return message_log_; }
 
   // Emacs-style uniquify: `name`'s own basename, unless another open
   // buffer shares it, in which case just enough of the parent directory
@@ -1358,6 +1378,9 @@ class Controller {
   // killActiveBuffer() below.
   std::map<std::string, Song::SaveMark> last_saved_versions_;
   // Which songs_ entry is current - see getActiveBufferName()/getSong().
+  // Whether the *Messages* buffer is in front of the active song. UI thread only.
+  bool messages_shown_ = false;
+  MessageLog message_log_;
   std::string active_buffer_name_;
   // Guards songs_/active_buffer_name_'s own reassignment (addBuffer()/
   // renameActiveBuffer()/switchToBuffer()/killActiveBuffer()) against

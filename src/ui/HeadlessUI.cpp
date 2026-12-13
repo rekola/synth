@@ -100,7 +100,7 @@ HeadlessUI::initialize(std::shared_ptr<Controller> & controller) {
 }
 
 void
-HeadlessUI::setStatus(std::string s) {
+HeadlessUI::showStatus(std::string s) {
   // At a line prompt on a terminal the status goes where the replies go: it never lands in the middle of the
   // prompt, and what a command sets going shows before the next prompt.
   if (app_->hasPrompt()) {

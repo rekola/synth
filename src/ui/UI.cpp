@@ -114,6 +114,12 @@ UI::noteTransport(const PlaybackEvent & ev) {
 }
 
 void
+UI::setStatus(std::string s) {
+  if (hasPlane() && getPlane().getAppContext()) getController().messageLog().add(s);
+  showStatus(std::move(s));
+}
+
+void
 UI::syncSceneCommands() {
   auto & song = getController().getSong();
   // Counting the used scenes walks every clip, so only when the song has changed.
@@ -610,6 +616,7 @@ UI::initializeCommands() {
     choose<std::string>("Theme", std::move(choices), current, [this](const std::string & name) {
       if (setTheme(name)) reply("Theme " + name); }, true, typed);
   });
+  commands_.define("view-echo-area-messages", [this]() { getController().switchToBuffer(Controller::kMessagesBufferName); });
   commands_.define("next-buffer", [this]() {
     getController().cycleBuffer(true);
   });
@@ -689,7 +696,7 @@ UI::initializeCommands() {
   auto yes = [](const std::string & answer) { return answer == "y" || answer == "Y" || answer == "yes" || answer == "Yes"; };
   commands_.defineWithArgs("kill-buffer", "", [this, yes](const std::string & confirmation) {
     auto kill = [this]() {
-      auto name = getController().getActiveBufferName();
+      auto name = getController().getShownBufferName();
       reply(getController().killActiveBuffer() ? "Killed " + name : "Can't kill the only open buffer");
     };
     if (!getController().hasUnsavedChanges() || yes(confirmation)) {

@@ -411,7 +411,7 @@ TEST(kill_active_buffer_refuses_the_only_open_buffer) {
   Controller controller(config);
   auto name = controller.freshBufferName();
   controller.switchToBuffer(name);
-  CHECK(controller.getBufferNames().size() == 1);
+  CHECK(controller.getSongNames().size() == 1);
   CHECK(!controller.killActiveBuffer());
   CHECK(controller.getActiveBufferName() == name); // untouched
 }

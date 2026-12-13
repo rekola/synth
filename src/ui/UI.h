@@ -64,6 +64,9 @@ class UI : public UIElement {
   virtual std::shared_ptr<SpectrumSink> spectrumSink() { return nullptr; }
   virtual std::shared_ptr<DiracSink> diracSink() { return nullptr; }
 
+  // Where a message is shown, once setStatus() has recorded it.
+  virtual void showStatus(std::string s) = 0;
+
   virtual void refresh() = 0;
   virtual void render() = 0;
 
@@ -72,7 +75,8 @@ class UI : public UIElement {
   // threads to stop and joins them.
   void start(AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad_io, LaunchpadManager & launchpad_manager);
 
-  virtual void setStatus(std::string s) = 0;
+  // Says a message on the status line, and keeps it in the *Messages* buffer's history.
+  void setStatus(std::string s);
   // What find-file does with a file name: opens it, or starts a new file by that name (Controller::findFile()), and
   // says which.
   void findFile(const std::string & filename);

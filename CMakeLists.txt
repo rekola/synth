@@ -351,6 +351,7 @@ if(SYNTH_BUILD_INTERACTIVE)
       src/ui/SpectrumSlotSink.cpp
       src/ui/HeatmapSlotSink.cpp
       src/ui/OutlineView.cpp
+      src/ui/MessagesView.cpp
       src/ui/PatternEditor.cpp
       src/ui/ArrangementGrid.cpp
       src/ui/ClipGrid.cpp)

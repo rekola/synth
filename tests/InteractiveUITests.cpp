@@ -756,3 +756,47 @@ TEST(terminal_ui_right_click_in_the_clip_grid_offers_the_track_on_its_header_and
   f.ui->step();
   CHECK(opened == 2);
 }
+
+TEST(messages_buffer_shows_the_status_history_and_is_left_with_q) {
+  UIFixture f;
+  f.controller->log("First message");
+  f.controller->log("Second message\nwith two lines");
+  f.ui->step();
+  CHECK(f.controller->messageLog().entries().size() >= 2);
+  auto song = f.controller->getActiveBufferName();
+
+  CHECK(f.controller->sendCommand("view-echo-area-messages"));
+  f.ui->step();
+  CHECK(f.controller->isMessagesBufferShown());
+  CHECK(f.terminal.info().focus == "messages");
+  CHECK(f.text().find("First message") != std::string::npos);
+  CHECK(f.text().find("with two lines") != std::string::npos);
+  CHECK(f.text().find("*Messages*") != std::string::npos);
+  // The song is still the active one, playing underneath.
+  CHECK(f.controller->getActiveBufferName() == song);
+  // A new message shows at the end.
+  f.controller->log("Third message");
+  f.ui->step();
+  CHECK(f.text().find("Third message") != std::string::npos);
+
+  f.press('q');
+  CHECK(!f.controller->isMessagesBufferShown());
+  CHECK(f.terminal.info().focus != "messages");
+  CHECK(f.text().find("First message") == std::string::npos);
+  CHECK(f.controller->getActiveBufferName() == song);
+}
+
+TEST(messages_buffer_is_a_buffer_to_switch_among) {
+  UIFixture f;
+  auto names = f.controller->getBufferNames();
+  CHECK(std::find(names.begin(), names.end(), "*Messages*") != names.end());
+  // Only the song counts as a buffer that kill-buffer may not close.
+  CHECK(!f.controller->killActiveBuffer());
+  f.controller->cycleBuffer(true);
+  CHECK(f.controller->isMessagesBufferShown());
+  f.controller->cycleBuffer(true);
+  CHECK(!f.controller->isMessagesBufferShown());
+  f.controller->switchToBuffer("*Messages*");
+  CHECK(f.controller->killActiveBuffer());
+  CHECK(!f.controller->isMessagesBufferShown());
+}
