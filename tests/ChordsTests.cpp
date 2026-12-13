@@ -64,35 +64,35 @@ std::vector<std::string> namesOf(Scale scale, const char * degree, int size = 4)
 
 using NinthNames = std::vector<std::pair<const char *, std::vector<std::string>>>;
 const NinthNames kOtonalNinthNames = {
-    {"C", {"F harmonic ninth / C", "F major ninth / C", "C 7♯9 with fifth", "C harmonic ninth", "C subharmonic harmonic ninth", "C major ninth", "A subharmonic major ninth / C", "C subharmonic 7♯9 with fifth"}},
-    {"D♭↓", {"A subharmonic harmonic ninth / D♭↓"}},
-    {"D", {"C harmonic ninth / D", "C subharmonic harmonic ninth / D", "C major ninth / D"}},
-    {"D♯", {"F harmonic ninth / D♯", "C 7♯9 with fifth / D♯", "C subharmonic 7♯9 with fifth / D♯"}},
-    {"E", {"F major ninth / E", "C 7♯9 with fifth / E", "C harmonic ninth / E", "A subharmonic harmonic ninth / E", "C major ninth / E", "A subharmonic major ninth / E"}},
-    {"F♭", {"C subharmonic harmonic ninth / F♭"}},
+    {"C", {"F harmonic ninth from C", "F major ninth from C", "C 7♯9 with fifth", "C harmonic ninth", "C subharmonic harmonic ninth", "C major ninth", "A subharmonic major ninth from C", "C subharmonic 7♯9 with fifth"}},
+    {"D♭↓", {"A subharmonic harmonic ninth from D♭↓"}},
+    {"D", {"C harmonic ninth from D", "C subharmonic harmonic ninth from D", "C major ninth from D"}},
+    {"D♯", {"F harmonic ninth from D♯", "C 7♯9 with fifth from D♯", "C subharmonic 7♯9 with fifth from D♯"}},
+    {"E", {"F major ninth from E", "C 7♯9 with fifth from E", "C harmonic ninth from E", "A subharmonic harmonic ninth from E", "C major ninth from E", "A subharmonic major ninth from E"}},
+    {"F♭", {"C subharmonic harmonic ninth from F♭"}},
     {"F", {"F harmonic ninth", "F major ninth"}},
-    {"F♯↑", {"C subharmonic 7♯9 with fifth / F♯↑"}},
-    {"G", {"F harmonic ninth / G", "F major ninth / G", "C 7♯9 with fifth / G", "C harmonic ninth / G", "A subharmonic harmonic ninth / G", "C subharmonic harmonic ninth / G", "C major ninth / G", "A subharmonic major ninth / G", "C subharmonic 7♯9 with fifth / G"}},
-    {"A", {"F harmonic ninth / A", "F major ninth / A", "A subharmonic harmonic ninth", "A subharmonic major ninth"}},
-    {"A♯↑", {"C 7♯9 with fifth / A♯↑", "C harmonic ninth / A♯↑", "C subharmonic 7♯9 with fifth / A♯↑"}},
-    {"B♭", {"C subharmonic harmonic ninth / B♭"}},
-    {"B", {"A subharmonic harmonic ninth / B", "C major ninth / B", "A subharmonic major ninth / B"}},
+    {"F♯↑", {"C subharmonic 7♯9 with fifth from F♯↑"}},
+    {"G", {"F harmonic ninth from G", "F major ninth from G", "C 7♯9 with fifth from G", "C harmonic ninth from G", "A subharmonic harmonic ninth from G", "C subharmonic harmonic ninth from G", "C major ninth from G", "A subharmonic major ninth from G", "C subharmonic 7♯9 with fifth from G"}},
+    {"A", {"F harmonic ninth from A", "F major ninth from A", "A subharmonic harmonic ninth", "A subharmonic major ninth"}},
+    {"A♯↑", {"C 7♯9 with fifth from A♯↑", "C harmonic ninth from A♯↑", "C subharmonic 7♯9 with fifth from A♯↑"}},
+    {"B♭", {"C subharmonic harmonic ninth from B♭"}},
+    {"B", {"A subharmonic harmonic ninth from B", "C major ninth from B", "A subharmonic major ninth from B"}},
 };
 
 const NinthNames kUtonalNinthNames = {
-    {"C", {"F subharmonic harmonic ninth / C", "F subharmonic major ninth / C", "E𝄫 subharmonic 7♯9 with fifth / C", "B♭↓ harmonic ninth / C", "B♭↓ subharmonic harmonic ninth / C", "D♭↓ major ninth / C", "B♭↓ subharmonic major ninth / C", "E𝄫 7♯9 with fifth / C"}},
-    {"D♭↓", {"D♭↓ harmonic ninth", "D♭↓ major ninth", "B♭↓ subharmonic major ninth / D♭↓"}},
-    {"D↓", {"B♭↓ harmonic ninth / D↓"}},
-    {"E𝄫", {"E𝄫 subharmonic 7♯9 with fifth", "B♭↓ subharmonic harmonic ninth / E𝄫", "E𝄫 7♯9 with fifth"}},
-    {"E♭", {"F subharmonic harmonic ninth / E♭", "F subharmonic major ninth / E♭", "D♭↓ harmonic ninth / E♭", "D♭↓ major ninth / E♭"}},
-    {"F", {"F subharmonic harmonic ninth", "F subharmonic major ninth", "E𝄫 subharmonic 7♯9 with fifth / F", "D♭↓ harmonic ninth / F", "B♭↓ harmonic ninth / F", "B♭↓ subharmonic harmonic ninth / F", "D♭↓ major ninth / F", "B♭↓ subharmonic major ninth / F", "E𝄫 7♯9 with fifth / F"}},
-    {"G♭↓", {"E𝄫 7♯9 with fifth / G♭↓"}},
-    {"G", {"F subharmonic harmonic ninth / G", "F subharmonic major ninth / G"}},
-    {"G♯", {"B♭↓ harmonic ninth / G♯"}},
-    {"A♭", {"F subharmonic major ninth / A♭", "E𝄫 subharmonic 7♯9 with fifth / A♭", "D♭↓ harmonic ninth / A♭", "B♭↓ subharmonic harmonic ninth / A♭", "D♭↓ major ninth / A♭", "B♭↓ subharmonic major ninth / A♭"}},
-    {"B𝄫", {"F subharmonic harmonic ninth / B𝄫", "E𝄫 subharmonic 7♯9 with fifth / B𝄫", "E𝄫 7♯9 with fifth / B𝄫"}},
+    {"C", {"F subharmonic harmonic ninth from C", "F subharmonic major ninth from C", "E𝄫 subharmonic 7♯9 with fifth from C", "B♭↓ harmonic ninth from C", "B♭↓ subharmonic harmonic ninth from C", "D♭↓ major ninth from C", "B♭↓ subharmonic major ninth from C", "E𝄫 7♯9 with fifth from C"}},
+    {"D♭↓", {"D♭↓ harmonic ninth", "D♭↓ major ninth", "B♭↓ subharmonic major ninth from D♭↓"}},
+    {"D↓", {"B♭↓ harmonic ninth from D↓"}},
+    {"E𝄫", {"E𝄫 subharmonic 7♯9 with fifth", "B♭↓ subharmonic harmonic ninth from E𝄫", "E𝄫 7♯9 with fifth"}},
+    {"E♭", {"F subharmonic harmonic ninth from E♭", "F subharmonic major ninth from E♭", "D♭↓ harmonic ninth from E♭", "D♭↓ major ninth from E♭"}},
+    {"F", {"F subharmonic harmonic ninth", "F subharmonic major ninth", "E𝄫 subharmonic 7♯9 with fifth from F", "D♭↓ harmonic ninth from F", "B♭↓ harmonic ninth from F", "B♭↓ subharmonic harmonic ninth from F", "D♭↓ major ninth from F", "B♭↓ subharmonic major ninth from F", "E𝄫 7♯9 with fifth from F"}},
+    {"G♭↓", {"E𝄫 7♯9 with fifth from G♭↓"}},
+    {"G", {"F subharmonic harmonic ninth from G", "F subharmonic major ninth from G"}},
+    {"G♯", {"B♭↓ harmonic ninth from G♯"}},
+    {"A♭", {"F subharmonic major ninth from A♭", "E𝄫 subharmonic 7♯9 with fifth from A♭", "D♭↓ harmonic ninth from A♭", "B♭↓ subharmonic harmonic ninth from A♭", "D♭↓ major ninth from A♭", "B♭↓ subharmonic major ninth from A♭"}},
+    {"B𝄫", {"F subharmonic harmonic ninth from B𝄫", "E𝄫 subharmonic 7♯9 with fifth from B𝄫", "E𝄫 7♯9 with fifth from B𝄫"}},
     {"B♭↓", {"B♭↓ harmonic ninth", "B♭↓ subharmonic harmonic ninth", "B♭↓ subharmonic major ninth"}},
-    {"B", {"D♭↓ harmonic ninth / B"}},
+    {"B", {"D♭↓ harmonic ninth from B"}},
 };
 
 } // namespace
@@ -120,18 +120,18 @@ TEST(chords_are_named_after_their_root) {
   // A harmonic seventh by its lowest note, a subharmonic seventh by its top note. A note's list is in
   // the order of its table: its seventh chords, a stand-alone triad, then the major sevenths and 7♯9.
   using V = std::vector<std::string>;
-  CHECK(namesOf(Scale::OTONAL, "C") == (V{"C harmonic seventh", "F harmonic seventh / C", "A♯↑ subharmonic seventh / C", "F major seventh / C", "C major seventh", "C 7♯9", "C 7sus2", "F 7sus2 / C", "D subharmonic 7sus2 / C", "A♯↑ subharmonic 7♯9 / C"}));
-  CHECK(namesOf(Scale::OTONAL, "D♯") == (V{"F harmonic seventh / D♯", "A♯↑ subharmonic seventh / D♯", "D♯ harmonic seventh", "C 7♯9 / D♯", "F 7sus2 / D♯", "D𝄫 subharmonic 7♯9 / D♯", "F𝄪 subharmonic 7♯9 / D♯"}));
-  CHECK(namesOf(Scale::OTONAL, "A") == (V{"F harmonic seventh / A", "A minor", "F major seventh / A", "A 7sus2", "B subharmonic 7sus2 / A", "F𝄪 subharmonic 7♯9 / A"}));
-  CHECK(namesOf(Scale::OTONAL, "D𝄪") == (V{"D𝄪 subharmonic seventh", "F♯↑ 7♯9 / D𝄪"}));
-  CHECK(namesOf(Scale::OTONAL, "D♭↓") == (V{"B subharmonic seventh / D♭↓", "B subharmonic 7sus2 / D♭↓"}));
-  CHECK(namesOf(Scale::OTONAL, "B") == (V{"B subharmonic seventh", "C major seventh / B", "A 7sus2 / B", "B subharmonic 7sus2"}));
-  CHECK(namesOf(Scale::UTONAL, "C") == (V{"C subharmonic seventh", "G subharmonic seventh / C", "E𝄫 harmonic seventh / C", "A♭ major seventh / C", "D♭↓ major seventh / C", "E𝄫 7♯9 / C", "B♭↓ 7sus2 / C", "G subharmonic 7sus2 / C", "C subharmonic 7sus2", "C subharmonic 7♯9"}));
-  CHECK(namesOf(Scale::UTONAL, "A♭") == (V{"C subharmonic seventh / A♭", "D♭↓ harmonic seventh / A♭", "A♭ major", "A♭ major seventh", "D♭↓ major seventh / A♭", "G𝄫 7♯9 / A♭", "D♭↓ 7sus2 / A♭", "E♭ subharmonic 7sus2 / A♭", "C subharmonic 7♯9 / A♭"}));
-  CHECK(namesOf(Scale::UTONAL, "D♭↓") == (V{"D♭↓ harmonic seventh", "D♭↓ major seventh", "D♭↓ 7sus2", "E♭ subharmonic 7sus2 / D♭↓"}));
-  CHECK(namesOf(Scale::UTONAL, "B♯") == (V{"B𝄫 subharmonic seventh / B♯", "B♯ 7♯9"}));
-  CHECK(namesOf(Scale::UTONAL, "B") == (V{"D♭↓ harmonic seventh / B", "D♭↓ 7sus2 / B"}));
-  CHECK(namesOf(Scale::UTONAL, "E𝄫") == (V{"C subharmonic seventh / E𝄫", "E𝄫 harmonic seventh", "B𝄫 subharmonic seventh / E𝄫", "E𝄫 7♯9", "B♯ 7♯9 / E𝄫", "C subharmonic 7sus2 / E𝄫", "C subharmonic 7♯9 / E𝄫", "G♭↓ subharmonic 7♯9 / E𝄫"}));
+  CHECK(namesOf(Scale::OTONAL, "C") == (V{"C harmonic seventh", "F harmonic seventh from C", "A♯↑ subharmonic seventh from C", "F major seventh from C", "C major seventh", "C 7♯9", "C 7sus2", "F 7sus2 from C", "D subharmonic 7sus2 from C", "A♯↑ subharmonic 7♯9 from C"}));
+  CHECK(namesOf(Scale::OTONAL, "D♯") == (V{"F harmonic seventh from D♯", "A♯↑ subharmonic seventh from D♯", "D♯ harmonic seventh", "C 7♯9 from D♯", "F 7sus2 from D♯", "D𝄫 subharmonic 7♯9 from D♯", "F𝄪 subharmonic 7♯9 from D♯"}));
+  CHECK(namesOf(Scale::OTONAL, "A") == (V{"F harmonic seventh from A", "A minor", "F major seventh from A", "A 7sus2", "B subharmonic 7sus2 from A", "F𝄪 subharmonic 7♯9 from A"}));
+  CHECK(namesOf(Scale::OTONAL, "D𝄪") == (V{"D𝄪 subharmonic seventh", "F♯↑ 7♯9 from D𝄪"}));
+  CHECK(namesOf(Scale::OTONAL, "D♭↓") == (V{"B subharmonic seventh from D♭↓", "B subharmonic 7sus2 from D♭↓"}));
+  CHECK(namesOf(Scale::OTONAL, "B") == (V{"B subharmonic seventh", "C major seventh from B", "A 7sus2 from B", "B subharmonic 7sus2"}));
+  CHECK(namesOf(Scale::UTONAL, "C") == (V{"C subharmonic seventh", "G subharmonic seventh from C", "E𝄫 harmonic seventh from C", "A♭ major seventh from C", "D♭↓ major seventh from C", "E𝄫 7♯9 from C", "B♭↓ 7sus2 from C", "G subharmonic 7sus2 from C", "C subharmonic 7sus2", "C subharmonic 7♯9"}));
+  CHECK(namesOf(Scale::UTONAL, "A♭") == (V{"C subharmonic seventh from A♭", "D♭↓ harmonic seventh from A♭", "A♭ major", "A♭ major seventh", "D♭↓ major seventh from A♭", "G𝄫 7♯9 from A♭", "D♭↓ 7sus2 from A♭", "E♭ subharmonic 7sus2 from A♭", "C subharmonic 7♯9 from A♭"}));
+  CHECK(namesOf(Scale::UTONAL, "D♭↓") == (V{"D♭↓ harmonic seventh", "D♭↓ major seventh", "D♭↓ 7sus2", "E♭ subharmonic 7sus2 from D♭↓"}));
+  CHECK(namesOf(Scale::UTONAL, "B♯") == (V{"B𝄫 subharmonic seventh from B♯", "B♯ 7♯9"}));
+  CHECK(namesOf(Scale::UTONAL, "B") == (V{"D♭↓ harmonic seventh from B", "D♭↓ 7sus2 from B"}));
+  CHECK(namesOf(Scale::UTONAL, "E𝄫") == (V{"C subharmonic seventh from E𝄫", "E𝄫 harmonic seventh", "B𝄫 subharmonic seventh from E𝄫", "E𝄫 7♯9", "B♯ 7♯9 from E𝄫", "C subharmonic 7sus2 from E𝄫", "C subharmonic 7♯9 from E𝄫", "G♭↓ subharmonic 7♯9 from E𝄫"}));
 }
 
 TEST(chords_one_note_is_completed_to_the_first_notes_of_its_first_chord) {
@@ -142,9 +142,9 @@ TEST(chords_one_note_is_completed_to_the_first_notes_of_its_first_chord) {
   CHECK(four.chords.size() == 10);
   // Then the list in the order of its table: the other seventh chords C belongs to, the major sevenths, the
   // 7♯9 and the chords of the newer kinds (7sus2, subharmonic 7♯9). A chord C owns is not moved up when C has a run.
-  CHECK(four.chords[1].name == "F harmonic seventh / C");
-  CHECK(four.chords[2].name == "A♯↑ subharmonic seventh / C");
-  CHECK(four.chords[3].name == "F major seventh / C");
+  CHECK(four.chords[1].name == "F harmonic seventh from C");
+  CHECK(four.chords[2].name == "A♯↑ subharmonic seventh from C");
+  CHECK(four.chords[3].name == "F major seventh from C");
   CHECK(four.chords[4].name == "C major seventh");
   CHECK(four.chords[5].name == "C 7♯9");
   CHECK(four.chords[6].name == "C 7sus2");
@@ -160,9 +160,9 @@ TEST(chords_one_note_is_completed_to_the_first_notes_of_its_first_chord) {
   // three are the top three: F♯↑ A♯↑ C, ending an octave above the played C.
   // The played note is in the first column and a subharmonic chord falls from it.
   CHECK(three.chords[2].notes == notes({53 + C, Asu, Fsu}));
-  CHECK(three.chords[2].name == "A♯↑ subharmonic seventh / C (3 notes)");
+  CHECK(three.chords[2].name == "A♯↑ subharmonic seventh from C (3 notes)");
   CHECK(three.chords[3].notes == notes({C, E, F}));
-  CHECK(three.chords[3].name == "F major seventh / C (3 notes)");
+  CHECK(three.chords[3].name == "F major seventh from C (3 notes)");
   CHECK(three.chords[4].notes == notes({C, Ds, E}));
   CHECK(three.chords[4].name == "C 7♯9 (3 notes)");
 
@@ -196,14 +196,14 @@ TEST(chords_several_given_notes_pick_the_chords_that_contain_them) {
   auto c_ds = completeIn(Scale::OTONAL, {C, Ds}, 4);
   CHECK(c_ds.chords.size() == 4);
   CHECK(c_ds.chords[0].notes == notes({C, Ds, F, A}));
-  CHECK(c_ds.chords[0].name == "F harmonic seventh / C");
+  CHECK(c_ds.chords[0].name == "F harmonic seventh from C");
   CHECK(c_ds.chords[1].notes == notes({C, Ds, E, Asu}));
   CHECK(c_ds.chords[1].name == "C 7♯9");
   // The subharmonic seventh is found from the highest given note, D♯, and hangs from it: the played
   // notes keep their octaves and nothing is added above D♯.
-  CHECK(c_ds.chords[2].name == "F 7sus2 / C");
+  CHECK(c_ds.chords[2].name == "F 7sus2 from C");
   CHECK(c_ds.chords[3].notes == notes({Ds, C, Asu - 53, Fsu - 53}));
-  CHECK(c_ds.chords[3].name == "A♯↑ subharmonic seventh / D♯");
+  CHECK(c_ds.chords[3].name == "A♯↑ subharmonic seventh from D♯");
 
   // A given note is never left out; the rest fill from the chord's lowest.
   auto c_as = completeIn(Scale::OTONAL, {C, Asu}, 3);
@@ -214,9 +214,9 @@ TEST(chords_several_given_notes_pick_the_chords_that_contain_them) {
   auto e_as = completeIn(Scale::OTONAL, {E, Asu}, 4);
   CHECK(e_as.chords.size() == 2);
   CHECK(e_as.chords[0].notes == notes({E, G, Asu, 53 + C}));
-  CHECK(e_as.chords[0].name == "C harmonic seventh / E");
+  CHECK(e_as.chords[0].name == "C harmonic seventh from E");
   CHECK(e_as.chords[1].notes == notes({E, Asu, 53 + C, 53 + Ds}));
-  CHECK(e_as.chords[1].name == "C 7♯9 / E");
+  CHECK(e_as.chords[1].name == "C 7♯9 from E");
 
   // Given notes keep their octaves; added ones lie within an octave above the lowest.
   auto wide = complete(ScaleChords(Scale::OTONAL, Tuning::EDO53, 0), {kC + E, kC + 2 * 53 + C}, 4);
@@ -349,8 +349,8 @@ TEST(chords_five_columns_hold_a_seventh_chord_and_the_ninths_follow) {
   // F♯↑ owns a 7♯9 (12:14:15:21), which comes first, with its first note an octave on.
   CHECK(fsu.chords[0].notes == notes({26, 38, 43, 69, 79}));
   CHECK(fsu.chords[0].name == "F♯↑ 7♯9");
-  CHECK(has(fsu, "A♯↑ subharmonic seventh / F♯↑", {79, 65, 53, 43, 26}));
-  CHECK(has(fsu, "C subharmonic 7♯9 with fifth / F♯↑", {53 + Fsu, 53 + Ds, 53 + C, Asu, G}));
+  CHECK(has(fsu, "A♯↑ subharmonic seventh from F♯↑", {79, 65, 53, 43, 26}));
+  CHECK(has(fsu, "C subharmonic 7♯9 with fifth from F♯↑", {53 + Fsu, 53 + Ds, 53 + C, Asu, G}));
 
   auto cb = completeIn(Scale::OTONAL, {C, B}, 5);
   CHECK(cb.chords[0].name == "C major seventh");
@@ -389,8 +389,8 @@ TEST(chords_utonal_five_note_chords_complete_from_a_degree) {
   // The chords C names (as their top note) come first: a subharmonic chord hung from an octave above the played C.
   CHECK(c.chords[0].notes == notes({53 + C, Ab, F, Ebb, C}));
   CHECK(c.chords[0].name == "C subharmonic seventh");
-  CHECK(std::any_of(c.chords.begin(), c.chords.end(), [](const Completion & chord) { return chord.name == "E𝄫 subharmonic 7♯9 with fifth / C" && chord.notes == notes({53 + C, Bbb, Ab, F, Ebb}); }));
-  CHECK(std::any_of(c.chords.begin(), c.chords.end(), [](const Completion & chord) { return chord.name == "F subharmonic harmonic ninth / C" && chord.notes == notes({53 + C, Bbb, G, F, Eb}); }));
+  CHECK(std::any_of(c.chords.begin(), c.chords.end(), [](const Completion & chord) { return chord.name == "E𝄫 subharmonic 7♯9 with fifth from C" && chord.notes == notes({53 + C, Bbb, Ab, F, Ebb}); }));
+  CHECK(std::any_of(c.chords.begin(), c.chords.end(), [](const Completion & chord) { return chord.name == "F subharmonic harmonic ninth from C" && chord.notes == notes({53 + C, Bbb, G, F, Eb}); }));
 }
 
 // A given note whose ratio the caller knows is that ratio, whatever its key holds; the
@@ -471,7 +471,7 @@ TEST(a_subharmonic_chord_is_cut_to_the_width_from_the_bottom) {
 TEST(a_downward_chord_in_the_list_is_read_downward_from_the_note) {
   auto c = completeIn(Scale::OTONAL, {C}, 3);
   CHECK(std::any_of(c.chords.begin(), c.chords.end(), [](const Completion & chord) {
-    return relative(chord) == (std::vector<int>{53 + C, Asu, Fsu}) && chord.name == "A♯↑ subharmonic seventh / C (3 notes)";
+    return relative(chord) == (std::vector<int>{53 + C, Asu, Fsu}) && chord.name == "A♯↑ subharmonic seventh from C (3 notes)";
   }));
   // The minor triad is upward: A C E from A, and from E it is the run at a width of three.
   auto a = completeIn(Scale::OTONAL, {A}, 3);
@@ -493,7 +493,7 @@ TEST(a_note_gives_the_chord_it_is_heard_as) {
   // otonal E: its run falls E5 C5 A4 and stops, since G♭↓ is no note of otonal
   auto e = completeIn(Scale::OTONAL, {E}, 4);
   // The width chooses the class: a seventh chord that contains E, read from E, at four columns.
-  CHECK(e.chords[0].name == "C harmonic seventh / E");
+  CHECK(e.chords[0].name == "C harmonic seventh from E");
   auto e3 = completeIn(Scale::OTONAL, {E}, 3);
   CHECK(relative(e3.chords[0]) == (std::vector<int>{53 + E, 53 + C, A}));
   CHECK(e3.chords[0].name == "A minor");
@@ -512,7 +512,7 @@ TEST(a_notes_list_starts_with_its_scales_own_chords) {
     return out;
   };
   using V = std::vector<std::string>;
-  CHECK(first_two(Scale::DIAMOND) == (V{"C harmonic seventh", "F harmonic seventh / C"}));
+  CHECK(first_two(Scale::DIAMOND) == (V{"C harmonic seventh", "F harmonic seventh from C"}));
   CHECK(first_two(Scale::UTONAL)[0] == "C subharmonic seventh");
   CHECK(first_two(Scale::OTONAL)[0] == "C harmonic seventh");
 }
@@ -537,7 +537,7 @@ TEST(several_played_notes_find_upward_chords_from_the_lowest_and_downward_chords
   }
   bool hangs = false;
   for (auto & chord : c_ds.chords) {
-    if (chord.name == "A♯↑ subharmonic seventh / D♯") {
+    if (chord.name == "A♯↑ subharmonic seventh from D♯") {
       hangs = true;
       CHECK(relative(chord) == (std::vector<int>{Ds, C, Asu - 53, Fsu - 53})); // D♯ is the top, in the first column
     }
@@ -607,7 +607,7 @@ TEST(chords_names_do_not_depend_on_the_voicing) {
 // upward chord, lower in a downward one.
 TEST(chords_a_seventh_chord_at_five_columns_repeats_the_first_note) {
   auto d = completeIn(Scale::UTONAL, {8}, 5); // D↓
-  CHECK(d.chords[0].name == "B♭↓ harmonic seventh / D↓");
+  CHECK(d.chords[0].name == "B♭↓ harmonic seventh from D↓");
   CHECK(d.chords[0].notes == notes({8, 22, 34, 44, 8 + 53}));
   auto f = completeIn(Scale::UTONAL, {F}, 5);
   CHECK(f.chords[0].notes.size() == 5u);
@@ -736,15 +736,15 @@ TEST(runs_the_minor_triad_from_both_ends) {
 TEST(runs_only_the_run_is_moved_to_the_front_of_a_list) {
   auto c = completeIn(Scale::OTONAL, {0}, 4);
   CHECK(c.chords[0].name == "C harmonic seventh");
-  CHECK(c.chords[1].name == "F harmonic seventh / C");
+  CHECK(c.chords[1].name == "F harmonic seventh from C");
   auto position = [&](const std::string & name) {
     for (std::size_t i = 0; i < c.chords.size(); i++) {
       if (c.chords[i].name == name) return static_cast<int>(i);
     }
     return -1;
   };
-  CHECK(position("F harmonic seventh / C") < position("C major seventh"));
-  CHECK(position("F harmonic seventh / C") < position("C 7♯9"));
+  CHECK(position("F harmonic seventh from C") < position("C major seventh"));
+  CHECK(position("F harmonic seventh from C") < position("C 7♯9"));
 }
 
 // ---- Every degree gets its own chord where it can ----
@@ -791,7 +791,7 @@ TEST(owned_the_acceptance_rows_of_otonal_with_borrowing) {
   // With borrowing off, G has no 7sus2 and writes what it wrote.
   auto off = firstChord(Scale::OTONAL, false, "G", 4);
   CHECK(off.notes == (V{31, 43, 53, 70}));
-  CHECK(off.name == "C harmonic seventh / G");
+  CHECK(off.name == "C harmonic seventh from G");
 }
 
 // The chords of step 2 come after a run that reaches the class and before the chords a note only belongs to.
@@ -813,7 +813,7 @@ TEST(owned_a_run_comes_first_and_the_rest_of_the_list_keeps_its_order) {
   }
   // C owns a 7♯9 and a 7sus2 too, but only after its run and the list's other chords, in the list's order.
   auto c = completeIn(Scale::OTONAL, {0}, 4);
-  CHECK(c.chords[1].name == "F harmonic seventh / C");
+  CHECK(c.chords[1].name == "F harmonic seventh from C");
 }
 
 // Every note of the three scales: a note owns a 7sus2 if the scale has its 6, 7 and 9 and lacks its 5, and then
@@ -846,7 +846,7 @@ TEST(owned_7sus2_for_every_note_of_the_three_scales) {
         CHECK(!got.chords.empty());
         auto & name = got.chords[0].name;
         CHECK(name.find("7sus2") != std::string::npos);
-        CHECK(name.find(" / ") == std::string::npos); // owned, not read from another note
+        CHECK(name.find(" from ") == std::string::npos); // owned, not read from another note
       }
     }
   }
@@ -869,4 +869,119 @@ TEST(owned_7sus2_widths) {
   auto sub = firstChord(Scale::OTONAL, true, "G", 5);
   CHECK(sub.notes == (V{84, 53, 41, 31, 22}));
   CHECK(sub.notes[0] - sub.notes[4] > 53);
+}
+
+namespace {
+// The chord a key gives over a bass (the bass two octaves down, as the root keys sound), or its status.
+struct Over {
+  Status status;
+  std::string name;
+  std::string message;
+};
+
+Over chordOver(Scale scale, const char * bass, const char * key, int size = 4) {
+  ScaleChords chords(scale, Tuning::EDO53, 0, true);
+  auto b = gamutNote(scale, bass), k = gamutNote(scale, key);
+  const int bass_value = kC + chords.stepOf(b) - 2 * 53, key_value = kC + chords.stepOf(k);
+  auto result = completeOver(chords, bass_value, key_value, size, {{bass_value, b}, {key_value, k}});
+  return {result.status, result.chords.empty() ? "" : result.chords[0].name, result.message};
+}
+
+Over chordOf(Scale scale, const char * key, int size = 4) {
+  ScaleChords chords(scale, Tuning::EDO53, 0, true);
+  auto k = gamutNote(scale, key);
+  const int key_value = kC + chords.stepOf(k);
+  auto result = complete(chords, {key_value}, size, {{key_value, k}});
+  return {result.status, result.chords.empty() ? "" : result.chords[0].name, result.message};
+}
+} // namespace
+
+// The bass chooses the chord (C otonal, borrowed chords, a width of four).
+TEST(a_bass_chooses_the_chord_of_a_key) {
+  const auto o = Scale::OTONAL;
+  CHECK(chordOf(o, "F♭").name == "B𝄫 harmonic seventh from F♭ (borrowed)");
+  CHECK(chordOver(o, "C", "F♭").name == "D subharmonic 7sus2 from F♭ / C");
+  CHECK(chordOver(o, "D♭↓", "F♭").name == "B𝄫 harmonic seventh from F♭ (borrowed) / D♭↓");
+  CHECK(chordOver(o, "B♭", "F♭").name == "D subharmonic seventh from F♭ / B♭");
+  CHECK(chordOver(o, "A", "F♭").status == Status::NO_CHORD_OVER_BASS);
+  CHECK(chordOver(o, "A", "F♭").message.find("A") != std::string::npos);
+  CHECK(chordOver(o, "A", "F♭").message.find("F♭") != std::string::npos);
+  CHECK(chordOf(o, "B♭").name == "D subharmonic seventh from B♭");
+  // A key that owns a chord gives it over any bass.
+  CHECK(chordOf(o, "C").name == "C harmonic seventh");
+  CHECK(chordOver(o, "C", "C").name == "C harmonic seventh");
+  CHECK(chordOver(o, "F", "C").name == "C harmonic seventh / F");
+  CHECK(chordOver(o, "E", "C").name == "C harmonic seventh / E");
+  CHECK(chordOver(o, "C", "F♯↑").name == "F♯↑ 7♯9 / C");
+  // Without the borrowed chords F♭ gives the 7sus2.
+  {
+    ScaleChords chords(o, Tuning::EDO53, 0, false);
+    auto k = gamutNote(o, "F♭");
+    const int v = kC + chords.stepOf(k);
+    CHECK(complete(chords, {v}, 4, {{v, k}}).chords[0].name == "D subharmonic 7sus2 from F♭");
+  }
+  // The mirror: utonal, and G♭↓ over a C bass gives its own 7♯9.
+  const auto u = Scale::UTONAL;
+  CHECK(chordOver(u, "C", "G♭↓").name.find("G♭↓ ") == 0);
+  CHECK(chordOver(u, "C", "G♭↓").name.find("7♯9") != std::string::npos);
+}
+
+// A key with no chord of its own gives a chord that is no other key's first chord, where the scale has one.
+TEST(a_key_gives_a_chord_no_other_key_gives_where_there_is_one) {
+  for (auto scale : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
+    ScaleChords chords(scale, Tuning::EDO53, 0, true);
+    std::set<std::string> owned; // the first chords of the keys that own one
+    for (size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
+      if (!chords.holds(i) || chords.isBorrowed(i)) continue;
+      const int v = kC + chords.stepOf(i);
+      auto r = complete(chords, {v}, 4, {{v, i}});
+      if (r.status == Status::OK && r.chords[0].root == i) owned.insert(r.chords[0].name);
+    }
+    for (size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
+      if (!chords.holds(i) || chords.isBorrowed(i)) continue;
+      const int v = kC + chords.stepOf(i);
+      auto r = complete(chords, {v}, 4, {{v, i}});
+      if (r.status != Status::OK || r.chords[0].root == i) continue;
+      bool other = false;
+      for (auto & c : r.chords) other = other || (c.whole.size() == r.chords[0].whole.size() && !owned.count(c.name));
+      if (other) CHECK(!owned.count(r.chords[0].name)); // one that no key leads with comes first
+    }
+  }
+}
+
+TEST(no_chord_name_has_two_slashes_and_a_slash_names_only_the_bass) {
+  for (auto scale : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
+    ScaleChords chords(scale, Tuning::EDO53, 0, true);
+    for (size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
+      if (!chords.holds(i)) continue;
+      for (int size : {3, 4, 5, 6}) {
+        for (auto & entry : chords.chordsOf(i, size)) {
+          CHECK(chords.chordName(*entry).find('/') == std::string::npos);
+        }
+      }
+    }
+  }
+}
+
+// Whatever the bass, a name has at most one "/", and it names the bass.
+TEST(a_bass_adds_only_one_slash_to_a_name) {
+  for (auto scale : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
+    ScaleChords chords(scale, Tuning::EDO53, 0, true);
+    std::vector<size_t> held;
+    for (size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
+      if (chords.holds(i)) held.push_back(i);
+    }
+    for (auto b : held) {
+      for (auto k : held) {
+        const int bv = kC + chords.stepOf(b) - 2 * 53, kv = kC + chords.stepOf(k);
+        for (int size : {4, 5, 6}) {
+          auto r = completeOver(chords, bv, kv, size, {{bv, b}, {kv, k}});
+          if (r.status != Status::OK) continue;
+          auto & name = r.chords[0].name;
+          CHECK(std::count(name.begin(), name.end(), '/') <= 1);
+          if (name.find('/') != std::string::npos) CHECK(name.substr(name.find('/') + 2).find(chords.noteName(b)) == 0);
+        }
+      }
+    }
+  }
 }

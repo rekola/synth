@@ -11,6 +11,7 @@
 #include "playback/PlaybackControlEvent.h"
 #include "playback/ClipPlayer.h"
 #include "playback/ChordPlayer.h"
+#include "playback/KeySplit.h"
 #include "playback/PerformanceEffect.h"
 #include "state/PlaybackInfo.h"
 #include "ambisonic/ChannelConfiguration.h"
@@ -1270,6 +1271,23 @@ class Controller {
   void octaveUp() { setGlobalOctave(global_octave_ + 1); }
   void octaveDown() { setGlobalOctave(global_octave_ - 1); }
 
+  // The root keys' octave, relative to the keyboard's (and so moved with it): two below by default, where a
+  // chord's fundamental lies under its harmonics. Shared by the keyboard's root row and a root Launchpad.
+  int getRootOctaveOffset() const { return root_octave_offset_; }
+  void setRootOctaveOffset(int offset) { root_octave_offset_ = std::clamp(offset, -kMaxRootOctaveOffset, kMaxRootOctaveOffset); }
+  void rootOctaveUp() { setRootOctaveOffset(root_octave_offset_ + 1); }
+  void rootOctaveDown() { setRootOctaveOffset(root_octave_offset_ - 1); }
+  // The octave the root keys sound in.
+  int getRootOctave() const { return std::clamp(global_octave_ + root_octave_offset_, constants::MIN_OCTAVE, constants::MAX_OCTAVE); }
+
+  // The tracks played together: the selected one and those added to it (shift+click). The cursor leaving the
+  // track it was on ends the selection. Two pitched tracks split the keys (KeySplit.h).
+  void toggleSplitTrack(int track_id);
+  void clearSplitTracks();
+  // The tracks of the selection, by ordinal; one when nothing was added.
+  std::vector<int> getSelectedTrackIds() const;
+  KeySplit getKeySplit() const;
+
   const InstrumentProvider & getInstrumentProvider() const { return instrument_provider; }
 
   // Forces `instrument`'s own PadSynth node(s), if any, to build their
@@ -1535,6 +1553,10 @@ class Controller {
   // See getGlobalOctave()'s own comment - deliberately global, unlike the
   // per-buffer state above.
   int global_octave_ = 4;
+  int root_octave_offset_ = kDefaultRootOctaveOffset;
+  // The tracks added to the selected one, and the one they were added to.
+  mutable std::set<int> split_extra_;
+  mutable int split_anchor_ = -1;
   // Controller's own named commands ("save-buffer", ...) - sendCommand()
   // tries this first, then command_fallback_; commandCompletions() reads
   // its prefix index the same way.

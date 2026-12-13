@@ -51,7 +51,7 @@ void ChordPlayer::stopBody() {
   body_ = Body();
 }
 
-void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only) {
+void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, int bass_track_id) {
   if (!controller_.isMonitoring(track_id)) return;
   if (root_only || !completes(track_id)) {
     int column = freeColumn(track_id, first_column);
@@ -73,9 +73,11 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   if (!track) return;
   chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
   // The lowest root held is the chord's bass; it has sounded and stays as it is.
+  // On two tracks the bass is on the other one: it never takes part in the chord, which keeps its own root.
+  const int bass_track = bass_track_id >= 0 ? bass_track_id : track_id;
   const Held * root = nullptr;
   for (auto & [k, h] : held_) {
-    if (h.root && h.track_id == track_id && (!root || h.note < root->note)) root = &h;
+    if (h.root && h.track_id == bass_track && (!root || h.note < root->note)) root = &h;
   }
   std::map<int, std::size_t> known;
   if (ratio) known[note] = *ratio;
@@ -91,10 +93,12 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     auto & chord = result.chords[0];
     controller_.log(chord.name);
     for (auto value : chord.notes) {
-      if (!root || value != root->note) values.push_back(value);
+      // A chord note is the bass only at exactly its pitch, and only on the bass's own track.
+      if (!root || bass_track != track_id || value != root->note) values.push_back(value);
     }
   } else {
     if (result.status == chords::Status::NO_CHORD) controller_.log("No chord of the scale contains these notes");
+    if (result.status == chords::Status::NO_CHORD_OVER_BASS) controller_.log(result.message);
     values.push_back(note); // no chord to make: the note as played
   }
   std::sort(values.begin(), values.end());

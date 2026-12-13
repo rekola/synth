@@ -2304,7 +2304,7 @@ int PatternEditor::cursorWidth() const {
   return getController().chordPlayer().width();
 }
 
-bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio) {
+bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio, bool root) {
   constexpr int kPadKeyBase = 0x7000000; // above every key id a display reports
   auto key = kPadKeyBase + pad_id;
   if (!press) {
@@ -2316,7 +2316,7 @@ bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int p
   e.key = key;
   e.release_reported = true; // a pad reports its release
   e.timestamp = std::chrono::steady_clock::now();
-  pad_note_ = PadNote{note_value, velocity, ratio};
+  pad_note_ = PadNote{note_value, velocity, ratio, root};
   bool taken = keyDown(e);
   pad_note_.reset();
   return taken;
@@ -2756,18 +2756,25 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
         int midi_note = -1;
         std::optional<KeyboardNote> key_note; // set where the key gives a ratio of the gamut
         bool root_only = false; // a root key: never completed to a chord
+        NoteRoute route{track_id, false, getController().getGlobalOctave()}; // where the key plays, and in which octave
         if (pad_note_) {
           midi_note = pad_note_->value;
+          root_only = pad_note_->root;
         } else if (!is_off && !is_lost && !is_lacuna) {
-          auto track = song.getMasterTrack().getChildByInternalId(track_id);
-	  auto tuning = track ? song.getTuningForTrack(*track) : song.getTuning();
-          // The bottom and home rows play roots alone.
+          // The bottom and home rows play roots alone. With two tracks selected the roots and the chords go to
+          // one each (disarmed: nothing is written, and an armed split writes where the cursor is); the root keys
+          // sound in the root octave.
           root_only = isRootKey(e.key, song.getScale());
-          key_note = keyToNote(e.key, tuning, song.getScale(), song.getKey(), getController().getGlobalOctave());
+          auto & controller = getController();
+          route = routeKey(controller.getKeySplit(), track_id, root_only, controller.getGlobalOctave(), controller.getRootOctaveOffset());
+          if (isEditArmed()) route.track_id = track_id;
+          auto track = song.getMasterTrack().getChildByInternalId(route.track_id);
+	  auto tuning = track ? song.getTuningForTrack(*track) : song.getTuning();
+          key_note = keyToNote(e.key, tuning, song.getScale(), song.getKey(), route.octave);
           if (key_note) {
             midi_note = key_note->value;
           } else if (auto input_note = keyToMidiNote(e.key, tuning, song.getScale()); !input_note.empty()) {
-            midi_note = Note(input_note, tuning, 0x28, 0, getController().getGlobalOctave()).getValue();
+            midi_note = Note(input_note, tuning, 0x28, 0, route.octave).getValue();
           }
         }
 
@@ -2776,9 +2783,15 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
         // Disarmed, a note key only plays (completed to a chord at a wide cursor): nothing is written and the cursor stays.
         if (!isEditArmed() && (midi_note >= 0 || is_off || is_lost || is_lacuna)) {
           if (pad_note_) return false; // a pad is the Launchpad's own to play
-          if (midi_note >= 0) getController().chordPlayer().press(e.key, track_id, note_column, midi_note, entryRatio(key_note), e.release_reported, root_only);
+          if (midi_note >= 0) {
+            auto split = getController().getKeySplit();
+            getController().chordPlayer().press(e.key, route.track_id, note_column, midi_note, entryRatio(key_note), e.release_reported, root_only, split.active() ? split.root_track : -1);
+          }
           return true;
         }
+
+        // Armed on two selected tracks the note is written where the cursor is, as with one: the split is only played.
+        if (midi_note >= 0 && !pad_note_ && getController().getKeySplit().active()) getController().log("Two tracks selected: the split is played, not written");
 
         // A cursor wider than a column takes the keys played together as one chord entry.
         if (midi_note >= 0 && !root_only && !e.mods.shift && cursorWidth() > 1 && entry_track && song.getTuningForTrack(*entry_track) != Tuning::PERCUSSION) {
@@ -3451,6 +3464,11 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 	    // design this fallback around.
             auto name = !is_color_eligible ? string()
                                            : track_name_edit::label(vis_info->color_ordinal_, track->getName(), renaming_track_id_ == track->getInternalId() && inline_editor_.isOpen());
+            // Two selected tracks play together: R before the name for the one the root keys play, C the chord keys.
+            if (is_color_eligible) {
+              auto split = getController().getKeySplit();
+              if (split.has(track->getInternalId())) name = (track->getInternalId() == split.root_track ? "R " : "C ") + name;
+            }
             if (has_collapse_toggle) {
 	      // White, matching the heading text - a heading control, not a
 	      // status indicator (contrast the faint Mute/Solo OFF glyphs
@@ -4805,6 +4823,7 @@ void PatternEditor::applyChordCompletion(bool released) {
     controller.log(chord.name);
   } else {
     if (result.status == chords::Status::NO_CHORD) controller.log("No chord of the scale contains these notes");
+    if (result.status == chords::Status::NO_CHORD_OVER_BASS) controller.log(result.message);
     body.push_back(key_note); // no chord to make: the note as played
     if (auto it = s.ratios.find(key_note); it != s.ratios.end()) body_ratios.push_back(it->second);
   }
@@ -5073,6 +5092,19 @@ void PatternEditor::stepChordPalette(int direction) {
   for (int i = 0; i < count; i++) {
     if (palette.lines[static_cast<size_t>(i)].notes == current) found = i;
   }
+  // A row that is no chord of the list (a root and its chord, say) is not recognised: nothing is offered as the current
+  // one and nothing is written until a chord is picked.
+  if (found < 0 && !on_entry && !current.empty()) {
+    palette.lines.clear();
+    palette.spelled.clear();
+    palette.original.clear();
+    palette.original_below.clear();
+    palette.given.clear();
+    palette.span = 0;
+    palette.unrecognised = true;
+    controller.log("The palette does not recognise the chord in this row");
+    return;
+  }
   palette.selected = found >= 0 ? ((found + direction) % count + count) % count : 0;
   writePaletteChord();
 }
@@ -5281,7 +5313,7 @@ void PatternEditor::renderChordPalette() {
   for (int i = 0; i < list_rows; i++) plane.putstr(i, 0, blank);
   if (count == 0) {
     set(quiet, styles.picker_bg_color);
-    plane.putstr(0, 1, Utf8::truncateToWidth(palette.given.empty() ? std::string("No note to build a chord on") : fmt::format("No chord of {} notes contains these notes", palette.size), cols - 2));
+    plane.putstr(0, 1, Utf8::truncateToWidth(palette.unrecognised ? std::string("The palette does not recognise the chord in this row") : palette.given.empty() ? std::string("No note to build a chord on") : fmt::format("No chord of {} notes contains these notes", palette.size), cols - 2));
   }
   if (!palette_list_plane_) {
     palette_list_plane_ = getPlane().createChild();

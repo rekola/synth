@@ -162,6 +162,7 @@ entry. Defaults to `LIVE`.
   plays and a wide cursor still completes a chord (`PatternEditor::padNoteInput()`: a synthetic key through `keyDown()`'s note path, so the edit step, chord
   cursor and tuning apply, and the editor sounds the note itself). A taken pad is kept in `editor_pads_` so its
   release and pressure go to the editor whatever changed since. The device's `GridMode` never follows focus.
+- Two devices can be grouped (`groupDevices()`, `swapRoles()`, `Role`): the root device's `octave()` adds `Controller::getRootOctaveOffset()` (cached once per refresh) to its own offset, and its pads are root pads (`routePad()`: never completed to a chord; `padNoteInput(..., root)`), the chord device's the chord ones. With two tracks selected disarmed pads play through `ChordPlayer` on the track `routePad()` gives, at any width; armed they are written at the cursor as before.
 - `pad-prev/next-track` scroll the step window by 4 (`kStepGridScrollStep`);
   `move-row-up/-down` move a pitched track's selected sound one scale degree
   (`neighbourScaleNote()`); a drum rack has nothing to step.

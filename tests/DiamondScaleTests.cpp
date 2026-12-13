@@ -182,8 +182,8 @@ TEST(a_notes_chords_are_those_it_names_then_those_of_its_scales_then_those_of_bo
   };
   // C's first chord is otonal's in the diamond and utonal's in utonal.
   CHECK(name_of(Scale::DIAMOND, index(1 / 1_r), 0) == "C harmonic seventh");
-  CHECK(name_of(Scale::DIAMOND, index(1 / 1_r), 1) == "F harmonic seventh / C");
-  CHECK(name_of(Scale::DIAMOND, index(1 / 1_r), 2) == "A♯↑ subharmonic seventh / C");
+  CHECK(name_of(Scale::DIAMOND, index(1 / 1_r), 1) == "F harmonic seventh from C");
+  CHECK(name_of(Scale::DIAMOND, index(1 / 1_r), 2) == "A♯↑ subharmonic seventh from C");
   CHECK(name_of(Scale::UTONAL, index(1 / 1_r), 0) == "C subharmonic seventh");
   CHECK(name_of(Scale::OTONAL, index(1 / 1_r), 0) == "C harmonic seventh");
   // The chords that take notes from both scales come last: A♭ C E♭ F♯↑ for A♭, G♭↓ A C E for E.

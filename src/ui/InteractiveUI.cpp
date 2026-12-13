@@ -1410,6 +1410,7 @@ InteractiveUI::renderComponents(bool refresh) {
     render = true;
     statCount("render:transport_button_");
   }
+  octave_control_->setTooltip("Octave\nRoot keys: octave " + std::to_string(getController().getRootOctave()) + " (" + std::to_string(getController().getRootOctaveOffset()) + ")");
   if (octave_control_->render(styles_, refresh)) { render = true; statCount("render:octave_control_"); }
 
   auto & clip_player = getController().getClipPlayer();
@@ -2119,9 +2120,9 @@ InteractiveUI::wireLaunchpad(LaunchpadManager & launchpad_manager) {
     clip_grid_->setCursorTrackIndex(new_track_index);
   });
   // A NOTES pad is entered in the pattern editor whichever widget has the keyboard (armed it writes; disarmed it only plays, chords completed).
-  launchpad_manager.setEditorNoteInput([this](int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio) {
+  launchpad_manager.setEditorNoteInput([this](int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio, bool root) {
     if (press && (activeModal() || app_.commandPaletteOpen() || status_line_->isReaderActive())) return false;
-    return pattern_editor_->padNoteInput(note_value, velocity, press, pad_id, ratio);
+    return pattern_editor_->padNoteInput(note_value, velocity, press, pad_id, ratio, root);
   });
   // ClipGrid's own Enter key - acts exactly like a Launchpad Live
   // view pad press on the same cell (ClipPlayer::triggerClip(), same as

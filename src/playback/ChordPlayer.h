@@ -30,9 +30,10 @@ class ChordPlayer {
   bool completes(int track_id) const;
 
   // A key goes down: the note sounds as played (`root_only`, or any note when no chord is made),
-  // or is the body of a chord that sounds at once. `key` names it for release();
+  // or is the body of a chord that sounds at once. `key` names it for release(); a root held on
+  // `bass_track_id` (the split's root track, else `track_id`) is the chord's bass.
   // `release_reported`: a release will follow, else the note stops by itself.
-  void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false);
+  void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false, int bass_track_id = -1);
   bool holds(int key) const { return held_.count(key) != 0; }
   void release(int key);
   // Plays what is due and ends what has sounded long enough.

@@ -8,6 +8,8 @@
 #include "../src/model/LeafTrack.h"
 
 #include "../src/playback/KeyboardNotes.h"
+#include "../src/playback/KeySplit.h"
+#include "../src/model/InstrumentTrack.h"
 
 #include <chrono>
 #include <thread>
@@ -48,6 +50,8 @@ struct ChordFixture : UIFixture {
     controller->getSong().setScale(scale);
     // New songs offer the borrowed chords; the tests of the rest of chord entry are of the scales' own.
     controller->getSong().setBorrowedChords(false);
+    // The root keys play in the chord keys' octave here; the root octave has its own tests.
+    controller->setRootOctaveOffset(0);
     ui->step();
     track_id = controller->getSong().getCurrentTrackId();
     fakeClock();
@@ -206,13 +210,13 @@ TEST(chord_entry_root_held_joins_the_chord_on_its_row) {
   CHECK(f.row(0).size() >= 3);
   CHECK(f.row(0)[0] == C);
   CHECK(f.row(1).empty());
-  // A chord over a different root of its notes is turned over it: the root is the lowest note.
+  // A chord over a different root of its notes is not turned over it: the root first, the chord as it is, a note at the root's pitch once.
   f.down('b');
   f.down('q');
   f.wait();
   f.up('q');
   f.up('b');
-  CHECK(f.row(1) == (V{G, Asu, 53 + C, 53 + E}));
+  CHECK(f.row(1) == (V{G, C, E, Asu}));
 }
 
 TEST(chord_entry_at_three_columns_names_the_triad) {
@@ -292,7 +296,7 @@ TEST(chord_palette_steps_through_the_chords_of_the_entry_just_made) {
   // The subharmonic seventh A♯↑ hangs from an octave above the played C, so it is cut to its top three
   // notes, which fall from the first column.
   CHECK(f.row(0) == (V{53 + C, Asu, Fsu}));
-  CHECK(f.shows("A♯↑ subharmonic seventh / C (3 notes)"));
+  CHECK(f.shows("A♯↑ subharmonic seventh from C (3 notes)"));
   f.press(cellui::Key::Down);
   CHECK(f.row(0) == (V{C, E, F}));
   f.press(cellui::Key::Down);
@@ -784,7 +788,7 @@ TEST(the_palette_writes_a_subharmonic_chord_from_the_played_note) {
   f.meta('/');
   CHECK(f.row(0) == (V{53, 36, 22, 10}));
   f.press(cellui::Key::Down);
-  CHECK(f.shows("G subharmonic seventh / C"));
+  CHECK(f.shows("G subharmonic seventh from C"));
   CHECK(f.row(0) == (V{53, 41, 31, 14})); // C5 B𝄫4 G4 E♭4
   f.press(cellui::Key::Down);
   CHECK(f.row(0) == (V{0, 10, 27, 41})); // E𝄫 harmonic seventh read upward from C, as before
@@ -870,6 +874,7 @@ struct Sound {
   bool play;
   int column;
   int value; // as steps above C-4; unused for a stop
+  int track = -1;
 };
 
 // The sound of pressing the keys together and holding them until the completion has come.
@@ -881,8 +886,8 @@ std::vector<Sound> soundOf(ChordFixture & f, std::string keys) {
     while (queue.hasEvents()) {
       auto event = queue.pop();
       if (!event) continue;
-      if (event->getType() == PlaybackControlEvent::PLAY_NOTE) out.push_back({true, event->getParameter2(), event->getParameter3() - kC});
-      if (event->getType() == PlaybackControlEvent::STOP_NOTE) out.push_back({false, event->getParameter2(), 0});
+      if (event->getType() == PlaybackControlEvent::PLAY_NOTE) out.push_back({true, event->getParameter2(), event->getParameter3() - kC, event->getParameter1()});
+      if (event->getType() == PlaybackControlEvent::STOP_NOTE) out.push_back({false, event->getParameter2(), 0, event->getParameter1()});
     }
   };
   for (char key : keys) f.down(key);
@@ -1047,7 +1052,7 @@ TEST(borrowed_chords_are_switched_in_the_chord_palette) {
   f.wait();
   f.up('e');
   auto before = f.row(0);
-  CHECK(before == (V{E, G, Asu, 53 + C})); // E: C harmonic seventh / E, as ever
+  CHECK(before == (V{E, G, Asu, 53 + C})); // E: C harmonic seventh from E, as ever
   f.meta('/');
   CHECK(f.shows("☐ Borrowed chords"));
   {
@@ -1311,12 +1316,12 @@ TEST(escape_then_a_letter_is_meta_and_takes_the_arming_back) {
   CHECK(f.blank(0));
 }
 
-// Disarmed too, a held root is the bass of the chord played over it, and is not played again.
-TEST(unarmed_chord_over_a_held_root_is_turned_over_it) {
+// Disarmed too, a held root is the bass of the chord played over it, which is not turned over it; a note at the root's pitch is not played again.
+TEST(unarmed_chord_over_a_held_root_is_not_turned_over_it) {
   ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
   f.widen(3);
   auto events = soundOf(f, "bq");
-  CHECK(soundingAfter(events) == (V{G, Asu, 53 + C, 53 + E}));
+  CHECK(soundingAfter(events) == (V{C, E, G, Asu}));
   auto played = playedValues(events);
   CHECK(std::count(played.begin(), played.end(), G) == 1);
 }
@@ -1345,10 +1350,10 @@ TEST(chord_over_a_held_root_sounds_without_a_correction) {
     CHECK(std::none_of(events.begin(), events.end(), [](const Sound & e) { return !e.play; }));
     auto played = playedValues(events);
     CHECK(std::count(played.begin(), played.end(), F) == 1);
-    CHECK(std::count(played.begin(), played.end(), C) == 0);
+    // The bass has a column of its own: the chord of the key keeps all its notes (its own C among them).
+    CHECK(std::count(played.begin(), played.end(), C) == 1);
     auto sounding = soundingAfter(events);
-    CHECK(sounding.size() == 4);
-    CHECK(sounding[0] == F);
+    CHECK(sounding == (V{C, 10, F, 36, 53}));
   }
 }
 
@@ -1362,7 +1367,7 @@ TEST(chord_over_its_own_root_keeps_the_root) {
       CHECK(std::none_of(events.begin(), events.end(), [](const Sound & e) { return !e.play; }));
       auto sounding = soundingAfter(events);
       CHECK(sounding.size() >= 3);
-      CHECK(sounding[0] == C);
+      CHECK(std::count(sounding.begin(), sounding.end(), C) == 1);
       auto played = playedValues(events);
       CHECK(std::count(played.begin(), played.end(), C) == 1);
     }
@@ -1471,5 +1476,181 @@ TEST(chord_entry_the_lowest_root_held_is_the_bass) {
     CHECK(std::count(played.begin(), played.end(), E) == 1);
     CHECK(f.shows("C harmonic seventh"));
     CHECK(!f.shows("/ D♯"));
+  }
+}
+
+// The root row sounds in its own octave: two below the keyboard's by default, and moved with it.
+TEST(root_keys_sound_two_octaves_below_the_chord_keys_by_default) {
+  ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
+  f.controller->setRootOctaveOffset(kDefaultRootOctaveOffset);
+  CHECK(kDefaultRootOctaveOffset == -2);
+  CHECK(playedValues(soundOf(f, "z")) == (V{C - 2 * 53}));
+  f.up('z');
+  CHECK(playedValues(soundOf(f, "q")) == (V{C}));
+  f.up('q');
+  // The offset is the keyboard's octave plus it: the keyboard's octave moves both.
+  f.controller->octaveUp();
+  CHECK(playedValues(soundOf(f, "z")) == (V{C - 53}));
+  f.up('z');
+  f.controller->setRootOctaveOffset(-1);
+  CHECK(playedValues(soundOf(f, "z")) == (V{C}));
+  f.up('z');
+  f.controller->setRootOctaveOffset(-99);
+  CHECK(f.controller->getRootOctaveOffset() == -kMaxRootOctaveOffset);
+}
+
+// On one track the bass takes a column of its own: at a width of four the chord has four notes, so the row has five.
+// A chord note is the bass only at exactly its pitch, so with the root octave nothing is merged.
+TEST(a_bass_has_a_column_of_its_own_and_merges_only_at_its_own_pitch) {
+  for (bool armed : {false, true}) {
+    ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, armed);
+    f.controller->setRootOctaveOffset(kDefaultRootOctaveOffset);
+    f.widen(3); // three steps: a width of four
+    auto events = soundOf(f, "cq"); // the root E two octaves down, then the C harmonic seventh
+    CHECK(soundingAfter(events) == (V{E - 2 * 53, C, E, G, Asu}));
+  }
+  // At the same pitch the chord's note is the bass and sounds once.
+  ChordFixture same(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
+  same.controller->setRootOctaveOffset(0);
+  same.widen(3);
+  CHECK(soundingAfter(soundOf(same, "zq")) == (V{C, E, G, Asu}));
+}
+
+// The chord is never inverted or re-voiced for the bass, whichever octave it is in.
+TEST(a_bass_never_inverts_the_chord) {
+  for (int offset : {0, -1, -2}) {
+    ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
+    f.controller->setRootOctaveOffset(offset);
+    f.widen(3); // three steps: a width of four
+    auto played = playedValues(soundOf(f, "vq")); // F bass, C harmonic seventh
+    auto body = played;
+    body.erase(std::remove(body.begin(), body.end(), F + offset * 53), body.end());
+    CHECK(sorted(body) == (V{C, E, G, Asu}));
+  }
+}
+
+namespace {
+// A second pitched track after the first, both selected.
+int addSecondTrack(ChordFixture & f) {
+  f.controller->getSong().addTrack(std::make_unique<InstrumentTrack>(0));
+  auto ids = f.controller->getSong().getPlayableTrackIds();
+  f.controller->getSong().setCurrentTrackId(ids[0]);
+  f.controller->toggleSplitTrack(ids.back()); // a fresh song's second track is the drums
+  f.ui->step();
+  return ids.back();
+}
+} // namespace
+
+// With two tracks selected the root keys play the lower one and the chord keys the other, and the chord is whole.
+TEST(two_selected_tracks_split_the_keys_roots_on_the_lower_track) {
+  ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
+  f.controller->setRootOctaveOffset(kDefaultRootOctaveOffset);
+  f.widen(3); // three steps: a width of four
+  auto second = addSecondTrack(f);
+  auto split = f.controller->getKeySplit();
+  CHECK(split.active());
+  CHECK(split.root_track == f.track_id);
+  CHECK(split.chord_track == second);
+  auto events = soundOf(f, "zq"); // the root C, then the C harmonic seventh over it
+  std::vector<int> bass, chord;
+  for (auto & e : events) {
+    if (!e.play) continue;
+    (e.track == split.root_track ? bass : chord).push_back(e.value);
+    CHECK(e.track == split.root_track || e.track == split.chord_track);
+  }
+  CHECK(bass == (V{C - 2 * 53}));
+  // All four notes of the chord, its own root included, whatever the bass plays.
+  CHECK(sorted(chord) == (V{C, E, G, Asu}));
+  // Played again over another bass: the chord is the same.
+  f.up('z');
+  f.up('q');
+  events = soundOf(f, "vq");
+  chord.clear();
+  for (auto & e : events) {
+    if (e.play && e.track == split.chord_track) chord.push_back(e.value);
+  }
+  CHECK(sorted(chord) == (V{C, E, G, Asu}));
+}
+
+// The selection is the track and those added to it; the cursor leaving the track ends it, and one track is no split.
+TEST(the_track_selection_ends_when_the_cursor_leaves_the_track) {
+  ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
+  auto second = addSecondTrack(f);
+  CHECK(f.controller->getSelectedTrackIds().size() == 2);
+  f.controller->toggleSplitTrack(second);
+  CHECK(f.controller->getSelectedTrackIds().size() == 1);
+  CHECK(!f.controller->getKeySplit().active());
+  f.controller->toggleSplitTrack(second);
+  CHECK(f.controller->getKeySplit().active());
+  f.controller->getSong().setCurrentTrackId(second);
+  CHECK(f.controller->getSelectedTrackIds().size() == 1);
+  CHECK(!f.controller->getKeySplit().active());
+}
+
+// One function decides where a key or a pad goes.
+TEST(a_key_or_pad_is_routed_by_the_split) {
+  KeySplit none;
+  auto chord_key = routeKey(none, 7, false, 4, -2);
+  CHECK(chord_key.track_id == 7 && !chord_key.root && chord_key.octave == 4);
+  auto root_key = routeKey(none, 7, true, 4, -2);
+  CHECK(root_key.track_id == 7 && root_key.root && root_key.octave == 2);
+  KeySplit split{3, 9};
+  CHECK(routeKey(split, 3, true, 4, -2).track_id == 3);
+  CHECK(routeKey(split, 3, false, 4, -2).track_id == 9);
+  CHECK(routeKey(split, 9, true, 1, -2).octave == 0); // never below the lowest octave
+  CHECK(routePad(split, 3, true).track_id == 3 && routePad(split, 3, true).root);
+  CHECK(routePad(split, 3, false).track_id == 9 && !routePad(split, 3, false).root);
+  CHECK(routePad(none, 7, true).track_id == 7);
+}
+
+// A bass that shares no interval of the gamut with the chord key's note gives no chord: the two notes alone sound and are written.
+TEST(a_bass_that_fits_no_chord_of_the_key_plays_only_the_two_notes) {
+  for (bool armed : {false, true}) {
+    ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, armed);
+    f.widen(3);
+    auto events = soundOf(f, "fy"); // the root F♭, then the chord key A
+    CHECK(sorted(playedValues(events)).size() == 2);
+    CHECK(f.shows("No chord over the bass F♭ with A"));
+    if (armed) {
+      f.up('y');
+      f.up('f');
+      auto row = f.row(0);
+      CHECK(std::count_if(row.begin(), row.end(), [](int v) { return v != -1; }) == 2);
+    }
+  }
+  // Over a bass that fits, the chord is named for both.
+  ChordFixture g(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
+  g.widen(3);
+  soundOf(g, "vq"); // F, then the chord key C
+  CHECK(g.shows("C harmonic seventh / F"));
+}
+
+// A row of a chord and its bass is no chord of the library: opened on it, the palette says so and changes nothing,
+// whether it is closed or accepted.
+TEST(the_palette_does_not_rewrite_a_row_it_does_not_recognise) {
+  for (bool accept : {false, true}) {
+    ChordFixture f(Scale::OTONAL);
+    f.controller->setRootOctaveOffset(kDefaultRootOctaveOffset);
+    f.widen(3);
+    f.down('c'); // the root E two octaves down
+    f.down('q'); // the C harmonic seventh over it
+    f.wait();
+    f.up('q');
+    f.up('c');
+    auto written = f.row(0);
+    CHECK(written == (V{E - 2 * 53, C, E, G, Asu}));
+    // Not the entry just made any more.
+    f.down('t'); // a note on the next row, and back
+    f.up('t');
+    f.press(cellui::Key::Up);
+    f.press(cellui::Key::Up);
+    CHECK(f.row(0) == written);
+    f.execute("chord-palette");
+    f.ui->step();
+    CHECK(f.shows("does not recognise"));
+    CHECK(f.row(0) == written);
+    f.press(accept ? cellui::Key::Enter : cellui::Key::Escape);
+    f.ui->step();
+    CHECK(f.row(0) == written);
   }
 }

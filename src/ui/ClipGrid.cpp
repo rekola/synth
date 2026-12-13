@@ -636,6 +636,12 @@ bool ClipGrid::handleMouse(int row, int col, float fy, bool shift, bool release)
   // never moved it here.
   if (target.column < 0 || target != pressed) return true;
 
+  // Shift adds a track to the selected one (a second one splits the keys), or takes it out again.
+  if (shift && target.column < num_tracks) {
+    getController().toggleSplitTrack(track_ids[static_cast<size_t>(target.column)]);
+    return true;
+  }
+  getController().clearSplitTracks();
   cursor_track_index_ = target.column;
   if (target.logical_row == 0) return true; // the header, or a label/divider row: only the track is picked
   cursor_send_ = std::max(0, target.send); // meaningful on the Sends row only
@@ -1231,6 +1237,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
 
   SongStructure structure(song);
   auto cursor_physical = physicalFor(cursor_row_);
+  const auto split = getController().getKeySplit();
 
   for (auto vc = 0; vc < drawn_cols; vc++) {
     auto track_index = first_col_ + vc;
@@ -1298,6 +1305,11 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
     if (getController().getClipPlayer().isTakenOver(track_id)) {
       header_plane.setFgColor(styles.clip_override_color);
       header_plane.putstr(0, x + name_width, "◆");
+    }
+    // Two selected tracks play together: R for the one the root keys play, C the chord keys.
+    if (split.has(track_id)) {
+      header_plane.setFgColor(styles.window_fg_color);
+      header_plane.putstr(0, x + name_width + 1, track_id == split.root_track ? "R" : "C");
     }
     header_plane.setFgColor(monitor == LeafTrack::Monitor::IN ? styles.monitor_color : monitor == LeafTrack::Monitor::AUTO ? styles.window_fg_color
                                                                                                                            : styles.window_border_color);

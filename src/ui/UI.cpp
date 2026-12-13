@@ -813,6 +813,43 @@ UI::initializeCommands() {
   // which widget currently has focus.
   commands_.define("octave-up", [this]() { getController().octaveUp(); });
   commands_.define("octave-down", [this]() { getController().octaveDown(); });
+  // The root keys' octave, relative to the keyboard's: the root row of the otonal and utonal layouts and a root Launchpad.
+  commands_.define("root-octave-up", [this]() {
+    getController().rootOctaveUp();
+    setStatus("Root keys: octave " + std::to_string(getController().getRootOctave()) + " (" + std::to_string(getController().getRootOctaveOffset()) + ")");
+  });
+  commands_.define("root-octave-down", [this]() {
+    getController().rootOctaveDown();
+    setStatus("Root keys: octave " + std::to_string(getController().getRootOctave()) + " (" + std::to_string(getController().getRootOctaveOffset()) + ")");
+  });
+  // Two tracks selected play together: the lower one the root keys, the other the chord keys.
+  auto addTrackToSelection = [this](int direction) {
+    auto & controller = getController();
+    auto playable = controller.getSong().getPlayableTrackIds();
+    auto selected = controller.getSelectedTrackIds();
+    if (selected.empty() || playable.empty()) return;
+    auto edge = std::find(playable.begin(), playable.end(), direction > 0 ? selected.back() : selected.front());
+    auto next = edge + direction;
+    if (edge == playable.end() || next < playable.begin() || next >= playable.end()) return;
+    controller.toggleSplitTrack(*next);
+    auto split = controller.getKeySplit();
+    setStatus(split.active() ? "Two tracks selected: roots on the lower, chords on the other" : "Selection: " + std::to_string(controller.getSelectedTrackIds().size()) + " track(s); a split takes two");
+  };
+  commands_.define("add-next-track-to-selection", [addTrackToSelection]() { addTrackToSelection(1); });
+  commands_.define("add-previous-track-to-selection", [addTrackToSelection]() { addTrackToSelection(-1); });
+  // Two Launchpads grouped: one plays the roots (an octave offset of its own, the root keys'), the other the chords.
+  commands_.define("group-launchpads", [this]() {
+    if (!launchpad_manager_) return setStatus("No Launchpad");
+    setStatus(launchpad_manager_->groupDevices() ? "Launchpads grouped: roots on the first, chords on the second" : "Grouping takes two connected Launchpads");
+  });
+  commands_.define("ungroup-launchpads", [this]() {
+    if (launchpad_manager_) launchpad_manager_->ungroupDevices();
+    setStatus("Launchpads follow the cursor each");
+  });
+  commands_.define("swap-launchpad-roles", [this]() {
+    setStatus(launchpad_manager_ && launchpad_manager_->swapRoles() ? "Root and chord Launchpads exchanged" : "The Launchpads are not grouped");
+  });
+  commands_.define("clear-track-selection", [this]() { getController().clearSplitTracks(); });
   commands_.define("save-buffer", [this]() {
     getController().sendCommand("save-buffer");
     setStatus("Saved " + getController().getActiveBufferName());

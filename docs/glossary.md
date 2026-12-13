@@ -2,6 +2,12 @@
 
 Terms with a specific meaning in this project.
 
+**Root octave**
+The octave the root keys (the bottom and home rows of the otonal and utonal layouts, a root Launchpad) sound in: the keyboard's octave plus the root octave offset, two below by default.
+
+**Root track, chord track**
+Of two selected tracks, the one of the lower ordinal plays the root keys and the other the chord keys.
+
 **Adaptive just intonation**
 Just intonation that follows the music instead of holding every note at one
 ratio to the key: each note is tuned against what is sounding, so a melody

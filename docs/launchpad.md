@@ -33,6 +33,13 @@ cursor steps down by the edit step, and a wide cursor turns pads held together i
 still completes the pads held together to a chord, which is named and played and not written. Neither the device's
 mode nor where the notes go follows the window's focus. `toggle-edit-arm` arms and disarms it.
 
+## Two Launchpads as a split keyboard
+
+`group-launchpads` makes the two lowest connected Launchpads a pair: the first is the root device (the left hand, its octave the keyboard's
+plus the root octave, two below by default, `root-octave-up`/`-down`, and its own octave buttons on top of that) and plays roots alone, the second the chord device. With two tracks selected
+(shift+click in Live View) the root device plays the lower track and the chord device the other, whole chords included; with one they both
+play the selected track and a root pad is never completed to a chord. `swap-launchpad-roles` exchanges them and `ungroup-launchpads` lets each follow the cursor again. As with the keyboard the split is played, not written.
+
 ## Grid modes
 
 Selected with the top-row buttons. 95, 96, 97, Draw, Tempo and Swing are one
