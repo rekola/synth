@@ -9,7 +9,7 @@
 #include <cmath>
 
 bool SpectrumSlotSink::ready() {
-  if (!writer_.wanted() || !live_.load(std::memory_order_acquire)) return false;
+  if (!writer_.accepting() || !live_.load(std::memory_order_acquire)) return false;
   const auto snapshot = writer_.snapshot();
   if (!snapshot->style || snapshot->geometry.empty() || snapshot->geometry.cell_width <= 0) return false;
   if (reset_.exchange(false, std::memory_order_acq_rel)) {
@@ -40,11 +40,9 @@ void SpectrumSlotSink::flush() {
   // A new size, colours, a resume or being allowed again: what is shown is not this snapshot's.
   if (has_drawn_ && snapshot->generation != drawn_generation_) dirty_ = true;
   if (!dirty_ || last_fft_.empty()) return;
-  const auto now = std::chrono::steady_clock::now();
-  if (!rate_.due(now)) return;
+  if (!writer_.wanted()) return;  // the last picture waits for its frame
   if (!draw(*snapshot)) return;  // refused: still to draw
   dirty_ = false;
-  rate_.published(now);
   has_drawn_ = true;
   drawn_generation_ = snapshot->generation;
 }

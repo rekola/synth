@@ -5,7 +5,7 @@
 #include <optional>
 
 void MeterSlotSink::levels(const std::vector<float> & rms, const std::string & label) {
-  if (!writer_.wanted() || !live_.load(std::memory_order_acquire)) return;
+  if (!writer_.accepting() || !live_.load(std::memory_order_acquire)) return;
   const auto snapshot = writer_.snapshot();
   if (!snapshot->style || snapshot->geometry.empty() || snapshot->geometry.cell_width <= 0) return;
   if (reset_.exchange(false, std::memory_order_acq_rel)) {
@@ -28,10 +28,9 @@ void MeterSlotSink::levels(const std::vector<float> & rms, const std::string & l
     last_label_ = label;
     dirty_ = true;
   }
-  if (!dirty_ || !rate_.due(now)) return;
+  if (!dirty_ || !writer_.wanted()) return;  // the last picture waits for its frame
   if (!draw(*snapshot, label)) return;  // refused: still to draw, and nothing counted as drawn
   dirty_ = false;
-  rate_.published(now);
   has_drawn_ = true;
   drawn_generation_ = snapshot->generation;
 }

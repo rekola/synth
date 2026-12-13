@@ -1862,7 +1862,6 @@ void InteractiveUI::updateMeterSlot() {
   const bool allow = shown && (profile_.meter || !meter_cleared_);
   if (allow && !meter_slot_.allowed()) meter_sink_->reset();
   meter_sink_->setLive(profile_.meter);
-  meter_sink_->setMinInterval(std::chrono::nanoseconds(std::chrono::seconds(1)) / std::max(1, profile_.autonomous_fps));
   meter_slot_.setAllowed(allow);
 }
 
@@ -1876,7 +1875,6 @@ void InteractiveUI::updateHeatmapSlot() {
   }
   if (allow && !heatmap_slot_.allowed()) heatmap_sink_->reset();
   heatmap_sink_->setLive(profile_.scopes);
-  heatmap_sink_->setMinInterval(std::chrono::nanoseconds(std::chrono::seconds(1)) / std::max(1, profile_.autonomous_fps));
   heatmap_slot_.setAllowed(allow);
   if (heatmapOnSlot()) heatmap_->setVisible(false);
 }
@@ -1893,7 +1891,6 @@ void InteractiveUI::updateSpectrumSlot() {
   }
   if (allow && !spectrum_slot_.allowed()) spectrum_sink_->reset();
   spectrum_sink_->setLive(profile_.scopes);
-  spectrum_sink_->setMinInterval(std::chrono::nanoseconds(std::chrono::seconds(1)) / std::max(1, profile_.autonomous_fps));
   spectrum_slot_.setAllowed(allow);
   // The picture is the spectrum's: the cell chart under it stays out of the way.
   if (spectrumOnSlot()) chart_->setVisible(false);

@@ -2,7 +2,6 @@
 
 #include "../playback/MeterSink.h"
 #include "ChannelLevels.h"
-#include "SlotRate.h"
 
 #include <cellui/ImageSlot.h>
 
@@ -14,7 +13,7 @@
 // The channel meter drawn on the visualization thread: it keeps the bars' smoothing itself, draws the picture with
 // its own canvas context and publishes it to the meter's image slot, which the compositor shows with no hop
 // through the UI thread. The UI thread decides whether it is worth drawing (setLive(), and the slot's allowed
-// flag) and how often (setMinInterval()); where the display has no pictures the slot has no pixels, wanted() is
+// flag); it draws once for each frame composed (wanted() is false while the last picture waits); where the display has no pictures the slot has no pixels, wanted() is
 // false and the UI thread draws the meter in cells as before.
 class MeterSlotSink : public MeterSink {
  public:
@@ -23,7 +22,6 @@ class MeterSlotSink : public MeterSink {
   // UI thread.
   // The meter is being fed (the link allows it and Arrangement view shows it). Off, what is shown stays as it is.
   void setLive(bool live) { live_.store(live, std::memory_order_release); }
-  void setMinInterval(std::chrono::nanoseconds gap) { rate_.setMinInterval(gap); }
   // Forget the bars, as when the meter comes back after being cleared.
   void reset() { reset_.store(true, std::memory_order_release); }
 
@@ -44,7 +42,6 @@ class MeterSlotSink : public MeterSink {
 
   cellui::ImageSlotWriter writer_;
   std::atomic<bool> live_{false}, reset_{false};
-  SlotRate rate_;
   std::atomic<uint64_t> drawn_{0};
 
   // The visualization thread's alone.
