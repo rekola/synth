@@ -2,6 +2,10 @@ name: Public text
 
 # The repository is open source: a pull request's description and its commit
 # messages must carry no links and no hidden data.
+permissions:
+  contents: read
+  pull-requests: read
+
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
@@ -15,6 +19,11 @@ jobs:
           fetch-depth: 0
       - name: Check description and commit messages
         env:
-          PR_BODY: ${{ github.event.pull_request.body }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           COMMIT_RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
-        run: python3 .claude/hooks/check-public-text.py --ci
+        run: |
+          # The current description, not the event's copy: a re-run sees edits.
+          PR_BODY=$(gh api "repos/${{ github.repository }}/pulls/$PR_NUMBER" --jq .body)
+          export PR_BODY
+          python3 .claude/hooks/check-public-text.py --ci
