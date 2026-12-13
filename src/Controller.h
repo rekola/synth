@@ -20,7 +20,7 @@
 #include "bus/BusEffectRegistry.h"
 #include <cellui/CommandRegistry.h>
 #include "util/constants.h"
-#include "util/MessageLog.h"
+#include "Buffer.h"
 
 #include <cellui/Signal.h>
 #include <cellui/ThreadPosts.h>
@@ -49,10 +49,10 @@ class Controller {
   Controller(ChannelConfiguration _channel_config);
 
   // Player::play() (the audio thread) needs this: openSong()/saveSongAs()/
-  // switchToBuffer()/killActiveBuffer() all reassign active_buffer_name_
-  // (and songs_ itself) on the UI thread, and a plain `Song &` from
+  // switchToBuffer()/killActiveBuffer() all reassign current_song_name_
+  // (and buffers_ itself) on the UI thread, and a plain `Song &` from
   // *before* such a reassignment is a dangling reference the instant the
-  // old Song's refcount (an entry in songs_ was
+  // old Song's refcount (an entry in buffers_ was
   // its only owner) drops to 0, which a UI-thread reassignment can do
   // synchronously, regardless of when the audio thread later notices it.
   // Returning an actual shared_ptr copy - under the same mutex every one of
@@ -62,8 +62,7 @@ class Controller {
   // to a new one.
   std::shared_ptr<Song> getCurrentSong() const {
     std::lock_guard<std::mutex> guard(song_mutex_);
-    auto it = songs_.find(active_buffer_name_);
-    return it == songs_.end() ? nullptr : it->second;
+    return songAt(current_song_name_);
   }
 
   // getCurrentSong()'s own parameterized sibling - Player now keeps a live
@@ -76,8 +75,7 @@ class Controller {
   // and the audio thread actually processing it.
   std::shared_ptr<Song> getSongByName(const std::string & name) const {
     std::lock_guard<std::mutex> guard(song_mutex_);
-    auto it = songs_.find(name);
-    return it == songs_.end() ? nullptr : it->second;
+    return songAt(name);
   }
 
   // UI-thread convenience wrappers around getCurrentSong() - see that
@@ -91,12 +89,12 @@ class Controller {
   // freshBufferName() for a never-yet-saved one). UI-thread-only, like
   // song_mutex_'s other UI-thread-only reads, so no lock needed here (see
   // song_mutex_'s own comment).
-  std::string getActiveBufferName() const { return active_buffer_name_; }
+  std::string getCurrentSongName() const { return current_song_name_; }
 
-  // Thread-safe counterpart to getActiveBufferName() above - Player.cpp's audio thread needs to know
+  // Thread-safe counterpart to getCurrentSongName() above - Player.cpp's audio thread needs to know
   // which buffer is active too now (to decide which live buffer's own
   // AuxA/AuxB send-bus meters to report for the volume meter - see
-  // AudioBlockEvent.h), and a bare read of active_buffer_name_ there
+  // AudioBlockEvent.h), and a bare read of current_song_name_ there
   // would race a UI-thread switchToBuffer()/killActiveBuffer()/
   // renameActiveBuffer() reassignment the same way getCurrentSong() would
   // without going through song_mutex_.
@@ -113,39 +111,42 @@ class Controller {
     return d;
   }
 
-  std::string getActiveBufferNameThreadSafe() const {
+  std::string getCurrentSongNameThreadSafe() const {
     std::lock_guard<std::mutex> guard(song_mutex_);
-    return active_buffer_name_;
+    return current_song_name_;
   }
 
-  // Every open buffer's name, in name-sorted order. The Buffers menu
-  // (TerminalMenu::refreshBuffers()), select-named-buffer's own completion,
-  // and any future buffer-listing command read this rather than songs_
-  // directly.
-  // The *Messages* buffer, which is not a song, is among them.
+  // Every open buffer's name, in name-sorted order, of every kind. The Buffers
+  // menu (TerminalMenu::refreshBuffers()), select-named-buffer's own
+  // completion, and any future buffer-listing command read this rather than
+  // buffers_ directly.
   std::vector<std::string> getBufferNames() const {
-    auto names = getSongNames();
-    names.insert(std::lower_bound(names.begin(), names.end(), std::string(kMessagesBufferName)), kMessagesBufferName);
+    std::vector<std::string> names;
+    for (auto & [name, buffer] : buffers_) names.push_back(name);
     return names;
   }
   // The open songs only, in name-sorted order.
   std::vector<std::string> getSongNames() const {
     std::vector<std::string> names;
-    for (auto & [name, song] : songs_) names.push_back(name);
+    for (auto & [name, buffer] : buffers_) {
+      if (buffer->kind() == Buffer::Kind::SONG) names.push_back(name);
+    }
     return names;
   }
 
-  // The name of the buffer holding the history of the status line's messages.
-  // It is a buffer of its own kind: no song, so no song is active in the sense
-  // of being shown, but the active song keeps playing underneath it
-  // (getActiveBufferName() stays the song's).
-  static constexpr const char * kMessagesBufferName = "*Messages*";
-  // Whether the *Messages* buffer is the one in front.
-  bool isMessagesBufferShown() const { return messages_shown_; }
-  // The name of the buffer in front: *Messages*, else the active song's.
-  std::string getShownBufferName() const { return messages_shown_ ? std::string(kMessagesBufferName) : active_buffer_name_; }
-  MessageLog & messageLog() { return message_log_; }
-  const MessageLog & messageLog() const { return message_log_; }
+  // The buffer in front, of whatever kind (UI thread only). The current song
+  // (getCurrentSongName()) is the last song that was in front: it is the one
+  // the transport, the Launchpad and the audio thread follow, so it keeps
+  // playing while another kind of buffer is in front.
+  const std::string & getActiveBufferName() const { return active_buffer_name_; }
+  Buffer::Kind getActiveBufferKind() const {
+    auto it = buffers_.find(active_buffer_name_);
+    return it == buffers_.end() ? Buffer::Kind::SONG : it->second->kind();
+  }
+  bool isSongBufferActive() const { return getActiveBufferKind() == Buffer::Kind::SONG; }
+  // The history of the status line's messages, whether or not its buffer is in front.
+  MessageLog & messageLog() { return messages_buffer_->log(); }
+  const MessageLog & messageLog() const { return messages_buffer_->log(); }
 
   // Emacs-style uniquify: `name`'s own basename, unless another open
   // buffer shares it, in which case just enough of the parent directory
@@ -153,7 +154,7 @@ class Controller {
   // unique) to tell them apart - the display text both the Buffers menu
   // (TerminalMenu::rebuild()) and the status bar (InfoLine) show, so a
   // buffer never looks identical to some other open one in either place.
-  // A pure function of the current songs_ key set, not anything about
+  // A pure function of the current buffers_ key set, not anything about
   // `name`'s own Song content - see the free uniqueDisplayName() helper
   // on Controller.cpp for the actual algorithm.
   std::string getBufferDisplayName(const std::string & name) const;
@@ -194,7 +195,7 @@ class Controller {
   // resets hasUnsavedChanges()'s baseline the same way), but to `filename`
   // rather than whatever filename the song was opened/created with - and,
   // standard Save As semantics, subsequent plain saves target `filename`
-  // too from now on (active_buffer_name_/songs_'s key are both renamed,
+  // too from now on (current_song_name_/buffers_'s key are both renamed,
   // matching what it already means for openSong()).
   void saveSongAs(const std::string & filename);
 
@@ -209,7 +210,7 @@ class Controller {
   // below too.
   void switchToBuffer(const std::string & name);
   // Switches to the buffer immediately after (forward) or before
-  // (!forward) the active one in songs_'s own (name-sorted, i.e. map
+  // (!forward) the active one in buffers_'s own (name-sorted, i.e. map
   // iteration) order, wrapping around at either end - next-buffer/
   // previous-buffer's shared logic. A no-op with only one buffer open.
   void cycleBuffer(bool forward);
@@ -217,7 +218,7 @@ class Controller {
   // actually switching - select-named-buffer's (UI.cpp) own "default" for
   // Emacs's own "Switch to buffer (default ...): " prompt convention.
   // Real Emacs defaults to the most recently *other* selected buffer;
-  // without any MRU tracking here, the next one in songs_'s own order is
+  // without any MRU tracking here, the next one in buffers_'s own order is
   // the closest equivalent, and with only one buffer open there's no
   // "other" to default to at all - "" then, so the prompt falls back to a
   // plain "Switch to buffer: " with nothing to default an empty answer to.
@@ -1360,46 +1361,51 @@ class Controller {
   // Saves device_settings_; the message is empty on success.
   std::string saveDeviceSettings();
 
-  // Every open song, keyed by song id (a real file path, or a
-  // freshBufferName()-generated name for a never-yet-saved one) - one
-  // buffer per song, not just the active one (see active_buffer_name_
-  // below). How a song is shown (Arrangement or Live View) is UI
-  // state, not a buffer of its own.
-  std::map<std::string, std::shared_ptr<Song>> songs_;
+  // Every open buffer by name: a song's is its song id (a real file path, or a
+  // freshBufferName()-generated name for a never-yet-saved one), one per song,
+  // not just the current one (see current_song_name_ below); the others are
+  // not songs (messages_buffer_). How a song is shown (Arrangement or Live
+  // View) is UI state, not a buffer of its own.
+  std::map<std::string, std::shared_ptr<Buffer>> buffers_;
+  std::shared_ptr<MessagesBuffer> messages_buffer_ = std::make_shared<MessagesBuffer>();
+  // The song of buffers_[name], null for a name that is none or no song's. Call it under song_mutex_ from another thread.
+  std::shared_ptr<Song> songAt(const std::string & name) const {
+    auto it = buffers_.find(name);
+    return it != buffers_.end() && it->second->kind() == Buffer::Kind::SONG ? static_cast<SongBuffer &>(*it->second).song() : nullptr;
+  }
   // The last scene change mirrored into each buffer's song (PlaybackInfo::getSceneSeq()).
   std::map<std::string, int> mirrored_scene_seq_;
   // The same for scenes the audio thread launched by a follow action.
   std::map<std::string, int> mirrored_scene_follow_seq_;
-  // hasUnsavedChanges()'s baseline, one per songs_ entry rather than one
+  // hasUnsavedChanges()'s baseline, one per buffers_ entry rather than one
   // shared scalar - each buffer's own unsaved-changes state is independent
   // of whichever buffer happens to be active, so switching the active one
-  // must never reset or conflate them. Kept in lockstep with songs_ (same
+  // must never reset or conflate them. Kept in lockstep with buffers_ (same
   // key added/removed/renamed together) by addBuffer()/renameActiveBuffer()/
   // killActiveBuffer() below.
   std::map<std::string, Song::SaveMark> last_saved_versions_;
-  // Which songs_ entry is current - see getActiveBufferName()/getSong().
-  // Whether the *Messages* buffer is in front of the active song. UI thread only.
-  bool messages_shown_ = false;
-  MessageLog message_log_;
+  // Which song buffer is current - see getCurrentSongName()/getSong().
+  std::string current_song_name_;
+  // Which buffer is in front: the current song's, or another kind's.
   std::string active_buffer_name_;
-  // Guards songs_/active_buffer_name_'s own reassignment (addBuffer()/
+  // Guards buffers_/current_song_name_'s own reassignment (addBuffer()/
   // renameActiveBuffer()/switchToBuffer()/killActiveBuffer()) against
   // Player::play()'s getCurrentSong() call on the audio thread - see that
   // method's own comment for the use-after-free this prevents. mutable so
-  // a const Controller& can still lock it there. Every other songs_/
-  // active_buffer_name_ access (getSong(), getActiveBufferName(), and
+  // a const Controller& can still lock it there. Every other buffers_/
+  // current_song_name_ access (getSong(), getCurrentSongName(), and
   // their many UI-thread callers) needs no lock of its own: they're never
   // concurrent with a reassignment, which is also always on the UI thread.
   mutable std::mutex song_mutex_;
   // Builds the BufferDirectory for the audio thread and swaps it in; called
-  // after every change to songs_/active_buffer_name_, on the UI thread.
+  // after every change to buffers_/current_song_name_, on the UI thread.
   void publishBufferDirectory();
   std::atomic<const BufferDirectory *> directory_{nullptr};
   std::atomic<const BufferDirectory *> directory_hazard_{nullptr};
   std::unique_ptr<const BufferDirectory> current_directory_;
   std::vector<std::unique_ptr<const BufferDirectory>> retired_directories_;
 
-  // Inserts (song, name) as a new songs_ entry and makes it active -
+  // Inserts (song, name) as a new buffers_ entry and makes it active -
   // openSong()'s own tail once it's read a Song from disk. Never removes
   // any other entry (unlike the single-buffer design this replaced) -
   // that's killActiveBuffer()'s job. `saved_version` seeds
@@ -1407,7 +1413,7 @@ class Controller {
   // a fresh open, but the caller's job to compute since it must be read
   // before this call, not after.
   void addBuffer(std::shared_ptr<Song> song, const std::string & name, Song::SaveMark saved_version);
-  // Renames the active buffer's own songs_/last_saved_versions_ entry to
+  // Renames the active buffer's own buffers_/last_saved_versions_ entry to
   // `new_name` (erase old key, insert new, same Song and active either
   // way) - saveSongAs()'s own tail, once it's already called Song::save().
   // `saved_version` is again the caller's job to compute
@@ -1420,7 +1426,7 @@ class Controller {
   // their map slots - a no-op before any buffer has
   // ever been active, at startup. Called right *before* a caller
   // (addBuffer()/switchToBuffer()/killActiveBuffer() below) reassigns
-  // active_buffer_name_ itself under song_mutex_ - kept as its own step
+  // current_song_name_ itself under song_mutex_ - kept as its own step
   // rather than folded into a single "set the active buffer" method so it
   // never needs to take that lock itself (these scalars are
   // UI-thread-only, untouched by the audio thread, so they don't need it
@@ -1432,7 +1438,7 @@ class Controller {
   // time any given buffer name is switched to, via plain
   // std::map::operator[] auto-inserting a default-constructed value, so
   // there's no separate "is this a first visit" case to handle. Called
-  // right *after* active_buffer_name_ has already been reassigned to
+  // right *after* current_song_name_ has already been reassigned to
   // `name` (so `name` here is expected to equal it).
   void loadActiveBufferState(const std::string & name);
   // Drops `name`'s own playback_info/recording_track_id/
@@ -1442,15 +1448,15 @@ class Controller {
   // save/loadActiveBufferState(); the *old* key's slot would just be
   // stale dead weight otherwise).
   void dropBufferState(const std::string & name);
-  // Keeps one "switch-to-buffer:<name>" cellui::CommandRegistry entry per songs_
+  // Keeps one "switch-to-buffer:<name>" cellui::CommandRegistry entry per buffers_
   // key in sync with it - see refreshBufferCommands()'s own comment on
-  // Controller.cpp. Called after every songs_ structural change
+  // Controller.cpp. Called after every buffers_ structural change
   // (addBuffer()/renameActiveBuffer()/killActiveBuffer(), and
   // switchToBuffer()'s own create-if-missing branch).
   void refreshBufferCommands();
   // The buffer names refreshBufferCommands() itself registered last time,
-  // so it can tell which ones dropped out of songs_ since and need
-  // commands_.undefine()'d - songs_'s own keys alone can't say that, only
+  // so it can tell which ones dropped out of buffers_ since and need
+  // commands_.undefine()'d - buffers_'s own keys alone can't say that, only
   // what's still open now, not what used to be.
   std::set<std::string> registered_buffer_commands_;
   std::shared_ptr<AudioBuffer> current_sample;

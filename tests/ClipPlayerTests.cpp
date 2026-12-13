@@ -102,7 +102,7 @@ struct LiveFixture {
     info.setLiveClock(state->getLiveClock());
     info.setLiveStartClock(state->getLiveStartClock());
     info.setLiveSeq(state->getLiveSeq());
-    controller.receivePlaybackSnapshot(controller.getActiveBufferName(), info);
+    controller.receivePlaybackSnapshot(controller.getCurrentSongName(), info);
   }
 
   // Plays `rows` rows, the UI catching up after each one.

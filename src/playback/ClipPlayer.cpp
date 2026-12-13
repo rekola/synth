@@ -48,7 +48,7 @@ ClipPlayer::isTakenOver(int track_id) const {
 void
 ClipPlayer::queueChange(int track_id, int target) {
   seq_++;
-  controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::QUEUE_LAUNCH, controller_.getActiveBufferName(), track_id, target, seq_));
+  controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::QUEUE_LAUNCH, controller_.getCurrentSongName(), track_id, target, seq_));
   auto info = controller_.getPlaybackInfo();
   auto tracks = info.getLiveTracks();
   queueLaunch(tracks, track_id, target);
@@ -61,7 +61,7 @@ void
 ClipPlayer::shiftLaunchedClips(int delta_rows) {
   if (delta_rows == 0) return;
   seq_++;
-  controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SHIFT_LIVE_POSITION, controller_.getActiveBufferName(), delta_rows, seq_));
+  controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SHIFT_LIVE_POSITION, controller_.getCurrentSongName(), delta_rows, seq_));
   auto info = controller_.getPlaybackInfo();
   auto tracks = info.getLiveTracks();
   shiftLiveTracks(tracks, info.getLiveClock(), delta_rows);
@@ -73,7 +73,7 @@ ClipPlayer::shiftLaunchedClips(int delta_rows) {
 void ClipPlayer::queueSceneChange(int tempo, TimeSignature signature, bool clear_running, int scene) {
   auto flags = (clear_running ? 1 : 0) | (controller_.getPlaybackInfo().isPlaying() ? 0 : 2);
   controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(
-      PlaybackControlEvent::QUEUE_SCENE_CHANGE, controller_.getActiveBufferName(), tempo, signature.numerator * 100 + signature.denominator, flags, ++scene_seq_, scene + 1));
+      PlaybackControlEvent::QUEUE_SCENE_CHANGE, controller_.getCurrentSongName(), tempo, signature.numerator * 100 + signature.denominator, flags, ++scene_seq_, scene + 1));
 }
 
 void
@@ -216,7 +216,7 @@ ClipPlayer::launchScene(int clip_index, const vector<int> & track_ids) {
   // One batch, so the audio thread never takes part of the scene on one bar
   // and the rest on the next.
   auto & events = controller_.getPlaybackEventQueue();
-  events.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::BATCH_BEGIN, controller_.getActiveBufferName()));
+  events.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::BATCH_BEGIN, controller_.getCurrentSongName()));
   if (!track_ids.empty()) {
     queueSceneChange(song.getSceneTempo(clip_index), song.getSceneTimeSignature(clip_index), false, clip_index);
   }
@@ -224,7 +224,7 @@ ClipPlayer::launchScene(int clip_index, const vector<int> & track_ids) {
   // A scene starts the transport even when every slot in it is empty.
   if (!track_ids.empty() && !controller_.isArrangementRecordArmed()) startTransport();
   if (!track_ids.empty()) recordSceneChange(clip_index);
-  events.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::BATCH_END, controller_.getActiveBufferName()));
+  events.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::BATCH_END, controller_.getCurrentSongName()));
 }
 
 void ClipPlayer::recordSceneChange(int clip_index) {
@@ -267,7 +267,7 @@ ClipPlayer::stopAllTracks() {
 void
 ClipPlayer::silenceAll() {
   seq_++;
-  controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SILENCE_LIVE, controller_.getActiveBufferName(), seq_));
+  controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SILENCE_LIVE, controller_.getCurrentSongName(), seq_));
   auto info = controller_.getPlaybackInfo();
   auto tracks = info.getLiveTracks();
   silenceLiveTracks(tracks);

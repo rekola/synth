@@ -558,7 +558,7 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
     vector<string> buffer_display_names;
     buffer_display_names.reserve(buffer_names.size());
     for (auto & name : buffer_names) buffer_display_names.push_back(controller->getBufferDisplayName(name));
-    menu_ = make_shared<TerminalMenu>(getPlane(), buffer_names, std::move(buffer_display_names), controller->getActiveBufferName());
+    menu_ = make_shared<TerminalMenu>(getPlane(), buffer_names, std::move(buffer_display_names), controller->getCurrentSongName());
     menu_->applyStyles(styles_);
   }
 
@@ -1101,7 +1101,7 @@ InteractiveUI::initializeWidgets() {
     vector<string> display_names;
     display_names.reserve(names.size());
     for (auto & name : names) display_names.push_back(getController().getBufferDisplayName(name));
-    menu_->refreshBuffers(names, display_names, getController().getShownBufferName());
+    menu_->refreshBuffers(names, display_names, getController().getActiveBufferName());
 
     // Cursor/scroll/selection/live-note/locator-editing state - see
     // PatternEditor::handleBufferChanged()'s own comment. The view (UI::
@@ -1113,7 +1113,7 @@ InteractiveUI::initializeWidgets() {
 }
 
 bool InteractiveUI::messagesShown() const {
-  return messages_view_ && getController().isMessagesBufferShown();
+  return messages_view_ && getController().getActiveBufferKind() == Buffer::Kind::MESSAGES;
 }
 
 void InteractiveUI::syncShownBuffer() {
@@ -1833,7 +1833,7 @@ void InteractiveUI::handlePlaybackEvent(const PlaybackEvent & ev) {
   // some other buffer (e.g. one still playing in the background while a
   // different one is active) already landed in its own map slot above,
   // with nothing on screen that depends on it right now.
-  if (ev.getBufferName() != getController().getActiveBufferName()) return;
+  if (ev.getBufferName() != getController().getCurrentSongName()) return;
 
   // Must run right after receivePlaybackSnapshot() above, before any other event
   // (a pad press, a keystroke) that might read the just-updated row and

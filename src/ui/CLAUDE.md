@@ -27,14 +27,16 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
   something, so the audio thread's wakes, about 190 a second, ask for one
   only through `frameDue()`. Tests drive it with `step()` instead
   (`readInput()`, then a frame). `HeadlessUI` is the one with no screen (headless and dumb: on a `cellui::Application` over `NoScreenBackend`, which handles the shutdown signals, and on dumb the line prompt, whose commands are `Controller::commandCompletions()` through an `Application::CommandSource`). `UI::View` (`ARRANGEMENT`/`LIVE`) is UI state independent
-  of which buffer is active; a buffer is a song, except `*Messages*`: the history of
-  every `UI::setStatus()` message (`Controller::messageLog()`, `MessageLog`, 1000 entries). It is
-  no song: `Controller::isMessagesBufferShown()` puts `MessagesView` over the workspace
-  (`InteractiveUI::layout()` hides the song's widgets, `syncShownBuffer()` swaps the focus) while the
-  active song, `getActiveBufferName()`, keeps playing underneath; `getShownBufferName()` is the one the
-  info line and the Buffers menu name. It is in `getBufferNames()` (cycling, completion, the menu) but
-  not in `getSongNames()`; `view-echo-area-messages` (C-h e) shows it, `q` or `kill-buffer` hides it.
-  A UI backend implements `showStatus()`, never `setStatus()`, which records first.
+  of which buffer is active; a buffer is a `Buffer` (`src/Buffer.h`) of a kind: a `SongBuffer`, or the one `MessagesBuffer`
+  (`*Messages*`: the history of every `UI::setStatus()` message, `Controller::messageLog()`, 1000 entries).
+  `Controller` keeps them all in `buffers_` and one is active (`getActiveBufferName()`/`getActiveBufferKind()`);
+  `getCurrentSongName()` is the last song that was in front, which the transport, the Launchpad and the
+  audio thread follow, so a song plays on while another kind of buffer is in front. `InteractiveUI`
+  shows the workspace of the active kind (`layout()`, `renderComponents()`, `focusableElements()`,
+  `syncShownBuffer()`): for a song the song's widgets, for the messages `MessagesView`, the song's widgets
+  being hidden and left alone (their state is kept). Kill puts a buffer that is not closable
+  away (back to the current song). `view-echo-area-messages` (C-h e) shows the messages, `q` or
+  `kill-buffer` puts them away. A UI backend implements `showStatus()`, never `setStatus()`, which records first.
 - Planes: the tree is nested (cellui's CLAUDE.md). A widget's own planes (rows, columns, cursors, the clip grid's
   body, the outline's tree) are children of its plane, placed with `placeChild()` in its cells and clipped to it;
   a child is drawn over its parent, so what lies over them (the pattern editor's headings, the outline's heading and

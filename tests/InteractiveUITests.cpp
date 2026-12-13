@@ -763,27 +763,27 @@ TEST(messages_buffer_shows_the_status_history_and_is_left_with_q) {
   f.controller->log("Second message\nwith two lines");
   f.ui->step();
   CHECK(f.controller->messageLog().entries().size() >= 2);
-  auto song = f.controller->getActiveBufferName();
+  auto song = f.controller->getCurrentSongName();
 
   CHECK(f.controller->sendCommand("view-echo-area-messages"));
   f.ui->step();
-  CHECK(f.controller->isMessagesBufferShown());
+  CHECK((f.controller->getActiveBufferKind() == Buffer::Kind::MESSAGES));
   CHECK(f.terminal.info().focus == "messages");
   CHECK(f.text().find("First message") != std::string::npos);
   CHECK(f.text().find("with two lines") != std::string::npos);
   CHECK(f.text().find("*Messages*") != std::string::npos);
   // The song is still the active one, playing underneath.
-  CHECK(f.controller->getActiveBufferName() == song);
+  CHECK(f.controller->getCurrentSongName() == song);
   // A new message shows at the end.
   f.controller->log("Third message");
   f.ui->step();
   CHECK(f.text().find("Third message") != std::string::npos);
 
   f.press('q');
-  CHECK(!f.controller->isMessagesBufferShown());
+  CHECK(!(f.controller->getActiveBufferKind() == Buffer::Kind::MESSAGES));
   CHECK(f.terminal.info().focus != "messages");
   CHECK(f.text().find("First message") == std::string::npos);
-  CHECK(f.controller->getActiveBufferName() == song);
+  CHECK(f.controller->getCurrentSongName() == song);
 }
 
 TEST(messages_buffer_is_a_buffer_to_switch_among) {
@@ -792,11 +792,16 @@ TEST(messages_buffer_is_a_buffer_to_switch_among) {
   CHECK(std::find(names.begin(), names.end(), "*Messages*") != names.end());
   // Only the song counts as a buffer that kill-buffer may not close.
   CHECK(!f.controller->killActiveBuffer());
+  auto song = f.controller->getCurrentSongName();
   f.controller->cycleBuffer(true);
-  CHECK(f.controller->isMessagesBufferShown());
+  CHECK((f.controller->getActiveBufferKind() == Buffer::Kind::MESSAGES));
+  // The buffer in front is the messages, the current song is still the song.
+  CHECK(f.controller->getActiveBufferName() == "*Messages*");
+  CHECK(f.controller->getCurrentSongName() == song);
+  CHECK(f.controller->getSongNames().size() == 1);
   f.controller->cycleBuffer(true);
-  CHECK(!f.controller->isMessagesBufferShown());
+  CHECK(!(f.controller->getActiveBufferKind() == Buffer::Kind::MESSAGES));
   f.controller->switchToBuffer("*Messages*");
   CHECK(f.controller->killActiveBuffer());
-  CHECK(!f.controller->isMessagesBufferShown());
+  CHECK(!(f.controller->getActiveBufferKind() == Buffer::Kind::MESSAGES));
 }
