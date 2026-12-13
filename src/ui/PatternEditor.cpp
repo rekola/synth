@@ -5170,6 +5170,19 @@ void PatternEditor::stepChordPalette(int direction) {
   for (int i = 0; i < count; i++) {
     if (palette.lines[static_cast<size_t>(i)].notes == current) found = i;
   }
+  // A row that is no chord of the list (a root and its chord, say) is not recognised: nothing is offered as the current
+  // one and nothing is written until a chord is picked.
+  if (found < 0 && !on_entry && !current.empty()) {
+    palette.lines.clear();
+    palette.spelled.clear();
+    palette.original.clear();
+    palette.original_below.clear();
+    palette.given.clear();
+    palette.span = 0;
+    palette.unrecognised = true;
+    controller.log("The palette does not recognise the chord in this row");
+    return;
+  }
   palette.selected = found >= 0 ? ((found + direction) % count + count) % count : 0;
   writePaletteChord();
 }
@@ -5378,7 +5391,7 @@ void PatternEditor::renderChordPalette() {
   for (int i = 0; i < list_rows; i++) plane.putstr(i, 0, blank);
   if (count == 0) {
     set(quiet, styles.picker_bg_color);
-    plane.putstr(0, 1, Utf8::truncateToWidth(palette.given.empty() ? std::string("No note to build a chord on") : fmt::format("No chord of {} notes contains these notes", palette.size), cols - 2));
+    plane.putstr(0, 1, Utf8::truncateToWidth(palette.unrecognised ? std::string("The palette does not recognise the chord in this row") : palette.given.empty() ? std::string("No note to build a chord on") : fmt::format("No chord of {} notes contains these notes", palette.size), cols - 2));
   }
   if (!palette_list_plane_) {
     palette_list_plane_ = getPlane().createChild();

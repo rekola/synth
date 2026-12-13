@@ -564,6 +564,7 @@ private:
     int top = 0, left = 0, panel_rows = 0, list_rows = 0, panel_cols = 0;
     bool pressing = false, press_on_line = false;
     std::chrono::steady_clock::time_point last_tick; // the list eases where the display scrolls smoothly
+    bool unrecognised = false; // opened on a row that is no chord of the list: nothing is offered as the current one
     bool on_checkbox = false; // the keyboard focus is on the "Borrowed chords" check box, not the list
   };
   ChordPalette chord_palette_;

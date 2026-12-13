@@ -1624,3 +1624,33 @@ TEST(a_bass_that_fits_no_chord_of_the_key_plays_only_the_two_notes) {
   soundOf(g, "vq"); // F, then the chord key C
   CHECK(g.shows("C harmonic seventh / F"));
 }
+
+// A row of a chord and its bass is no chord of the library: opened on it, the palette says so and changes nothing,
+// whether it is closed or accepted.
+TEST(the_palette_does_not_rewrite_a_row_it_does_not_recognise) {
+  for (bool accept : {false, true}) {
+    ChordFixture f(Scale::OTONAL);
+    f.controller->setRootOctaveOffset(kDefaultRootOctaveOffset);
+    f.widen(3);
+    f.down('c'); // the root E two octaves down
+    f.down('q'); // the C harmonic seventh over it
+    f.wait();
+    f.up('q');
+    f.up('c');
+    auto written = f.row(0);
+    CHECK(written == (V{E - 2 * 53, C, E, G, Asu}));
+    // Not the entry just made any more.
+    f.down('t'); // a note on the next row, and back
+    f.up('t');
+    f.press(cellui::Key::Up);
+    f.press(cellui::Key::Up);
+    CHECK(f.row(0) == written);
+    f.execute("chord-palette");
+    f.ui->step();
+    CHECK(f.shows("does not recognise"));
+    CHECK(f.row(0) == written);
+    f.press(accept ? cellui::Key::Enter : cellui::Key::Escape);
+    f.ui->step();
+    CHECK(f.row(0) == written);
+  }
+}

@@ -433,7 +433,7 @@ or voiced again for it, and the root has a column of its own, so a width of four
 The root chooses the chord. With a root held, a chord key works as follows. The root and the key's own note must stand at an interval that is a ratio of the
 gamut, whatever their octaves; if they do not, no chord is made: only the two notes sound and are written, and the status line says "No chord over the bass A with F♭". A key that
 owns a chord gives it, the same as with no root ("C harmonic seventh / F"); a key that owns none (the chord is named after another note, "D subharmonic seventh from F♭") gives the first
-of its chords that contains the root (not a suspended or sharp-nine one, and the whole chord counts, before it is cut to the width), else its usual first. A chord name says "from X" for the note of the key
+of its chords that contains the root (the whole chord counts, before it is cut to the width), else its usual first. A key that owns none gives, with or without a root, a chord that is no other key's first chord before one that is: each key gives a chord no other key gives, where the scale has one. A chord name says "from X" for the note of the key
 it is read from when that is not the note it is named after, and "/ X" for the root: "D subharmonic seventh from F♭ / D".
 Only the
 body is ever changed by the program. A new body key replaces the body (its notes stop and the

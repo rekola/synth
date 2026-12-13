@@ -899,19 +899,54 @@ Over chordOf(Scale scale, const char * key, int size = 4) {
 // The bass chooses the chord (C otonal, borrowed chords, a width of four).
 TEST(a_bass_chooses_the_chord_of_a_key) {
   const auto o = Scale::OTONAL;
+  CHECK(chordOf(o, "F♭").name == "B𝄫 harmonic seventh from F♭ (borrowed)");
+  CHECK(chordOver(o, "C", "F♭").name == "D subharmonic 7sus2 from F♭ / C");
+  CHECK(chordOver(o, "D♭↓", "F♭").name == "B𝄫 harmonic seventh from F♭ (borrowed) / D♭↓");
+  CHECK(chordOver(o, "B♭", "F♭").name == "D subharmonic seventh from F♭ / B♭");
+  CHECK(chordOver(o, "A", "F♭").status == Status::NO_CHORD_OVER_BASS);
+  CHECK(chordOver(o, "A", "F♭").message.find("A") != std::string::npos);
+  CHECK(chordOver(o, "A", "F♭").message.find("F♭") != std::string::npos);
+  CHECK(chordOf(o, "B♭").name == "D subharmonic seventh from B♭");
+  // A key that owns a chord gives it over any bass.
   CHECK(chordOf(o, "C").name == "C harmonic seventh");
   CHECK(chordOver(o, "C", "C").name == "C harmonic seventh");
   CHECK(chordOver(o, "F", "C").name == "C harmonic seventh / F");
   CHECK(chordOver(o, "E", "C").name == "C harmonic seventh / E");
-  // The bass and the key's note share no interval of the gamut: no chord, and only the two notes are given.
-  CHECK(chordOver(o, "F♭", "A").status == Status::NO_CHORD_OVER_BASS);
-  CHECK(chordOver(o, "F♭", "A").message.find("F♭") != std::string::npos);
-  CHECK(chordOver(o, "F♭", "A").message.find("A") != std::string::npos);
-  CHECK(chordOf(o, "F♭").name == "D subharmonic seventh from F♭");
-  CHECK(chordOver(o, "D", "F♭").name == "D subharmonic seventh from F♭ / D");
-  CHECK(chordOver(o, "D♭↓", "F♭").name == "B𝄫 harmonic seventh from F♭ (borrowed) / D♭↓");
-  CHECK(chordOver(o, "C", "F♭").name == "D subharmonic seventh from F♭ / C");
-  CHECK(chordOver(o, "A", "F♭").status == Status::NO_CHORD_OVER_BASS);
+  CHECK(chordOver(o, "C", "F♯↑").name == "F♯↑ 7♯9 / C");
+  // Without the borrowed chords F♭ gives the 7sus2.
+  {
+    ScaleChords chords(o, Tuning::EDO53, 0, false);
+    auto k = gamutNote(o, "F♭");
+    const int v = kC + chords.stepOf(k);
+    CHECK(complete(chords, {v}, 4, {{v, k}}).chords[0].name == "D subharmonic 7sus2 from F♭");
+  }
+  // The mirror: utonal, and G♭↓ over a C bass gives its own 7♯9.
+  const auto u = Scale::UTONAL;
+  CHECK(chordOver(u, "C", "G♭↓").name.find("G♭↓ ") == 0);
+  CHECK(chordOver(u, "C", "G♭↓").name.find("7♯9") != std::string::npos);
+}
+
+// A key with no chord of its own gives a chord that is no other key's first chord, where the scale has one.
+TEST(a_key_gives_a_chord_no_other_key_gives_where_there_is_one) {
+  for (auto scale : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
+    ScaleChords chords(scale, Tuning::EDO53, 0, true);
+    std::set<std::string> owned; // the first chords of the keys that own one
+    for (size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
+      if (!chords.holds(i) || chords.isBorrowed(i)) continue;
+      const int v = kC + chords.stepOf(i);
+      auto r = complete(chords, {v}, 4, {{v, i}});
+      if (r.status == Status::OK && r.chords[0].root == i) owned.insert(r.chords[0].name);
+    }
+    for (size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
+      if (!chords.holds(i) || chords.isBorrowed(i)) continue;
+      const int v = kC + chords.stepOf(i);
+      auto r = complete(chords, {v}, 4, {{v, i}});
+      if (r.status != Status::OK || r.chords[0].root == i) continue;
+      bool other = false;
+      for (auto & c : r.chords) other = other || (c.whole.size() == r.chords[0].whole.size() && !owned.count(c.name));
+      if (other) CHECK(!owned.count(r.chords[0].name)); // one that no key leads with comes first
+    }
+  }
 }
 
 TEST(no_chord_name_has_two_slashes_and_a_slash_names_only_the_bass) {
