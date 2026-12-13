@@ -111,6 +111,7 @@ class InteractiveUI : public UI {
   void handleVisualizationResultEvent(const VisualizationResultEvent & ev) override;
 
  protected:
+  friend struct UILoopAccess;  // a test runs the real loop
   void startUI(AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad_io) override;
   int launchpadEditStepSize() const override;
   bool executeLaunchpadCommand(std::string_view name) override { return executeCommand(name); }
