@@ -2069,6 +2069,7 @@ TEST(a_dropped_jobs_song_wide_changes_reach_a_track_that_becomes_realtime_before
   CHECK(state.workerOverflows() > 0);
   state.setRealtimeTrack(fixture.ids[0]); // before any job of ids[0] runs again
   release.set_value();
+  state.quiesceWorkers(); // the queue is empty again, so the next jobs are not dropped on a slow machine
   for (int i = 0; i < 40; i++) block(); // a lead and more: ids[0] is rendered by the callback
   state.quiesceWorkers();
   // The reference context and the renderers' own of all three tracks.
