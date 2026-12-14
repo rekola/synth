@@ -16,14 +16,15 @@ class Controller;
 // per UI frame, so it works whatever widget or UI has the input.
 class ChordPlayer {
  public:
-  static constexpr int kMaxWidth = 6;
+  static constexpr int kMaxWidth = 7;
   static constexpr std::chrono::milliseconds kAuditionTime{600};
   // The gap between the notes of a body: just enough to break their phases.
   static constexpr std::chrono::milliseconds kArpeggioStep{6};
 
   explicit ChordPlayer(Controller & controller) : controller_(controller) {}
 
-  // The number of note columns a chord is completed to; one plays notes as played.
+  // The width of the cursor: one plays notes as played. Wider, the first column is the bass column and the
+  // chord is completed to the others (one track; with two the chord track has the whole width).
   int width() const { return width_; }
   void setWidth(int width);
   // Whether a note on the track is completed to a chord (the width is above one and the track is pitched).

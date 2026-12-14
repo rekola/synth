@@ -1036,9 +1036,17 @@ Result completeOver(const ScaleChords & scale, int bass, int other, int size, co
       }
     }
   }
-  auto & chosen = result.chords[0];
-  if (chosen.downward || !same_note(chosen.root, *bass_note)) chosen.name += " / " + scale.noteName(*bass_note);
+  nameOverBass(scale, result.chords[0], bass, known);
   return result;
+}
+
+void nameOverBass(const ScaleChords & scale, Completion & chord, int bass, const map<int, size_t> & known) {
+  optional<size_t> bass_note;
+  if (auto it = known.find(bass); it != known.end()) bass_note = it->second;
+  else bass_note = scale.noteAt(bass);
+  if (!bass_note) return;
+  const bool same = chord.root == *bass_note || ratioOf(chord.root).reduced() == ratioOf(*bass_note).reduced();
+  if (chord.downward || !same) chord.name += " / " + scale.noteName(*bass_note);
 }
 
 } // namespace chords

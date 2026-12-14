@@ -89,7 +89,8 @@ class PatternEditor : public UIElement {
   // The cursor covers this many note columns of its row, from its own
   // rightward (fewer where the track ends); notes played are completed to a
   // chord that wide.
-  static constexpr int kMaxCursorWidth = chords::kMaxSize;
+  // The first column of a cursor wider than one is the bass column; the others hold the chord, of at most kMaxSize notes.
+  static constexpr int kMaxCursorWidth = chords::kMaxSize + 1;
   int getCursorWidth() const { return cursorWidth(); }
   // The chord width is the controller's, not the editor's: any source of notes plays chords of it.
   int cursorWidth() const;
@@ -420,6 +421,7 @@ private:
     bool chord = false;
     int order = 0;
     bool root = false;                // a root key's note: a chord key played with it joins it
+    int off_column = -1;              // a bass key: the bass column its release ends (-2: it wrote none), else the sounding column
     std::optional<std::size_t> ratio; // the root's gamut note
   };
   std::unordered_map<int, ActiveKeyboardNote> active_keyboard_notes_;
@@ -464,7 +466,7 @@ private:
     int track_id = -1;
     RowAddress row;
     int column = 0; // the cursor's first note column
-    int width = 1;
+    int width = 1;  // the chord's columns: the cursor's, less the bass column
     int delay = 0;
     int written = 0; // note columns written, from `column`
     int next_order = 0;
@@ -479,10 +481,6 @@ private:
     std::chrono::steady_clock::time_point start; // the first key
   };
   ChordEntry chord_entry_;
-  // The roots played on a row, written as played one column each; a body starts after them.
-  RowAddress roots_row_{-1, -1};
-  int roots_count_ = 0;
-  int roots_base_ = 0;
   int next_root_order_ = 0;
   // A chord played with the cursor wider than a column while disarmed: the notes sound and the completion
   // is played for a moment, nothing is written.
@@ -552,6 +550,7 @@ private:
     int column = 0;
     std::vector<int> given;
     std::map<int, std::size_t> ratios; // the gamut note of a given note, where known
+    int bass = -1;                     // the note in the bass column, which the palette leaves alone and names the chord over
     int size = 4;
     int span = 0; // note columns the session rewrites, from `column`
     std::vector<Note> original;
@@ -568,7 +567,7 @@ private:
     bool on_checkbox = false; // the keyboard focus is on the "Borrowed chords" check box, not the list
   };
   ChordPalette chord_palette_;
-  static constexpr int kPaletteColumns = kMaxCursorWidth;
+  static constexpr int kPaletteColumns = chords::kMaxSize;
   int palette_size_ = 4; // the size last used with a cursor of one column
   bool palette_drawn_ = false;
   std::unique_ptr<cellui::Plane> palette_plane_;
@@ -578,6 +577,7 @@ private:
   void setBorrowedChords(bool enabled);
   // Moves the open palette's selection on (1) or back (-1); opens a closed one, `direction` lines from the chord in the pattern.
   void stepChordPalette(int direction);
+  void readBass(int track_id, RowAddress row, int column, ChordPalette & palette);
   // Moves the selection by a page of lines, stopping at the ends (the paging keys).
   void pageChordPalette(int direction);
   // The line shown under a screen cell of the open palette (-1 for none), and whether the cell is on the panel.

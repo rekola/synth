@@ -8,7 +8,7 @@
 #include <memory>
 
 using std::make_unique;
-static_assert(ChordPlayer::kMaxWidth == 6);
+static_assert(ChordPlayer::kMaxWidth == chords::kMaxSize + 1);
 
 void ChordPlayer::setWidth(int width) {
   width_ = std::clamp(width, 1, kMaxWidth);
@@ -81,12 +81,16 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   }
   std::map<int, std::size_t> known;
   if (ratio) known[note] = *ratio;
+  // With the bass on the same track the cursor's first column is the bass column and the chord has the others.
+  const int size = bass_track == track_id ? width_ - 1 : width_;
   chords::Result result;
-  if (root) {
+  if (size <= 1) {
+    result.status = chords::Status::NO_SCALE; // one column: the note as played
+  } else if (root) {
     if (root->ratio) known[root->note] = *root->ratio;
-    result = chords::completeOver(scale, root->note, note, width_, known);
+    result = chords::completeOver(scale, root->note, note, size, known);
   } else {
-    result = chords::complete(scale, {note}, width_, known);
+    result = chords::complete(scale, {note}, size, known);
   }
   std::vector<int> values;
   if (result.status == chords::Status::OK) {

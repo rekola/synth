@@ -329,8 +329,37 @@ track go when the cursor leaves the track and when the song is saved (an
 empty column with a used one to its right stays). `add-note-column` and
 `remove-note-column` are in the command palette and have no shortcut.
 
+**The bass column.** With a cursor of two or more columns on one track, its first
+column is the **bass column** and the others are the **chord columns**. Only a bass key (a key of the root
+rows, or a pad of the root Launchpad) writes in the bass column; a chord key writes in the chord columns
+and nowhere else, and a chord key alone leaves the bass column empty (no default bass). This holds at
+every root octave, zero included. With a cursor of one column there is no bass column and any key writes
+its note there. The chord is completed to the chord columns, one fewer than the cursor is wide:
+
+| Cursor width | Chord columns | Chord |
+|---|---|---|
+| 2 | 1 | the key's note alone |
+| 3 | 2 | the first two notes of the chord (4:5, or 1/4:1/5) |
+| 4 | 3 | triad |
+| 5 | 4 | seventh chord |
+| 6 | 5 | seventh chord with its octave |
+| 7 | 6 | ninth chord |
+
+The habitual width for seventh chords is therefore **five**. The cursor is at most seven wide.
+
+In step entry (transport stopped) there is no timing: an entry lasts from the first key pressed until every
+key is released, and everything pressed during it is written on the same row, so a bass held for five seconds
+and then a chord key give one row, with the bass in the bass column. To put the bass on a row of its own,
+release it first; a chord key pressed afterwards goes on the next row, whose bass column is left empty (no
+note and no OFF), so the bass goes on sounding. Of several bass keys held, the lowest is written. While recording the
+transport gives the timing: each key is written on the row the transport is at when it is pressed, the bass
+column left empty on a chord's row so that a bass still held is not cut off. In a terminal that reports no key
+releases the keys are grouped by their timing as before, and each bass key is a row of its own. Backspace,
+Delete and OFF act on the whole cursor, the bass column included. With two tracks selected the split is
+played only for now; entry writes to the cursor's track by the rule above.
+
 **Completion.** In a song whose scale is otonal, utonal or diamond, a cursor of
-N columns (N above 1) completes the notes you play to a chord of N notes of the
+N columns (N above 1) completes the notes you play to a chord of N - 1 notes (the chord columns) of the
 scale. Every chord is one of two directions. An **upward** chord (harmonic
 seventh, major seventh, 7♯9, major triad and the larger chords built on them;
 its proportion is whole numbers, 4:5:6:7) is built from its lowest note, whose
@@ -349,9 +378,9 @@ harmonic seventh read from C, then C major seventh and C 7♯9. The five-note ch
 six.
 
 The played note is the chord's first column. An upward chord rises from it
-left to right, a downward one falls. With one note played, the cursor's width
-chooses the class of chord: three columns a triad, four and five a seventh
-chord, six a ninth chord. The first candidate is, in this order:
+left to right, a downward one falls. With one note played, the number of chord columns
+chooses the class of chord: three a triad, four and five a seventh
+chord, six a ninth chord (a cursor of four to seven columns). The first candidate is, in this order:
 
 1. The note's own **run** of consecutive ratios, if it reaches the class (to 7
    for a seventh chord, to 9 for a ninth). Upward the run is the played note
@@ -415,7 +444,7 @@ written whole and not padded.
 A chord with more notes than N is cut from its far end, keeping the first
 column and the notes after it.
 
-**Larger chords.** The cursor is at most six columns wide. A note whose
+**Larger chords.** The cursor is at most seven columns wide: the bass column and six of the chord. A note whose
 scale has no longer chord gives the shorter one and the extra columns are emptied.
 
 The chord is written from the cursor's first column, in the order of its columns, on one
@@ -433,7 +462,7 @@ worked out when the key goes down, with nothing waiting for more keys, and it is
 written and sounds at once. The bottom row and the home row are *root* keys: each
 is written and sounds exactly as played, one column each, and nothing completes it. A body key pressed
 while a root is held is the chord of the key as it is with no root: never turned over the root
-or voiced again for it, and the root has a column of its own, so a width of four writes the root and four more notes
+or voiced again for it, and the root has the bass column, so a width of five writes the root and four more notes
 (the name ends "/ root" unless the root is the root of an upward chord); a chord note at exactly the root's pitch is the root and is not played again.
 
 The root chooses the chord. With a root held, a chord key works as follows. The root and the key's own note must stand at an interval that is a ratio of the
@@ -476,8 +505,9 @@ window in Japanese text input: each move writes the chord it lands on.
   note there, the palette opens with no chord (below). A note that is not a note of
   the scale, or a song whose scale is not otonal, utonal or diamond, does not open
   it, and the status line says why.
+- **The bass.** With a cursor of two or more columns the palette reads the first column as the bass and the others as the chord. It writes its chords in the chord columns and leaves the bass alone, and names them over it ("C harmonic seventh / F"). If the chord columns hold no chord of the library the palette says it does not recognise the chord and changes nothing. At a width of two there is no room for a chord and it does not open.
 - **Size.** The chords of the palette have 2 to 5 notes. The size starts at
-  the cursor's width; with a cursor of one column, at the size last used
+  the number of chord columns (the cursor's width less one); with a cursor of one column, at the size last used
   there, 4 the first time. So with a narrow cursor you can play one or more
   notes and open the palette to complete them. While it is open,
   `widen-cursor` and `narrow-cursor` change the size and leave the cursor's
