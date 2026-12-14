@@ -30,7 +30,7 @@ inline NoteRoute routeKey(const KeySplit & split, int cursor_track, bool root_ke
   NoteRoute route;
   route.root = root_key;
   route.track_id = split.active() ? (root_key ? split.root_track : split.chord_track) : cursor_track;
-  route.octave = std::clamp(root_key ? octave + kBassOctaveOffset : octave, constants::MIN_OCTAVE, constants::MAX_OCTAVE);
+  route.octave = std::min(root_key ? octave + kBassOctaveOffset : octave, constants::MAX_OCTAVE); // below 0 the note is cut, not moved
   return route;
 }
 
