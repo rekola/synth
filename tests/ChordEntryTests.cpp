@@ -1590,7 +1590,7 @@ TEST(a_key_or_pad_is_routed_by_the_split) {
   KeySplit split{3, 9};
   CHECK(routeKey(split, 3, true, 4).track_id == 3);
   CHECK(routeKey(split, 3, false, 4).track_id == 9);
-  CHECK(routeKey(split, 9, true, 1).octave == 0); // never below the lowest octave
+  CHECK(routeKey(split, 9, true, 1).octave == -1); // below octave 0 it is cut by the caller, not moved up
   CHECK(routePad(split, 3, true).track_id == 3 && routePad(split, 3, true).root);
   CHECK(routePad(split, 3, false).track_id == 9 && !routePad(split, 3, false).root);
   CHECK(routePad(none, 7, true).track_id == 7);
@@ -2036,4 +2036,27 @@ TEST(while_recording_the_keys_of_one_chord_stay_on_the_row_of_the_first) {
   CHECK(f.row(2).size() >= 4);
   CHECK(f.row(2)[1] == E);
   for (int v : f.row(3)) CHECK(v == -1 || v == Note::off().getValue() - kC);
+}
+
+// An octave from 10 up is written as one hexadecimal digit and read back.
+TEST(octaves_above_nine_are_written_and_read_in_hex) {
+  for (auto tuning : {Tuning::EDO12, Tuning::EDO19, Tuning::EDO31, Tuning::EDO53}) {
+    for (int octave : {0, 4, 9, 10, 11, 15}) {
+      Note note(std::string("C-") + Note::octaveDigit(octave), tuning);
+      auto text = note.toString(tuning);
+      CHECK(text == std::string("C-") + Note::octaveDigit(octave));
+      CHECK(Note(text, tuning).getValue() == note.getValue());
+      CHECK(note.getValue() == (octave + 1) * Note::periodOf(tuning));
+    }
+  }
+  CHECK(Note::octaveDigit(10) == "A");
+  CHECK(Note::octaveDigit(15) == "F");
+  CHECK(Note(std::string("A-A"), Tuning::EDO12).getValue() == Note(std::string("A-10"), Tuning::EDO12).getValue());
+  CHECK(Note(std::string("A"), Tuning::EDO12).getValue() == Note(std::string("A-4"), Tuning::EDO12).getValue()); // a bare letter is no octave
+}
+
+TEST(a_value_below_octave_zero_is_known) {
+  CHECK(Note::belowOctaveZero(Tuning::EDO53, 52));
+  CHECK(!Note::belowOctaveZero(Tuning::EDO53, 53));
+  CHECK(Note::belowOctaveZero(Tuning::EDO12, 11));
 }

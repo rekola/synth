@@ -2783,6 +2783,11 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
           } else if (auto input_note = keyToMidiNote(e.key, tuning, song.getScale()); !input_note.empty()) {
             midi_note = Note(input_note, tuning, 0x28, 0, route.octave).getValue();
           }
+          // A note below octave 0 has no name: not played, not written, as for a note the scale lacks.
+          if (midi_note >= 0 && Note::belowOctaveZero(tuning, midi_note)) {
+            midi_note = -1;
+            key_note.reset();
+          }
         }
 
         if (is_repeat && (midi_note >= 0 || is_off)) return true; // already sounding, or already off - nothing to redo
