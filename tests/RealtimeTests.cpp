@@ -1446,10 +1446,19 @@ TEST(late_chunks_are_counted_by_track_and_a_chunk_in_time_after_a_fade_is_not_a_
   state.setRenderAhead(lead);
   state.setRenderWorkers(2);
   state.setIsPlaying(true);
+  // The other worker is never to be late here, however loaded the machine is: after each block
+  // wait until it has run everything posted to it, rather than count on its pace.
+  auto settle_other = [&] {
+    auto done = make_shared<promise<void>>();
+    auto finished = done->get_future();
+    state.postToWorkerForTest(fixture.ids[1], [done] { done->set_value(); });
+    finished.wait();
+  };
   auto block = [&](bool wait) {
     state.renderBlock(frames, fixture.song, *mixer);
     mixer->encode();
     if (wait) this_thread::sleep_for(chrono::milliseconds(3));
+    settle_other();
   };
   for (int i = 0; i < 40; i++) block(true);
   CHECK(state.lateChunks() == 0 && state.lateRecovered() == 0);
@@ -2060,6 +2069,7 @@ TEST(a_dropped_jobs_song_wide_changes_reach_a_track_that_becomes_realtime_before
   CHECK(state.workerOverflows() > 0);
   state.setRealtimeTrack(fixture.ids[0]); // before any job of ids[0] runs again
   release.set_value();
+  state.quiesceWorkers(); // the queue is empty again, so the next jobs are not dropped on a slow machine
   for (int i = 0; i < 40; i++) block(); // a lead and more: ids[0] is rendered by the callback
   state.quiesceWorkers();
   // The reference context and the renderers' own of all three tracks.
