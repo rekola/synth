@@ -22,11 +22,11 @@ bool ChordPlayer::completes(int track_id) const {
 }
 
 void ChordPlayer::playNote(int track_id, int column, int note) {
-  controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller_.getActiveBufferName(), track_id, column, note, constants::DEFAULT_NOTE_ON_VELOCITY));
+  controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller_.getCurrentSongName(), track_id, column, note, constants::DEFAULT_NOTE_ON_VELOCITY));
 }
 
 void ChordPlayer::stopNote(int track_id, int column) {
-  controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller_.getActiveBufferName(), track_id, column));
+  controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller_.getCurrentSongName(), track_id, column));
 }
 
 bool ChordPlayer::columnInUse(int track_id, int column) const {

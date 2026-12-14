@@ -181,7 +181,7 @@ class PatternEditor : public UIElement {
   // is an external listener that only learns about a switch after it
   // already happened, so it tracks the outgoing buffer's own identity
   // itself rather than being handed it. Also fires on a plain rename
-  // (renameActiveBuffer()), which changes getActiveBufferName() without
+  // (renameActiveBuffer()), which changes getCurrentSongName() without
   // the active Song actually changing - told apart from a real switch by
   // Song identity, not by name (see last_active_song_, below).
   void handleBufferChanged();

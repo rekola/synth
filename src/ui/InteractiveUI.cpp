@@ -20,6 +20,7 @@
 #include "SpectrumCurve.h"
 #include <cellui/LineChart.h>
 #include "OutlineView.h"
+#include "MessagesView.h"
 #include <cellui/Spinner.h>
 #include "../dsp/DiracAnalyzer.h"
 #include "../audio/AudioAPI.h"
@@ -557,7 +558,7 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
     vector<string> buffer_display_names;
     buffer_display_names.reserve(buffer_names.size());
     for (auto & name : buffer_names) buffer_display_names.push_back(controller->getBufferDisplayName(name));
-    menu_ = make_shared<TerminalMenu>(getPlane(), buffer_names, std::move(buffer_display_names), controller->getActiveBufferName());
+    menu_ = make_shared<TerminalMenu>(getPlane(), buffer_names, std::move(buffer_display_names), controller->getCurrentSongName());
     menu_->applyStyles(styles_);
   }
 
@@ -631,6 +632,7 @@ InteractiveUI::focusName() const {
   if (outline_view_ && outline_view_->isModal()) return "outline-view";
   auto active = active_element_.lock();
   if (!active) return "";
+  if (active == messages_view_) return "messages";
   if (active == pattern_editor_) return "pattern-editor";
   if (active == arrangement_grid_) return "arrangement-grid";
   if (active == clip_grid_) return "clip-grid";
@@ -749,6 +751,8 @@ InteractiveUI::initializeWidgets() {
   // see that method for the equivalent Launchpad wiring), so that half of
   // commitOverviewCell()'s callers is wired there instead.
   arrangement_grid_->setCommitCallback([this](int track_id, int row) { commitOverviewCell(track_id, row); });
+  messages_view_ = make_shared<MessagesView>(getPlane());
+  messages_view_->setVisible(false);
   info_line_ = make_shared<InfoLine>(getPlane());
   transport_button_ = make_shared<TransportButton>(getPlane());
   status_line_ = make_shared<cellui::StatusLine>(getPlane());
@@ -768,7 +772,7 @@ InteractiveUI::initializeWidgets() {
   // Children of this root, so the dispatcher's hit test finds them and
   // events posted to the root reach them.
   for (cellui::Widget * widget : std::initializer_list<cellui::Widget *>{pattern_editor_.get(), arrangement_grid_.get(), clip_grid_.get(),
-                                                                         outline_view_.get(), info_line_.get(), status_line_.get(), octave_control_.get()}) {
+                                                                         outline_view_.get(), messages_view_.get(), info_line_.get(), status_line_.get(), octave_control_.get()}) {
     widget->attach(*this);
   }
 
@@ -1007,6 +1011,7 @@ InteractiveUI::initializeWidgets() {
   app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x Right", "next-buffer");
   app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x Left", "previous-buffer");
   app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x b", "select-named-buffer");
+  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-h e", "view-echo-area-messages");
   app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x o", "other-window");
   app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x m", "merge-clip-to-background");
   app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x r", "toggle-record-arm");
@@ -1103,7 +1108,32 @@ InteractiveUI::initializeWidgets() {
     // View) is untouched: a buffer switch changes which song is shown, not
     // how.
     pattern_editor_->handleBufferChanged();
+    syncShownBuffer();
   }));
+}
+
+bool InteractiveUI::messagesShown() const {
+  return messages_view_ && getController().getActiveBufferKind() == Buffer::Kind::MESSAGES;
+}
+
+void InteractiveUI::syncShownBuffer() {
+  const bool shown = messagesShown();
+  if (shown == messages_were_shown_) return;
+  messages_were_shown_ = shown;
+  if (shown) {
+    // The song's widgets give up any half-typed edit; the view starts at the newest message.
+    pattern_editor_->cancelReaderEdit();
+    clip_grid_->cancelReaderEdit();
+    messages_view_->reset();
+    active_element_ = messages_view_;
+    layout();
+    force_next_render_ = true;
+  } else {
+    // Back to the song: viewChanged() lands the focus on the view's main widget and lays out.
+    active_element_.reset();
+    viewChanged();
+  }
+  backend_.requestFrame();
 }
 
 bool
@@ -1182,7 +1212,9 @@ InteractiveUI::layout() {
   // row's widgets move below the screen rather than shrinking away (see
   // the workspace comment below) - resize() tears down a chart's plot
   // plane, so the next one is built there too, off screen.
-  bool show_scopes = getView() == View::ARRANGEMENT && scopes_visible_;
+  // The *Messages* buffer takes the workspace: no song view and no scopes are shown.
+  const bool messages = messagesShown();
+  bool show_scopes = getView() == View::ARRANGEMENT && scopes_visible_ && !messages;
   int scope_row = 1;
   arrangement_grid_->setShown(show_scopes);
   volume_meter_->setVisible(show_scopes);
@@ -1194,7 +1226,7 @@ InteractiveUI::layout() {
   // usable height.
   int live_outline_cols = isOutlineVisible() ? std::min(kOutlineWidth, cols / 2) : 0;
   int live_scope_rows = 2 * kScopeHeight + 2;
-  bool live_scopes = getView() == View::LIVE && scopes_visible_ && live_outline_cols > 0
+  bool live_scopes = getView() == View::LIVE && scopes_visible_ && !messages && live_outline_cols > 0
     && std::max(2, rows - 3) - live_scope_rows >= 6;
   const bool scopes_were_on_screen = scopes_on_screen_;
   scopes_on_screen_ = show_scopes || live_scopes;
@@ -1305,6 +1337,15 @@ InteractiveUI::layout() {
     pattern_editor_->resize(workspace_rows, cols).move(workspace_row, 0);
     pattern_editor_->moveToTop();
   }
+  // The song's views stay where they are, hidden, under the messages.
+  pattern_editor_->setVisible(!messages);
+  messages_view_->setVisible(messages);
+  if (messages) {
+    clip_grid_->setShown(false);
+    outline_view_->setVisible(false);
+    messages_view_->resize(workspace_rows, cols).move(workspace_row, 0);
+    messages_view_->moveToTop();
+  }
   info_line_->resize(1, cols).move(rows - 2, 0);
   // Inline in the info bar, right-aligned - a separate plane, created
   // after info_line_ (initializeWidgets()) so it z-orders above whatever
@@ -1327,7 +1368,8 @@ InteractiveUI::renderComponents(bool refresh) {
   // (the one call site whose own return value actually reaches startUI()'s
   // render() gate), not at whichever earlier, input-handling call site
   // actually requested it.
-  if (getView() == View::LIVE && syncLiveView()) force_next_render_ = true;
+  const bool messages = messagesShown();
+  if (!messages && getView() == View::LIVE && syncLiveView()) force_next_render_ = true;
   refresh = refresh || force_next_render_;
   force_next_render_ = false;
   bool render = false;
@@ -1382,7 +1424,9 @@ InteractiveUI::renderComponents(bool refresh) {
 
   // Only what the current view shows (see layout()) - a hidden widget
   // drawing would paint over whichever visible one shares its rect.
-  if (getView() == View::LIVE) {
+  if (messages) {
+    if (messages_view_->render(styles_, refresh, active == messages_view_)) { render = true; statCount("render:messages_view_"); }
+  } else if (getView() == View::LIVE) {
     clip_grid_->setClipStateSource([this](int track_id, int clip_index) {
       return getController().getClipPlayer().clipHighlight(track_id, clip_index);
     });
@@ -1390,8 +1434,8 @@ InteractiveUI::renderComponents(bool refresh) {
     if (clip_grid_->render(styles_, refresh, active == clip_grid_)) { render = true; statCount("render:clip_grid_"); }
     if (isOutlineVisible()) if (outline_view_->render(styles_, refresh, active == outline_view_)) { render = true; statCount("render:outline_view_"); }
   }
-  if (pattern_editor_->render(styles_, refresh, active == pattern_editor_)) { render = true; statCount("render:pattern_editor_"); }
-  if (arrangement_grid_->render(styles_, refresh, active == arrangement_grid_, selected_track_id)) {
+  if (!messages && pattern_editor_->render(styles_, refresh, active == pattern_editor_)) { render = true; statCount("render:pattern_editor_"); }
+  if (!messages && arrangement_grid_->render(styles_, refresh, active == arrangement_grid_, selected_track_id)) {
     render = true;
     statCount("render:arrangement_grid_");
   }
@@ -1462,6 +1506,7 @@ InteractiveUI::syncLiveView() {
 
 std::vector<std::shared_ptr<cellui::Widget>>
 InteractiveUI::focusableElements() const {
+  if (messagesShown()) return { messages_view_ };
   if (getView() == View::ARRANGEMENT) {
     if (!scopes_visible_) return { pattern_editor_ };
     return { pattern_editor_, arrangement_grid_ };
@@ -1596,7 +1641,7 @@ void InteractiveUI::activateAt(int row, int col) {
   // pattern editor takes it, or every key would find no active element. A
   // click on the menu bar (the top row) leaves the focus where it was.
   bool on_menu = row == 0;
-  if (!activated) active_element_ = (on_menu && previous_active_element) ? previous_active_element : pattern_editor_;
+  if (!activated) active_element_ = (on_menu && previous_active_element) ? previous_active_element : messagesShown() ? std::static_pointer_cast<cellui::Widget>(messages_view_) : std::static_pointer_cast<cellui::Widget>(pattern_editor_);
 
   // Leaving the octave stepper mid-edit discards the half-typed value.
   if (octave_control_->isEditing() && active_element_.lock() != octave_control_) octave_control_->cancelEditing();
@@ -1661,7 +1706,7 @@ InteractiveUI::offerInput(const cellui::Input & input) {
 }
 
 void
-InteractiveUI::setStatus(std::string s) {
+InteractiveUI::showStatus(std::string s) {
   if (status_line_) {
     status_line_->setMessage(std::move(s));
     render();
@@ -1788,7 +1833,7 @@ void InteractiveUI::handlePlaybackEvent(const PlaybackEvent & ev) {
   // some other buffer (e.g. one still playing in the background while a
   // different one is active) already landed in its own map slot above,
   // with nothing on screen that depends on it right now.
-  if (ev.getBufferName() != getController().getActiveBufferName()) return;
+  if (ev.getBufferName() != getController().getCurrentSongName()) return;
 
   // Must run right after receivePlaybackSnapshot() above, before any other event
   // (a pad press, a keystroke) that might read the just-updated row and

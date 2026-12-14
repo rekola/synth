@@ -110,7 +110,13 @@ UI::noteTransport(const PlaybackEvent & ev) {
   bool & before = transport_playing_[ev.getBufferName()]; // a buffer not seen yet was stopped
   bool changed = before != playing;
   before = playing;
-  if (changed && ev.getBufferName() == getController().getActiveBufferName()) setStatus(playing ? "Playing" : "Paused");
+  if (changed && ev.getBufferName() == getController().getCurrentSongName()) setStatus(playing ? "Playing" : "Paused");
+}
+
+void
+UI::setStatus(std::string s) {
+  if (hasPlane() && getPlane().getAppContext()) getController().messageLog().add(s);
+  showStatus(std::move(s));
 }
 
 void
@@ -610,6 +616,7 @@ UI::initializeCommands() {
     choose<std::string>("Theme", std::move(choices), current, [this](const std::string & name) {
       if (setTheme(name)) reply("Theme " + name); }, true, typed);
   });
+  commands_.define("view-echo-area-messages", [this]() { getController().switchToBuffer(MessagesBuffer::kName); });
   commands_.define("next-buffer", [this]() {
     getController().cycleBuffer(true);
   });
@@ -647,7 +654,7 @@ UI::initializeCommands() {
       return;
     }
     // Emacs's find-file name: the active buffer's own directory, so a bare file name opens a sibling of the open song.
-    auto dir = std::filesystem::path(getController().getActiveBufferName()).parent_path().string();
+    auto dir = std::filesystem::path(getController().getCurrentSongName()).parent_path().string();
     if (!dir.empty()) dir += "/";
     ask({"find-file", "a file name", "Find file: ", dir, true, {}, [this](const std::string & name) {
       if (!name.empty()) findFile(name);
@@ -660,7 +667,7 @@ UI::initializeCommands() {
   };
   commands_.defineWithArgs("save-buffer-as", "", [this, saveAs](const std::string & filename) {
     if (!filename.empty()) saveAs(filename);
-    else ask({"save-buffer-as", "a file name", "Save as: ", getController().getActiveBufferName(), false, {}, saveAs});
+    else ask({"save-buffer-as", "a file name", "Save as: ", getController().getCurrentSongName(), false, {}, saveAs});
   });
   // A name that is no open buffer starts a new blank one, as Emacs's switch-to-buffer does ("New" is this command); an
   // empty answer is the default target.
@@ -852,7 +859,7 @@ UI::initializeCommands() {
   commands_.define("clear-track-selection", [this]() { getController().clearSplitTracks(); });
   commands_.define("save-buffer", [this]() {
     getController().sendCommand("save-buffer");
-    setStatus("Saved " + getController().getActiveBufferName());
+    setStatus("Saved " + getController().getCurrentSongName());
   });
   // Controller-level command (Controller.cpp's own definition) - targets
   // Song::getCurrentTrackId(), not any one widget's own cursor, so it

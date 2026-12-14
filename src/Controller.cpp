@@ -126,8 +126,8 @@ string uniqueDisplayName(const string & name, const vector<string> & all_names) 
     if (unique) return basename + "<" + suffix + ">";
   }
   // Every directory component on both sides exhausted and still tied -
-  // only possible if two *different* songs_ keys produced identical
-  // name/dir splits, which can't happen (songs_'s own keys are unique
+  // only possible if two *different* buffers_ keys produced identical
+  // name/dir splits, which can't happen (buffers_'s own keys are unique
   // strings) - the full name is always unambiguous as a last resort.
   return name;
 }
@@ -184,6 +184,7 @@ findDefaultSoundFont() {
 }
 
 Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_channel_config) {
+  buffers_[messages_buffer_->name()] = messages_buffer_;
   auto soundfont = findDefaultSoundFont();
   if (!soundfont.empty()) {
     fmt::print(stderr, "Using SoundFont {}\n", soundfont);
@@ -228,8 +229,8 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
 
   commands_.define("save-buffer", [this]() {
     auto song = getCurrentSong();
-    saveTrimmed(getActiveBufferName());
-    last_saved_versions_[getActiveBufferName()] = song->getSaveMark();
+    saveTrimmed(getCurrentSongName());
+    last_saved_versions_[getCurrentSongName()] = song->getSaveMark();
   });
   // Folds a clip's placement back into its track's own background content,
   // freeing the clip slot without deleting the clip itself - a destructive
@@ -435,8 +436,8 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
 
 void
 Controller::saveActiveBufferState() {
-  if (active_buffer_name_.empty()) return; // startup - no buffer has ever been active yet
-  auto & key = active_buffer_name_;
+  if (current_song_name_.empty()) return; // startup - no buffer has ever been active yet
+  auto & key = current_song_name_;
   playback_infos_[key] = playback_info;
   recording_track_ids_[key] = recording_track_id;
   local_position_edit_seqs_[key] = local_position_edit_seq_;
@@ -470,7 +471,7 @@ Controller::dropBufferState(const string & name) {
 void
 Controller::stopFocusedClipPreview() {
   if (focused_clip_track_id_ < 0) return;
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_ALL_NOTES, getActiveBufferName(), focused_clip_track_id_));
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_ALL_NOTES, getCurrentSongName(), focused_clip_track_id_));
 }
 
 bool
@@ -523,8 +524,10 @@ void Controller::publishBufferDirectory() {
   auto next = std::make_unique<BufferDirectory>();
   {
     std::lock_guard<std::mutex> guard(song_mutex_);
-    next->active = active_buffer_name_;
-    next->songs = songs_.size() ? std::map<std::string, std::shared_ptr<Song>>(songs_.begin(), songs_.end()) : std::map<std::string, std::shared_ptr<Song>>();
+    next->active = current_song_name_;
+    for (auto & [name, buffer] : buffers_) {
+      if (auto song = songAt(name)) next->songs[name] = std::move(song);
+    }
   }
   directory_.store(next.get(), std::memory_order_seq_cst);
   if (current_directory_) retired_directories_.push_back(std::move(current_directory_));
@@ -542,7 +545,8 @@ void Controller::addBuffer(std::shared_ptr<Song> song, const string & name, Song
   {
     std::lock_guard<std::mutex> guard(song_mutex_);
     last_saved_versions_[name] = saved_version;
-    songs_[name] = std::move(song);
+    buffers_[name] = std::make_shared<SongBuffer>(name, std::move(song));
+    current_song_name_ = name;
     active_buffer_name_ = name;
   }
   publishBufferDirectory();
@@ -557,16 +561,18 @@ void Controller::renameActiveBuffer(const string & new_name, Song::SaveMark save
   // (if any, from a previous session under a different name) needs
   // dropping so it doesn't linger as dead weight under a name nothing
   // will ever look up again.
-  auto old_name = active_buffer_name_;
+  auto old_name = current_song_name_;
   dropBufferState(old_name);
   {
     std::lock_guard<std::mutex> guard(song_mutex_);
-    auto song = songs_.at(old_name);
-    songs_.erase(old_name);
+    auto buffer = buffers_.at(old_name);
+    buffers_.erase(old_name);
     last_saved_versions_.erase(old_name);
-    songs_[new_name] = std::move(song);
+    buffer->rename(new_name);
+    buffers_[new_name] = std::move(buffer);
     last_saved_versions_[new_name] = saved_version;
-    active_buffer_name_ = new_name;
+    current_song_name_ = new_name;
+    if (active_buffer_name_ == old_name) active_buffer_name_ = new_name;
   }
   publishBufferDirectory();
   refreshBufferCommands();
@@ -579,7 +585,7 @@ void Controller::renameActiveBuffer(const string & new_name, Song::SaveMark save
   buffers_changed.emit();
 }
 
-// Keeps one cellui::CommandRegistry command per open buffer in sync with songs_'s
+// Keeps one cellui::CommandRegistry command per open buffer in sync with buffers_'s
 // own keys - "switch-to-buffer:<name>", each switching straight to that
 // exact (not display-shortened) buffer. This is the one thing a shared/
 // generic command name can't parameterize: a Buffers-menu item's own
@@ -606,10 +612,10 @@ Controller::refreshBufferCommands() {
 
 string
 Controller::freshBufferName() const {
-  if (songs_.find("song.xml") == songs_.end()) return "song.xml";
+  if (buffers_.find("song.xml") == buffers_.end()) return "song.xml";
   for (int i = 2; ; i++) {
     auto candidate = "song-" + std::to_string(i) + ".xml";
-    if (songs_.find(candidate) == songs_.end()) return candidate;
+    if (buffers_.find(candidate) == buffers_.end()) return candidate;
   }
 }
 
@@ -620,7 +626,7 @@ Controller::getBufferDisplayName(const string & name) const {
 
 bool
 Controller::openSong(const string & filename, string * error) {
-  if (songs_.find(filename) != songs_.end()) {
+  if (buffers_.find(filename) != buffers_.end()) {
     // Already open - switch to it rather than re-reading the file (which
     // would silently discard any in-memory edits the open copy has that
     // the file itself doesn't). Not switchToBuffer(): that creates a
@@ -642,7 +648,7 @@ Controller::openSong(const string & filename, string * error) {
 
 Controller::FindFileResult
 Controller::findFile(const string & filename, string * error) {
-  if (songs_.find(filename) == songs_.end()) {
+  if (buffers_.find(filename) == buffers_.end()) {
     std::error_code ec;
     if (!std::filesystem::exists(filename, ec)) {
       // A fresh blank buffer under the name, as switchToBuffer() makes for one it does not know.
@@ -655,25 +661,29 @@ Controller::findFile(const string & filename, string * error) {
 
 bool
 Controller::hasUnsavedChanges() const {
+  if (!isSongBufferActive()) return false;
   auto song = getCurrentSong();
   if (!song) return false;
-  auto it = last_saved_versions_.find(active_buffer_name_);
+  auto it = last_saved_versions_.find(current_song_name_);
   return it == last_saved_versions_.end() || !song->matchesSaveMark(it->second);
 }
 
 bool Controller::isActiveBufferFileReadOnly() const {
+  if (!isSongBufferActive()) return false;
   std::error_code ec;
-  if (!std::filesystem::is_regular_file(active_buffer_name_, ec)) return false;
+  if (!std::filesystem::is_regular_file(current_song_name_, ec)) return false;
 #ifdef _WIN32
-  return _access(active_buffer_name_.c_str(), 2) != 0;
+  return _access(current_song_name_.c_str(), 2) != 0;
 #else
-  return access(active_buffer_name_.c_str(), W_OK) != 0;
+  return access(current_song_name_.c_str(), W_OK) != 0;
 #endif
 }
 
 bool
 Controller::hasAnyUnsavedChanges() const {
-  for (auto & [name, song] : songs_) {
+  for (auto & [name, buffer] : buffers_) {
+    auto song = songAt(name);
+    if (!song) continue;
     auto it = last_saved_versions_.find(name);
     if (it == last_saved_versions_.end() || !song->matchesSaveMark(it->second)) return true;
   }
@@ -689,12 +699,26 @@ Controller::saveSongAs(const string & filename) {
 
 void
 Controller::switchToBuffer(const string & name) {
+  // A buffer that is no song is put in front of the current song, which stays as it is.
+  if (auto it = buffers_.find(name); it != buffers_.end() && it->second->kind() != Buffer::Kind::SONG) {
+    if (active_buffer_name_ != name) {
+      active_buffer_name_ = name;
+      buffers_changed.emit();
+    }
+    return;
+  }
+  // Back to the current song from another kind of buffer: nothing of the song changes.
+  if (name == current_song_name_ && active_buffer_name_ != name && songAt(name)) {
+    active_buffer_name_ = name;
+    buffers_changed.emit();
+    return;
+  }
   saveActiveBufferState();
   auto & song_id = name;
   bool created = false;
   {
     std::lock_guard<std::mutex> guard(song_mutex_);
-    if (songs_.find(song_id) == songs_.end()) {
+    if (buffers_.find(song_id) == buffers_.end()) {
       // Not open yet - create it fresh, same starter content "New" used
       // to set up back when it was its own command (see this method's own
       // doc comment on Controller.h).
@@ -718,9 +742,10 @@ Controller::switchToBuffer(const string & name) {
       song->compileTracks(&getInstrumentProvider());
       song->setContentPublished(true);
       last_saved_versions_[song_id] = song->getSaveMark();
-      songs_[song_id] = std::move(song);
+      buffers_[song_id] = std::make_shared<SongBuffer>(song_id, std::move(song));
       created = true;
     }
+    current_song_name_ = name;
     active_buffer_name_ = name;
   }
   publishBufferDirectory();
@@ -758,21 +783,28 @@ Controller::getDefaultSwitchTarget() const {
 
 bool
 Controller::killActiveBuffer() {
-  // Always keep at least one buffer open.
-  if (songs_.size() <= 1) return false;
+  // A buffer that stays (the messages) is only put away, back to the current song.
+  if (auto it = buffers_.find(active_buffer_name_); it != buffers_.end() && !it->second->closable()) {
+    active_buffer_name_ = current_song_name_;
+    buffers_changed.emit();
+    return true;
+  }
+  // Always keep at least one song open.
+  if (getSongNames().size() <= 1) return false;
 
-  auto song_id = active_buffer_name_;
+  auto song_id = current_song_name_;
   {
     std::lock_guard<std::mutex> guard(song_mutex_);
-    songs_.erase(song_id);
+    buffers_.erase(song_id);
     last_saved_versions_.erase(song_id);
   }
 
   dropBufferState(song_id);
-  auto remaining = getBufferNames(); // already reflects the song_id erase above
-  active_buffer_name_ = remaining.front(); // name-sorted first remaining buffer
+  auto remaining = getSongNames(); // already reflects the song_id erase above
+  current_song_name_ = remaining.front(); // name-sorted first remaining song
+  active_buffer_name_ = current_song_name_;
   publishBufferDirectory();
-  loadActiveBufferState(active_buffer_name_);
+  loadActiveBufferState(current_song_name_);
   refreshBufferCommands();
   // Drops the killed song's own live SongState, if it had one (Player::
   // handlePlaybackControlEvent()) - also stops it automatically if it
@@ -813,7 +845,7 @@ Controller::togglePlaying() {
   auto info = getPlaybackInfo();
   info.setIsPlaying(!info.isPlaying());
   if (!info.isPlaying()) stopAnyActiveRecordArm();
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(info.isPlaying() ? PlaybackControlEvent::PLAY : PlaybackControlEvent::STOP, getActiveBufferName()));
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(info.isPlaying() ? PlaybackControlEvent::PLAY : PlaybackControlEvent::STOP, getCurrentSongName()));
   setPlaybackInfo(info);
   return info.isPlaying();
 }
@@ -872,7 +904,7 @@ Controller::moveEditPosition(int delta_rows) {
   info.setAbsolutePos(Song::clampArrangementRow(info.getAbsolutePosition() + delta_rows));
   info.setPositionEditSeq(++local_position_edit_seq_);
   setPlaybackInfo(info);
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::MOVE_POSITION, getActiveBufferName(), delta_rows));
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::MOVE_POSITION, getCurrentSongName(), delta_rows));
 }
 
 void
@@ -882,13 +914,13 @@ Controller::setEditPosition(int absolute_row) {
   info.setAbsolutePos(Song::clampArrangementRow(absolute_row));
   info.setPositionEditSeq(++local_position_edit_seq_);
   setPlaybackInfo(info);
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_POSITION, getActiveBufferName(), absolute_row));
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_POSITION, getCurrentSongName(), absolute_row));
 }
 
 void
 Controller::receivePlaybackSnapshot(const string & buffer_name, const PlaybackInfo & info) {
   mirrorSceneChange(buffer_name, info);
-  if (buffer_name != active_buffer_name_) {
+  if (buffer_name != current_song_name_) {
     // Not the buffer currently being looked at/edited - e.g. a buffer
     // still playing in the background while a different one is active
     // (see the per-buffer editing/playback-state plan's Part B).
@@ -945,7 +977,7 @@ void Controller::mirrorSceneChange(const string & buffer_name, const PlaybackInf
   if (info.getSceneTempo() > 0 && info.getSceneTempo() != song->getTempo() && !arrangement_record_armed_) {
     Song::Edit edit(*song, "scene tempo", Song::Edit::Kind::STRUCTURE, Song::Edit::Origin::SYNC);
     song->setTempo(static_cast<short>(info.getSceneTempo()));
-    if (buffer_name == active_buffer_name_) log("Tempo " + to_string(song->getTempo()));
+    if (buffer_name == current_song_name_) log("Tempo " + to_string(song->getTempo()));
   }
 }
 
@@ -1015,7 +1047,7 @@ Controller::toggleTrackMuted(int track_id) {
   Song::Edit edit(*song, "toggle mute", Song::Edit::Kind::STRUCTURE, Song::Edit::Origin::SYNC);
   bool muted = !leaf_track->isMuted();
   song->editTrack(track_id, [&](Track & track) { leafOf(track).setMuted(muted); });
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_MUTED, getActiveBufferName(), track_id, muted ? 1 : 0));
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_MUTED, getCurrentSongName(), track_id, muted ? 1 : 0));
   return muted;
 }
 
@@ -1027,7 +1059,7 @@ Controller::toggleTrackSolo(int track_id) {
   Song::Edit edit(*song, "toggle solo", Song::Edit::Kind::STRUCTURE, Song::Edit::Origin::SYNC);
   bool solo = !leaf_track->isSolo();
   song->editTrack(track_id, [&](Track & track) { leafOf(track).setSolo(solo); });
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_SOLO, getActiveBufferName(), track_id, solo ? 1 : 0));
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_SOLO, getCurrentSongName(), track_id, solo ? 1 : 0));
   return solo;
 }
 
@@ -1184,7 +1216,9 @@ Controller::verifyPublishedContent() {
   std::vector<std::pair<std::string, std::shared_ptr<Song> > > open_songs;
   {
     std::lock_guard<std::mutex> guard(song_mutex_);
-    for (auto & [ name, song ] : songs_) open_songs.emplace_back(name, song);
+    for (auto & [ name, buffer ] : buffers_) {
+      if (auto song = songAt(name)) open_songs.emplace_back(name, song);
+    }
   }
   for (auto & [ name, song ] : open_songs) {
     if (song->publishedContentIsCurrent()) {
@@ -1227,7 +1261,7 @@ void
 Controller::syncMonitoring() {
   verifyPublishedContent();
   updateUndoGroup(); // heals a group a take left open or could not close mid-edit
-  auto buffer = getActiveBufferName();
+  auto buffer = getCurrentSongName();
   auto & queue = getPlaybackEventQueue();
   if (buffer != monitored_buffer_) {
     for (auto track_id : monitored_track_ids_) {
@@ -1295,7 +1329,7 @@ Controller::setTrackSendA(int track_id, float value) {
   float linear = dbToLinear(value);
   Song::Edit edit(*song, "set send A");
   song->editTrack(track_id, [&](Track & edited) { edited.setSendA(linear); });
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_SEND_A, getActiveBufferName(), track_id, static_cast<int>(linear * 1000.0f + 0.5f)));
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_SEND_A, getCurrentSongName(), track_id, static_cast<int>(linear * 1000.0f + 0.5f)));
 }
 
 void
@@ -1307,7 +1341,7 @@ Controller::setTrackSendB(int track_id, float value) {
   float linear = dbToLinear(value);
   Song::Edit edit(*song, "set send B");
   song->editTrack(track_id, [&](Track & edited) { edited.setSendB(linear); });
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_SEND_B, getActiveBufferName(), track_id, static_cast<int>(linear * 1000.0f + 0.5f)));
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_SEND_B, getCurrentSongName(), track_id, static_cast<int>(linear * 1000.0f + 0.5f)));
 }
 
 void
@@ -1319,7 +1353,7 @@ Controller::setTrackSendMain(int track_id, float value) {
   float linear = dbToLinear(value);
   Song::Edit edit(*song, "set send main");
   song->editTrack(track_id, [&](Track & edited) { edited.setSendMain(linear); });
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_SEND_MAIN, getActiveBufferName(), track_id, static_cast<int>(linear * 1000.0f + 0.5f)));
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_SEND_MAIN, getCurrentSongName(), track_id, static_cast<int>(linear * 1000.0f + 0.5f)));
 }
 
 // Deliberately no model write here at all - see this method's own header
@@ -1338,7 +1372,7 @@ Controller::glideTrackSendA(int track_id, float target_db, float duration_second
   // the Launchpad row layout this is driven from is itself linear in dB,
   // so that's the space a glide needs to move at a constant rate through),
   // converting to linear only once it's actually applied.
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::GLIDE_TRACK_SEND_A, getActiveBufferName(), track_id,
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::GLIDE_TRACK_SEND_A, getCurrentSongName(), track_id,
     static_cast<int>(target_db * 10.0f + (target_db >= 0.0f ? 0.5f : -0.5f)), static_cast<int>(std::max(0.0f, duration_seconds) * 1000.0f + 0.5f)));
 }
 
@@ -1347,7 +1381,7 @@ Controller::glideTrackSendB(int track_id, float target_db, float duration_second
   auto song = getCurrentSong();
   auto leaf_track = asLeafTrack(song->getMasterTrack().getChildByInternalId(track_id));
   if (!leaf_track) return;
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::GLIDE_TRACK_SEND_B, getActiveBufferName(), track_id,
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::GLIDE_TRACK_SEND_B, getCurrentSongName(), track_id,
     static_cast<int>(target_db * 10.0f + (target_db >= 0.0f ? 0.5f : -0.5f)), static_cast<int>(std::max(0.0f, duration_seconds) * 1000.0f + 0.5f)));
 }
 
@@ -1356,7 +1390,7 @@ Controller::glideTrackSendMain(int track_id, float target_db, float duration_sec
   auto song = getCurrentSong();
   auto leaf_track = asLeafTrack(song->getMasterTrack().getChildByInternalId(track_id));
   if (!leaf_track) return;
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::GLIDE_TRACK_SEND_MAIN, getActiveBufferName(), track_id,
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::GLIDE_TRACK_SEND_MAIN, getCurrentSongName(), track_id,
     static_cast<int>(target_db * 10.0f + (target_db >= 0.0f ? 0.5f : -0.5f)), static_cast<int>(std::max(0.0f, duration_seconds) * 1000.0f + 0.5f)));
 }
 
@@ -1366,7 +1400,7 @@ Controller::glideTrackAzimuth(int track_id, float target_degrees, float duration
   auto leaf_track = asLeafTrack(song->getMasterTrack().getChildByInternalId(track_id));
   if (!leaf_track) return;
   // Tenths-of-a-degree, same fixed-point convention setTrackAzimuth() uses.
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::GLIDE_TRACK_AZIMUTH, getActiveBufferName(), track_id,
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::GLIDE_TRACK_AZIMUTH, getCurrentSongName(), track_id,
     static_cast<int>(target_degrees * 10.0f + (target_degrees >= 0.0f ? 0.5f : -0.5f)), static_cast<int>(std::max(0.0f, duration_seconds) * 1000.0f + 0.5f)));
 }
 
@@ -1375,11 +1409,11 @@ Controller::setBusEffectKind(int slot, BusEffectKind kind) {
   auto song = getCurrentSong();
   Song::Edit edit(*song, "set bus effect");
   song->setBusSlotKind(slot, kind);
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_BUS_EFFECT, getActiveBufferName(), slot, static_cast<int>(kind)));
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_BUS_EFFECT, getCurrentSongName(), slot, static_cast<int>(kind)));
 }
 
 void Controller::setPerformanceEffect(int track_id, PerformanceEffect effect, int pressure) {
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_PERFORMANCE, getActiveBufferName(), track_id,
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_PERFORMANCE, getCurrentSongName(), track_id,
                                                                  static_cast<int>(effect), pressure));
 }
 
@@ -1393,7 +1427,7 @@ Controller::setTrackAzimuth(int track_id, float value) {
   // Tenths-of-a-degree precision (-1800..1800) - the same "float via a
   // fixed-point int parameter" convention setTrackSendA/B use, just a
   // different scale/unit since this is degrees, not a 0-1 fraction.
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_AZIMUTH, getActiveBufferName(), track_id, static_cast<int>(value * 10.0f + (value >= 0.0f ? 0.5f : -0.5f))));
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_AZIMUTH, getCurrentSongName(), track_id, static_cast<int>(value * 10.0f + (value >= 0.0f ? 0.5f : -0.5f))));
 }
 
 void
@@ -1706,7 +1740,7 @@ Controller::resendTrackStateToAudio() {
   auto song = getCurrentSong();
   if (!song) return;
   auto & queue = getPlaybackEventQueue();
-  auto buffer = getActiveBufferName();
+  auto buffer = getCurrentSongName();
   auto fixed = [](float value) { return static_cast<int>(value * 1000.0f + 0.5f); };
   auto sends = [&](int track_id, const Track & track) {
     auto levels = track.getSends();
@@ -1854,7 +1888,7 @@ Controller::setMetronomeOn(bool on) {
 void
 Controller::startAutoRecordSession(bool & auto_started_playback, std::set<std::pair<int, int>> & cleared_rows, int & last_cleared_row, std::unordered_map<int, std::string> & clip_ids) {
   togglePlaying();
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_RECORDING_MUTE, getActiveBufferName(), 1));
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_RECORDING_MUTE, getCurrentSongName(), 1));
   auto_started_playback = true;
   cleared_rows.clear();
   last_cleared_row = -1;
@@ -1881,7 +1915,7 @@ Controller::stopAutoRecordSession(bool & auto_started_playback, std::set<std::pa
     // setPosition()'s own comment for the full reasoning.
     setEditPosition(info.getAbsolutePosition() + 1);
   }
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_RECORDING_MUTE, getActiveBufferName(), 0));
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_RECORDING_MUTE, getCurrentSongName(), 0));
   auto_started_playback = false;
   cleared_rows.clear(); // not required for correctness (the next session's own start resets this too) - just don't hold onto a finished session's bookkeeping longer than needed
   clip_ids.clear();

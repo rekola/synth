@@ -100,7 +100,7 @@ HeadlessUI::initialize(std::shared_ptr<Controller> & controller) {
 }
 
 void
-HeadlessUI::setStatus(std::string s) {
+HeadlessUI::showStatus(std::string s) {
   // At a line prompt on a terminal the status goes where the replies go: it never lands in the middle of the
   // prompt, and what a command sets going shows before the next prompt.
   if (app_->hasPrompt()) {
@@ -169,7 +169,7 @@ void HeadlessUI::handleMidiEvent(const MidiEvent & ev) {
 void HeadlessUI::handlePlaybackEvent(const PlaybackEvent & ev) {
   getController().receivePlaybackSnapshot(ev.getBufferName(), ev.getInfo());
   noteTransport(ev);
-  if (ev.getBufferName() != getController().getActiveBufferName()) return;
+  if (ev.getBufferName() != getController().getCurrentSongName()) return;
 
   // Same ordering requirement as the terminal backend: row-advance work
   // runs right after the snapshot lands, before any pad press reads it.

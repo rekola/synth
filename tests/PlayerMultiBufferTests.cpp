@@ -144,7 +144,7 @@ TEST(set_position_on_a_never_sounded_buffer_creates_no_live_state) {
   ChannelConfiguration config(44100, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
 
   Player player(config, &controller);
   PlaybackControlEvent set_pos(PlaybackControlEvent::SET_POSITION, buffer_name, 40, 0);
@@ -160,7 +160,7 @@ TEST(a_pending_position_is_applied_once_the_buffer_actually_makes_sound) {
   ChannelConfiguration config(44100, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
 
   auto & song = controller.getSong();
   song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
@@ -187,7 +187,7 @@ TEST(live_note_off_reclaims_the_voice) {
   ChannelConfiguration config(44100, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
 
   auto & song = controller.getSong();
   song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
@@ -229,7 +229,7 @@ TEST(glide_track_send_a_event_interpolates_over_its_own_duration) {
   ChannelConfiguration config(44100, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
 
   auto & song = controller.getSong();
   song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
@@ -282,7 +282,7 @@ TEST(glide_track_azimuth_event_interpolates_over_its_own_duration) {
   ChannelConfiguration config(44100, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
 
   auto & song = controller.getSong();
   song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
@@ -654,7 +654,7 @@ TEST(pending_position_edit_seq_reflects_every_navigation_event_before_first_soun
   ChannelConfiguration config(44100, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
 
   auto & song = controller.getSong();
   song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
@@ -687,7 +687,7 @@ TEST(monitored_input_reaches_a_monitoring_sample_track_until_it_stops) {
   ChannelConfiguration config(8000, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
   auto & track = controller.getSong().addTrack(make_unique<SampleTrack>());
 
   Player player(config, &controller);
@@ -763,7 +763,7 @@ double liveNoteFrequency(Scale scale) {
   ChannelConfiguration config(44100, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
   auto & song = controller.getSong();
   song.setTuning(Tuning::EDO12);
   song.setKey(60);

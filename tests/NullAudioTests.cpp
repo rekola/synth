@@ -88,7 +88,7 @@ TEST(player_loop_with_render_threads_plays_live_notes_and_follows_the_selected_t
   Controller controller(config);
   controller.setRenderBuffering({2, 960});
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer = controller.getActiveBufferName();
+  auto buffer = controller.getCurrentSongName();
   auto & song = controller.getSong();
   song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
   int first = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();

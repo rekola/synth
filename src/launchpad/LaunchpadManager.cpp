@@ -2009,7 +2009,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     }
 
     if (controller.isMonitoring(track_id)) {
-      event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getActiveBufferName(), track_id, note_column, note_value, velocity));
+      event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getCurrentSongName(), track_id, note_column, note_value, velocity));
     }
 
     // Deliberately NOT auto-advancing here (unlike single-note keyboard
@@ -2041,7 +2041,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     for (auto & held : held_notes) {
       controller.endNotePressure(held.track_id, held.note_column);
       // Always silence the live-audition voice.
-      event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller.getActiveBufferName(), held.track_id, held.note_column));
+      event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller.getCurrentSongName(), held.track_id, held.note_column));
 
       // A clip take writes its own release off into the take's
       // clip, keyed off the same live clock step (rounded the same way
@@ -2180,7 +2180,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
       Song::Edit edit(song, "note pressure");
       if (!write_pressure) edit.discard();
       auto pressure = controller.notePressure(row, held_track, column, static_cast<short>(velocity::from7(ev.getVelocity())), delay, write_row, current_row);
-      event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::NOTE_PRESSURE, controller.getActiveBufferName(), held_track, column, note_value, pressure));
+      event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::NOTE_PRESSURE, controller.getCurrentSongName(), held_track, column, note_value, pressure));
     }
   }
 }
@@ -2366,10 +2366,10 @@ void LaunchpadManager::handleStepGridPadEvent(const LaunchpadPadEvent & ev, Cont
     // left to want to hear. Fixed velocity: no per-step velocity here.
     if (!was_hit) {
       auto velocity = static_cast<short>(constants::DEFAULT_NOTE_ON_VELOCITY);
-      event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getActiveBufferName(), track_id, note, note, velocity));
+      event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getCurrentSongName(), track_id, note, note, velocity));
     }
   } else if (ev.getKind() == LaunchpadPadEvent::RELEASE) {
-    event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller.getActiveBufferName(), track_id, note));
+    event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller.getCurrentSongName(), track_id, note));
   }
 }
 
@@ -2408,11 +2408,11 @@ LaunchpadManager::triggerAuditionStep(const Song & song, int track_id, Controlle
     if (!note.isDefined()) continue;
     auto column = static_cast<int>(j);
     if (note.isOff()) {
-      event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller.getActiveBufferName(), track_id, column));
+      event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller.getCurrentSongName(), track_id, column));
     } else if (note.isAftertouch()) {
-      event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::NOTE_PRESSURE, controller.getActiveBufferName(), track_id, column, 0, note.getVelocity()));
+      event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::NOTE_PRESSURE, controller.getCurrentSongName(), track_id, column, 0, note.getVelocity()));
     } else {
-      event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getActiveBufferName(), track_id, column, note.getValue(), note.getVelocity()));
+      event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getCurrentSongName(), track_id, column, note.getValue(), note.getVelocity()));
     }
   }
 }
@@ -2438,7 +2438,7 @@ void LaunchpadManager::handleChannelPressureEvent(const LaunchpadChannelPressure
     }
   }
   for (auto track_id : track_ids) {
-    event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::CHANNEL_PRESSURE, controller.getActiveBufferName(), track_id, ev.getVelocity()));
+    event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::CHANNEL_PRESSURE, controller.getCurrentSongName(), track_id, ev.getVelocity()));
   }
 }
 
@@ -3083,7 +3083,7 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
     // playback is stopped" gap docs/known_bugs.md already tracks for a
     // plain manual stop.
     for (auto playable_track_id : controller.getSong().getPlayableTrackIds()) {
-      controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_ALL_NOTES, controller.getActiveBufferName(), playable_track_id));
+      controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_ALL_NOTES, controller.getCurrentSongName(), playable_track_id));
     }
   }
   was_arrangement_record_armed_ = arrangement_record_armed;
@@ -3152,7 +3152,7 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
     // A held note triggerAuditionStep() started would otherwise ring out
     // with nothing left driving it once the clock stops mid-note.
     if (preview_clock_.isRunning() && focused_track_id >= 0) {
-      controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_ALL_NOTES, controller.getActiveBufferName(), focused_track_id));
+      controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_ALL_NOTES, controller.getCurrentSongName(), focused_track_id));
     }
     preview_clock_.stop();
   }

@@ -33,7 +33,7 @@ TEST(a_live_note_sounds_in_the_first_block_after_it_arrives) {
   ChannelConfiguration config(48000, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
   auto & song = controller.getSong();
   song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
   auto & track = song.addTrack(make_unique<InstrumentTrack>(0));
@@ -1662,7 +1662,7 @@ TEST(a_live_note_for_a_buffered_track_joins_it_to_the_set_and_the_next_is_not_la
   Controller controller(config);
   controller.setRenderBuffering({2, 1024, 0});
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
   auto & song = controller.getSong();
   song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
   int idle = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
@@ -1710,7 +1710,7 @@ TEST(notes_from_two_live_sources_on_the_realtime_track_both_sound_in_the_callbac
   Controller controller(config);
   controller.setRenderBuffering({2, 1024, 0});
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
   auto & song = controller.getSong();
   song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
   int selected = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();

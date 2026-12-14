@@ -96,7 +96,12 @@ messages and asks for names (a file, a buffer, a new name).
 
 The rest of this page gives the terminal keymap, unless it says otherwise. Mark and point selection, kill and yank, M-x for any named command, ESC as the
 Meta prefix, C-x C-c to quit and C-k to kill a row. Each open song is a buffer,
-as in Emacs, and `next-buffer` and `previous-buffer` switch between them. An
+as in Emacs, and `next-buffer` and `previous-buffer` switch between them. The
+`*Messages*` buffer (`view-echo-area-messages`, C-h e) is the history of the
+status line's messages, with the time of each; it is not a song, so it is shown in
+place of the song's views while the song keeps playing. Up/Down, Page Up/Down and
+Home/End (or C-n, C-p, C-v, M-v, M-<, M->) scroll it, and `q` or `kill-buffer`
+returns to the song. An
 operation that is a copy or a move is done with the kill ring rather than with
 a command of its own, so there is no "duplicate" or "delete" command for clips.
 

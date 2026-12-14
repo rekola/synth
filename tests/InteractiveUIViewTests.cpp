@@ -2776,7 +2776,7 @@ TEST(find_file_prompts_for_a_name_and_starts_a_new_file_for_a_missing_one) {
   CHECK(!std::filesystem::exists(name));
   f.type("find_file_prompt_new.xml");
   f.press(Key::Enter);
-  CHECK(f.controller->getActiveBufferName() == name);
+  CHECK(f.controller->getCurrentSongName() == name);
   CHECK(f.text().find("New file " + name) != std::string::npos);
 }
 

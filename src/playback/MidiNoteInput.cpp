@@ -57,7 +57,7 @@ bool
 MidiNoteInput::handle(const MidiEvent & ev, Controller & controller, int track_id, const Options & options, const TargetResolver & resolve) {
   auto & queue = controller.getPlaybackEventQueue();
   auto & song = controller.getSong();
-  auto buffer = controller.getActiveBufferName();
+  auto buffer = controller.getCurrentSongName();
 
   // Channel-wide, not tied to a note (ev.getNote() is unused).
   if (ev.getType() == MidiEvent::CHANNEL_PRESSURE) {

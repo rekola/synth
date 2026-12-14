@@ -2,6 +2,9 @@
 
 Terms with a specific meaning in this project.
 
+**Messages buffer**
+The buffer (`*Messages*`) that keeps the history of what the status line has said. It is the one buffer that is not a song.
+
 **Root octave**
 The octave the root keys (the bottom and home rows of the otonal and utonal layouts, a root Launchpad) sound in: the keyboard's octave plus the root octave offset, two below by default.
 

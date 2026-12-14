@@ -68,7 +68,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // (see that method's own comment) the first time the user ever switches
   // away from it.
   last_active_song_ = &getController().getSong();
-  last_active_buffer_name_ = getController().getActiveBufferName();
+  last_active_buffer_name_ = getController().getCurrentSongName();
 
   // getPlane().setScrolling(true);
 
@@ -1924,7 +1924,7 @@ PatternEditor::handleBufferChanged() {
   }
 
   auto & song = getController().getSong();
-  auto new_name = getController().getActiveBufferName();
+  auto new_name = getController().getCurrentSongName();
   if (&song == last_active_song_) {
     // Same Song object as before - a rename, not a real switch (see this
     // method's own header comment) - nothing to save/restore.
@@ -2184,7 +2184,7 @@ bool PatternEditor::keyUp(const cellui::KeyUp & e) {
   auto held = it->second;
   active_keyboard_notes_.erase(it);
 
-  event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, getController().getActiveBufferName(), held.track_id, held.note_column));
+  event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, getController().getCurrentSongName(), held.track_id, held.note_column));
 
   // Mirrors LaunchpadManager's own RELEASE handling: while playing,
   // write an explicit off at the row the transport has since reached
@@ -2249,7 +2249,7 @@ void PatternEditor::stepInstrument(int delta) {
   }
   // After the edit has published: the audio thread rebuilds the cleared
   // track's state from the content it holds, which must be the new one.
-  getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::CLEAR_VOICES, getController().getActiveBufferName(), track_internal_id));
+  getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::CLEAR_VOICES, getController().getCurrentSongName(), track_internal_id));
 }
 
 const Color & PatternEditor::cursorColor(const StyleProvider & styles) const {
@@ -2836,7 +2836,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
               for (int c = note_column; c < note_column + cursorWidth(); c++) target.pattern->deleteNote(target.effective_row, c);
             }
             for (int c = note_column; c < note_column + cursorWidth(); c++) {
-              event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, getController().getActiveBufferName(), track_id, c));
+              event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, getController().getCurrentSongName(), track_id, c));
             }
           } else if (is_lacuna) {
             edit_target.pattern->setNote(edit_target.effective_row, note_column, Note::lacuna());
@@ -2846,7 +2846,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
             // Every column under the cursor, in its first row only.
             for (int c = note_column; c < note_column + cursorWidth(); c++) {
               edit_target.pattern->setNote(edit_target.effective_row, c, Note::off(constants::NEUTRAL_VELOCITY, current_delay));
-              event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, getController().getActiveBufferName(), track_id, c));
+              event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, getController().getCurrentSongName(), track_id, c));
             }
           } else {
             Note note(midi_note, pad_note_ ? static_cast<short>(velocity::from7(pad_note_->velocity)) : static_cast<short>(constants::DEFAULT_NOTE_ON_VELOCITY), current_delay);
@@ -2910,7 +2910,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
             }
 
             if (getController().isMonitoring(track_id)) {
-              event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, getController().getActiveBufferName(), track_id, note_column, note.getValue(), note.getVelocity()));
+              event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, getController().getCurrentSongName(), track_id, note_column, note.getValue(), note.getVelocity()));
             }
             if (has_hold_info) {
               active_keyboard_notes_[e.key] = {note_column, info.getAbsolutePosition(), track_id};
@@ -4739,7 +4739,7 @@ bool PatternEditor::enterChordKey(const cellui::KeyDown & e, int track_id, int m
   auto & controller = getController();
   auto & song = controller.getSong();
   auto & queue = controller.getPlaybackEventQueue();
-  auto buffer = controller.getActiveBufferName();
+  auto buffer = controller.getCurrentSongName();
   endAudition();
   if (chord_entry_.open && (chord_entry_.track_id != track_id || chord_entry_.hold != e.release_reported || chord_entry_.row != point)) finishChordEntry();
   auto & s = chord_entry_;
@@ -4883,7 +4883,7 @@ void PatternEditor::playArpeggio(std::chrono::steady_clock::time_point now) {
   auto & controller = getController();
   while (!arpeggio_.values.empty() && now >= (arpeggio_.times.empty() ? arpeggio_.next : arpeggio_.times.front())) {
     int column = freeVoiceColumn(arpeggio_.track_id, arpeggio_.from_column);
-    controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getActiveBufferName(), arpeggio_.track_id, column,
+    controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getCurrentSongName(), arpeggio_.track_id, column,
                                                                               arpeggio_.values.front(), constants::DEFAULT_NOTE_ON_VELOCITY));
     (arpeggio_.audition ? audition_.columns : chord_entry_.added_voices).push_back(column);
     arpeggio_.values.erase(arpeggio_.values.begin());
@@ -4900,7 +4900,7 @@ void PatternEditor::finishChordEntry() {
   if (!s.open) return;
   auto & controller = getController();
   for (auto column : s.added_voices) {
-    controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller.getActiveBufferName(), s.track_id, column));
+    controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller.getCurrentSongName(), s.track_id, column));
   }
   // Notes still to sound with the held keys have nothing to join.
   if (!arpeggio_.audition) arpeggio_ = Arpeggio();
@@ -4918,7 +4918,7 @@ void PatternEditor::endAudition() {
   if (!audition_.active) return;
   auto & controller = getController();
   for (auto column : audition_.columns) {
-    controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller.getActiveBufferName(), audition_.track_id, column));
+    controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller.getCurrentSongName(), audition_.track_id, column));
   }
   audition_ = Audition();
   if (arpeggio_.audition) arpeggio_ = Arpeggio();
@@ -5162,7 +5162,7 @@ void PatternEditor::writePaletteChord() {
   audition_.track_id = palette.track_id;
   for (size_t i = 0; i < chord.notes.size(); i++) {
     int column = freeVoiceColumn(palette.track_id, palette.column);
-    controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getActiveBufferName(), palette.track_id, column, chord.notes[i],
+    controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getCurrentSongName(), palette.track_id, column, chord.notes[i],
                                                                               constants::DEFAULT_NOTE_ON_VELOCITY));
     audition_.columns.push_back(column);
   }
