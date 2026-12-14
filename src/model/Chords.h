@@ -195,29 +195,28 @@ struct Levels {
   Status status = Status::NO_SCALE;
   std::string message;
   Completion chord;          // what the Chord level was read from (empty with no chord)
-  std::vector<Column> mid;   // kMidColumns, or none where the cursor has no Mid
   std::vector<Column> upper; // the Chord, then the High, as many as asked
 };
 
-// The Mid a bass key makes alone: the bass an octave up and its fifth (its fourth with `fourth`).
-std::vector<Column> bassMid(const ScaleChords & scale, int bass, bool fourth, const std::map<int, std::size_t> & known = {});
+// The Mid a bass key writes, decided when it is pressed and never changed after: the bass an octave up and its fifth
+// if the first chord the chord key of the same note gives (four columns, no bass) is upward, its fourth if downward.
+// A note the scale lacks is an empty column. Empty with a bass the scale does not hold.
+std::vector<Column> bassMid(const ScaleChords & scale, int bass, const std::map<int, std::size_t> & known = {});
 
-// The Mid of a bass under a chord key's chord (`chord`, read from `key_note`); with no chord, as bassMid().
-// Three cases, in one place: a bass that is the chord's fundamental has the Mid on itself (its fifth under an
-// upward chord, its fourth under a downward one); another bass at an interval of the gamut from the key's note
-// has the chord's own (the note the chord is named by, an octave below the Chord, with its fifth or fourth);
-// a bass that is not at an interval of the gamut from the key's note has none.
-std::vector<Column> midUnder(const ScaleChords & scale, int bass, int key_note, const Completion & chord, const std::map<int, std::size_t> & known = {});
+// The Mid of a bass key pressed under a held chord: with the chord's kind if the bass is the chord's fundamental
+// (every note of the chord is in the bass's series: for an upward chord on R, the bass is R or R divided by 3, 5 or 7;
+// for a downward chord one of its four notes), else as bassMid().
+std::vector<Column> bassMidUnder(const ScaleChords & scale, int bass, const Completion * chord, const std::map<int, std::size_t> & known = {});
 
-// The Mid of a bass as an entry writes it: under `chord` (read from `key_note`) where there is one, else on the bass
-// alone with the scale's own interval (the fifth, the fourth in utonal). A note the Chord level has is left out.
-std::vector<Column> midOf(const ScaleChords & scale, int bass, int key_note, const Completion * chord, const std::map<int, std::size_t> & known = {});
-
-// The levels a chord key gives over a bass (`bass`, if one is held), in `upper` columns (the Chord's four, then the
-// High's six): the key's first chord at four columns whatever the width, and the High of that chord's root where it
-// is a harmonic or subharmonic seventh chord. A note the scale lacks leaves its column empty. With `mid` the Mid is
-// worked out too (a cursor of seven columns or more). Fewer than four columns is as complete() and completeOver() give.
-Levels chordLevels(const ScaleChords & scale, std::optional<int> bass, int key_note, int upper, bool mid, const std::map<int, std::size_t> & known = {});
+// The levels a chord key gives, in `upper` columns (the Chord's four, then the High's six). Over a bass (`bass`, if
+// one is held), in this order: none if the bass and the key's note are not at an interval of the gamut (the key's note
+// alone, Status::NO_CHORD_OVER_BASS); else of the key's four-note chords the first that has the kind the bass committed
+// to (bassMid()) and has the bass as its fundamental, the usual order deciding among them (a chord the key owns, then a
+// chord no key gives first, then plain before suspended and sharp-nine, then the list's); else the chord it gives with
+// no bass. With no bass that is the key's first chord at four columns, whatever the width, and a wider cursor adds to
+// it. Only a key's own harmonic or subharmonic seventh chord has a High, from its own root; any other chord is its four
+// notes (or fewer) and the columns after them stay empty. Fewer than four columns is cut as complete() gives.
+Levels chordLevels(const ScaleChords & scale, std::optional<int> bass, int key_note, int upper, const std::map<int, std::size_t> & known = {});
 
 } // namespace chords
 

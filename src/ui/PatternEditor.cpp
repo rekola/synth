@@ -4754,7 +4754,7 @@ PatternEditor::ActiveKeyboardNote * PatternEditor::lowestBass(int track_id) {
   return bass;
 }
 
-// The Mid of a bass key just written: read under the chord of the entry on this row if it has one, else on the bass alone.
+// The Mid of a bass key just written, decided now and never changed by a chord key after it: under the chord of the entry on this row if it has one.
 void PatternEditor::writeBassMid(ActiveKeyboardNote * held, int track_id, RowAddress row, int bass_column, int bass_value, std::optional<std::size_t> ratio, int delay) {
   auto & song = getController().getSong();
   auto track = song.getMasterTrack().getChildByInternalId(track_id);
@@ -4768,7 +4768,7 @@ void PatternEditor::writeBassMid(ActiveKeyboardNote * held, int track_id, RowAdd
       if (value != bass_value) known[value] = chord_ratio;
     }
   }
-  auto mid = chords::midOf(scale, bass_value, chord_entry_.key_note, under ? &chord_entry_.chord : nullptr, known);
+  auto mid = chords::bassMidUnder(scale, bass_value, under ? &chord_entry_.chord : nullptr, known);
   writeMid(track_id, row, bass_column, mid, delay, held);
 }
 
@@ -4888,9 +4888,7 @@ void PatternEditor::applyChordCompletion(bool released) {
   if (!track || s.given.empty()) return;
   chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
   const int key_note = s.given[0];
-  const auto cursor = chords::cursorColumns(cursorWidth());
-  const bool with_mid = cursor.lower > 1;
-  auto levels = chords::chordLevels(scale, s.bass >= 0 ? std::optional<int>(s.bass) : std::nullopt, key_note, s.width, with_mid, s.ratios);
+  auto levels = chords::chordLevels(scale, s.bass >= 0 ? std::optional<int>(s.bass) : std::nullopt, key_note, s.width, s.ratios);
   if (levels.status == chords::Status::OK) {
     controller.log(levels.chord.name);
     s.chord = levels.chord;
@@ -4901,7 +4899,6 @@ void PatternEditor::applyChordCompletion(bool released) {
     if (levels.status == chords::Status::NO_CHORD) controller.log("No chord of the scale contains these notes");
     if (levels.status == chords::Status::NO_CHORD_OVER_BASS) controller.log(levels.message);
   }
-  s.key_note = key_note;
   std::vector<int> body; // the notes that sound
   for (auto & column : levels.upper) {
     if (column) {
@@ -4932,8 +4929,6 @@ void PatternEditor::applyChordCompletion(bool released) {
       notes.push_back(note);
     }
     writeChordCells(s.track_id, s.row, s.column, std::max(s.width, s.written), notes);
-    // A bass held under the chord has its Mid read under it now.
-    if (with_mid && s.bass >= 0) writeMid(s.track_id, s.row, s.bass_column, levels.mid, s.delay, lowestBass(s.track_id));
   }
   s.written = count;
   s.applied = true;

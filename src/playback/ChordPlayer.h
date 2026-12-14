@@ -64,8 +64,7 @@ class ChordPlayer {
     int track_id = -1;
     int key = -1;
     std::vector<int> columns; // sounding with the key
-    chords::Completion chord; // what the body was read from, and the note of the key that gave it: the Mid of a bass
-    int key_note = 0;
+    chords::Completion chord; // what the body was read from: a bass pressed under it reads its Mid by it
   };
   struct Audition {
     bool active = false;

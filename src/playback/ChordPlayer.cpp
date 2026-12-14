@@ -89,7 +89,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
       std::map<int, std::size_t> known;
       if (ratio) known[note] = *ratio;
       const bool under_body = body_.track_id == track_id && !body_.chord.notes.empty();
-      auto mid = chords::midOf(scale, note, body_.key_note, under_body ? &body_.chord : nullptr, known);
+      auto mid = chords::bassMidUnder(scale, note, under_body ? &body_.chord : nullptr, known);
       if (release_reported) {
         held_[key] = h;
         playMid(held_[key], mid, track_id, first_column);
@@ -119,8 +119,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   // With the bass on the same track the cursor's first columns are the bass's and the chord has the others.
   const auto columns = chords::cursorColumns(width_);
   const int upper = split ? std::min(width_, chords::kMaxUpperColumns) : columns.upper;
-  const bool with_mid = !split && columns.lower > 1;
-  auto levels = chords::chordLevels(scale, root ? std::optional<int>(root->note) : std::nullopt, note, upper, with_mid, known);
+  auto levels = chords::chordLevels(scale, root ? std::optional<int>(root->note) : std::nullopt, note, upper, known);
   std::vector<int> values;
   for (auto & column : levels.upper) {
     if (column) values.push_back(column->value);
@@ -131,13 +130,10 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     if (levels.status == chords::Status::NO_CHORD) controller_.log("No chord of the scale contains these notes");
     if (levels.status == chords::Status::NO_CHORD_OVER_BASS) controller_.log(levels.message);
   }
-  // The bass's Mid is read under this chord now.
-  if (root && with_mid) playMid(*root, levels.mid, bass_track, first_column);
   std::sort(values.begin(), values.end());
   body_.track_id = track_id;
   body_.key = key;
   body_.chord = levels.status == chords::Status::OK ? levels.chord : chords::Completion();
-  body_.key_note = note;
   arpeggio_ = Arpeggio();
   arpeggio_.track_id = track_id;
   arpeggio_.from_column = first_column;

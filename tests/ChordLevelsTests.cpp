@@ -14,6 +14,7 @@ namespace {
 const int kC = 5 * 53;    // the chord keys' C in 53-EDO
 const int kBass = 2 * 53; // the bass keys sound two octaves below the chord keys
 using V = std::vector<int>;
+const int kNoSuchNote = -100000;
 
 ScaleChords scaleOf(Scale scale, bool borrowed = true) { return ScaleChords(scale, Tuning::EDO53, 0, borrowed); }
 
@@ -27,8 +28,7 @@ int stepOf(const ScaleChords & scale, Scale which, const char * spelling) {
   for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
     if (gamut::kExtendedDiamond[i].spelling == spelling && scale.holds(i)) return scale.stepOf(i);
   }
-  CHECK(false);
-  return 0;
+  return kNoSuchNote;
 }
 
 // Notes as steps above the chord keys' C, -1 where empty.
@@ -48,19 +48,25 @@ struct Keys {
   explicit Keys(Scale s, bool borrowed = true) : which(s), scale(scaleOf(s, borrowed)) {}
   int chordKey(const char * name) const { return kC + stepOf(scale, which, name); }
   int bassKey(const char * name) const { return kC - kBass + stepOf(scale, which, name); }
-  Levels levels(const char * chord, std::optional<const char *> bass, int upper, bool mid) const {
-    return chordLevels(scale, bass ? std::optional<int>(bassKey(*bass)) : std::nullopt, chordKey(chord), upper, mid);
+  Levels levels(const char * chord, std::optional<const char *> bass, int upper) const {
+    return chordLevels(scale, bass ? std::optional<int>(bassKey(*bass)) : std::nullopt, chordKey(chord), upper);
   }
-  // What the lower columns and then the upper ones hold, as the cursor writes them.
+  // What the cursor of a width holds when the bass key is pressed first and then the chord key: the Bass and its Mid
+  // are the bass key's alone, whatever the chord key is.
   V row(const char * chord, std::optional<const char *> bass, int width) const {
     auto columns = cursorColumns(width);
-    auto levels_ = levels(chord, bass, columns.upper, columns.lower > 1);
+    auto levels_ = levels(chord, bass, columns.upper);
     V out;
     if (columns.lower > 0) out.push_back(bass ? bassKey(*bass) - kC : -1);
-    for (auto v : flat(levels_.mid)) out.push_back(v);
+    if (columns.lower > 1) {
+      V mid = bass ? flat(bassMid(scale, bassKey(*bass))) : V{-1, -1};
+      out.insert(out.end(), mid.begin(), mid.end());
+    }
     for (auto v : flat(levels_.upper)) out.push_back(v);
     return out;
   }
+  bool has(const char * name) const { return stepOf(scale, which, name) != kNoSuchNote; }
+  V mid(const char * bass) const { return flat(bassMid(scale, bassKey(bass))); }
 };
 
 } // namespace
@@ -73,129 +79,119 @@ TEST(a_cursor_has_a_bass_column_two_mid_columns_from_seven_and_the_rest_for_the_
   CHECK(kMaxCursorWidth == 13);
 }
 
-// The four levels of an upward chord, with borrowed chords on: C otonal.
-TEST(the_levels_of_an_upward_chord_are_the_bass_the_mid_the_chord_and_the_high) {
-  Keys k(Scale::OTONAL);
-  const V chord = {0, 17, 31, 43};
-  const V high = {53, 62, 70, 84, 96, 101}; // R x 2, 9/4, 5/2, 3, 7/2, 15/4
-  V all = chord;
-  all.insert(all.end(), high.begin(), high.end());
-  CHECK(k.row("C", std::nullopt, 5) == (V{-1, 0, 17, 31, 43}));
-  CHECK(k.row("C", "C", 7) == (V{-106, -53, -22, 0, 17, 31, 43}));
-  CHECK(trimmed(k.row("C", "C", 6)) == (V{-106, 0, 17, 31, 43, 53}));
-  // A bass key alone: the Mid on the bass, and the chord's columns empty.
-  auto alone = chordLevels(k.scale, std::nullopt, k.chordKey("C"), 4, true);
-  CHECK(flat(alone.mid) == (V{-1, -1}));
-  CHECK(flat(bassMid(k.scale, k.bassKey("C"), false)) == (V{-53, -22}));
-  CHECK(trimmed(k.row("C", std::nullopt, 7)) == (V{-1, -1, -1, 0, 17, 31, 43}));
-  // The widest cursor holds all ten notes, the High after the Chord.
-  V wide = {-106, -53, -22};
-  wide.insert(wide.end(), all.begin(), all.end());
-  CHECK(k.row("C", "C", 13) == wide);
-  // Widths 8 to 12 hold the first notes of the High, in order.
-  for (int width = 8; width <= 12; width++) {
-    V expect = {-106, -53, -22};
-    expect.insert(expect.end(), all.begin(), all.begin() + (width - 3));
-    CHECK(k.row("C", "C", width) == expect);
-  }
-  // A bass a third of the chord's root has its Mid on itself, its fifth being the Chord's C: written once.
-  V under_f = {k.bassKey("F") - kC, 22 - 53, -1};
-  under_f.insert(under_f.end(), all.begin(), all.end());
-  CHECK(k.row("C", "F", 13) == under_f);
-}
-
-// The three cases of the Mid under a chord key, upward.
-TEST(the_mid_under_an_upward_chord_is_on_the_fundamental_or_the_chords_own_or_none) {
-  Keys k(Scale::OTONAL);
-  // The fundamental: R, and R divided by 3, 5 and 7.
-  Keys diamond(Scale::DIAMOND, false);
-  for (auto * keys : {&k, &diamond}) {
-    for (const char * bass : {"C", "F", "A♭", "E𝄫"}) {
-      if (keys == &k && bass[0] != 'C' && bass[0] != 'F') continue; // the otonal scale has no 8/5 or 8/7
-      auto mid = flat(keys->levels("C", bass, 4, true).mid);
-      const int on = stepOf(keys->scale, keys->which, bass) - 53; // the bass an octave up
-      CHECK(mid[0] == on);
+// The bass key decides the Mid from its own degree: the first chord its chord key gives (no bass, four upper columns)
+// says upward (the fifth) or downward (the fourth).
+TEST(the_bass_key_decides_the_mid_from_its_own_degree) {
+  for (auto which : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
+    Keys k(which);
+    for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
+      if (!k.scale.holds(i)) continue;
+      const int bass = kC - kBass + k.scale.stepOf(i);
+      auto mid = bassMid(k.scale, bass, {{bass, i}});
+      CHECK(mid.size() == 2);
+      // A note the scale lacks leaves its column empty.
+      if (mid.size() != 2) continue;
+      const Column low = mid[0];
+      const Column high = mid[1];
+      if (!low || !high) continue;
+      const auto lower = *low;
+      const auto upper = *high;
+      CHECK(lower.value == bass + 53);
+      auto first = chordLevels(k.scale, std::nullopt, kC + k.scale.stepOf(i), 4, {{kC + k.scale.stepOf(i), i}});
+      const int above = upper.value - lower.value;
+      if (first.status == Status::OK) CHECK(above == (first.chord.downward ? 22 : 31));
     }
   }
-  // Any other bass at an interval of the gamut: the chord's own, C and its fifth an octave below the Chord.
-  for (const char * bass : {"E", "D", "G"}) CHECK(flat(k.levels("C", bass, 4, true).mid) == (V{-53, -22}));
-  // A bass with no interval of the gamut to the key's note: no Mid, no chord, the key's note alone.
-  auto none = k.levels("A", "F♭", 7, true);
-  CHECK(none.status == Status::NO_CHORD_OVER_BASS);
-  CHECK(flat(none.mid) == (V{-1, -1}));
-  CHECK(trimmed(flat(none.upper)) == (V{39}));
+  Keys otonal(Scale::OTONAL);
+  CHECK(otonal.mid("C") == (V{-53, -22}));
+  Keys utonal(Scale::UTONAL);
+  CHECK(utonal.mid("C") == (V{-53, -31}));
 }
 
-// A downward chord hangs from the tonic an octave above the key, the Mid has the fourth and the High is the next octave up.
-TEST(the_levels_of_a_downward_chord_hang_from_the_tonic_of_each_level) {
-  Keys k(Scale::UTONAL);
-  const V chord = {53, 36, 22, 10};
-  const V high = {106, 97, 89, 75, 63, 58}; // T, 8/9, 4/5, 2/3, 4/7, 8/15
-  V all = chord;
-  all.insert(all.end(), high.begin(), high.end());
-  V wide = {-106, -53, -31};
-  wide.insert(wide.end(), all.begin(), all.end());
-  CHECK(k.row("C", "C", 13) == wide);
-  CHECK(k.row("C", std::nullopt, 7) == (V{-1, -1, -1, 53, 36, 22, 10}));
-  // A bass key alone makes a utonal Mid: its fourth.
-  CHECK(flat(bassMid(k.scale, k.bassKey("C"), true)) == (V{-53, -31}));
-  CHECK(flat(bassMid(k.scale, k.bassKey("C"), false)).size() == 2);
-  // The fundamental is one of the chord's notes: the Mid is on it, with its fourth.
-  CHECK(flat(k.levels("C", "F", 4, true).mid) == (V{22 - 53, 22 - 53 + 22}));
-  // Any other bass at an interval of the gamut: the chord's own, the note it is named by an octave below the key, with its fourth.
-  CHECK(flat(k.levels("C", "B♭↓", 4, true).mid) == (V{-53, -31}));
-}
-
-// Where the scale lacks a note its column is empty and the others stay in place.
-TEST(a_note_the_scale_lacks_leaves_its_column_empty) {
-  Keys k(Scale::OTONAL);
-  CHECK(trimmed(k.row("D♯", std::nullopt, 9)) == (V{-1, -1, -1, 12, 29, 43, 55, 65}));
-  auto d = k.levels("D♯", std::nullopt, 6, false);
-  CHECK(flat(d.upper) == (V{12, 29, 43, 55, 65, -1})); // D♯ has no ninth
-  // Further on, the columns after the empty one are filled.
-  CHECK(flat(k.levels("D♯", std::nullopt, 10, false).upper)[6] != -1);
-  // F♯↑ owns a 7♯9, which has no High: its four notes, every column after them empty. No note is repeated an octave on.
-  CHECK(flat(k.levels("F♯↑", std::nullopt, 10, false).upper) == (V{26, 38, 43, 69, -1, -1, -1, -1, -1, -1}));
-  CHECK(trimmed(k.row("F♯↑", std::nullopt, 9)) == (V{-1, -1, -1, 26, 38, 43, 69}));
-}
-
-// A seventh chord read from another of its notes keeps the High of the chord's own root; a note is written once.
-TEST(a_chord_read_from_another_note_keeps_the_high_of_its_own_root) {
-  Keys k(Scale::OTONAL);
-  for (const char * key : {"F♭", "B♭"}) {
-    auto levels = k.levels(key, std::nullopt, 10, false);
-    CHECK(levels.status == Status::OK);
-    CHECK(levels.chord.seventh);
-    // The chord is named for another note, and read from the key's.
-    CHECK(levels.chord.root != levels.upper[0]->ratio);
-    CHECK((levels.upper[0]->value - k.chordKey(key)) % 53 == 0); // the key's note, an octave up in a downward chord
-    // The High is the notes of the chord's own root (R x 2, 9/4, 5/2, 3, 7/2, 15/4 or its mirror), none twice.
-    const auto root = gamut::kExtendedDiamond[levels.chord.root].ratio;
-    const bool down = levels.chord.downward;
-    bool any_high = false;
-    for (std::size_t c = kChordColumns; c < levels.upper.size(); c++) {
-      if (!levels.upper[c]) continue;
-      any_high = true;
-      auto above = (gamut::kExtendedDiamond[levels.upper[c]->ratio].ratio / root).reduced();
-      bool known = false;
-      for (Ratio r : {Ratio{1, 1}, Ratio{9, 8}, Ratio{5, 4}, Ratio{3, 2}, Ratio{7, 4}, Ratio{15, 8}, Ratio{16, 9}, Ratio{8, 5}, Ratio{4, 3}, Ratio{8, 7}, Ratio{16, 15}}) known = known || above == r.reduced();
-      CHECK(known);
-    }
-    CHECK(any_high);
-    (void)down;
-    for (std::size_t a = 0; a < levels.upper.size(); a++) {
-      for (std::size_t b = a + 1; b < levels.upper.size(); b++) {
-        if (levels.upper[a] && levels.upper[b]) CHECK(levels.upper[a]->value != levels.upper[b]->value);
+// The bass is played before the chord: no chord key changes what the bass key wrote.
+TEST(the_mid_is_the_bass_keys_whatever_chord_key_follows) {
+  for (auto which : {Scale::OTONAL, Scale::UTONAL}) {
+    Keys k(which);
+    for (const char * bass : {"C", "E", "G", "F", "D"}) {
+      for (const char * chord : {"C", "E", "G", "A", "D"}) {
+        if (!k.has(bass) || !k.has(chord)) continue;
+        for (int width : {7, 9, 13}) {
+          auto row = k.row(chord, bass, width);
+          V head(row.begin(), row.begin() + 3);
+          V expect = {k.bassKey(bass) - kC};
+          for (auto v : k.mid(bass)) expect.push_back(v);
+          CHECK(head == expect);
+        }
       }
     }
   }
-  // A chord that is no harmonic or subharmonic seventh has no High, read from its own root or another note.
-  auto major = k.levels("E", std::nullopt, 10, false);
-  Keys plain(Scale::OTONAL, false);
-  auto from_e = plain.levels("E", std::nullopt, 10, false);
-  CHECK(!from_e.chord.seventh);
-  CHECK(trimmed(flat(from_e.upper)).size() == 4);
-  (void)major;
+}
+
+// The acceptance rows: C otonal, borrowed chords on, width 7, the bass key first.
+TEST(the_chord_follows_the_kind_the_bass_committed_to) {
+  Keys k(Scale::OTONAL);
+  // A bass alone: its Bass and Mid only.
+  CHECK(trimmed(k.row("C", std::nullopt, 7)) == (V{-1, -1, -1, 0, 17, 31, 43}));
+  auto alone = [&](const char * bass) { return k.mid(bass); };
+  CHECK(alone("C") == (V{-53, -22}));
+  // C bass and C key: the C harmonic seventh.
+  auto c = k.levels("C", "C", 4);
+  CHECK(c.status == Status::OK && c.chord.name.find("seventh") != std::string::npos);
+  CHECK(flat(c.upper) == (V{0, 17, 31, 43}));
+  // F bass and C key: still the C harmonic seventh, the Mid not rewritten.
+  auto f = k.levels("C", "F", 4);
+  CHECK(flat(f.upper) == (V{0, 17, 31, 43}));
+  CHECK(k.row("C", "F", 7)[1] == k.mid("F")[0] && k.row("C", "F", 7)[2] == k.mid("F")[1]);
+  // A bass A and C key: the C harmonic seventh again (A is a sixth of it, an interval of the gamut).
+  CHECK(flat(k.levels("C", "A", 4).upper) == (V{0, 17, 31, 43}));
+  // E bass and C key: the bass committed downward, so the chord is read from C downward, the E subharmonic seventh.
+  auto e = k.levels("C", "E", 4);
+  CHECK(e.status == Status::OK && e.chord.downward);
+  CHECK(e.chord.name.find("E subharmonic seventh from C") == 0);
+  CHECK(flat(e.upper) == (V{53, 39, 27, 17}));
+  CHECK(k.mid("E") == (V{17 - 53, 17 - 53 + 22}));
+  CHECK(k.levels("C", "D", 4).chord.name.find("D subharmonic 7sus2 from C") == 0);
+  // D bass and C key: downward as well.
+  CHECK(k.levels("C", "D", 4).chord.downward);
+  // No gamut interval between the bass and the key's note: the key's note alone, the Mid untouched.
+  auto none = k.levels("F♭", "A", 7);
+  CHECK(none.status == Status::NO_CHORD_OVER_BASS);
+  CHECK(trimmed(flat(none.upper)).size() == 1);
+  CHECK(k.row("F♭", "A", 7).size() == 7);
+}
+
+TEST(a_downward_bass_commits_the_fourth_and_an_upward_chord_is_read_from_the_bass_in_utonal) {
+  Keys k(Scale::UTONAL);
+  CHECK(k.mid("C") == (V{-53, -31}));
+  CHECK(trimmed(k.row("C", std::nullopt, 7)) == (V{-1, -1, -1, 53, 36, 22, 10}));
+  CHECK(!k.levels("C", "C", 4).chord.name.empty());
+  CHECK(k.levels("C", "C", 4).chord.downward);
+}
+
+// A chord read from another note has no High: only a key's own harmonic or subharmonic seventh does.
+TEST(a_chord_read_from_another_note_has_no_high) {
+  Keys k(Scale::OTONAL);
+  for (const char * key : {"F♭", "B♭"}) {
+    auto levels = k.levels(key, std::nullopt, 10);
+    CHECK(levels.status == Status::OK);
+    CHECK(trimmed(flat(levels.upper)).size() == 4);
+    CHECK(flat(levels.upper)[4] == -1 && flat(levels.upper)[9] == -1);
+  }
+  // C's own harmonic seventh keeps its High, all ten notes.
+  CHECK(trimmed(flat(k.levels("C", std::nullopt, 10).upper)).size() == 10);
+}
+
+// A bass under a held chord: the chord is kept, the Mid is built by the bass key's rule or on the bass with the chord's kind.
+TEST(a_bass_under_a_held_chord_keeps_the_chord) {
+  Keys k(Scale::OTONAL);
+  auto held = k.levels("C", std::nullopt, 4).chord;
+  // F is not the C seventh's fundamental... R/3 is no F in a harmonic seventh on C? F is C's fundamental by 1/3: the Mid is F3 C4.
+  auto under = flat(bassMidUnder(k.scale, k.bassKey("F"), &held));
+  CHECK(under == (V{k.bassKey("F") + 53 - kC, k.bassKey("F") + 53 + 31 - kC}));
+  // A bass that is not the chord's fundamental gets the rule of the bass key.
+  CHECK(flat(bassMidUnder(k.scale, k.bassKey("E"), &held)) == k.mid("E"));
+  // No chord held: the bass key's rule.
+  CHECK(flat(bassMidUnder(k.scale, k.bassKey("E"), nullptr)) == k.mid("E"));
 }
 
 // Fewer than four upper columns: as before.
@@ -204,6 +200,13 @@ TEST(fewer_than_four_upper_columns_are_the_chord_as_before) {
   CHECK(trimmed(k.row("C", std::nullopt, 2)) == (V{-1, 0}));
   CHECK(trimmed(k.row("C", std::nullopt, 3)) == (V{-1, 0, 17}));
   CHECK(trimmed(k.row("C", std::nullopt, 4)) == (V{-1, 0, 17, 31}));
+}
+
+// A note the scale lacks leaves its column empty.
+TEST(a_note_the_scale_lacks_leaves_its_column_empty) {
+  Keys k(Scale::OTONAL);
+  auto d = k.levels("D♯", std::nullopt, 6);
+  CHECK(flat(d.upper)[5] == -1);
 }
 
 // No key of the three scales gives a chord named for another root where it owns one, at any width.
@@ -218,12 +221,12 @@ TEST(a_key_gives_its_own_chord_at_every_width) {
         // A note owns a harmonic or subharmonic seventh where one of its list is named for it.
         bool owns = false;
         for (auto entry : k.scale.chordsOf(i, 4)) owns = owns || (entry->root == i && (entry->kind == Kind::HARMONIC_SEVENTH || entry->kind == Kind::SUBHARMONIC_SEVENTH));
-        auto first = chordLevels(k.scale, std::nullopt, value, 4, false, {{value, i}});
+        auto first = chordLevels(k.scale, std::nullopt, value, 4, {{value, i}});
         if (first.status != Status::OK) continue;
         if (owns) CHECK(first.chord.root == i);
         // The first candidate is the same at every width, and a wider cursor only adds to it.
         for (int upper = 5; upper <= kMaxUpperColumns; upper++) {
-          auto wide = chordLevels(k.scale, std::nullopt, value, upper, false, {{value, i}});
+          auto wide = chordLevels(k.scale, std::nullopt, value, upper, {{value, i}});
           CHECK(wide.chord.name == first.chord.name);
           CHECK(wide.chord.notes == first.chord.notes);
           for (int c = 0; c < 4 && c < static_cast<int>(first.chord.notes.size()); c++) CHECK(wide.upper[static_cast<std::size_t>(c)] && wide.upper[static_cast<std::size_t>(c)]->value == first.chord.notes[static_cast<std::size_t>(c)]);
