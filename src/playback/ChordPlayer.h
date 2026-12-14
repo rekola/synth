@@ -25,11 +25,16 @@ class ChordPlayer {
 
   explicit ChordPlayer(Controller & controller) : controller_(controller) {}
 
-  // The width of the cursor: one plays notes as played. Wider, the first column is the bass column and the
-  // chord is completed to the others (one track; with two the chord track has the whole width). From seven
-  // columns the Bass is followed by two for the Mid, and the others hold the Chord and then the High.
+  // The width of the cursor: one plays notes as played. Wider, a bass key sounds the Bass (and from six columns its
+  // Tenor) and a chord key the Tenor (three), a triad, or the Alto and the Soprano (see chords::chordLevels()). Only the
+  // widths of chords::kCursorWidths exist: another is the next one down.
   int width() const { return width_; }
   void setWidth(int width);
+  // Sounds a note after `seconds` with the velocity, in a column the caller keeps; cancelLater() forgets one not yet sounded.
+  void playLater(int track_id, int column, int note, int velocity, double seconds);
+  void cancelLater(int track_id, int column);
+  // The velocity a percent of the default one.
+  static int velocityOf(int percent);
   // Whether a note on the track is completed to a chord (the width is above one and the track is pitched).
   bool completes(int track_id) const;
 
@@ -42,7 +47,7 @@ class ChordPlayer {
   void release(int key);
   // Plays what is due and ends what has sounded long enough.
   void tick();
-  bool active() const { return audition_.active || !arpeggio_.values.empty() || !held_.empty(); }
+  bool active() const { return audition_.active || !arpeggio_.values.empty() || !held_.empty() || !later_.empty(); }
   // A note column of the track sounding for this player.
   bool columnInUse(int track_id, int column) const;
   // Ends everything it sounds.
@@ -57,14 +62,14 @@ class ChordPlayer {
     int note = 0;
     std::optional<std::size_t> ratio;
     int order = 0;
-    std::vector<int> extra;        // a bass key's Mid: columns sounding with it
+    std::vector<int> extra;        // a bass key's Tenor: columns sounding with it
     std::vector<int> extra_values; // and the notes sounding in them
   };
   struct Body {
     int track_id = -1;
     int key = -1;
     std::vector<int> columns; // sounding with the key
-    chords::Completion chord; // what the body was read from: a bass pressed under it reads its Mid by it
+    chords::Completion chord; // what the body was read from: a bass pressed under it reads its Tenor by it
   };
   struct Audition {
     bool active = false;
@@ -77,14 +82,23 @@ class ChordPlayer {
     int from_column = 0;
     bool with_key = false;   // the notes belong to the body, else to the audition
     std::vector<int> values; // still to sound, rising
+    std::vector<std::chrono::steady_clock::time_point> times; // when each is due, where they are spread; else `next` and the step
+    std::vector<int> velocities;                              // each one's, with `times`
     std::chrono::steady_clock::time_point next;
+  };
+  struct Later {
+    std::chrono::steady_clock::time_point at;
+    int track_id;
+    int column;
+    int note;
+    int velocity;
   };
 
   int freeColumn(int track_id, int from) const;
   void playNote(int track_id, int column, int note);
   void stopNote(int track_id, int column);
   void stopBody();
-  void playMid(Held & bass, const std::vector<chords::Column> & mid, int track_id, int first_column);
+  void playTenor(Held * bass, const chords::Tenor & tenor, int track_id, int first_column);
   void playArpeggio(std::chrono::steady_clock::time_point now);
   void endAudition();
 
@@ -95,4 +109,5 @@ class ChordPlayer {
   Body body_;
   Audition audition_;
   Arpeggio arpeggio_;
+  std::vector<Later> later_;
 };

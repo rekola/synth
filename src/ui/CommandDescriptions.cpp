@@ -38,7 +38,7 @@ commandDescription(std::string_view name) {
       {"mark-whole-buffer", "Select everything in the song"},
       {"merge-clip-to-background", "Copy the clip's notes into the track's own pattern"},
       {"move-row-down", "Move the cursor down a row"},
-      {"narrow-cursor", "Make the cursor one note column narrower"},
+      {"narrow-cursor", "Make the cursor the next width down (13, 7, 6, 3, 1 note columns)"},
       {"move-row-up", "Move the cursor up a row"},
       {"next-buffer", "Switch to the next open buffer: a song or Messages"},
       {"view-echo-area-messages", "Show the Messages buffer: the history of the status line's messages"},
@@ -116,8 +116,8 @@ commandDescription(std::string_view name) {
       {"position?", "Say the transport position as bar.beat.sixteenth"},
       {"undo", "Undo the last change"},
       {"undo-redo", "Redo the last undone change"},
-      {"set-chord-width", "Set how many note columns played notes are completed to a chord of (1 plays them as played)"},
-      {"widen-cursor", "Make the cursor one note column wider, for entering chords"},
+      {"set-chord-width", "Set how many note columns played notes are completed to a chord of: 1, 3, 6, 7 or 13 (another takes the next down; 1 plays them as played)"},
+      {"widen-cursor", "Make the cursor the next width up (1, 3, 6, 7, 13 note columns), for entering chords"},
       {"yank", "Paste the clipboard at the cursor"},
   };
   constexpr std::string_view kEditStep = "set-edit-step-";

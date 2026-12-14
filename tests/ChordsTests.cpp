@@ -35,14 +35,20 @@ enum Step {
   B = 48,
 };
 
-std::vector<int> notes(std::initializer_list<int> steps) {
+std::vector<int> notes(const std::vector<int> & steps) {
   std::vector<int> out;
   for (auto step : steps) out.push_back(kC + step);
   return out;
 }
 
+// A downward chord of one played note hangs from it: each step is an octave below where a chord hung from the octave above had it.
+std::vector<int> lowered(std::vector<int> steps) {
+  for (auto & step : steps) step -= 53;
+  return steps;
+}
+
 Result completeIn(Scale scale, std::initializer_list<int> given, int size, Tuning tuning = Tuning::EDO53, int key = 0) {
-  return complete(ScaleChords(scale, tuning, key), notes(given), size);
+  return complete(ScaleChords(scale, tuning, key), notes(std::vector<int>(given)), size);
 }
 
 std::size_t gamutNote(Scale scale, const char * spelling) {
@@ -159,7 +165,7 @@ TEST(chords_one_note_is_completed_to_the_first_notes_of_its_first_chord) {
   // A subharmonic seventh hangs from the played note's octave up, so its three notes at a width of
   // three are the top three: F♯↑ A♯↑ C, ending an octave above the played C.
   // The played note is in the first column and a subharmonic chord falls from it.
-  CHECK(three.chords[2].notes == notes({53 + C, Asu, Fsu}));
+  CHECK(three.chords[2].notes == notes(lowered({53 + C, Asu, Fsu})));
   CHECK(three.chords[2].name == "A♯↑ subharmonic seventh from C (3 notes)");
   CHECK(three.chords[3].notes == notes({C, E, F}));
   CHECK(three.chords[3].name == "F major seventh from C (3 notes)");
@@ -171,7 +177,7 @@ TEST(chords_one_note_is_completed_to_the_first_notes_of_its_first_chord) {
   CHECK(two.chords[0].notes == notes({C, E}));
   CHECK(two.chords[0].name == "C harmonic seventh (2 notes)");
   CHECK(two.chords[1].notes == notes({C, Ds}));
-  CHECK(two.chords[2].notes == notes({53 + C, Asu})); // the subharmonic seventh, from its top note
+  CHECK(two.chords[2].notes == notes(lowered({53 + C, Asu}))); // the subharmonic seventh, from its top note
 
   auto a = completeIn(Scale::OTONAL, {A}, 3);
   // A has no run: the 7sus2 it owns comes first, cut to three notes (4:6:7), then the list.
@@ -184,7 +190,7 @@ TEST(chords_one_note_is_completed_to_the_first_notes_of_its_first_chord) {
   CHECK(a.chords[2].name == "A minor");
 
   auto utonal = completeIn(Scale::UTONAL, {C}, 4);
-  CHECK(utonal.chords[0].notes == notes({53 + C, Ab, F, Ebb}));
+  CHECK(utonal.chords[0].notes == notes(lowered({53 + C, Ab, F, Ebb})));
   CHECK(utonal.chords[0].name == "C subharmonic seventh");
   auto utonal_three = completeIn(Scale::UTONAL, {C}, 3);
   CHECK(utonal_three.chords[0].name == "F minor"); // F A♭ C, from its top note C
@@ -329,7 +335,7 @@ TEST(chords_five_columns_hold_a_seventh_chord_and_the_ninths_follow) {
   // depend on the voicing).
   CHECK(f.chords[0].notes == notes({F, A, 53 + C, 53 + Ds, 53 + F}));
   CHECK(f.chords[0].name == "F harmonic seventh");
-  auto has = [&](const Result & r, const char * name, std::initializer_list<int> want) {
+  auto has = [&](const Result & r, const char * name, const std::vector<int> & want) {
     return std::any_of(r.chords.begin(), r.chords.end(), [&](const Completion & c) { return c.name == name && c.notes == notes(want); });
   };
   // The ninth chords stay in the list, after the seventh chords.
@@ -349,8 +355,8 @@ TEST(chords_five_columns_hold_a_seventh_chord_and_the_ninths_follow) {
   // F♯↑ owns a 7♯9 (12:14:15:21), which comes first, with its first note an octave on.
   CHECK(fsu.chords[0].notes == notes({26, 38, 43, 69, 79}));
   CHECK(fsu.chords[0].name == "F♯↑ 7♯9");
-  CHECK(has(fsu, "A♯↑ subharmonic seventh from F♯↑", {79, 65, 53, 43, 26}));
-  CHECK(has(fsu, "C subharmonic 7♯9 with fifth from F♯↑", {53 + Fsu, 53 + Ds, 53 + C, Asu, G}));
+  CHECK(has(fsu, "A♯↑ subharmonic seventh from F♯↑", lowered({79, 65, 53, 43, 26})));
+  CHECK(has(fsu, "C subharmonic 7♯9 with fifth from F♯↑", lowered({53 + Fsu, 53 + Ds, 53 + C, Asu, G})));
 
   auto cb = completeIn(Scale::OTONAL, {C, B}, 5);
   CHECK(cb.chords[0].name == "C major seventh");
@@ -387,10 +393,10 @@ TEST(chords_five_note_chords_are_not_offered_at_narrower_widths) {
 TEST(chords_utonal_five_note_chords_complete_from_a_degree) {
   auto c = completeIn(Scale::UTONAL, {C}, 5);
   // The chords C names (as their top note) come first: a subharmonic chord hung from an octave above the played C.
-  CHECK(c.chords[0].notes == notes({53 + C, Ab, F, Ebb, C}));
+  CHECK(c.chords[0].notes == notes(lowered({53 + C, Ab, F, Ebb, C})));
   CHECK(c.chords[0].name == "C subharmonic seventh");
-  CHECK(std::any_of(c.chords.begin(), c.chords.end(), [](const Completion & chord) { return chord.name == "E𝄫 subharmonic 7♯9 with fifth from C" && chord.notes == notes({53 + C, Bbb, Ab, F, Ebb}); }));
-  CHECK(std::any_of(c.chords.begin(), c.chords.end(), [](const Completion & chord) { return chord.name == "F subharmonic harmonic ninth from C" && chord.notes == notes({53 + C, Bbb, G, F, Eb}); }));
+  CHECK(std::any_of(c.chords.begin(), c.chords.end(), [](const Completion & chord) { return chord.name == "E𝄫 subharmonic 7♯9 with fifth from C" && chord.notes == notes(lowered({53 + C, Bbb, Ab, F, Ebb})); }));
+  CHECK(std::any_of(c.chords.begin(), c.chords.end(), [](const Completion & chord) { return chord.name == "F subharmonic harmonic ninth from C" && chord.notes == notes(lowered({53 + C, Bbb, G, F, Eb})); }));
 }
 
 // A given note whose ratio the caller knows is that ratio, whatever its key holds; the
@@ -441,11 +447,11 @@ std::vector<int> relative(const Completion & chord) {
 TEST(a_subharmonic_chord_is_written_downward_from_the_played_note) {
   // utonal C: E𝄫4 F4 A♭4 C5
   auto c = completeIn(Scale::UTONAL, {C}, 4);
-  CHECK(relative(c.chords[0]) == (std::vector<int>{53 + C, Ab, F, Ebb}));
+  CHECK(relative(c.chords[0]) == lowered({53 + C, Ab, F, Ebb}));
   // utonal G: B𝄫4 C5 E♭5 G5
   auto g = completeIn(Scale::UTONAL, {G}, 4);
-  CHECK(relative(g.chords[0]) == (std::vector<int>{53 + G, 53 + Eb, 53 + C, Bbb}));
-  CHECK(c.chords[0].notes.front() == kC + 53 + C); // nothing above the top note, which is in the first column
+  CHECK(relative(g.chords[0]) == lowered({53 + G, 53 + Eb, 53 + C, Bbb}));
+  CHECK(c.chords[0].notes.front() == kC + C); // nothing above the top note, which is in the first column
   // otonal C: unchanged, C4 E4 G4 A♯↑4.
   CHECK(relative(completeIn(Scale::OTONAL, {C}, 4).chords[0]) == (std::vector<int>{C, E, G, Asu}));
   // An upward chord of utonal is as before: E𝄫4 G♭↓4 B𝄫4 C5 is one of E𝄫's candidates.
@@ -459,9 +465,9 @@ TEST(a_subharmonic_chord_is_written_downward_from_the_played_note) {
 // note and the notes just below it.
 TEST(a_subharmonic_chord_is_cut_to_the_width_from_the_bottom) {
   auto three = completeIn(Scale::UTONAL, {C}, 3);
-  CHECK(relative(three.chords[0]) == (std::vector<int>{53 + C, Ab, F}));
+  CHECK(relative(three.chords[0]) == lowered({53 + C, Ab, F}));
   auto two = completeIn(Scale::UTONAL, {C}, 2);
-  CHECK(relative(two.chords[0]) == (std::vector<int>{53 + C, Ab}));
+  CHECK(relative(two.chords[0]) == lowered({53 + C, Ab}));
   // An upward chord keeps the played note and the notes just above it, as before.
   CHECK(relative(completeIn(Scale::OTONAL, {C}, 3).chords[0]) == (std::vector<int>{C, E, G}));
 }
@@ -471,12 +477,12 @@ TEST(a_subharmonic_chord_is_cut_to_the_width_from_the_bottom) {
 TEST(a_downward_chord_in_the_list_is_read_downward_from_the_note) {
   auto c = completeIn(Scale::OTONAL, {C}, 3);
   CHECK(std::any_of(c.chords.begin(), c.chords.end(), [](const Completion & chord) {
-    return relative(chord) == (std::vector<int>{53 + C, Asu, Fsu}) && chord.name == "A♯↑ subharmonic seventh from C (3 notes)";
+    return relative(chord) == lowered({53 + C, Asu, Fsu}) && chord.name == "A♯↑ subharmonic seventh from C (3 notes)";
   }));
   // The minor triad is upward: A C E from A, and from E it is the run at a width of three.
   auto a = completeIn(Scale::OTONAL, {A}, 3);
   CHECK(std::any_of(a.chords.begin(), a.chords.end(), [](const Completion & chord) { return relative(chord) == (std::vector<int>{A, 53 + C, 53 + E}) && chord.name == "A minor"; }));
-  CHECK(relative(completeIn(Scale::OTONAL, {E}, 3).chords[0]) == (std::vector<int>{53 + E, 53 + C, A}));
+  CHECK(relative(completeIn(Scale::OTONAL, {E}, 3).chords[0]) == lowered({53 + E, 53 + C, A}));
 }
 
 // ---- Phase 2: several played notes, the order of the lists, the range limit ----
@@ -485,21 +491,21 @@ TEST(a_downward_chord_in_the_list_is_read_downward_from_the_note) {
 // octave above the played note.
 TEST(a_note_gives_the_chord_it_is_heard_as) {
   // otonal A♯↑ names the subharmonic seventh C D♯ F♯↑ A♯↑, the first column holding the top note: A♯↑5 F♯↑5 D♯5 C5
-  CHECK(relative(completeIn(Scale::OTONAL, {Asu}, 4).chords[0]) == (std::vector<int>{53 + Asu, 53 + Fsu, 53 + Ds, 53 + C}));
+  CHECK(relative(completeIn(Scale::OTONAL, {Asu}, 4).chords[0]) == lowered({53 + Asu, 53 + Fsu, 53 + Ds, 53 + C}));
   // otonal B names D♭↓ E G B: B5 G5 E5 D♭↓5
-  CHECK(relative(completeIn(Scale::OTONAL, {B}, 4).chords[0]) == (std::vector<int>{53 + B, 53 + G, 53 + E, 53 + Dbv}));
+  CHECK(relative(completeIn(Scale::OTONAL, {B}, 4).chords[0]) == lowered({53 + B, 53 + G, 53 + E, 53 + Dbv}));
   // otonal D names F♭ G B♭ D: D5 B♭4 G4 F♭4
-  CHECK(relative(completeIn(Scale::OTONAL, {9}, 4).chords[0]) == (std::vector<int>{53 + 9, 45, G, 19}));
+  CHECK(relative(completeIn(Scale::OTONAL, {9}, 4).chords[0]) == lowered({53 + 9, 45, G, 19}));
   // otonal E: its run falls E5 C5 A4 and stops, since G♭↓ is no note of otonal
   auto e = completeIn(Scale::OTONAL, {E}, 4);
   // The width chooses the class: a seventh chord that contains E, read from E, at four columns.
   CHECK(e.chords[0].name == "F major seventh from E"); // no borrowed chords: F major seventh is the chord no key gives first
   auto e3 = completeIn(Scale::OTONAL, {E}, 3);
-  CHECK(relative(e3.chords[0]) == (std::vector<int>{53 + E, 53 + C, A}));
+  CHECK(relative(e3.chords[0]) == lowered({53 + E, 53 + C, A}));
   CHECK(e3.chords[0].name == "A minor");
   // diamond E: G♭↓ A C E from the top, E5 C5 A4 G♭↓4, and cut to three notes E5 C5 A4
-  CHECK(relative(completeIn(Scale::DIAMOND, {E}, 4).chords[0]) == (std::vector<int>{53 + E, 53 + C, A, Gbv}));
-  CHECK(relative(completeIn(Scale::DIAMOND, {E}, 3).chords[0]) == (std::vector<int>{53 + E, 53 + C, A}));
+  CHECK(relative(completeIn(Scale::DIAMOND, {E}, 4).chords[0]) == lowered({53 + E, 53 + C, A, Gbv}));
+  CHECK(relative(completeIn(Scale::DIAMOND, {E}, 3).chords[0]) == lowered({53 + E, 53 + C, A}));
 }
 
 // A note's list is its table: in the diamond the otonal chords come first, in utonal the utonal ones.
@@ -599,7 +605,7 @@ TEST(chords_names_do_not_depend_on_the_voicing) {
   CHECK(completeIn(Scale::OTONAL, {C}, 5).chords[0].name == "C harmonic seventh");
   CHECK(completeIn(Scale::UTONAL, {C}, 5).chords[0].name == "C subharmonic seventh");
   CHECK(completeIn(Scale::UTONAL, {C}, 6).chords[0].name == "C subharmonic ninth");
-  CHECK(completeIn(Scale::UTONAL, {C}, 6).chords[0].notes == notes({53 + C, 36, 22, 10, C, -9}));
+  CHECK(completeIn(Scale::UTONAL, {C}, 6).chords[0].notes == notes(lowered({53 + C, 36, 22, 10, C, -9})));
   CHECK(completeIn(Scale::UTONAL, {C}, 3).chords[0].name == "F minor");
 }
 
@@ -629,7 +635,7 @@ struct Run {
 Run oracleRun(const ScaleChords & scale, std::size_t low, bool up) {
   auto ratio_of = [](std::size_t i) { return gamut::kExtendedDiamond[i].ratio; };
   const int edo = scale.edo();
-  const int base = 5 * edo + scale.stepOf(low) + (up ? 0 : edo);
+  const int base = 5 * edo + scale.stepOf(low);
   Run run;
   run.values.push_back(base);
   run.notes.push_back(low);
@@ -679,9 +685,9 @@ TEST(runs_every_note_of_the_three_scales_offers_its_runs) {
 TEST(runs_stop_where_the_scale_runs_out) {
   // Otonal E: E5 C5 A4, and G♭↓ (1/7 of the way) is no note of otonal.
   auto e = completeIn(Scale::OTONAL, {17}, 6);
-  CHECK(std::any_of(e.chords.begin(), e.chords.end(), [](const Completion & c) { return c.notes == notes({53 + 17, 53 + 0, 39}); }));
+  CHECK(std::any_of(e.chords.begin(), e.chords.end(), [](const Completion & c) { return c.notes == notes(lowered({53 + 17, 53 + 0, 39})); }));
   for (auto & c : e.chords) {
-    if (c.notes.size() > 3 && c.notes[0] == kC + 53 + 17 && c.notes[1] == kC + 53 && c.notes[2] == kC + 39) CHECK(false);
+    if (c.notes.size() > 3 && c.notes[0] == kC + 17 && c.notes[1] == kC && c.notes[2] == kC + 39 - 53) CHECK(false);
   }
   // Otonal D♯: D♯ F𝄪 A♯↑ D𝄫 D♯, and 9/4 of D♯ is no note of otonal.
   auto ds = completeIn(Scale::OTONAL, {12}, 6);
@@ -723,13 +729,13 @@ TEST(runs_the_minor_triad_from_both_ends) {
   CHECK(std::any_of(from_a.chords.begin(), from_a.chords.end(), [](const Completion & c) { return c.name == "A minor" && c.notes == notes({39, 53, 53 + 17}); }));
   auto from_e = completeIn(Scale::OTONAL, {17}, 3);
   CHECK(from_e.chords[0].name == "A minor");
-  CHECK(from_e.chords[0].notes == notes({53 + 17, 53, 39}));
+  CHECK(from_e.chords[0].notes == notes(lowered({53 + 17, 53, 39})));
   // Utonal: F A♭ C from F, and C A♭ F from C.
   auto from_f = completeIn(Scale::UTONAL, {22}, 3);
   CHECK(std::any_of(from_f.chords.begin(), from_f.chords.end(), [](const Completion & c) { return c.name == "F minor" && c.notes == notes({22, 36, 53}); }));
   auto from_c = completeIn(Scale::UTONAL, {0}, 3);
   CHECK(from_c.chords[0].name == "F minor");
-  CHECK(from_c.chords[0].notes == notes({53, 36, 22}));
+  CHECK(from_c.chords[0].notes == notes(lowered({53, 36, 22})));
 }
 
 // In otonal C's list the run comes first, then the other seventh chords C belongs to, then C major seventh and C 7♯9.
@@ -778,15 +784,15 @@ TEST(owned_the_acceptance_rows_of_otonal_with_borrowing) {
   };
   row("F♯↑", 4, {26, 38, 43, 69}, "F♯↑ 7♯9");
   row("F♯↑", 5, {26, 38, 43, 69, 79}, "F♯↑ 7♯9");
-  row("D𝄫", 4, {55, 43, 38, 12}, "D𝄫 subharmonic 7♯9");
+  row("D𝄫", 4, lowered({55, 43, 38, 12}), "D𝄫 subharmonic 7♯9");
   row("A", 3, {39, 70, 82}, "A seventh, no third");
   row("A", 4, {39, 70, 82, 101}, "A 7sus2");
   row("A", 5, {39, 70, 82, 92, 101}, "A 7sus2");
   row("A", 6, {39, 70, 82, 92, 101}, "A 7sus2"); // the sixth column is empty
   // G's 7sus2 needs the borrowed B𝄫: G5 C5 B𝄫4 F4, with G4 between at five columns.
-  row("G", 4, {84, 53, 41, 22}, "G subharmonic 7sus2 (borrowed)");
-  row("G", 5, {84, 53, 41, 31, 22}, "G subharmonic 7sus2 (borrowed)");
-  row("E", 4, {70, 53, 39, 27}, "E subharmonic seventh (borrowed)");
+  row("G", 4, lowered({84, 53, 41, 22}), "G subharmonic 7sus2 (borrowed)");
+  row("G", 5, lowered({84, 53, 41, 31, 22}), "G subharmonic 7sus2 (borrowed)");
+  row("E", 4, lowered({70, 53, 39, 27}), "E subharmonic seventh (borrowed)");
   row("C", 4, {0, 17, 31, 43}, "C harmonic seventh");
   // With borrowing off, G has no 7sus2 and writes what it wrote.
   auto off = firstChord(Scale::OTONAL, false, "G", 4);
@@ -867,7 +873,7 @@ TEST(owned_7sus2_widths) {
   CHECK(five.notes[3] == five.notes[0] + 53);
   // The same for the subharmonic form, falling.
   auto sub = firstChord(Scale::OTONAL, true, "G", 5);
-  CHECK(sub.notes == (V{84, 53, 41, 31, 22}));
+  CHECK(sub.notes == lowered({84, 53, 41, 31, 22}));
   CHECK(sub.notes[0] - sub.notes[4] > 53);
 }
 

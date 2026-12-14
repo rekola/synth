@@ -754,7 +754,7 @@ UI::initializeCommands() {
     if (!typed.empty()) setQuantization(typed);
     else ask({"set-launch-quantization", "a number of rows (0 = bar)", "Launch quantization (rows, 0 = bar): ", std::to_string(getController().getSong().getLaunchQuantization()), false, {}, setQuantization});
   });
-  // How many note columns played notes are completed to a chord of; 1 plays them as played.
+  // How many note columns played notes are completed to a chord of (1, 3, 6, 7 or 13); 1 plays them as played.
   auto setChordWidth = [this](const std::string & typed) {
     if (typed.empty()) return;
     int width = 0;
@@ -764,7 +764,8 @@ UI::initializeCommands() {
       return;
     }
     getController().chordPlayer().setWidth(width);
-    reply("Chord width: " + std::to_string(width));
+    // Only the widths of the stack exist: another is the next one down.
+    reply("Chord width: " + std::to_string(getController().chordPlayer().width()));
   };
   commands_.defineWithArgs("set-chord-width", "", [this, setChordWidth](const std::string & typed) {
     if (!typed.empty())

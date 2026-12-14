@@ -89,8 +89,8 @@ class PatternEditor : public UIElement {
   // The cursor covers this many note columns of its row, from its own
   // rightward (fewer where the track ends); notes played are completed to a
   // chord that wide.
-  // The first column of a cursor wider than one is the bass column; from seven columns two for the Mid follow it, and
-  // the others hold the Chord and then the High (chords::cursorColumns()).
+  // The first column of a cursor wider than one is the bass column; from six columns the two of the Tenor follow it, and
+  // the others hold what the chord key writes (chords::cursorColumns()).
   static constexpr int kMaxCursorWidth = chords::kMaxCursorWidth;
   int getCursorWidth() const { return cursorWidth(); }
   // The chord width is the controller's, not the editor's: any source of notes plays chords of it.
@@ -422,7 +422,7 @@ private:
     bool chord = false;
     int order = 0;
     bool root = false;                // a root key's note: a chord key played with it joins it
-    std::vector<int> mid_columns;     // a bass key's Mid: the columns it writes and sounds in
+    std::vector<int> mid_columns;     // a bass key's Tenor: the columns it writes and sounds in
     std::vector<int> mid_values;      // the note sounding in each of them, -1 for none
     int off_column = -1;              // a bass key: the bass column its release ends (-2: it wrote none), else the sounding column
     std::optional<std::size_t> ratio; // the root's gamut note
@@ -468,16 +468,15 @@ private:
     bool applied = false; // a completion is written
     int track_id = -1;
     RowAddress row;
-    int column = 0;           // the first column of the Chord level (after the bass column and the Mid's)
+    int column = 0;           // the first column the chord key writes (after the bass key's)
     int bass_column = 0;      // the cursor's first note column: the bass's
-    int width = 1;            // the Chord and High columns: the cursor's, less the lower ones
+    int width = 1;            // the columns the chord key writes: the cursor's, less the bass key's
     chords::Completion chord; // what the Chord level was read from, if anything
     bool has_chord = false;
     int delay = 0;
     int written = 0; // note columns written, from `column`
     int next_order = 0;
     int bass = -1;                 // a root key held under the chord: the chord is voiced over it
-    std::vector<int> silent;       // given notes that were never sounded: the chord was decided at once
     std::vector<int> given;        // the notes played, in the order played
     std::map<int, std::size_t> ratios; // the gamut note a played key gave, by note value
     std::map<int, int> voice_of;       // the column a played key's note sounds on, by note value
@@ -509,6 +508,7 @@ private:
     int from_column = 0;
     bool audition = false;    // after the keys were released: the audition ends the notes
     std::vector<int> values;  // still to sound, rising
+    std::vector<int> velocities; // each one's, where they are spread (with `times`)
     std::chrono::steady_clock::time_point next;
     std::chrono::steady_clock::duration interval{}; // the gap before the note last played
     // With a cursor of more rows: when each value sounds, one row apart as in playback .
@@ -530,10 +530,11 @@ private:
   Note levelNote(const Song & song, int track_id, const chords::Placed & placed, int delay) const;
   // The lowest bass key held on the track.
   ActiveKeyboardNote * lowestBass(int track_id);
-  // Writes the Mid in the columns after a bass column (an empty column where the scale lacks the note), in an open
+  // Writes the Tenor in the columns after a bass column (an empty column where the scale lacks the note), in an open
   // Song::Edit, and sounds it with `held`.
-  void writeBassMid(ActiveKeyboardNote * held, int track_id, RowAddress row, int bass_column, int bass_value, std::optional<std::size_t> ratio, int delay);
-  void writeMid(int track_id, RowAddress row, int bass_column, const std::vector<chords::Column> & mid, int delay, ActiveKeyboardNote * held);
+  void writeBassMid(ActiveKeyboardNote * held, int track_id, RowAddress row, int bass_column, int bass_value, std::optional<std::size_t> ratio, int delay, int velocity);
+  void logBassName(int track_id, int bass_value, std::optional<std::size_t> ratio);
+  void writeMid(int track_id, RowAddress row, int bass_column, const chords::Tenor & tenor, int delay, int velocity, ActiveKeyboardNote * held);
 
   // The last note entry: what the chord palette acts on while nothing has
   // been edited or moved since. `given` are the notes played, not the ones a
