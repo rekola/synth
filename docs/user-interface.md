@@ -355,30 +355,33 @@ the Chord, five add the first note of the High, ten hold both levels whole. A bl
 block falls, each from its first column. Only a bass key writes in the lower columns and a chord key alone leaves them
 empty (no default bass). With a cursor of one column there is no bass column and any key writes its note there. A note
 the scale lacks is left out and its column stays empty: the other columns do not move up to fill it.
-A note that is the same pitch in the Mid and the Chord is written once, in the Chord, and
-the Mid's column stays empty; the same goes for a High note the Chord has already.
+A note that is the same pitch in the Mid and the Chord is written in both places.
 
 A chord key's upper columns are always its own chord: the first chord it gives at four upper columns, whatever the width,
-and a wider cursor adds to it and never exchanges it for another. A key that owns a harmonic or subharmonic seventh (or a triad
-of one) continues with the High of its own root, and a seventh chord read from another of its notes keeps the High of the chord's own root. Only a
-harmonic or subharmonic seventh has a High: a 7sus2 or 7♯9 chord has none, its four notes are written and every column after
+and a wider cursor adds to it and never exchanges it for another. Only a key's own harmonic or subharmonic seventh has a High. A chord read from a note that
+does not name it (a seventh "from" another note), a 7sus2 and a 7♯9 have none: their four notes are written and every column after
 them stays empty, and no note is repeated an octave on to fill columns. The longer chords of the library (ninths and the rest)
 are no key's first chord; they are in the chord palette. At fewer than four upper columns the chord is cut to the width
 (4:5, a triad).
 
-**The Mid under a chord.** A bass key alone builds the Mid on itself, with the scale's kind: the fifth in otonal and diamond,
-the fourth in utonal. With a chord key in the same entry the Mid depends on whether the bass is the chord's *fundamental*: every note of the chord belongs to the bass's series. For
-an upward chord on R the bass is R, or R divided by 3, 5 or 7; for a downward chord it is one of the chord's four notes.
+**The bass commits to a kind, and the chord follows it.** The bass is played before the chord, so the Mid's kind is
+decided when the bass key is pressed, and nothing the bass key wrote changes afterwards. The bass key looks up the first
+chord that the chord key of the same note gives (four upper columns, no bass): if it is upward the Mid is the bass an
+octave up with its fifth, if it is downward the bass an octave up with its fourth. A note the scale lacks leaves its
+column empty. The scale's kind plays no part.
 
-| Case | Mid |
-|---|---|
-| The bass is the fundamental | on the bass: the bass in octave K − 1 with its fifth under an upward chord, its fourth under a downward one |
-| Any other bass at an interval of the gamut from the chord key's note | the chord's own: the note the chord is named by, in octave K − 1, with its fifth (upward) or fourth (downward) |
-| A bass at no interval of the gamut from the chord key's note | none, and the chord key writes only its own note |
+A chord key pressed under a bass conforms to it. If the bass and the key's note are not at an interval of the gamut, the
+chord key writes only its own note, and the Mid stays. Otherwise the chord is the first of the key's four-note chords that has
+the kind the bass committed to and has the bass as its *fundamental* (octaves ignored): for an upward chord on R the bass
+is R, or R divided by 3, 5 or 7; for a downward chord it is one of the chord's four notes. Among those a chord the key owns
+comes first, then one no key gives first, then a plain chord before a suspended or sharp-nine one, then the list's order.
+If none fits, the chord is the one the key gives with no bass. The Mid is never rewritten, and a Mid note at the same
+pitch as a Chord note stays in both.
 
-If a chord key joins a held bass and the Mid has to change, the Mid is rewritten (and what sounds follows). A bass key
-pressed while a chord key is held reads its Mid under that chord. In C otonal, with the chord key C: a bass of C gives
-C3 G3, F gives F3 and an empty column (its fifth C4 is the Chord's), E gives the chord's own C3 G3.
+A bass key pressed while a chord key is held keeps the chord. Its Mid is built on the bass with the chord's kind where the
+bass is the chord's fundamental, and otherwise by the rule of the bass key above. In C otonal, bass key first: C gives
+C2 C3 G3 and the C harmonic seventh over it; F gives F2 F3 C4 and the same chord; E gives E2 E3 A3 and the chord of C
+read downward that has E as its fundamental, "E subharmonic seventh from C". In C utonal a bass C gives C2 C3 F3.
 
 In step entry (transport stopped) there is no timing: an entry lasts from the first key pressed until every
 key is released, and everything pressed during it is written on the same row, so a bass held for five seconds

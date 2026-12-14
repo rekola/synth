@@ -9,7 +9,7 @@ The buffer (`*Messages*`) that keeps the history of what the status line has sai
 The octave the bass keys (the root keys: the bottom and home rows of the otonal and utonal layouts, a root Launchpad) sound in: always two below the keyboard's, where a chord's fundamental lies.
 
 **Level (Bass, Mid, Chord, High)**
-A chord has four levels, one per octave, each dividing its octave one round further than the one below. The bass keys write the Bass (K − 2) and the Mid (K − 1: the bass and its fifth, or fourth), the chord keys the Chord (K: 4:5:6:7) and the High (K + 1: 8:9:10:12:14:15), upward or downward. A cursor of seven to thirteen columns holds them all on one track (docs/user-interface.md, The levels).
+A chord has four levels, one per octave, each dividing its octave one round further than the one below. The bass keys write the Bass (K − 2) and the Mid (K − 1: the bass and its fifth, or its fourth, as the first chord of the bass key's note says), the chord keys the Chord (K: 4:5:6:7) and the High (K + 1: 8:9:10:12:14:15), upward or downward. A cursor of seven to thirteen columns holds them all on one track (docs/user-interface.md, The levels).
 
 **Root track, chord track**
 Of two selected tracks, the one of the lower ordinal plays the root keys and the other the chord keys.

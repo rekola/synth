@@ -473,7 +473,6 @@ private:
     int width = 1;            // the Chord and High columns: the cursor's, less the lower ones
     chords::Completion chord; // what the Chord level was read from, if anything
     bool has_chord = false;
-    int key_note = 0;
     int delay = 0;
     int written = 0; // note columns written, from `column`
     int next_order = 0;
@@ -532,7 +531,7 @@ private:
   // The lowest bass key held on the track.
   ActiveKeyboardNote * lowestBass(int track_id);
   // Writes the Mid in the columns after a bass column (an empty column where the scale lacks the note), in an open
-  // Song::Edit, and sounds it where it has changed from `held`'s.
+  // Song::Edit, and sounds it with `held`.
   void writeBassMid(ActiveKeyboardNote * held, int track_id, RowAddress row, int bass_column, int bass_value, std::optional<std::size_t> ratio, int delay);
   void writeMid(int track_id, RowAddress row, int bass_column, const std::vector<chords::Column> & mid, int delay, ActiveKeyboardNote * held);
 

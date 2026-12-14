@@ -1394,8 +1394,8 @@ TEST(chord_over_a_root_outside_it_is_a_slash_chord) {
   f.up('n');
   auto row = f.row(0);
   CHECK(row[0] == 36 - 2 * 53); // A♭ is the bass, the lowest note
-  CHECK(f.shows("/ A♭"));
-  CHECK(!f.shows("A♭ major seventh"));
+  // The bass committed to its kind: the chord of G that has A♭ as its fundamental, read from G.
+  CHECK(f.shows("from G"));
 }
 
 // Disarmed, a wide cursor still completes the keys to a chord, which only sounds.
@@ -1747,8 +1747,8 @@ TEST(the_first_column_of_a_wide_cursor_is_the_bass_column_and_the_chord_has_the_
     f.up('v');
     // (A cursor of one column has no completion: two keys held together step into the next column, as they always did.)
     if (width > 1) {
-      // F is a third of the chord's root: the Mid is on F, and its fifth is the Chord's C.
-      CHECK(trimmed(f.row(2)) == levelsRow(width, width < 7 ? V{F - kBassOffset} : V{F - kBassOffset, F - 53, -1}));
+      // F is a third of the chord's root: the Mid is the bass key's own, F and its fifth, which is the Chord's C, written in both places.
+      CHECK(trimmed(f.row(2)) == levelsRow(width, width < 7 ? V{F - kBassOffset} : V{F - kBassOffset, F - 53, C}));
       CHECK(cellsFrom(f, 2, width) == 0);
     }
     if (width == 5) CHECK(f.shows("C harmonic seventh / F"));
@@ -1809,36 +1809,39 @@ TEST(utonal_levels_have_the_fourth_and_hang_from_their_tonics) {
   CHECK(trimmed(f.row(1)) == (V{C - kBassOffset, C - 53, F - 53, 53, 36, 22, 10, 106, 97, 89, 75, 63, 58}));
 }
 
-// A chord key joining a held bass rewrites the Mid under the chord it gives.
-TEST(a_chord_key_joining_a_held_bass_rewrites_the_mid) {
+// A chord key joining a held bass never changes what the bass key wrote: the Mid is the bass key's own.
+TEST(a_chord_key_joining_a_held_bass_never_rewrites_the_mid) {
   for (bool armed : {false, true}) {
     ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, armed);
     f.controller->getSong().setBorrowedChords(true);
     f.widen(6); // a width of seven
-    // E held: its own Mid, B above it.
+    // E held: its own Mid, A above it (the fourth, E's first chord being downward).
     auto events = soundOf(f, "c");
-    CHECK(soundingAfter(events) == (V{E - kBassOffset, E - 53, 48 - 53}));
-    if (armed) CHECK(trimmed(f.row(0)) == (V{E - kBassOffset, E - 53, 48 - 53}));
-    // The C chord joins it: E is not the fundamental, and the Mid is the chord's own, C and G.
+    CHECK(soundingAfter(events) == (V{E - kBassOffset, E - 53, E - 53 + 22}));
+    if (armed) CHECK(trimmed(f.row(0)) == (V{E - kBassOffset, E - 53, E - 53 + 22}));
+    // The C chord key joins it: the Mid stays, and the chord is the one of C that has E as its fundamental.
     events = soundOf(f, "q");
-    if (armed) CHECK(trimmed(f.row(0)) == (V{E - kBassOffset, C - 53, G - 53, C, E, G, Asu}));
-    // The bass sounds on as it was; the Mid is the chord's now.
-    CHECK(soundingAfter(events) == (V{C - 53, G - 53, C, E, G, Asu}));
+    if (armed) {
+      auto row = f.row(0);
+      CHECK((V(row.begin(), row.begin() + 3)) == (V{E - kBassOffset, E - 53, E - 53 + 22}));
+    }
+    CHECK(soundingAfter(events).size() == 4);
   }
-  // A downward chord that contains the bass: the Mid on the bass, C and its fourth.
+  // A bass key under a held chord: the chord stays, and the Mid is on the bass with the chord's kind where the bass is its fundamental.
   ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, true);
   f.controller->getSong().setBorrowedChords(true);
   f.widen(6);
-  f.down('z');
+  f.down('q'); // C harmonic seventh
   f.wait();
-  CHECK(trimmed(f.row(0)) == (V{C - kBassOffset, C - 53, G - 53}));
-  f.down('u'); // A♯↑
+  f.down('v'); // F: a third of its root
   f.wait();
-  f.up('u');
-  f.up('z');
-  CHECK(f.row(0)[0] == C - kBassOffset);
-  CHECK(f.row(0)[1] == C - 53);
-  CHECK(f.row(0)[2] == F - 53);
+  f.up('v');
+  f.up('q');
+  auto row = f.row(0);
+  CHECK(row[0] == F - kBassOffset);
+  CHECK(row[1] == F - 53);
+  CHECK(row[2] == C);
+  CHECK((V(row.begin() + 3, row.end())) == (V{C, E, G, Asu}));
 }
 
 // The bass is always two octaves below the chord keys; the root octave commands are gone.
