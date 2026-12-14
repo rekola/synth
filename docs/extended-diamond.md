@@ -116,8 +116,10 @@ A degree's chord is a seventh chord it belongs to, read upward from the
 degree. A harmonic seventh is built upward from its lowest note, whose
 overtones the others are; a subharmonic chord hangs from its top note, and is
 entered by it (user-interface.md, Chord entry): the key for A♯↑ in otonal gives
-C D♯ F♯↑ A♯↑, and in utonal the key for C gives E𝄫 F A♭ C, each with its top
-note an octave above the key. In practice the fourth note is often dropped, which also keeps two
+A♯↑ F♯↑ D♯ C, and in utonal the key for C gives C A♭ F E𝄫, falling from the
+key's own note. A chord is entered as a stack of four levels, the Bass, Tenor, Alto and Soprano, one to each octave: the Alto is the seventh
+chord above, the Soprano the same note an octave higher with its ninth (8:9:10:12:14:15, subharmonic mirrored), and the Bass and Tenor are the bass note
+with its fifth above or below. In practice the fourth note is often dropped, which also keeps two
 degrees of one seventh chord from sounding alike.
 
 ### 15 notes

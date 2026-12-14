@@ -8,8 +8,8 @@ The buffer (`*Messages*`) that keeps the history of what the status line has sai
 **Bass octave**
 The octave the bass keys (the root keys: the bottom and home rows of the otonal and utonal layouts, a root Launchpad) sound in: always two below the keyboard's, where a chord's fundamental lies.
 
-**Level (Bass, Mid, Chord, High)**
-A chord has four levels, one per octave, each dividing its octave one round further than the one below. The bass keys write the Bass (K − 2) and the Mid (K − 1: the bass and its fifth, or its fourth, as the first chord of the bass key's note says), the chord keys the Chord (K: 4:5:6:7) and the High (K + 1: 8:9:10:12:14:15), upward or downward. A cursor of seven to thirteen columns holds them all on one track (docs/user-interface.md, The levels).
+**Level (Bass, Tenor, Alto, Soprano)**
+A chord is a stack of four levels, one per octave, each dividing its octave one round further than the one below. The bass keys write the Bass (K − 2) and the Tenor (K − 1: the bass and its fifth above or below, as the first chord of the bass key's note says), the chord keys the Alto (K: 4:5:6:7) and the Soprano (K + 1: 8:9:10:12:14:15), upward or downward. A cursor of 13 columns holds them all on one track, 7 the first three, 6 the Bass, Tenor and a triad, 3 the Bass and Tenor (docs/user-interface.md, The levels).
 
 **Root track, chord track**
 Of two selected tracks, the one of the lower ordinal plays the root keys and the other the chord keys.
@@ -88,7 +88,7 @@ How many rows the pattern editor's cursor covers, from 1 to one bar: the same
 value as the edit step. Its first row is the cursor's position.
 
 **Cursor width** (chord width)
-How many note columns of its row the pattern editor's cursor covers, 1 to 6;
+How many note columns of its row the pattern editor's cursor covers: 1, 3, 6, 7 or 13;
 the size of the chord played or entered notes are completed to. One setting for every source of notes. Not the region, which the
 mark makes.
 

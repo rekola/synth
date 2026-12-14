@@ -10,7 +10,7 @@
 using std::make_unique;
 
 void ChordPlayer::setWidth(int width) {
-  width_ = std::clamp(width, 1, kMaxWidth);
+  width_ = chords::cursorWidthOrBelow(std::clamp(width, 1, kMaxWidth));
 }
 
 bool ChordPlayer::completes(int track_id) const {
@@ -51,21 +51,42 @@ void ChordPlayer::stopBody() {
   body_ = Body();
 }
 
-// Sounds a bass key's Mid with it, in place of the one it had.
-void ChordPlayer::playMid(Held & bass, const std::vector<chords::Column> & mid, int track_id, int first_column) {
+int ChordPlayer::velocityOf(int percent) {
+  return std::max(1, constants::DEFAULT_NOTE_ON_VELOCITY * percent / 100);
+}
+
+void ChordPlayer::playLater(int track_id, int column, int note, int velocity, double seconds) {
+  const auto at = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
+  later_.push_back({at, track_id, column, note, velocity});
+}
+
+void ChordPlayer::cancelLater(int track_id, int column) {
+  later_.erase(std::remove_if(later_.begin(), later_.end(), [&](const Later & l) { return l.track_id == track_id && l.column == column; }), later_.end());
+}
+
+// Sounds a bass key's Tenor with it, in place of the one it had: each note a little after the one before it.
+void ChordPlayer::playTenor(Held * bass, const chords::Tenor & tenor, int track_id, int first_column) {
   std::vector<int> values;
-  for (auto & note : mid) {
+  for (auto & note : tenor.columns) {
     if (note) values.push_back(note->value);
   }
-  if (values == bass.extra_values) return; // what sounds already is the Mid
-  for (auto column : bass.extra) stopNote(track_id, column);
-  bass.extra.clear();
-  bass.extra_values = values;
-  for (auto & note : mid) {
-    if (!note) continue;
+  if (bass && values == bass->extra_values) return; // what sounds already is the Tenor
+  if (bass) {
+    for (auto column : bass->extra) {
+      cancelLater(track_id, column);
+      stopNote(track_id, column);
+    }
+    bass->extra.clear();
+    bass->extra_values = values;
+  }
+  std::vector<int> taken;
+  for (size_t i = 0; i < tenor.columns.size(); i++) {
+    if (!tenor.columns[i]) continue;
     int column = freeColumn(track_id, first_column);
-    playNote(track_id, column, note->value);
-    bass.extra.push_back(column);
+    while (std::find(taken.begin(), taken.end(), column) != taken.end()) column = freeColumn(track_id, column + 1);
+    taken.push_back(column);
+    playLater(track_id, column, tenor.columns[i]->value, velocityOf(tenor.spread[i].percent), tenor.spread[i].seconds);
+    if (bass) bass->extra.push_back(column);
   }
 }
 
@@ -83,22 +104,25 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     h.note = note;
     h.ratio = ratio;
     h.order = next_order_++;
-    // With the bass on this track a cursor of seven columns or more gives it a Mid, read under the body held.
-    if (root_only && !split && completes(track_id) && chords::cursorColumns(width_).lower > 1) {
+    // With the bass on this track a cursor of six columns or more gives it a Tenor, read under the body held.
+    if (root_only && !split && completes(track_id) && chords::cursorColumns(width_).lower > chords::kBassColumns) {
       chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
       std::map<int, std::size_t> known;
       if (ratio) known[note] = *ratio;
       const bool under_body = body_.track_id == track_id && !body_.chord.notes.empty();
-      auto mid = chords::bassMidUnder(scale, note, under_body ? &body_.chord : nullptr, known);
+      auto tenor = chords::bassTenorUnder(scale, note, under_body ? &body_.chord : nullptr, known);
+      controller_.log(tenor.name);
       if (release_reported) {
         held_[key] = h;
-        playMid(held_[key], mid, track_id, first_column);
+        playTenor(&held_[key], tenor, track_id, first_column);
       } else {
-        for (auto & m : mid) {
-          if (m) playNote(track_id, freeColumn(track_id, first_column), m->value);
-        }
+        playTenor(nullptr, tenor, track_id, first_column);
       }
       return;
+    }
+    if (root_only && completes(track_id) && chords::cursorColumns(width_).lower == chords::kBassColumns) {
+      chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
+      if (auto at = ratio ? ratio : scale.noteAt(note)) controller_.log(scale.noteName(*at));
     }
     if (release_reported) held_[key] = h;
     return;
@@ -116,21 +140,25 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   std::map<int, std::size_t> known;
   if (ratio) known[note] = *ratio;
   if (root && root->ratio) known[root->note] = *root->ratio;
-  // With the bass on the same track the cursor's first columns are the bass's and the chord has the others.
-  const auto columns = chords::cursorColumns(width_);
-  const int upper = split ? std::min(width_, chords::kMaxUpperColumns) : columns.upper;
-  auto levels = chords::chordLevels(scale, root ? std::optional<int>(root->note) : std::nullopt, note, upper, known);
-  std::vector<int> values;
-  for (auto & column : levels.upper) {
-    if (column) values.push_back(column->value);
+  auto levels = chords::chordLevels(scale, root ? std::optional<int>(root->note) : std::nullopt, note, width_, known);
+  // At a width of three the chord key's Tenor is spread: the lower note first, the higher softer and a little later.
+  struct Voice {
+    int value;
+    chords::Spread spread;
+  };
+  std::vector<Voice> voices;
+  for (size_t i = 0; i < levels.upper.size(); i++) {
+    if (auto & column = levels.upper[i]) voices.push_back({column->value, i < levels.spread.size() ? levels.spread[i] : chords::Spread()});
   }
+  std::sort(voices.begin(), voices.end(), [](const Voice & a, const Voice & b) { return a.value < b.value; });
+  std::vector<int> values;
+  for (auto & voice : voices) values.push_back(voice.value);
   if (levels.status == chords::Status::OK) {
     controller_.log(levels.chord.name);
   } else {
     if (levels.status == chords::Status::NO_CHORD) controller_.log("No chord of the scale contains these notes");
     if (levels.status == chords::Status::NO_CHORD_OVER_BASS) controller_.log(levels.message);
   }
-  std::sort(values.begin(), values.end());
   body_.track_id = track_id;
   body_.key = key;
   body_.chord = levels.status == chords::Status::OK ? levels.chord : chords::Completion();
@@ -139,6 +167,12 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   arpeggio_.from_column = first_column;
   arpeggio_.values = values;
   arpeggio_.next = std::chrono::steady_clock::now();
+  if (!levels.spread.empty()) {
+    for (auto & voice : voices) {
+      arpeggio_.times.push_back(arpeggio_.next + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(voice.spread.seconds)));
+      arpeggio_.velocities.push_back(velocityOf(voice.spread.percent));
+    }
+  }
   if (release_reported) {
     Held h{track_id, -1};
     h.body = true;
@@ -148,7 +182,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   } else {
     audition_.active = true;
     audition_.track_id = track_id;
-    audition_.until = arpeggio_.next + kArpeggioStep * static_cast<int>(values.size()) + kAuditionTime;
+    audition_.until = (arpeggio_.times.empty() ? arpeggio_.next + kArpeggioStep * static_cast<int>(values.size()) : *std::max_element(arpeggio_.times.begin(), arpeggio_.times.end())) + kAuditionTime;
     body_ = Body();
   }
   playArpeggio(arpeggio_.next);
@@ -158,7 +192,10 @@ void ChordPlayer::release(int key) {
   auto it = held_.find(key);
   if (it == held_.end()) return;
   if (it->second.column >= 0) stopNote(it->second.track_id, it->second.column);
-  for (auto column : it->second.extra) stopNote(it->second.track_id, column);
+  for (auto column : it->second.extra) {
+    cancelLater(it->second.track_id, column);
+    stopNote(it->second.track_id, column);
+  }
   bool body = it->second.body;
   held_.erase(it);
   // The body sounds as long as its key is down; a root's release leaves it alone.
@@ -170,11 +207,17 @@ void ChordPlayer::release(int key) {
 }
 
 void ChordPlayer::playArpeggio(std::chrono::steady_clock::time_point now) {
-  while (!arpeggio_.values.empty() && now >= arpeggio_.next) {
+  while (!arpeggio_.values.empty() && now >= (arpeggio_.times.empty() ? arpeggio_.next : arpeggio_.times.front())) {
     int column = freeColumn(arpeggio_.track_id, arpeggio_.from_column);
-    playNote(arpeggio_.track_id, column, arpeggio_.values.front());
+    controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller_.getCurrentSongName(), arpeggio_.track_id, column, arpeggio_.values.front(),
+                                                                               arpeggio_.velocities.empty() ? constants::DEFAULT_NOTE_ON_VELOCITY : arpeggio_.velocities.front()));
     (arpeggio_.with_key ? body_.columns : audition_.columns).push_back(column);
     arpeggio_.values.erase(arpeggio_.values.begin());
+    if (!arpeggio_.times.empty()) {
+      arpeggio_.times.erase(arpeggio_.times.begin());
+      arpeggio_.velocities.erase(arpeggio_.velocities.begin());
+      continue;
+    }
     arpeggio_.next += kArpeggioStep;
   }
 }
@@ -189,10 +232,17 @@ void ChordPlayer::endAudition() {
 void ChordPlayer::tick() {
   auto now = std::chrono::steady_clock::now();
   playArpeggio(now);
+  while (!later_.empty()) {
+    auto due = std::find_if(later_.begin(), later_.end(), [&](const Later & l) { return now >= l.at; });
+    if (due == later_.end()) break;
+    controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller_.getCurrentSongName(), due->track_id, due->column, due->note, due->velocity));
+    later_.erase(due);
+  }
   if (audition_.active && now >= audition_.until) endAudition();
 }
 
 void ChordPlayer::stopAll() {
+  later_.clear();
   for (auto & [key, held] : held_) {
     if (held.column >= 0) stopNote(held.track_id, held.column);
     for (auto column : held.extra) stopNote(held.track_id, column);

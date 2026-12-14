@@ -4,6 +4,7 @@
 #include "Scale.h"
 #include "Tuning.h"
 
+#include <array>
 #include <cstddef>
 #include <map>
 #include <optional>
@@ -123,7 +124,8 @@ struct Completion {
   std::size_t root = 0;  // the gamut note the chord is named after
   bool downward = false;
   bool altered = false; // a suspended or sharp-nine chord: after the plain ones where a key chooses among its chords
-  bool seventh = false; // a harmonic or subharmonic seventh chord (or a run of one): it has a High level
+  bool triad = false;   // exactly three notes, and a triad of the library: its own run of three, a three-note chord, or a named triad of a longer one
+  bool seventh = false; // a harmonic or subharmonic seventh chord (or a run of one): it may have a Soprano
   std::vector<std::size_t> whole; // every note of the chord as the list has it, before it is cut to the width (empty for a run)
 };
 
@@ -145,8 +147,8 @@ struct Result {
 
 // Completes the given notes (note values, in any order) to chords of `size`
 // notes. A note the otonal or utonal scale lacks (and no `known` ratio names) has the chords of the
-// other of the two, so a played out-of-scale note still completes. A downward chord is written with a single given note as its top note an
-// octave above it, the others added below that (the nearest first when cut to `size`). The lowest given note is the degree; every chord of its list that
+// other of the two, so a played out-of-scale note still completes. A downward chord is written with a single given note as its top note,
+// the others added below that (the nearest first when cut to `size`). The lowest given note is the degree; every chord of its list that
 // contains the others, octaves ignored, gives one result: the given notes at
 // their own octaves, and the chord's other notes, from its lowest upward,
 // within the octave above the lowest given note, until there are `size`
@@ -171,18 +173,45 @@ Result completeOver(const ScaleChords & scale, int bass, int other, int size, co
 // is added for a bass whose ratio is not known (`known`, else the scale's own note).
 void nameOverBass(const ScaleChords & scale, Completion & chord, int bass, const std::map<int, std::size_t> & known = {});
 
-// The columns of a cursor of a width, by level. A width of one is the key's note alone; two to six have a
-// Bass column and the Chord and High levels in the others; seven and more add two Mid columns after the Bass.
+// The cursor is a stack of four octaves, from the bottom the Bass (one column), the Tenor (two), the Alto (four) and the
+// Soprano (six). The Bass is the bass key's note two octaves below the keyboard's octave K, the Tenor on the same note at
+// K - 1; the Alto is on the chord key's note at K, the Soprano on it at K + 1. An upward level fills the octave above its
+// anchor, a downward level hangs in the octave below it, written falling from the anchor.
+constexpr int kBassColumns = 1;
+constexpr int kTenorColumns = 2;
+constexpr int kAltoColumns = 4;
+constexpr int kSopranoColumns = 6;
+constexpr int kTriadColumns = 3; // the Alto's three columns at a width of six
+constexpr int kMaxCursorWidth = kBassColumns + kTenorColumns + kAltoColumns + kSopranoColumns;
+constexpr int kMaxUpperColumns = kAltoColumns + kSopranoColumns;
+// The cursor covers whole levels, with one exception for the triad, so it has five widths and no others.
+constexpr std::array<int, 5> kCursorWidths = {1, 3, 6, 7, kMaxCursorWidth};
+constexpr int kTenorOnlyWidth = 3; // the bass key writes the Bass alone and the chord key the Tenor
+constexpr int kTriadWidth = 6;     // Bass, Tenor and a triad in the Alto
+// The largest width not above `width` (1 below the first).
+int cursorWidthOrBelow(int width);
+// The next width up or down (the same at the ends).
+int widerCursorWidth(int width);
+int narrowerCursorWidth(int width);
+
+// The columns of a cursor of a width. `lower` is what a bass key writes: nothing at a width of one, the Bass at three, the
+// Bass and the Tenor from six. `upper` is what a chord key writes: the key's note alone at one, the Tenor at three, then
+// the Alto (a triad at six) and, at the widest, the Soprano after it.
 struct CursorColumns {
-  int lower = 0; // Bass, then the Mid columns
-  int upper = 1; // the Chord, then the High
+  int lower = 0;
+  int upper = 1;
 };
-constexpr int kMaxCursorWidth = 13;
-constexpr int kMidColumns = 2;
-constexpr int kChordColumns = 4; // the Chord level's columns; the High follows
-constexpr int kHighColumns = 6;
-constexpr int kMaxUpperColumns = kChordColumns + kHighColumns;
 CursorColumns cursorColumns(int width);
+
+// How the notes of a Bass and its Tenor (or the two of a Tenor alone) are spread so that they do not fuse into one tone:
+// each starts a little after the one before, from the lowest up, and the higher the softer. The first guesses.
+constexpr double kStaggerSeconds = 0.020;
+constexpr int kLowerTenorPercent = 85; // the lower Tenor note's velocity, in percent of the played one
+constexpr int kUpperTenorPercent = 75; // the higher one's
+struct Spread {
+  double seconds = 0.0; // the start, after the Bass's
+  int percent = 100;    // of the played velocity
+};
 
 struct Placed {
   int value = 0;
@@ -191,32 +220,44 @@ struct Placed {
 // A column of a level: a note, or empty where the scale lacks it.
 using Column = std::optional<Placed>;
 
+// A Tenor: two columns written from the anchor (an upward one rising to the fifth above it, a downward one falling to the fifth
+// below it), the name, and for each column its spread, the lowest note starting first.
+struct Tenor {
+  std::vector<Column> columns; // empty with a bass the scale does not hold
+  bool downward = false;
+  std::string name; // "C harmonic fifth", "E subharmonic fifth"
+  std::array<Spread, 2> spread{};
+};
+
 struct Levels {
   Status status = Status::NO_SCALE;
   std::string message;
-  Completion chord;          // what the Chord level was read from (empty with no chord)
-  std::vector<Column> upper; // the Chord, then the High, as many as asked
+  Completion chord;           // what the chord key's levels were read from (empty with no chord)
+  std::vector<Column> upper;  // what the chord key writes, `cursorColumns(width).upper` columns
+  std::vector<Spread> spread; // at a width of three, each Tenor note's spread; empty otherwise
 };
 
-// The Mid a bass key writes, decided when it is pressed and never changed after: the bass an octave up and its fifth
-// if the first chord the chord key of the same note gives (four columns, no bass) is upward, its fourth if downward.
-// A note the scale lacks is an empty column. Empty with a bass the scale does not hold.
-std::vector<Column> bassMid(const ScaleChords & scale, int bass, const std::map<int, std::size_t> & known = {});
+// The Tenor a bass key writes, decided when it is pressed and never changed after: the bass an octave up and its fifth above
+// if the first chord the chord key of the same note gives (four columns, no bass) is upward, the fifth below it if downward.
+// A note the scale lacks is an empty column.
+Tenor bassTenor(const ScaleChords & scale, int bass, const std::map<int, std::size_t> & known = {});
 
-// The Mid of a bass key pressed under a held chord: with the chord's kind if the bass is the chord's fundamental
+// The Tenor of a bass key pressed under a held chord: with the chord's kind if the bass is the chord's fundamental
 // (every note of the chord is in the bass's series: for an upward chord on R, the bass is R or R divided by 3, 5 or 7;
-// for a downward chord one of its four notes), else as bassMid().
-std::vector<Column> bassMidUnder(const ScaleChords & scale, int bass, const Completion * chord, const std::map<int, std::size_t> & known = {});
+// for a downward chord one of its four notes), else as bassTenor().
+Tenor bassTenorUnder(const ScaleChords & scale, int bass, const Completion * chord, const std::map<int, std::size_t> & known = {});
 
-// The levels a chord key gives, in `upper` columns (the Chord's four, then the High's six). Over a bass (`bass`, if
-// one is held), in this order: none if the bass and the key's note are not at an interval of the gamut (the key's note
-// alone, Status::NO_CHORD_OVER_BASS); else of the key's four-note chords the first that has the kind the bass committed
-// to (bassMid()) and has the bass as its fundamental, the usual order deciding among them (a chord the key owns, then a
-// chord no key gives first, then plain before suspended and sharp-nine, then the list's); else the chord it gives with
-// no bass. With no bass that is the key's first chord at four columns, whatever the width, and a wider cursor adds to
-// it. Only a key's own harmonic or subharmonic seventh chord has a High, from its own root; any other chord is its four
-// notes (or fewer) and the columns after them stay empty. Fewer than four columns is cut as complete() gives.
-Levels chordLevels(const ScaleChords & scale, std::optional<int> bass, int key_note, int upper, const std::map<int, std::size_t> & known = {});
+// What a chord key writes at a width of the cursor. Over a bass (`bass`, if one is held) none if the bass and the key's note
+// are not at an interval of the gamut (the key's note alone, Status::NO_CHORD_OVER_BASS).
+// - Three: the key's Tenor, of the kind its own first chord has (four columns, no bass): the bass does not decide it.
+// - Six: the key's triad, its own run of three where the scale has it, else its first three-note chord.
+// - Seven and thirteen: the Alto, of the key's four-note chords the first that has the kind the bass committed to
+//   (bassTenor()) and has the bass as its fundamental, the usual order deciding among them (a chord the key owns, then a
+//   chord no key gives first, then plain before suspended and sharp-nine, then the list's); else the chord it gives with no
+//   bass. At thirteen the Soprano follows: only a key's own harmonic or subharmonic seventh has the one of its table, any
+//   other chord has the key's note an octave above in the first column and the others empty. Where the Soprano has a second
+//   note the name says ninth.
+Levels chordLevels(const ScaleChords & scale, std::optional<int> bass, int key_note, int width, const std::map<int, std::size_t> & known = {});
 
 } // namespace chords
 
