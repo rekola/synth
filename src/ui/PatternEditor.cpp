@@ -4821,7 +4821,8 @@ bool PatternEditor::enterChordKey(const cellui::KeyDown & e, int track_id, int m
   auto & queue = controller.getPlaybackEventQueue();
   auto buffer = controller.getCurrentSongName();
   endAudition();
-  if (chord_entry_.open && (chord_entry_.track_id != track_id || chord_entry_.hold != e.release_reported || chord_entry_.row != point)) finishChordEntry();
+  // An entry stays on its row while its keys are held: a playing transport moving on is not a new chord.
+  if (chord_entry_.open && (chord_entry_.track_id != track_id || chord_entry_.hold != e.release_reported || (chord_entry_.row != point && !transport_owns_row))) finishChordEntry();
   auto & s = chord_entry_;
 
   if (!s.open) {
