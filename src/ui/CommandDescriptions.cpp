@@ -44,8 +44,6 @@ commandDescription(std::string_view name) {
       {"view-echo-area-messages", "Show the Messages buffer: the history of the status line's messages"},
       {"octave-down", "Play and enter notes an octave lower"},
       {"octave-up", "Play and enter notes an octave higher"},
-      {"root-octave-up", "Play the root keys an octave higher, relative to the keyboard's octave"},
-      {"root-octave-down", "Play the root keys an octave lower, relative to the keyboard's octave"},
       {"add-next-track-to-selection", "Select the track after the selected ones too; two tracks split the keys, roots on the lower"},
       {"add-previous-track-to-selection", "Select the track before the selected ones too; two tracks split the keys, roots on the lower"},
       {"clear-track-selection", "Select only the current track again"},

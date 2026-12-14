@@ -123,6 +123,7 @@ struct Completion {
   std::size_t root = 0;  // the gamut note the chord is named after
   bool downward = false;
   bool altered = false; // a suspended or sharp-nine chord: after the plain ones where a key chooses among its chords
+  bool seventh = false; // a harmonic or subharmonic seventh chord (or a run of one): it has a High level
   std::vector<std::size_t> whole; // every note of the chord as the list has it, before it is cut to the width (empty for a run)
 };
 
@@ -169,6 +170,54 @@ Result completeOver(const ScaleChords & scale, int bass, int other, int size, co
 // Ends the chord's name with "/ bass", left out where the bass is the root of an upward chord. Nothing
 // is added for a bass whose ratio is not known (`known`, else the scale's own note).
 void nameOverBass(const ScaleChords & scale, Completion & chord, int bass, const std::map<int, std::size_t> & known = {});
+
+// The columns of a cursor of a width, by level. A width of one is the key's note alone; two to six have a
+// Bass column and the Chord and High levels in the others; seven and more add two Mid columns after the Bass.
+struct CursorColumns {
+  int lower = 0; // Bass, then the Mid columns
+  int upper = 1; // the Chord, then the High
+};
+constexpr int kMaxCursorWidth = 13;
+constexpr int kMidColumns = 2;
+constexpr int kChordColumns = 4; // the Chord level's columns; the High follows
+constexpr int kHighColumns = 6;
+constexpr int kMaxUpperColumns = kChordColumns + kHighColumns;
+CursorColumns cursorColumns(int width);
+
+struct Placed {
+  int value = 0;
+  std::size_t ratio = 0;
+};
+// A column of a level: a note, or empty where the scale lacks it.
+using Column = std::optional<Placed>;
+
+struct Levels {
+  Status status = Status::NO_SCALE;
+  std::string message;
+  Completion chord;          // what the Chord level was read from (empty with no chord)
+  std::vector<Column> mid;   // kMidColumns, or none where the cursor has no Mid
+  std::vector<Column> upper; // the Chord, then the High, as many as asked
+};
+
+// The Mid a bass key makes alone: the bass an octave up and its fifth (its fourth with `fourth`).
+std::vector<Column> bassMid(const ScaleChords & scale, int bass, bool fourth, const std::map<int, std::size_t> & known = {});
+
+// The Mid of a bass under a chord key's chord (`chord`, read from `key_note`); with no chord, as bassMid().
+// Three cases, in one place: a bass that is the chord's fundamental has the Mid on itself (its fifth under an
+// upward chord, its fourth under a downward one); another bass at an interval of the gamut from the key's note
+// has the chord's own (the note the chord is named by, an octave below the Chord, with its fifth or fourth);
+// a bass that is not at an interval of the gamut from the key's note has none.
+std::vector<Column> midUnder(const ScaleChords & scale, int bass, int key_note, const Completion & chord, const std::map<int, std::size_t> & known = {});
+
+// The Mid of a bass as an entry writes it: under `chord` (read from `key_note`) where there is one, else on the bass
+// alone with the scale's own interval (the fifth, the fourth in utonal). A note the Chord level has is left out.
+std::vector<Column> midOf(const ScaleChords & scale, int bass, int key_note, const Completion * chord, const std::map<int, std::size_t> & known = {});
+
+// The levels a chord key gives over a bass (`bass`, if one is held), in `upper` columns (the Chord's four, then the
+// High's six): the key's first chord at four columns whatever the width, and the High of that chord's root where it
+// is a harmonic or subharmonic seventh chord. A note the scale lacks leaves its column empty. With `mid` the Mid is
+// worked out too (a cursor of seven columns or more). Fewer than four columns is as complete() and completeOver() give.
+Levels chordLevels(const ScaleChords & scale, std::optional<int> bass, int key_note, int upper, bool mid, const std::map<int, std::size_t> & known = {});
 
 } // namespace chords
 

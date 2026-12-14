@@ -784,13 +784,12 @@ int
 LaunchpadManager::octave(int device_id) const {
   auto * state = findDeviceState(device_id);
   auto offset = state ? state->octave_offset : 0;
-  if (state && state->role == Role::ROOT) offset += cached_root_offset_;
+  if (state && state->role == Role::ROOT) offset += kBassOctaveOffset;
   return LaunchpadLayout::clampOctave(cached_global_octave_, offset);
 }
 
 void LaunchpadManager::cacheOctaves(const Controller & controller) {
   cached_global_octave_ = controller.getGlobalOctave();
-  cached_root_offset_ = controller.getRootOctaveOffset();
 }
 
 LaunchpadManager::Role

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../model/Chords.h"
+
 #include <chrono>
 #include <cstddef>
 #include <map>
@@ -16,7 +18,7 @@ class Controller;
 // per UI frame, so it works whatever widget or UI has the input.
 class ChordPlayer {
  public:
-  static constexpr int kMaxWidth = 7;
+  static constexpr int kMaxWidth = chords::kMaxCursorWidth;
   static constexpr std::chrono::milliseconds kAuditionTime{600};
   // The gap between the notes of a body: just enough to break their phases.
   static constexpr std::chrono::milliseconds kArpeggioStep{6};
@@ -24,7 +26,8 @@ class ChordPlayer {
   explicit ChordPlayer(Controller & controller) : controller_(controller) {}
 
   // The width of the cursor: one plays notes as played. Wider, the first column is the bass column and the
-  // chord is completed to the others (one track; with two the chord track has the whole width).
+  // chord is completed to the others (one track; with two the chord track has the whole width). From seven
+  // columns the Bass is followed by two for the Mid, and the others hold the Chord and then the High.
   int width() const { return width_; }
   void setWidth(int width);
   // Whether a note on the track is completed to a chord (the width is above one and the track is pitched).
@@ -54,11 +57,15 @@ class ChordPlayer {
     int note = 0;
     std::optional<std::size_t> ratio;
     int order = 0;
+    std::vector<int> extra;        // a bass key's Mid: columns sounding with it
+    std::vector<int> extra_values; // and the notes sounding in them
   };
   struct Body {
     int track_id = -1;
     int key = -1;
     std::vector<int> columns; // sounding with the key
+    chords::Completion chord; // what the body was read from, and the note of the key that gave it: the Mid of a bass
+    int key_note = 0;
   };
   struct Audition {
     bool active = false;
@@ -78,6 +85,7 @@ class ChordPlayer {
   void playNote(int track_id, int column, int note);
   void stopNote(int track_id, int column);
   void stopBody();
+  void playMid(Held & bass, const std::vector<chords::Column> & mid, int track_id, int first_column);
   void playArpeggio(std::chrono::steady_clock::time_point now);
   void endAudition();
 
