@@ -763,7 +763,7 @@ UI::initializeCommands() {
     if (!typed.empty())
       setChordWidth(typed);
     else
-      ask({"set-chord-width", "a number of columns (1-6)", "Chord width (columns, 1 = none): ", std::to_string(getController().chordPlayer().width()), false, {}, setChordWidth});
+      ask({"set-chord-width", "a number of columns (1-" + std::to_string(ChordPlayer::kMaxWidth) + ")", "Chord width (columns, 1 = none): ", std::to_string(getController().chordPlayer().width()), false, {}, setChordWidth});
   });
   // The two bus effect slots: a name from the fixed registry (none, reverb, delay, ...), which findBusEffectDescriptor()
   // checks. Controller::setBusEffectKind() updates the song and the live state alike.

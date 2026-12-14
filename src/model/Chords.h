@@ -166,6 +166,10 @@ Result complete(const ScaleChords & scale, std::vector<int> given, int size, con
 // for the bass, or the key, it is the chord of the key as it is.
 Result completeOver(const ScaleChords & scale, int bass, int other, int size, const std::map<int, std::size_t> & known = {});
 
+// Ends the chord's name with "/ bass", left out where the bass is the root of an upward chord. Nothing
+// is added for a bass whose ratio is not known (`known`, else the scale's own note).
+void nameOverBass(const ScaleChords & scale, Completion & chord, int bass, const std::map<int, std::size_t> & known = {});
+
 } // namespace chords
 
 #endif
