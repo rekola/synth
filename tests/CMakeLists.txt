@@ -28,6 +28,7 @@ add_executable(synth_tests
 	PatternBlockOpsTests.cpp
 	JustIntonationTests.cpp
 	ChordsTests.cpp
+	ChordLevelsTests.cpp
 	BorrowedChordsTests.cpp
 	GamutTests.cpp
 	DiamondScaleTests.cpp

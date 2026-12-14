@@ -752,6 +752,7 @@ static Result completeIn(const ScaleChords & scale, vector<int> given, int size,
     chord.downward = downward;
     chord.altered = entry->kind == Kind::SEVENTH_SUS2 || entry->kind == Kind::SUBHARMONIC_SEVENTH_SUS2 || entry->kind == Kind::SEVEN_SHARP_NINE || entry->kind == Kind::SUBHARMONIC_SEVEN_SHARP_NINE || entry->kind == Kind::SEVEN_SHARP_NINE_FIFTH || entry->kind == Kind::SUBHARMONIC_SEVEN_SHARP_NINE_FIFTH;
     chord.whole = entry->notes;
+    chord.seventh = entry->kind == Kind::HARMONIC_SEVENTH || entry->kind == Kind::SUBHARMONIC_SEVENTH;
     if (written.size() < entry->notes.size()) {
       optional<string> triad;
       if (written.size() == 3) {
@@ -832,6 +833,7 @@ static Result completeIn(const ScaleChords & scale, vector<int> given, int size,
       const bool up = direction == Direction::UPWARD;
       chord.root = *low_degree;
       chord.downward = !up;
+      chord.seventh = true;
       const string root = scale.noteName(*low_degree);
       const string family = up ? "harmonic" : "subharmonic";
       switch (notes.size()) {
@@ -1068,6 +1070,175 @@ void nameOverBass(const ScaleChords & scale, Completion & chord, int bass, const
   if (!bass_note) return;
   const bool same = chord.root == *bass_note || ratioOf(chord.root).reduced() == ratioOf(*bass_note).reduced();
   if (chord.downward || !same) chord.name += " / " + scale.noteName(*bass_note);
+}
+
+CursorColumns cursorColumns(int width) {
+  width = std::clamp(width, 1, kMaxCursorWidth);
+  if (width == 1) return {0, 1};
+  if (width <= 6) return {1, width - 1};
+  return {1 + kMidColumns, width - 1 - kMidColumns};
+}
+
+namespace {
+
+// The scale's note at a ratio (octaves ignored), if it holds one.
+optional<size_t> scaleNoteAt(const ScaleChords & scale, Ratio ratio) {
+  ratio = ratio.reduced();
+  for (size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
+    if (ratioOf(i).reduced() == ratio && scale.holds(i)) return i;
+  }
+  return nullopt;
+}
+
+int stepsAbove(const ScaleChords & scale, size_t from, size_t to) {
+  return ((scale.stepOf(to) - scale.stepOf(from)) % scale.edo() + scale.edo()) % scale.edo();
+}
+
+// A note on `from`'s value `value`, the scale's note a ratio above it (the next one up, within an octave) or below it.
+Column noteAbove(const ScaleChords & scale, int value, size_t from, Ratio ratio) {
+  auto note = scaleNoteAt(scale, ratioOf(from) * ratio);
+  if (!note) return nullopt;
+  return Placed{value + stepsAbove(scale, from, *note), *note};
+}
+
+Column noteBelow(const ScaleChords & scale, int value, size_t from, Ratio ratio) {
+  auto note = scaleNoteAt(scale, ratioOf(from) * ratio);
+  if (!note) return nullopt;
+  return Placed{value - stepsAbove(scale, *note, from), *note};
+}
+
+optional<size_t> noteOfValue(const ScaleChords & scale, int value, const map<int, size_t> & known) {
+  if (auto it = known.find(value); it != known.end()) return it->second;
+  return scale.noteAt(value);
+}
+
+// A note and, above it, its fifth or its fourth.
+vector<Column> noteWithFifth(const ScaleChords & scale, int value, size_t note, bool fourth) {
+  vector<Column> out;
+  out.push_back(Placed{value, note});
+  out.push_back(noteAbove(scale, value, note, fourth ? Ratio{4, 3} : Ratio{3, 2}));
+  return out;
+}
+
+bool sameNote(size_t a, size_t b) { return a == b || ratioOf(a).reduced() == ratioOf(b).reduced(); }
+
+// Whether the bass is the chord's fundamental: every note of the chord is in its series.
+bool isFundamental(const Completion & chord, size_t bass) {
+  if (chord.downward) {
+    auto & notes = notesOf(chord);
+    return any_of(notes.begin(), notes.end(), [&](size_t note) { return sameNote(note, bass); });
+  }
+  for (int divisor : {1, 3, 5, 7}) {
+    if ((ratioOf(chord.root) / Ratio{divisor, 1}).reduced() == ratioOf(bass).reduced()) return true;
+  }
+  return false;
+}
+
+// The value of the chord's root in its voicing: the lowest note of an upward chord and the top of a downward one are
+// the root's own where the chord is read from it; read from another of its notes the root is where the chord has it.
+optional<int> rootValue(const Completion & chord) {
+  for (size_t i = 0; i < chord.ratios.size() && i < chord.notes.size(); i++) {
+    if (sameNote(chord.ratios[i], chord.root)) return chord.notes[i];
+  }
+  return nullopt;
+}
+
+} // namespace
+
+vector<Column> bassMid(const ScaleChords & scale, int bass, bool fourth, const map<int, size_t> & known) {
+  auto note = noteOfValue(scale, bass, known);
+  if (!note || scale.edo() <= 0) return {};
+  return noteWithFifth(scale, bass + scale.edo(), *note, fourth);
+}
+
+vector<Column> midUnder(const ScaleChords & scale, int bass, int key_note, const Completion & chord, const map<int, size_t> & known) {
+  auto bass_note = noteOfValue(scale, bass, known);
+  auto key = noteOfValue(scale, key_note, known);
+  if (!bass_note || scale.edo() <= 0) return {};
+  const bool fourth = chord.downward;
+  if (chord.notes.empty() || !key) return bassMid(scale, bass, fourth, known);
+  // A bass not at an interval of the gamut from the key's note has no Mid.
+  const auto between = (ratioOf(*key) / ratioOf(*bass_note)).reduced();
+  bool fits = false;
+  for (size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) fits = fits || ratioOf(i).reduced() == between;
+  if (!fits) return vector<Column>(kMidColumns);
+  // The fundamental has the Mid on itself.
+  if (isFundamental(chord, *bass_note)) return bassMid(scale, bass, fourth, known);
+  // Any other bass: the chord's own Mid, the note it is named by an octave below the Chord (two below a downward chord's top).
+  auto root = rootValue(chord);
+  if (!root) return vector<Column>(kMidColumns);
+  const int edo = scale.edo();
+  int value;
+  if (chord.downward) {
+    value = *root - 2 * edo;
+  } else {
+    const int lowest = *min_element(chord.notes.begin(), chord.notes.end());
+    value = (*root == lowest ? *root : *root - edo) - edo;
+  }
+  return noteWithFifth(scale, value, chord.root, fourth);
+}
+
+vector<Column> midOf(const ScaleChords & scale, int bass, int key_note, const Completion * chord, const map<int, size_t> & known) {
+  if (!chord || chord->notes.empty()) return bassMid(scale, bass, scale.lists() == Scale::UTONAL, known);
+  auto out = midUnder(scale, bass, key_note, *chord, known);
+  out.resize(kMidColumns);
+  for (auto & column : out) {
+    // A note is written once, in the Chord.
+    if (column && any_of(chord->notes.begin(), chord->notes.begin() + min<ptrdiff_t>(kChordColumns, static_cast<ptrdiff_t>(chord->notes.size())), [&](int value) { return value == column->value; })) column = nullopt;
+  }
+  return out;
+}
+
+Levels chordLevels(const ScaleChords & scale, optional<int> bass, int key_note, int upper, bool mid, const map<int, size_t> & known) {
+  Levels out;
+  upper = clamp(upper, 1, kMaxUpperColumns);
+  out.upper.assign(static_cast<size_t>(upper), nullopt);
+  if (mid) out.mid.assign(kMidColumns, nullopt);
+  auto key_ratio = noteOfValue(scale, key_note, known);
+  auto key_alone = [&]() {
+    if (key_ratio) out.upper[0] = Placed{key_note, *key_ratio};
+  };
+  if (upper <= 1 || !scale.hasChords()) {
+    out.status = Status::NO_SCALE;
+    key_alone();
+    if (mid && bass) out.mid = bassMid(scale, *bass, scale.lists() == Scale::UTONAL, known);
+    return out;
+  }
+  const int size = min(upper, kChordColumns);
+  auto result = bass ? completeOver(scale, *bass, key_note, size, known) : complete(scale, {key_note}, size, known);
+  out.status = result.status;
+  out.message = result.message;
+  if (result.status != Status::OK) {
+    key_alone();
+    if (mid && bass) out.mid = result.status == Status::NO_CHORD_OVER_BASS ? vector<Column>(kMidColumns) : bassMid(scale, *bass, scale.lists() == Scale::UTONAL, known);
+    return out;
+  }
+  auto & chord = result.chords[0];
+  out.chord = chord;
+  for (size_t i = 0; i < chord.notes.size() && i < out.upper.size(); i++) out.upper[i] = Placed{chord.notes[i], chord.ratios[i]};
+  auto in_chord = [&](int value) {
+    for (size_t i = 0; i < chord.notes.size() && i < static_cast<size_t>(kChordColumns); i++) {
+      if (chord.notes[i] == value) return true;
+    }
+    return false;
+  };
+  // The High: the octave above the chord's root, from the root up (down from it, for a downward chord).
+  if (chord.seventh && upper > kChordColumns) {
+    if (auto root = rootValue(chord)) {
+      const int edo = scale.edo();
+      static constexpr Ratio kUp[kHighColumns] = {{1, 1}, {9, 8}, {5, 4}, {3, 2}, {7, 4}, {15, 8}};
+      static constexpr Ratio kDown[kHighColumns] = {{1, 1}, {8, 9}, {4, 5}, {2, 3}, {4, 7}, {8, 15}};
+      const int lowest = *min_element(chord.notes.begin(), chord.notes.end());
+      const int base = chord.downward ? *root + edo : (*root == lowest ? *root + edo : *root);
+      for (int k = 0; k < kHighColumns && kChordColumns + k < upper; k++) {
+        Column note = chord.downward ? noteBelow(scale, base, chord.root, kDown[k]) : noteAbove(scale, base, chord.root, kUp[k]);
+        if (note && in_chord(note->value)) note = nullopt; // a note is written once, in the Chord
+        out.upper[static_cast<size_t>(kChordColumns + k)] = note;
+      }
+    }
+  }
+  if (mid && bass) out.mid = midOf(scale, *bass, key_note, &chord, known);
+  return out;
 }
 
 } // namespace chords

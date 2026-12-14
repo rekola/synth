@@ -71,11 +71,11 @@ class LaunchpadManager {
   int octave(int device_id) const;
 
   // Two devices grouped play the selected tracks together as a split keyboard: the root device (the left
-  // hand) plays roots alone, `octave()` holding the root keys' octave offset (Controller::getRootOctaveOffset());
+  // hand) plays roots alone, `octave()` holding the bass octave offset (kBassOctaveOffset);
   // the chord device plays chords. Ungrouped devices follow the one shared cursor as before.
   enum class Role { NONE, ROOT, CHORD };
   Role role(int device_id) const;
-  // Reads the keyboard's octave and the root offset from the controller (once per refresh()).
+  // Reads the keyboard's octave from the controller (once per refresh()).
   void cacheOctaves(const Controller & controller);
   // The two lowest connected devices become the root and the chord device; false with fewer than two.
   bool groupDevices();
@@ -1233,7 +1233,6 @@ class LaunchpadManager {
   // refreshLeds(), none of which otherwise need it. See octave()'s own
   // comment.
   int cached_global_octave_ = 4;
-  int cached_root_offset_ = 0; // Controller::getRootOctaveOffset(), once per refresh()
   // Mirrored once per frame from Controller::isMetronomeOn(), for the LED.
   bool cached_metronome_on_ = false;
   // Mirrored once per frame from the Song, for the Tempo/Swing views.

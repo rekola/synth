@@ -151,13 +151,10 @@ TEST(grouped_launchpads_play_roots_and_chords_on_the_two_selected_tracks) {
   CHECK(manager.octave(0) == controller.getGlobalOctave());
   manager.groupDevices(0, 1);
   CHECK(manager.role(0) == LaunchpadManager::Role::ROOT && manager.role(1) == LaunchpadManager::Role::CHORD);
-  // The root device sounds in the root octave (relative to the keyboard's, so the offset moves with it).
+  // The root device sounds in the bass octave (two below the keyboard's).
   manager.cacheOctaves(controller);
-  CHECK(manager.octave(0) == controller.getGlobalOctave() + kDefaultRootOctaveOffset);
+  CHECK(manager.octave(0) == controller.getGlobalOctave() + kBassOctaveOffset);
   CHECK(manager.octave(1) == controller.getGlobalOctave());
-  controller.setRootOctaveOffset(-1);
-  manager.cacheOctaves(controller);
-  CHECK(manager.octave(0) == controller.getGlobalOctave() - 1);
   CHECK(manager.swapRoles());
   CHECK(manager.role(1) == LaunchpadManager::Role::ROOT);
   manager.ungroupDevices();

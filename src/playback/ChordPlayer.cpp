@@ -8,7 +8,6 @@
 #include <memory>
 
 using std::make_unique;
-static_assert(ChordPlayer::kMaxWidth == chords::kMaxSize + 1);
 
 void ChordPlayer::setWidth(int width) {
   width_ = std::clamp(width, 1, kMaxWidth);
@@ -32,6 +31,7 @@ void ChordPlayer::stopNote(int track_id, int column) {
 bool ChordPlayer::columnInUse(int track_id, int column) const {
   for (auto & [key, held] : held_) {
     if (held.track_id == track_id && held.column == column) return true;
+    if (held.track_id == track_id && std::find(held.extra.begin(), held.extra.end(), column) != held.extra.end()) return true;
   }
   if (body_.track_id == track_id && std::find(body_.columns.begin(), body_.columns.end(), column) != body_.columns.end()) return true;
   return audition_.active && audition_.track_id == track_id && std::find(audition_.columns.begin(), audition_.columns.end(), column) != audition_.columns.end();
@@ -51,63 +51,93 @@ void ChordPlayer::stopBody() {
   body_ = Body();
 }
 
+// Sounds a bass key's Mid with it, in place of the one it had.
+void ChordPlayer::playMid(Held & bass, const std::vector<chords::Column> & mid, int track_id, int first_column) {
+  std::vector<int> values;
+  for (auto & note : mid) {
+    if (note) values.push_back(note->value);
+  }
+  if (values == bass.extra_values) return; // what sounds already is the Mid
+  for (auto column : bass.extra) stopNote(track_id, column);
+  bass.extra.clear();
+  bass.extra_values = values;
+  for (auto & note : mid) {
+    if (!note) continue;
+    int column = freeColumn(track_id, first_column);
+    playNote(track_id, column, note->value);
+    bass.extra.push_back(column);
+  }
+}
+
 void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, int bass_track_id) {
   if (!controller_.isMonitoring(track_id)) return;
+  const bool split = bass_track_id >= 0;
+  auto & song = controller_.getSong();
+  auto track = song.getMasterTrack().getChildByInternalId(track_id);
+  if (!track) return;
   if (root_only || !completes(track_id)) {
     int column = freeColumn(track_id, first_column);
     playNote(track_id, column, note);
-    if (release_reported) {
-      Held h{track_id, column};
-      h.root = root_only;
-      h.note = note;
-      h.ratio = ratio;
-      h.order = next_order_++;
-      held_[key] = h;
+    Held h{track_id, column};
+    h.root = root_only;
+    h.note = note;
+    h.ratio = ratio;
+    h.order = next_order_++;
+    // With the bass on this track a cursor of seven columns or more gives it a Mid, read under the body held.
+    if (root_only && !split && completes(track_id) && chords::cursorColumns(width_).lower > 1) {
+      chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
+      std::map<int, std::size_t> known;
+      if (ratio) known[note] = *ratio;
+      const bool under_body = body_.track_id == track_id && !body_.chord.notes.empty();
+      auto mid = chords::midOf(scale, note, body_.key_note, under_body ? &body_.chord : nullptr, known);
+      if (release_reported) {
+        held_[key] = h;
+        playMid(held_[key], mid, track_id, first_column);
+      } else {
+        for (auto & m : mid) {
+          if (m) playNote(track_id, freeColumn(track_id, first_column), m->value);
+        }
+      }
+      return;
     }
+    if (release_reported) held_[key] = h;
     return;
   }
   endAudition();
   stopBody();
-  auto & song = controller_.getSong();
-  auto track = song.getMasterTrack().getChildByInternalId(track_id);
-  if (!track) return;
   chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
   // The lowest root held is the chord's bass; it has sounded and stays as it is.
   // On two tracks the bass is on the other one: it never takes part in the chord, which keeps its own root.
-  const int bass_track = bass_track_id >= 0 ? bass_track_id : track_id;
-  const Held * root = nullptr;
+  const int bass_track = split ? bass_track_id : track_id;
+  Held * root = nullptr;
   for (auto & [k, h] : held_) {
     if (h.root && h.track_id == bass_track && (!root || h.note < root->note)) root = &h;
   }
   std::map<int, std::size_t> known;
   if (ratio) known[note] = *ratio;
-  // With the bass on the same track the cursor's first column is the bass column and the chord has the others.
-  const int size = bass_track == track_id ? width_ - 1 : width_;
-  chords::Result result;
-  if (size <= 1) {
-    result.status = chords::Status::NO_SCALE; // one column: the note as played
-  } else if (root) {
-    if (root->ratio) known[root->note] = *root->ratio;
-    result = chords::completeOver(scale, root->note, note, size, known);
-  } else {
-    result = chords::complete(scale, {note}, size, known);
-  }
+  if (root && root->ratio) known[root->note] = *root->ratio;
+  // With the bass on the same track the cursor's first columns are the bass's and the chord has the others.
+  const auto columns = chords::cursorColumns(width_);
+  const int upper = split ? std::min(width_, chords::kMaxUpperColumns) : columns.upper;
+  const bool with_mid = !split && columns.lower > 1;
+  auto levels = chords::chordLevels(scale, root ? std::optional<int>(root->note) : std::nullopt, note, upper, with_mid, known);
   std::vector<int> values;
-  if (result.status == chords::Status::OK) {
-    auto & chord = result.chords[0];
-    controller_.log(chord.name);
-    for (auto value : chord.notes) {
-      // A chord note is the bass only at exactly its pitch, and only on the bass's own track.
-      if (!root || bass_track != track_id || value != root->note) values.push_back(value);
-    }
-  } else {
-    if (result.status == chords::Status::NO_CHORD) controller_.log("No chord of the scale contains these notes");
-    if (result.status == chords::Status::NO_CHORD_OVER_BASS) controller_.log(result.message);
-    values.push_back(note); // no chord to make: the note as played
+  for (auto & column : levels.upper) {
+    if (column) values.push_back(column->value);
   }
+  if (levels.status == chords::Status::OK) {
+    controller_.log(levels.chord.name);
+  } else {
+    if (levels.status == chords::Status::NO_CHORD) controller_.log("No chord of the scale contains these notes");
+    if (levels.status == chords::Status::NO_CHORD_OVER_BASS) controller_.log(levels.message);
+  }
+  // The bass's Mid is read under this chord now.
+  if (root && with_mid) playMid(*root, levels.mid, bass_track, first_column);
   std::sort(values.begin(), values.end());
   body_.track_id = track_id;
   body_.key = key;
+  body_.chord = levels.status == chords::Status::OK ? levels.chord : chords::Completion();
+  body_.key_note = note;
   arpeggio_ = Arpeggio();
   arpeggio_.track_id = track_id;
   arpeggio_.from_column = first_column;
@@ -132,6 +162,7 @@ void ChordPlayer::release(int key) {
   auto it = held_.find(key);
   if (it == held_.end()) return;
   if (it->second.column >= 0) stopNote(it->second.track_id, it->second.column);
+  for (auto column : it->second.extra) stopNote(it->second.track_id, column);
   bool body = it->second.body;
   held_.erase(it);
   // The body sounds as long as its key is down; a root's release leaves it alone.
@@ -168,6 +199,7 @@ void ChordPlayer::tick() {
 void ChordPlayer::stopAll() {
   for (auto & [key, held] : held_) {
     if (held.column >= 0) stopNote(held.track_id, held.column);
+    for (auto column : held.extra) stopNote(held.track_id, column);
   }
   held_.clear();
   for (auto column : body_.columns) stopNote(body_.track_id, column);

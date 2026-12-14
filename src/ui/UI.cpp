@@ -820,15 +820,6 @@ UI::initializeCommands() {
   // which widget currently has focus.
   commands_.define("octave-up", [this]() { getController().octaveUp(); });
   commands_.define("octave-down", [this]() { getController().octaveDown(); });
-  // The root keys' octave, relative to the keyboard's: the root row of the otonal and utonal layouts and a root Launchpad.
-  commands_.define("root-octave-up", [this]() {
-    getController().rootOctaveUp();
-    setStatus("Root keys: octave " + std::to_string(getController().getRootOctave()) + " (" + std::to_string(getController().getRootOctaveOffset()) + ")");
-  });
-  commands_.define("root-octave-down", [this]() {
-    getController().rootOctaveDown();
-    setStatus("Root keys: octave " + std::to_string(getController().getRootOctave()) + " (" + std::to_string(getController().getRootOctaveOffset()) + ")");
-  });
   // Two tracks selected play together: the lower one the root keys, the other the chord keys.
   auto addTrackToSelection = [this](int direction) {
     auto & controller = getController();

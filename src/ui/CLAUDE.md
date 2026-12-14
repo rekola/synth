@@ -234,7 +234,7 @@ covers a command, a key, a pad and autoplay alike.
 
 ## Chord cursor and chord entry
 
-- The cursor has a width of 1 to `kMaxCursorWidth` (`chords::kMaxSize`, 6) note columns
+- The cursor has a width of 1 to `kMaxCursorWidth` (`chords::kMaxCursorWidth`, 13) note columns
   (`widen-cursor`/`narrow-cursor`), drawn across them and clipped where the
   track ends; with no mark the region is that span. The width is not the
   selection. Widening past the last note column raises the track's
@@ -243,6 +243,11 @@ covers a command, a key, a pad and autoplay alike.
   the right end when the cursor leaves the track, and `Controller::
   saveTrimmed()` writes none to the file. Both are `SYNC` edits: columns
   follow the notes and are no undo steps.
+- The cursor's columns are by level (`chords::cursorColumns()`: Bass, from seven columns two Mid, then the Chord and the High).
+  `chords::chordLevels()` works out what a chord key gives over a held bass and `chords::midOf()`/`midUnder()` is the one
+  function that says the Mid (the three cases of the bass's relation to the chord); `PatternEditor` (`applyChordCompletion()`,
+  `writeBassMid()`) writes them and `ChordPlayer::press()` sounds the same notes. A note the scale lacks is an empty
+  `chords::Column` and its column stays empty.
 - The cursor has a height too, which is the edit step (`edit_step_size`, one
   value: `edit-step-increase`/`-decrease`, `set-edit-step-1`..`9`), from 1 to
   the bar at the cursor (`PatternSource::barRows()`; `fitEditStep()` reduces
@@ -523,7 +528,7 @@ for frames. Armed writing (`ChordEntry`) stays in the editor and does not use th
 
 With a bass (a root held, on this track or the root track), `chords::completeOver()` gives the chord: none (`Status::NO_CHORD_OVER_BASS`, `Result::message` for the status line, the two notes only) unless the bass and the key's note are at an interval of the gamut; a key that owns a chord (`Completion::root` is its note) gives it as with no bass; any other gives, of the chords it belongs to, the first that contains the bass, those that are no key's first chord (`preferOthersFirstChords()`) before those that are (`Completion::whole`, the list's whole chord), else its first. Names: "X from N" is a chord read from the key's note N (`ScaleChords::chordName()`), "/ B" ends it for the bass B, left out for the root of an upward chord; nothing else uses a slash. A written row does not say which of its notes was the bass.
 
-Two tracks played together: `Controller::getSelectedTrackIds()` is the selected track and those added to it (shift+click in `ClipGrid`, `toggleSplitTrack()`; the cursor leaving the track ends it, since the selection is anchored to the track it began on) and `getKeySplit()` is a `KeySplit` (`playback/KeySplit.h`) when they are two pitched tracks: `routeKey()`/`routePad()` are the one place that says which track a key or pad plays (root keys the lower ordinal, in the root octave `Controller::getRootOctave()` = keyboard octave + `getRootOctaveOffset()`, default two below, also with one track) and whether it is a root; written notes use the same function when writing comes. Armed, notes still go to the cursor's track and the status line says the split is not written. `ChordPlayer::press()` takes the bass track: with it on another track nothing of the chord is merged into the bass, on one track a chord note is the bass only at exactly its pitch, and the bass has a column of its own. The headers show R and C (`ClipGrid`: a letter in the header, `PatternEditor`: before the name).
+Two tracks played together: `Controller::getSelectedTrackIds()` is the selected track and those added to it (shift+click in `ClipGrid`, `toggleSplitTrack()`; the cursor leaving the track ends it, since the selection is anchored to the track it began on) and `getKeySplit()` is a `KeySplit` (`playback/KeySplit.h`) when they are two pitched tracks: `routeKey()`/`routePad()` are the one place that says which track a key or pad plays (root keys the lower ordinal, in the bass octave `Controller::getRootOctave()` = keyboard octave + `kBassOctaveOffset` (-2, fixed), also with one track) and whether it is a root; written notes use the same function when writing comes. Armed, notes still go to the cursor's track and the status line says the split is not written. `ChordPlayer::press()` takes the bass track: with it on another track nothing of the chord is merged into the bass, on one track the bass has a column of its own and, from a cursor of seven columns, two Mid columns after it. The headers show R and C (`ClipGrid`: a letter in the header, `PatternEditor`: before the name).
 
 The edit arm is `Controller`'s one armed track (`isEditArmed()` is whether any track is armed; `toggle-edit-arm` arms the selected track or disarms). It starts off, follows the cursor from track to track while notes are only being entered, and a running clip take pins the selection (the cursor snaps back; disarming ends the take). It gates every note write: a note key (`keyDown()`'s
 note branch, chord entry included: a disarmed key only plays through the chord player, never written), a

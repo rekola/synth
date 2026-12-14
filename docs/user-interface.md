@@ -314,7 +314,7 @@ Each of them shows the new edit step on the status line.
 
 ## Chord entry
 
-The pattern editor's cursor is 1 to 6 note columns wide, and that width is the chord width of every source of notes: pads and MIDI keys play chords of it too, whichever widget has the keyboard and in `--ui dumb` or headless (`set-chord-width` sets it). `widen-cursor`
+The pattern editor's cursor is 1 to 13 note columns wide, and that width is the chord width of every source of notes: pads and MIDI keys play chords of it too, whichever widget has the keyboard and in `--ui dumb` or headless (`set-chord-width` sets it). `widen-cursor`
 extends it to the right and `narrow-cursor` takes columns off its right end;
 the left edge stays. It lies within one track, and keeps its width
 as it moves and after an entry, until you change it. The width has nothing to
@@ -323,29 +323,62 @@ cursor, so cut, copy and transpose take all the columns it covers.
 
 **Note columns follow the notes.** Widening the cursor past a track's last
 note column adds one, and so does a chord, a paste or a recording that needs
-more; a track has at most 8. Narrowing removes none, and a track never loses
+more; a track has at most 16. Narrowing removes none, and a track never loses
 a column while the cursor is in it. The empty columns at the right end of a
 track go when the cursor leaves the track and when the song is saved (an
 empty column with a used one to its right stays). `add-note-column` and
 `remove-note-column` are in the command palette and have no shortcut.
 
-**The bass column.** With a cursor of two or more columns on one track, its first
-column is the **bass column** and the others are the **chord columns**. Only a bass key (a key of the root
-rows, or a pad of the root Launchpad) writes in the bass column; a chord key writes in the chord columns
-and nowhere else, and a chord key alone leaves the bass column empty (no default bass). This holds at
-every root octave, zero included. With a cursor of one column there is no bass column and any key writes
-its note there. The chord is completed to the chord columns, one fewer than the cursor is wide:
+**The levels.** A chord has four levels, one per octave, each dividing its octave one round further than the one
+below, and a wide enough cursor holds all of them on one track. With K the keyboard's octave and R the root of the
+chord a chord key gives (an upward chord; a downward chord hangs from the tonic of each level):
 
-| Cursor width | Chord columns | Chord |
+| Level | Octave | Upward | Downward | Written by |
+|---|---|---|---|---|
+| Bass | K − 2 | the bass key's note B | the same | a bass key |
+| Mid | K − 1 | B and its fifth (2:3) | B and its fourth (3:4) | a bass key |
+| Chord | K | R × 1, 5/4, 3/2, 7/4 (4:5:6:7) | T × 1, 4/5, 2/3, 4/7, with T an octave above the key | a chord key |
+| High | K + 1 | R × 2, 9/4, 5/2, 3, 7/2, 15/4 (8:9:10:12:14:15) | T × 1, 8/9, 4/5, 2/3, 4/7, 8/15, with T two octaves above the key | a chord key |
+
+A chord key never writes the Bass or the Mid, and a bass key never writes the Chord or the High. The bass is always two
+octaves below the chord keys (a harmonic seventh is the overtones 4 to 7 of the note two octaves below its root, so a
+bass key plays the chord's fundamental); the keyboard's octave moves both.
+
+| Cursor width | Lower columns | Upper columns |
 |---|---|---|
-| 2 | 1 | the key's note alone |
-| 3 | 2 | the first two notes of the chord (4:5, or 1/4:1/5) |
-| 4 | 3 | triad |
-| 5 | 4 | seventh chord |
-| 6 | 5 | seventh chord with its octave |
-| 7 | 6 | ninth chord |
+| 1 | none | the key's note |
+| 2 to 6 | Bass | 1 to 5 |
+| 7 to 13 | Bass, Mid, Mid | 4 to 10 |
 
-The habitual width for seventh chords is therefore **five**. The cursor is at most seven wide.
+The upper columns hold the Chord and then the High, in that order, as many notes as there are columns: four columns are
+the Chord, five add the first note of the High, ten hold both levels whole. A block written upward rises and a downward
+block falls, each from its first column. Only a bass key writes in the lower columns and a chord key alone leaves them
+empty (no default bass). With a cursor of one column there is no bass column and any key writes its note there. A note
+the scale lacks is left out and its column stays empty: the other columns do not move up to fill it.
+A note that is the same pitch in the Mid and the Chord is written once, in the Chord, and
+the Mid's column stays empty; the same goes for a High note the Chord has already.
+
+A chord key's upper columns are always its own chord: the first chord it gives at four upper columns, whatever the width,
+and a wider cursor adds to it and never exchanges it for another. A key that owns a harmonic or subharmonic seventh (or a triad
+of one) continues with the High of its own root, and a seventh chord read from another of its notes keeps the High of the chord's own root. Only a
+harmonic or subharmonic seventh has a High: a 7sus2 or 7♯9 chord has none, its four notes are written and every column after
+them stays empty, and no note is repeated an octave on to fill columns. The longer chords of the library (ninths and the rest)
+are no key's first chord; they are in the chord palette. At fewer than four upper columns the chord is cut to the width
+(4:5, a triad).
+
+**The Mid under a chord.** A bass key alone builds the Mid on itself, with the scale's kind: the fifth in otonal and diamond,
+the fourth in utonal. With a chord key in the same entry the Mid depends on whether the bass is the chord's *fundamental*: every note of the chord belongs to the bass's series. For
+an upward chord on R the bass is R, or R divided by 3, 5 or 7; for a downward chord it is one of the chord's four notes.
+
+| Case | Mid |
+|---|---|
+| The bass is the fundamental | on the bass: the bass in octave K − 1 with its fifth under an upward chord, its fourth under a downward one |
+| Any other bass at an interval of the gamut from the chord key's note | the chord's own: the note the chord is named by, in octave K − 1, with its fifth (upward) or fourth (downward) |
+| A bass at no interval of the gamut from the chord key's note | none, and the chord key writes only its own note |
+
+If a chord key joins a held bass and the Mid has to change, the Mid is rewritten (and what sounds follows). A bass key
+pressed while a chord key is held reads its Mid under that chord. In C otonal, with the chord key C: a bass of C gives
+C3 G3, F gives F3 and an empty column (its fifth C4 is the Chord's), E gives the chord's own C3 G3.
 
 In step entry (transport stopped) there is no timing: an entry lasts from the first key pressed until every
 key is released, and everything pressed during it is written on the same row, so a bass held for five seconds
@@ -374,16 +407,16 @@ order of their table: the seventh chords the note belongs to, a stand-alone
 triad, then the major sevenths and the 7♯9 chords. Only the note's own run (below)
 comes before them. So in otonal the list of C is C harmonic seventh (the run), F
 harmonic seventh read from C, then C major seventh and C 7♯9. The five-note chords
-(ninths, below) follow the seventh chords at five columns, and come first only at
-six.
+(ninths, below) are in the chord palette and are no key's first chord.
 
 The played note is the chord's first column. An upward chord rises from it
-left to right, a downward one falls. With one note played, the number of chord columns
-chooses the class of chord: three a triad, four and five a seventh
-chord, six a ninth chord (a cursor of four to seven columns). The first candidate is, in this order:
+left to right, a downward one falls. With one note played, the number of upper columns
+chooses the class of chord up to four: two the first two notes, three a triad, four a seventh
+chord; from four on the first candidate is the seventh chord's, whatever the width, and a wider
+cursor adds the High to it (above). The first candidate is, in this order:
 
 1. The note's own **run** of consecutive ratios, if it reaches the class (to 7
-   for a seventh chord, to 9 for a ninth). Upward the run is the played note
+   for a seventh chord). Upward the run is the played note
    ×5/4, 6/4, 7/4, 8/4, 9/4 (4:5:6:7:8:9), downward from the top note
    ×4/5 ... 4/9 (1/4:1/5:1/6:1/7:1/8:1/9); only notes of the scale are used and
    a run stops at the first ratio the scale lacks. A note names an upward run if
@@ -391,24 +424,20 @@ chord, six a ninth chord (a cursor of four to seven columns). The first candidat
    it names both the longer one comes first, and for equal ones the kind the
    scale is named for (upward in otonal and the diamond, downward in utonal).
 2. Otherwise another chord the note **owns** that fills the width: a four-note
-   chord at four and five columns, a five-note chord at six. A note owns a
+   chord. A note owns a
    chord if it is the root of an upward chord or the top note of a downward
    one. These are the 7sus2 (below), the 7♯9, their subharmonic forms and the
    larger chords built on them (the 7♯9 with fifth); a 7sus2 comes before the
    7♯9 chords. A major seventh is owned by its root only and is not one of
-   them. At three columns only the 7sus2 is looked for. At five columns a
-   four-note chord has its first note again an octave on, as the seventh chords
-   do.
+   them. At three columns only the 7sus2 is looked for.
 3. Otherwise the first chord of the class in the note's list, that is a chord
    the note belongs to without owning it, read from the note in the chord's
    direction.
-4. Otherwise the class below: at six columns a seventh chord, the sixth column
-   empty.
 
 Only the first candidate is chosen this way; the rest of the list keeps its
 order, and a note whose run reaches the class has the run first and its owned
-chords where the list has them. So every key gives a seventh chord at four and
-five columns; at three a note's own triad comes first (a 7sus2 when it has no
+chords where the list has them. So every key gives a seventh chord at four columns
+and wider; at three a note's own triad comes first (a 7sus2 when it has no
 triad run).
 
 **The 7sus2** is a seventh chord with its ninth in place of its third: 4:6:7:9
@@ -417,8 +446,7 @@ upward and 1/4:1/6:1/7:1/9 downward. A note owns it if the scale has the 6, the
 1/5); a note with a run does not get it first. Its ninth is a ninth above the
 root, an octave higher than the other chords' ninths. At three columns it is
 4:6:7 ("A seventh, no third"), at four 4:6:7:9 ("A 7sus2", "G subharmonic
-7sus2"), at five 4:6:7:8:9 with the octave in its place by pitch (between the
-7 and the 9) and at six the same with the sixth column empty. A subharmonic
+7sus2"), as the palette gives it at five (4:6:7:8:9). A subharmonic
 7♯9 (1/12:1/14:1/15:1/21) is the 7♯9's subharmonic form. The other chords of the list follow in the palette. A
 downward chord hangs from the note an octave above the played one (a chord's
 pitch follows its lowest note, so one hung from the played note itself would
@@ -426,12 +454,8 @@ sound an octave low); that is its first column. The minor triad is upward
 again: A C E from A, and from E it is the downward run E C A. Otonal C at
 width 4 gives C E G A♯↑, utonal C gives C5 A♭4 F4 E𝄫4.
 
-A seventh chord at five columns repeats its first note an octave on: higher in
-an upward chord, lower in a downward one (for a run this is its 8 or 1/8; for
-a chord read from another of its notes it is the played note's octave). At five
-columns the five-note ninth chords (4:5:6:7:9 and the like) are not first; they
-follow the seventh chords. A chord's name does not depend on its voicing: a run
-to 7 or 8 is a seventh, to 9 a ninth ("C subharmonic seventh", "C subharmonic ninth").
+A chord's name does not depend on its voicing or on the cursor's width beyond the cut at fewer than four upper columns:
+the Mid and the High add nothing to it.
 
 With several notes played, an upward chord is found from the lowest and a
 downward one from the highest note (those of the direction the scale is named
@@ -444,10 +468,7 @@ written whole and not padded.
 A chord with more notes than N is cut from its far end, keeping the first
 column and the notes after it.
 
-**Larger chords.** The cursor is at most seven columns wide: the bass column and six of the chord. A note whose
-scale has no longer chord gives the shorter one and the extra columns are emptied.
-
-The chord is written from the cursor's first column, in the order of its columns, on one
+The upper columns are written in the order of their columns, on one
 row, the added notes with the velocity and delay of the played ones; every
 column under the cursor is rewritten, and one the chord does not use is
 emptied. The status line shows its name: "C harmonic seventh", or "F harmonic
@@ -463,7 +484,7 @@ written and sounds at once. The bottom row and the home row are *root* keys: eac
 is written and sounds exactly as played, one column each, and nothing completes it. A body key pressed
 while a root is held is the chord of the key as it is with no root: never turned over the root
 or voiced again for it, and the root has the bass column, so a width of five writes the root and four more notes
-(the name ends "/ root" unless the root is the root of an upward chord); a chord note at exactly the root's pitch is the root and is not played again.
+(the name ends "/ root" unless the root is the root of an upward chord).
 
 The root chooses the chord. With a root held, a chord key works as follows. The root and the key's own note must stand at an interval that is a ratio of the
 gamut, whatever their octaves; if they do not, no chord is made: only the two notes sound and are written, and the status line says "No chord over the bass A with F♭". A key that
@@ -667,10 +688,9 @@ C, F, G and D♭↓ are the same notes in both scales, while D𝄫, B and B♯ a
 
 **Root keys.** The bottom row `z x c v b n m , . -` plays the roots of `q w e r t y u i o p`, and the home row
 `a s d f g h j k l ö ä` the roots of `1 2 3 4 5 6 7 8 9 0 +`, each the note of the chord key it lies under. A root is never completed to a chord at a wide cursor, so a left hand can play the root and a
-right hand the chord. The root keys sound two octaves below the chord keys (the root octave: a harmonic seventh is the overtones 4 to 7 of the note two octaves
-below its root, so the root key plays the chord's fundamental); the offset is relative to the keyboard's octave, so changing that
-moves both, and `root-octave-up`/`root-octave-down` change it (the octave control's tooltip shows it). A root held under a chord key is not turned
-over or merged into the chord: the chord stays as the key gives it, and only a chord note at exactly the root's pitch is the root.
+right hand the chord. The root keys, the bass keys, sound two octaves below the chord keys (a harmonic seventh is the overtones 4 to 7 of the note two octaves
+below its root, so the root key plays the chord's fundamental), whatever the keyboard's octave. A root held under a chord key is not turned
+over or merged into the chord: the chord stays as the key gives it.
 Not Caps Lock, the backtick or `§`: those are the note-off keys.
 The table is the layout in the key of C. A key stands for a ratio of the scale's
 gamut, not for a fixed note: `q` is the tonic (1/1) in whatever key the song is
