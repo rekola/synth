@@ -268,21 +268,32 @@ class Note {
         auto key_name = keyToString(tuning, getValue());
 	if (tuning != Tuning::PERCUSSION) {
 	  if (key_name.size() == 1) key_name += '-';
-          int period = tuning == Tuning::EDO53 ? 53 : tuning == Tuning::EDO31 ? 31
-                                                  : tuning == Tuning::EDO24   ? 24
-                                                  : tuning == Tuning::EDO19   ? 19
-                                                                              : 12;
+          int period = periodOf(tuning);
           int octave = (getValue() / period) - 1;
 	  // A C-spelled name at the top of the index range (C♭) belongs to
 	  // the next octave number, though its value is still below it.
 	  if (key_name[0] == 'C' && getValue() % period > period / 2) octave++;
-	  key_name += std::to_string(octave);
+	  key_name += octaveDigit(octave);
 	}
 	return key_name;
       }
     } else {
       return "···";
     }
+  }
+
+  // Steps in an octave.
+  static constexpr int periodOf(Tuning tuning) {
+    return tuning == Tuning::EDO53 ? 53 : tuning == Tuning::EDO31 ? 31 : tuning == Tuning::EDO24 ? 24 : tuning == Tuning::EDO19 ? 19 : 12;
+  }
+
+  // Whether a value lies below octave 0 (it has no digit to be written with).
+  static constexpr bool belowOctaveZero(Tuning tuning, int value) { return value < periodOf(tuning); }
+
+  // An octave as one hexadecimal digit (octave 10 is A, up to F); a negative octave keeps its sign.
+  static std::string octaveDigit(int octave) {
+    if (octave >= 0 && octave < 16) return std::string(1, "0123456789ABCDEF"[octave]);
+    return std::to_string(octave);
   }
 
   static inline std::string keyToString(Tuning tuning, int value) {
@@ -448,7 +459,11 @@ class Note {
         octave++;
       }
       auto pos = input_value.find_first_of("0123456789");
-      if (pos != std::string_view::npos) {
+      // No decimal digit: an octave from 10 up is one uppercase hex digit at the end (C-A), after the letter.
+      if (pos == std::string_view::npos && input_value.size() > 1 && input_value.back() >= 'A' && input_value.back() <= 'F') {
+        octave = 10 + (input_value.back() - 'A');
+        input_value.remove_suffix(1);
+      } else if (pos != std::string_view::npos) {
 	auto octave_text = input_value.substr(pos);
 	auto result = std::from_chars(octave_text.data(), octave_text.data() + octave_text.size(), octave);
 	if (result.ec == std::errc::invalid_argument) return 0;
