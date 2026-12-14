@@ -967,15 +967,25 @@ static vector<vector<size_t>> keyFirstChords(const ScaleChords & scale) {
   return out;
 }
 
-// A key that owns no chord chooses among the chords it belongs to: one that is no key's first chord comes before one that is, and a plain chord before a suspended or sharp-nine one.
-static void preferOthersFirstChords(const ScaleChords & scale, Result & result, size_t key_note) {
+// The number of notes of the chords a width asks for: a triad, a seventh chord (four and five columns) or a ninth chord.
+static size_t chordNotesAt(int size) { return size >= 6 ? 5 : size >= 4 ? 4 : 3; }
+
+static const vector<size_t> & notesOf(const Completion & chord) { return chord.whole.empty() ? chord.ratios : chord.whole; }
+
+// A key that owns no chord chooses among every chord of its list that has the notes the width asks for, wherever it stands: one that is no key's first chord comes before one that is, and a plain chord before a suspended or sharp-nine one.
+static void preferOthersFirstChords(const ScaleChords & scale, Result & result, size_t key_note, int size) {
   if (result.status != Status::OK || result.chords.empty() || result.chords[0].root == key_note) return;
+  // A chord with a borrowed note counts as the key's own where borrowed chords are on.
+  if (result.chords[0].borrowed) return;
   auto firsts = keyFirstChords(scale);
   auto is_first = [&](const Completion & c) { return find(firsts.begin(), firsts.end(), chordIdentity(c)) != firsts.end(); };
-  // Only among chords of the class the width chose (the same number of notes as the first).
-  auto end = result.chords.begin();
-  while (end != result.chords.end() && end->whole.size() == result.chords[0].whole.size()) ++end;
-  // Then the plain chords before the suspended and sharp-nine ones; the list's order otherwise.
+  // Only among the chords of the class the width asks for; a list with none of them uses the class of its first chord.
+  size_t wanted = chordNotesAt(size);
+  if (none_of(result.chords.begin(), result.chords.end(), [&](const Completion & c) { return notesOf(c).size() == wanted; })) wanted = notesOf(result.chords[0]).size();
+  auto in_class = [&](const Completion & c) { return notesOf(c).size() == wanted; };
+  // The class first, in the list's order otherwise; then the plain chords before the suspended and sharp-nine ones.
+  stable_partition(result.chords.begin(), result.chords.end(), in_class);
+  auto end = find_if_not(result.chords.begin(), result.chords.end(), in_class);
   stable_sort(result.chords.begin(), end, [&](const Completion & a, const Completion & b) { return pair(is_first(a), a.altered) < pair(is_first(b), b.altered); });
 }
 
@@ -996,10 +1006,20 @@ static Result completeRaw(const ScaleChords & scale, vector<int> given, int size
 Result complete(const ScaleChords & scale, vector<int> given, int size, const map<int, size_t> & known) {
   auto result = completeRaw(scale, given, size, known);
   if (given.size() == 1 && result.status == Status::OK) {
+    // A note the scale lacks has the chords of the other side, and so the other side's first chords.
+    const ScaleChords * chosen = &scale;
+    optional<ScaleChords> other_side;
     optional<size_t> note;
     if (auto it = known.find(given[0]); it != known.end()) note = it->second;
     else note = scale.degreeOf(given[0]);
-    if (note) preferOthersFirstChords(scale, result, *note);
+    if (!note || !scale.holds(*note)) {
+      other_side = scale.otherSide();
+      if (other_side) {
+        if (!note) note = other_side->degreeOf(given[0]);
+        chosen = &*other_side;
+      }
+    }
+    if (note) preferOthersFirstChords(*chosen, result, *note, size);
   }
   return result;
 }
@@ -1026,15 +1046,16 @@ Result completeOver(const ScaleChords & scale, int bass, int other, int size, co
     return none;
   }
   auto same_note = [](size_t a, size_t b) { return a == b || ratioOf(a).reduced() == ratioOf(b).reduced(); };
-  // A key that owns no chord (the chord is named after another note) gives one that contains the bass first.
+  // A key that owns no chord (the chord is named after another note) gives one that contains the bass first, among the chords the width asks for.
   if (result.chords[0].root != *key_note) {
-    for (size_t i = 0; i < result.chords.size(); i++) {
-      auto & notes = result.chords[i].whole.empty() ? result.chords[i].ratios : result.chords[i].whole;
-      if (std::any_of(notes.begin(), notes.end(), [&](size_t note) { return same_note(note, *bass_note); })) {
-        std::rotate(result.chords.begin(), result.chords.begin() + static_cast<std::ptrdiff_t>(i), result.chords.begin() + static_cast<std::ptrdiff_t>(i) + 1);
-        break;
-      }
-    }
+    auto contains_bass = [&](const Completion & c) {
+      auto & notes = notesOf(c);
+      return std::any_of(notes.begin(), notes.end(), [&](size_t note) { return same_note(note, *bass_note); });
+    };
+    const size_t wanted = notesOf(result.chords[0]).size();
+    auto it = std::find_if(result.chords.begin(), result.chords.end(), [&](const Completion & c) { return notesOf(c).size() == wanted && contains_bass(c); });
+    if (it == result.chords.end()) it = std::find_if(result.chords.begin(), result.chords.end(), contains_bass);
+    if (it != result.chords.end()) std::rotate(result.chords.begin(), it, it + 1);
   }
   nameOverBass(scale, result.chords[0], bass, known);
   return result;

@@ -493,7 +493,7 @@ TEST(a_note_gives_the_chord_it_is_heard_as) {
   // otonal E: its run falls E5 C5 A4 and stops, since G♭↓ is no note of otonal
   auto e = completeIn(Scale::OTONAL, {E}, 4);
   // The width chooses the class: a seventh chord that contains E, read from E, at four columns.
-  CHECK(e.chords[0].name == "C harmonic seventh from E");
+  CHECK(e.chords[0].name == "F major seventh from E"); // no borrowed chords: F major seventh is the chord no key gives first
   auto e3 = completeIn(Scale::OTONAL, {E}, 3);
   CHECK(relative(e3.chords[0]) == (std::vector<int>{53 + E, 53 + C, A}));
   CHECK(e3.chords[0].name == "A minor");
@@ -611,7 +611,7 @@ TEST(chords_a_seventh_chord_at_five_columns_repeats_the_first_note) {
   CHECK(d.chords[0].notes == notes({8, 22, 34, 44, 8 + 53}));
   auto f = completeIn(Scale::UTONAL, {F}, 5);
   CHECK(f.chords[0].notes.size() == 5u);
-  CHECK(f.chords[0].notes[4] == f.chords[0].notes[0] - 53);
+  CHECK(f.chords[0].notes[4] == f.chords[0].notes[0] + (f.chords[0].downward ? -53 : 53));
   CHECK(f.chords[0].name.find("seventh") != std::string::npos);
 }
 
@@ -790,8 +790,8 @@ TEST(owned_the_acceptance_rows_of_otonal_with_borrowing) {
   row("C", 4, {0, 17, 31, 43}, "C harmonic seventh");
   // With borrowing off, G has no 7sus2 and writes what it wrote.
   auto off = firstChord(Scale::OTONAL, false, "G", 4);
-  CHECK(off.notes == (V{31, 43, 53, 70}));
-  CHECK(off.name == "C harmonic seventh from G");
+  CHECK(off.notes == (V{31, 48, 53, 70}));
+  CHECK(off.name == "C major seventh from G");
 }
 
 // The chords of step 2 come after a run that reaches the class and before the chords a note only belongs to.
@@ -948,6 +948,41 @@ TEST(a_key_gives_a_chord_no_other_key_gives_where_there_is_one) {
     }
   }
 }
+
+namespace {
+// The first chord of a key at a width of four, with no bass, by name.
+std::string firstOf(Scale scale, bool borrowed, const char * key, Scale spelling) {
+  ScaleChords chords(scale, Tuning::EDO53, 0, borrowed);
+  auto k = gamutNote(spelling, key);
+  const int v = kC + chords.stepOf(k);
+  auto r = complete(chords, {v}, 4, {{v, k}});
+  return r.chords.empty() ? "" : r.chords[0].name;
+}
+} // namespace
+
+// The four-note chords of a key are all candidates, even where a triad stands before them in its list.
+TEST(a_key_with_no_chord_looks_past_a_triad_for_a_chord_no_key_gives) {
+  ScaleChords diamond(Scale::DIAMOND, Tuning::EDO53, 0, true);
+  auto a = gamutNote(Scale::OTONAL, "A");
+  const int v = kC + diamond.stepOf(a);
+  auto r = complete(diamond, {v}, 4, {{v, a}});
+  CHECK(r.chords[0].whole.size() == 4);
+  CHECK(r.chords[0].name == "F major seventh from A");
+  CHECK(firstOf(Scale::DIAMOND, true, "E♭", Scale::UTONAL) == "A♭ major seventh from E♭");
+}
+
+// A key that owns a chord gives it with borrowed chords on; with them off the keys own nothing and look for another.
+TEST(borrowed_chords_count_as_owned_and_without_them_the_rule_applies) {
+  CHECK(firstOf(Scale::OTONAL, true, "E", Scale::OTONAL) == "E subharmonic seventh (borrowed)");
+  CHECK(firstOf(Scale::OTONAL, true, "G", Scale::OTONAL) == "G subharmonic 7sus2 (borrowed)");
+  CHECK(firstOf(Scale::UTONAL, true, "A♭", Scale::UTONAL) == "A♭ harmonic seventh (borrowed)");
+  CHECK(firstOf(Scale::UTONAL, true, "F", Scale::UTONAL) == "F 7sus2 (borrowed)");
+  CHECK(firstOf(Scale::OTONAL, false, "E", Scale::OTONAL) == "F major seventh from E");
+  CHECK(firstOf(Scale::OTONAL, false, "G", Scale::OTONAL) == "C major seventh from G");
+  CHECK(firstOf(Scale::UTONAL, false, "A♭", Scale::UTONAL) == "A♭ major seventh");
+  CHECK(firstOf(Scale::UTONAL, false, "F", Scale::UTONAL) == "D♭↓ major seventh from F");
+}
+
 
 TEST(no_chord_name_has_two_slashes_and_a_slash_names_only_the_bass) {
   for (auto scale : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {

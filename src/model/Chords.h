@@ -161,7 +161,7 @@ Result complete(const ScaleChords & scale, std::vector<int> given, int size, con
 //    octaves; if not there is no chord (NO_CHORD_OVER_BASS) and only the two notes are to sound.
 // 2. A key that owns a chord gives it, as with no bass.
 // 3. A key that owns none gives the first chord it belongs to that contains the bass (the whole chord counts,
-//    before it is cut to `size`), else its usual first.
+//    before it is cut to `size`; among the chords the width asks for), else its usual first.
 // The name ends "/ bass", left out where the bass is the root of an upward chord. With no ratio known
 // for the bass, or the key, it is the chord of the key as it is.
 Result completeOver(const ScaleChords & scale, int bass, int other, int size, const std::map<int, std::size_t> & known = {});
