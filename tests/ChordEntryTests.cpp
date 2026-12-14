@@ -844,13 +844,13 @@ TEST(a_key_writes_the_chord_its_note_names) {
     CHECK(f.row(0) == (V{-1, 101, 84, 70, 58}));
   }
   {
-    // E is in no seventh chord it names: C harmonic seventh read from E, as a seventh chord at four columns.
+    // E is in no seventh chord it names: F major seventh (a chord no key gives first) read from E, at four columns.
     ChordFixture f(Scale::OTONAL);
     f.widen(4);
     f.down('e');
     f.wait();
     f.up('e');
-    CHECK(f.row(0) == (V{-1, E, G, Asu, 53 + C}));
+    CHECK(f.row(0) == (V{-1, E, F, A, 53 + C}));
   }
   {
     // Diamond E (the diamond layout puts 5/4 on e): its subharmonic seventh G♭↓ A C E.
@@ -1058,7 +1058,7 @@ TEST(borrowed_chords_are_switched_in_the_chord_palette) {
   f.wait();
   f.up('e');
   auto before = f.row(0);
-  CHECK(before == (V{-1, E, G, Asu, 53 + C})); // E: C harmonic seventh from E, as ever
+  CHECK(before == (V{-1, E, F, A, 53 + C})); // E: F major seventh from E, as ever
   f.meta('/');
   CHECK(f.shows("☐ Borrowed chords"));
   {
@@ -1125,7 +1125,7 @@ TEST(borrowed_chords_in_chord_entry) {
     f.down('e');
     f.wait();
     f.up('e');
-    CHECK(f.row(0) == (V{-1, E, G, Asu, 53 + C}));
+    CHECK(f.row(0) == (V{-1, E, F, A, 53 + C}));
     CHECK(!f.shows("(borrowed)"));
   }
 }
