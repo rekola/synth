@@ -1254,6 +1254,8 @@ class SongState : public TrackState {
     return sample_pos_ == 0 ? sinterval : std::max(1, sinterval - sample_pos_);
   }
   
+  // The sequencer's own advance: not a position edit, so it never counts in getPositionEditSeq() (playing
+  // rows would otherwise run the counter past the UI's, and no snapshot would ever be taken as stale).
   void movePosition(int n_rows) {
     sample_pos_ = 0;
     if (n_rows >= 0 || absolute_pos_ + n_rows >= 0) {
@@ -1261,7 +1263,6 @@ class SongState : public TrackState {
     } else {
       absolute_pos_ = 0;
     }
-    position_edit_seq_++;
   }
 
   // Absolute counterpart to movePosition() above - jumps to an exact row
@@ -1550,7 +1551,7 @@ class SongState : public TrackState {
     }
   }
 
-  // Bumped by every movePosition()/setPosition() call - lets a PlaybackInfo
+  // Bumped by every setPosition() call (never by the sequencer's own advance) - lets a PlaybackInfo
   // snapshot (see Player::createPlaybackEvent()) declare how many
   // position-editing control events it reflects. Controller::
   // moveEditPosition()/setEditPosition() (the sole callers that ever push
