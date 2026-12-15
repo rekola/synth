@@ -7,6 +7,8 @@
 #include <cmath>
 #include <map>
 #include <random>
+
+#include "../dsp/NoiseGenerator.h"
 #include <sstream>
 #include <string_view>
 #include <tuple>
@@ -1113,24 +1115,27 @@ CursorColumns cursorColumns(int width) {
 }
 
 namespace {
-mt19937 & humanizerSource() {
-  static mt19937 source(std::random_device{}());
+// The humanizing is the one place the entry is random on purpose: drawn once, when it is made, and written in the cells.
+NoiseGenerator & humanizerSource() {
+  static NoiseGenerator source(std::random_device{}());
   return source;
 }
+// A draw in [0, 1).
+double unit(NoiseGenerator & source) { return (static_cast<double>(source.next()) + 1.0) / 2.0; }
 } // namespace
 
-void seedHumanizer(unsigned seed) { humanizerSource().seed(seed); }
+void seedHumanizer(unsigned seed) { humanizerSource() = NoiseGenerator(seed); }
 
 vector<Spread> humanize(const vector<StackRole> & roles) {
   auto & source = humanizerSource();
   vector<Spread> out;
   double at = 0.0;
   for (size_t i = 0; i < roles.size(); i++) {
-    if (i > 0) at += uniform_real_distribution<double>(kStaggerMinSeconds, kStaggerMaxSeconds)(source);
+    if (i > 0) at += kStaggerMinSeconds + unit(source) * (kStaggerMaxSeconds - kStaggerMinSeconds);
     int percent = kFirstPercent, jitter = kFirstJitter;
     if (roles[i] == StackRole::LOWER_TENOR) percent = kLowerTenorPercent, jitter = kTenorJitter;
     if (roles[i] == StackRole::UPPER_TENOR) percent = kUpperTenorPercent, jitter = kTenorJitter;
-    out.push_back({at, percent + uniform_int_distribution<int>(-jitter, jitter)(source)});
+    out.push_back({at, percent - jitter + std::min(2 * jitter, static_cast<int>(unit(source) * (2 * jitter + 1)))});
   }
   return out;
 }
