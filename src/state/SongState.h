@@ -2023,9 +2023,11 @@ private:
       context->updateFrameOffset(-frames);
       auto summary = track->summarize(id);
       const auto rendered = std::chrono::steady_clock::now();
-      // The consumer frees slots as the playhead passes them; wait for one.
-      while (out->queued() >= out->capacity() && !pool_of_workers->stopping()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-      out->push(position, std::move(data), epoch);
+      // The consumer frees slots as the playhead passes them; wait for one. Not while the consumer
+      // itself waits for the workers to go idle (a track tree change): it cannot free any, so the
+      // chunk is dropped, as a late one is.
+      while (out->queued() >= out->capacity() && !pool_of_workers->stopping() && !pool_of_workers->idleWanted()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      out->push(position, std::move(data), epoch); // refused when still full
       board->publish(std::move(summary));
       auto ns = [](auto from, auto to) { return std::chrono::duration_cast<std::chrono::nanoseconds>(to - from).count(); };
       const int64_t render_ns = ns(started, rendered), turnaround_ns = ns(posted_at, rendered);
