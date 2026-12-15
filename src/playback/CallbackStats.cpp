@@ -10,7 +10,6 @@
 
 CallbackStats::CallbackStats() {
   if (const char * path = std::getenv("SYNTH_AUDIO_STATS")) file_ = std::fopen(path, "a");
-  measure_cpu_ = file_ != nullptr;
   if (file_) reporter_ = std::thread([this] { reportLoop(); });
 }
 
@@ -98,6 +97,34 @@ CallbackStats::summary() const {
   s.heap_misses = rt_audit::counters().misses.load(std::memory_order_relaxed);
   s.foreign_frees = rt_heap::stats().foreign_frees;
   return s;
+}
+
+std::string
+CallbackStats::describeXrun() {
+  const auto now = toNs(Clock::now());
+  xruns_since_diagnosis_++;
+  if (last_diagnosis_ns_ && now - last_diagnosis_ns_ < 2000000000) return "";
+  const auto ms = [](int64_t ns) { return static_cast<double>(ns) / 1e6; };
+  const Block & b = block_;
+  const double period = period_ns_.load(std::memory_order_relaxed) / 1e6, ring = ring_ns_ / 1e6;
+  std::string text = fmt::format("XRUN diagnosis ({} since the last report): ", xruns_since_diagnosis_);
+  xruns_since_diagnosis_ = 0;
+  last_diagnosis_ns_ = now;
+  if (b.idle_ns < 0) return text + "the first block after the stream (re)started, nothing to compare with.";
+  text += fmt::format("{:.1f} ms between writes where the device holds {:.1f} ms (block {:.1f} ms): {:.1f} ms before the callback began, {:.1f} ms inside it. ", ms(b.idle_ns + b.render_ns),
+                      ring, period, ms(b.idle_ns), ms(b.render_ns));
+  if (b.idle_ns >= b.render_ns) {
+    text += "Cause: the audio thread was not running (woke late or was busy in its loop outside rendering): scheduling or CPU contention, not the render.";
+  } else if (b.render_cpu_ns * 10 >= b.render_ns * 7) {
+    text += fmt::format("Cause: rendering too heavy for the audio thread ({:.1f} ms of CPU; {:.1f} ms on {} track(s) rendered on the audio thread itself, the rest mixing, decoding and the send bus).", ms(b.render_cpu_ns),
+                        ms(b.realtime_ns), b.realtime_tracks);
+  } else {
+    text += fmt::format("Cause: the audio thread was held up while rendering: {:.1f} ms wall but {:.1f} ms of CPU, so it was preempted or blocked (other threads or processes using the cores, a lock or a page fault).",
+                        ms(b.render_ns), ms(b.render_cpu_ns));
+  }
+  if (b.late_chunks || b.worker_overflows) text += fmt::format(" Workers this block: {} late chunk(s), {} dropped job(s).", b.late_chunks, b.worker_overflows);
+  else text += " Workers were on time this block.";
+  return text;
 }
 
 std::string

@@ -123,6 +123,17 @@ thread CPU time (a wall time far above it was spent not running), a histogram
 in percent of the period, late starts, underruns as the backend counts them
 (ALSA's `-EPIPE`, `NullAudio`'s modelled one), and the heap counters.
 
+When the device underruns, the audio thread says why in the log, right after
+the backend's own "XRUN (playback)." line (at most one report every two
+seconds; a burst is one). The gap between two writes to the device is what its
+queue has to cover, so the report splits it into the time before the callback
+began (the thread woke late or was busy outside rendering: scheduling or CPU
+contention) and the time inside it, and the latter by CPU against wall time: a
+render that is mostly CPU is simply too heavy (with how much of it was on
+tracks rendered on the audio thread itself), one that is mostly wall time was
+preempted or blocked. It also says whether the render workers were late in that
+block. Input overruns are not playback xruns and get no report.
+
 With rendering ahead (see above) the summary also counts:
 
 - `late_chunks`: blocks where a worker had not delivered a track's sound by the
