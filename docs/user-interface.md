@@ -35,7 +35,7 @@ works in both. The commands that have one so far:
 | `keyboard-quit` (cancel the selection) | Escape | C-g |
 | `toggle-edit-arm` (pattern editor: whether notes are written or only play, see [Edit arm](#edit-arm)) | Escape | Escape |
 | `mark-whole-buffer` (select all) | Ctrl+A | C-x h |
-| `widen-cursor`, `narrow-cursor` (the pattern editor's cursor, to the next of its widths 1, 3, 6, 7, 13; the size of the chords in the open chord palette) | Ctrl+Shift+Right, Ctrl+Shift+Left | C-S-Right, C-S-Left |
+| `widen-cursor`, `narrow-cursor` (the pattern editor's cursor, to the next of its widths 1, 4, 6, 8, 12; the size of the chords in the open chord palette) | Ctrl+Shift+Right, Ctrl+Shift+Left | C-S-Right, C-S-Left |
 | `chord-palette` (open the chord palette; Up and Down choose in it) | Ctrl+Space | M-/ |
 | `toggle-stop-button` (clip grid) | Ctrl+E | |
 | `stop-track-clips` (the cursor track's clips, not the others) | Ctrl+Enter | |
@@ -314,7 +314,7 @@ Each of them shows the new edit step on the status line.
 
 ## Chord entry
 
-The pattern editor's cursor is 1, 3, 6, 7 or 13 note columns wide, and that width is the chord width of every source of notes: pads and MIDI keys play chords of it too, whichever widget has the keyboard and in `--ui dumb` or headless (`set-chord-width` sets it). `widen-cursor`
+The pattern editor's cursor is 1, 4, 6, 8 or 12 note columns wide, and that width is the chord width of every source of notes: pads and MIDI keys play chords of it too, whichever widget has the keyboard and in `--ui dumb` or headless (`set-chord-width` sets it). `widen-cursor`
 extends it to the right and `narrow-cursor` takes columns off its right end;
 the left edge stays. It lies within one track, and keeps its width
 as it moves and after an entry, until you change it. The width has nothing to
@@ -335,50 +335,71 @@ one below: Bass, Tenor, Alto and Soprano. With K the keyboard's octave:
 | Level | Anchor | Upward | Downward | Written by |
 |---|---|---|---|---|
 | Bass | the bass note, K − 2 | the anchor | the anchor | a bass key |
-| Tenor | the bass note, K − 1 | anchor × 1, 3/2 | anchor × 1, 2/3 | a bass key (at width 3 a chord key, on its own note) |
+| Tenor | the bass note, K − 1 | anchor × 1, 3/2 | anchor × 1, 2/3 | a bass key (at width 4 a chord key, on its own note) |
 | Alto | the key's note, K | anchor × 1, 5/4, 3/2, 7/4 | anchor × 1, 4/5, 2/3, 4/7 | a chord key |
-| Soprano | the key's note, K + 1 | anchor × 1, 9/8, 5/4, 3/2, 7/4, 15/8 | anchor × 1, 8/9, 4/5, 2/3, 4/7, 8/15 | a chord key |
+| Soprano | the key's note, K + 1 | anchor × 1, 9/8, 5/4, 3/2, 7/4 | anchor × 1, 8/9, 4/5, 2/3, 4/7 | a chord key with Shift |
+
+The 15th harmonic (15/8 above the anchor, 8/15 below it) is in no stack; it stays in the scales and in the chord library.
 
 A downward chord hangs from the key's own note: its anchor is the key's note, not an octave above it, and a downward
 block is written falling from its anchor. The bass is always two octaves below the chord keys (a harmonic seventh is
 the overtones 4 to 7 of the note two octaves below its root, so a bass key plays the chord's fundamental); the
 keyboard's octave moves both.
 
-The cursor has five widths: 1, 3, 6, 7 and 13. `widen-cursor` and `narrow-cursor` step through them, and any other
+The cursor has five widths: 1, 4, 6, 8 and 12. `widen-cursor` and `narrow-cursor` step through them, and any other
 width (`set-chord-width`, a pad's setting) takes the next one down.
 
 | Cursor width | Columns | Levels |
 |---|---|---|
 | 1 | the key's note | a plain note |
-| 3 | 1 + 2 | Bass and Tenor |
+| 4 | 1 + 2 + 1 | Bass, Tenor, closing note |
 | 6 | 1 + 2 + 3 | Bass, Tenor and a triad in the Alto |
-| 7 | 1 + 2 + 4 | Bass, Tenor and Alto |
-| 13 | 1 + 2 + 4 + 6 | all four |
+| 8 | 1 + 2 + 4 + 1 | Bass, Tenor, Alto, closing note |
+| 12 | 1 + 2 + 4 + 5 | all four |
 
-At width 3 a bass key writes the Bass only, and a chord key writes the Tenor on its own note at K − 1: the fifth above
-for an upward chord and the fifth below for a downward one, the key's own kind deciding whatever the bass is. At
-width 6 the chord is a triad: the key's own run of three (4:5:6 above it, or 1/4:1/5:1/6 below it), otherwise the
-first triad of the chord library in the usual order; a seventh with no third is not a triad. No chord is cut to a
-width. At width 13 a key's own harmonic or subharmonic seventh has the Soprano's table above (a ninth in it, so
-"C harmonic ninth"); any other chord has the Soprano's anchor only, the key's note at K + 1. A note the scale lacks is
-left out and its column stays empty: the other columns do not move up to fill it. A note that is the same pitch in two
-levels is written in both places. Only a bass key writes the Bass and a chord key alone leaves it empty (no default
-bass).
+**The closing note.** Where the highest level of the cursor is the Tenor or the Alto, one more column holds the anchor of
+the next level up: the Alto's anchor (the key's note at K) after the Tenor, the Soprano's (at K + 1) after the Alto. The
+key that writes the highest level writes the closing note too, for an upward and a downward chord alike. The triad and the
+full stack have none, and it adds nothing to a name.
+
+At width 4 a bass key writes the Bass only, and a chord key writes the Tenor on its own note at K − 1 (the fifth above for
+an upward chord and the fifth below for a downward one, the key's own kind deciding whatever the bass is) and the closing
+note. At width 6 the chord is a triad, the first of: the key's own run of three (4:5:6 above it, or 1/4:1/5:1/6 below it);
+a major or minor triad the key is the root of; the first triad of the chord library in the usual order. A seventh with no
+third is not a triad. No chord is cut to a width. At width 6 the bass key's Tenor is of the kind of the same key's triad.
+At width 12 a chord key writes the Alto alone, and the Soprano is the same key with Shift (below): a key's own harmonic
+or subharmonic seventh has the Soprano's table above (a ninth in it, so "C harmonic ninth"); any other chord has the
+Soprano's anchor only, the key's note at K + 1. A note the scale lacks is left out and its column stays empty: the other
+columns do not move up to fill it. A note that is the same pitch in two levels is written in both places. Only a bass key
+writes the Bass and a chord key alone leaves it empty (no default bass).
+
+**Shift moves a key up one level.** A chord key writes the Alto alone, with Shift the Soprano alone. A bass key writes the
+Bass and the Tenor, with Shift the Tenor and the Alto (no Bass): the Alto is what the chord key of the same note gives,
+on the same anchor and of the same kind as the Tenor. A level the cursor does not cover is not written: a bass key writes
+the Tenor alone, and a chord key says "The cursor does not reach the Soprano" and writes nothing. At width 6 the shifted
+bass key writes the Tenor and the triad; at width 4 it writes the Tenor and the closing note in place of the Bass (a chord
+key already writes the Tenor there, and Shift changes nothing for it). What the key does not write is left as it was,
+not cleared: a Soprano entered over a row that has an Alto leaves the Alto. Shift is the key itself held, with no command
+and no mode. It is read from the key's place, not the character it makes, wherever the display says which key that is:
+in the GTK window (on any layout) and in a terminal that reports keys by the kitty protocol, every note key takes it. In a
+terminal that does not, Shift works on the letter keys only; the digit and punctuation keys ignore it, since the terminal
+sends a character that depends on the keyboard layout.
 
 A chord key's Alto is always its own chord: the first chord it gives at four notes, whatever the width, and a wider
 cursor adds to it and never exchanges it for another. A chord read from a note that does not name it (a seventh "from"
-another note), a 7sus2 and a 7♯9 have only the Soprano's anchor. The longer chords of the library (ninths and the rest) are no
+another note), a 7sus2 and a 7♯9 have only the Soprano's anchor with Shift. The longer chords of the library (ninths and the rest) are no
 key's first chord; they are in the chord palette.
 
 Each level is named by the highest one written: the Bass alone "C", the Tenor "C harmonic fifth" (or "subharmonic"), a
 triad by its library name, the Alto "C harmonic seventh", and a Soprano with a ninth "C harmonic ninth" ("seventh"
-where the scale has no ninth). A chord key under a bass gets "/ bass" as before, unless the bass is the chord's own root. A bass key alone at width 7 or 13 is named by its Tenor.
+where the scale has no ninth). A chord key under a bass gets "/ bass" as before, unless the bass is the chord's own root. A bass key alone at width 6 or more is named by its Tenor; a Tenor whose fifth the scale lacks is named by the note alone.
 
-**Humanizing.** The notes of a bass key's stack start in turn from the lowest, about 20 ms apart, and a chord key's
-Tenor at width 3 is spread the same way. The delays are written in the delay column at the song's tempo, and the
-velocities fall from the Bass (100%) to the Tenor's lower note (about 85%) and higher (about 75%); notes only played
-are spread alike. A downward Tenor starts with the fifth below the anchor, then the anchor. The Alto and the Soprano
-are not spread by this.
+**Humanizing.** The notes of a bass key's stack, and a chord key's Tenor and closing note at width 4, start in turn from
+the lowest, each a random 4 to 10 ms after the one before it. The velocities get a random offset: the first note ±3% of the
+velocity played, the Tenor's lower note 85% ±5%, its higher note (and the closing note) 75% ±5%. The values are drawn once,
+when the entry is made, and written in the delay and velocity columns, so playback repeats what is written and undo
+restores it. Notes that are only played are spread alike. A downward Tenor starts with the fifth below the anchor, then the
+anchor. The Alto and the Soprano are not spread by this.
 
 **The bass commits to a kind, and the chord follows it.** The bass is played before the chord, so the Tenor's kind is
 decided when the bass key is pressed, and nothing the bass key wrote changes afterwards. The bass key looks up the first
@@ -387,7 +408,7 @@ fifth, if it is downward the bass an octave up with its fifth below. A note the 
 The scale's kind plays no part.
 
 A chord key pressed under a bass conforms to it. If the bass and the key's note are not at an interval of the gamut, the
-chord key writes only its own note (at width 3 only the Tenor's anchor), and the Tenor stays. Otherwise the chord is the first of the key's four-note chords that has
+chord key writes only its own note (at width 4 only the Tenor's anchor), and the Tenor stays. Otherwise the chord is the first of the key's four-note chords that has
 the kind the bass committed to and has the bass as its *fundamental* (octaves ignored): for an upward chord on R the bass
 is R, or R divided by 3, 5 or 7; for a downward chord it is one of the chord's four notes. Among those a chord the key owns
 comes first, then one no key gives first, then a plain chord before a suspended or sharp-nine one, then the list's order.
@@ -432,7 +453,7 @@ The played note is the chord's first column. An upward chord rises from it
 left to right, a downward one falls. With one note played, the number of upper columns
 chooses the class of chord up to four: two the first two notes, three a triad, four a seventh
 chord; from four on the first candidate is the seventh chord's, whatever the width, and a wider
-cursor adds the Soprano to it (above). The first candidate is, in this order:
+key with Shift adds the Soprano to it (above). The first candidate is, in this order:
 
 1. The note's own **run** of consecutive ratios, if it reaches the class (to 7
    for a seventh chord). Upward the run is the played note

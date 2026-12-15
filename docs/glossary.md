@@ -9,7 +9,13 @@ The buffer (`*Messages*`) that keeps the history of what the status line has sai
 The octave the bass keys (the root keys: the bottom and home rows of the otonal and utonal layouts, a root Launchpad) sound in: always two below the keyboard's, where a chord's fundamental lies.
 
 **Level (Bass, Tenor, Alto, Soprano)**
-A chord is a stack of four levels, one per octave, each dividing its octave one round further than the one below. The bass keys write the Bass (K − 2) and the Tenor (K − 1: the bass and its fifth above or below, as the first chord of the bass key's note says), the chord keys the Alto (K: 4:5:6:7) and the Soprano (K + 1: 8:9:10:12:14:15), upward or downward. A cursor of 13 columns holds them all on one track, 7 the first three, 6 the Bass, Tenor and a triad, 3 the Bass and Tenor (docs/user-interface.md, The levels).
+A chord is a stack of four levels, one per octave, each dividing its octave one round further than the one below. The bass keys write the Bass (K − 2) and the Tenor (K − 1: the bass and its fifth above or below, as the first chord of the bass key's note says), the chord keys the Alto (K: 4:5:6:7) and, with Shift, the Soprano (K + 1: 8:9:10:12:14), upward or downward. A cursor of 12 columns holds them all on one track, 8 the Bass, Tenor, Alto and a closing note (the next level's anchor), 6 the Bass, Tenor and a triad, 4 the Bass, Tenor and a closing note (docs/user-interface.md, The levels).
+
+**Closing note**
+One column after a stack whose highest level is the Tenor or the Alto, holding the anchor of the next level up (the key's note an octave above that level's anchor). The key that writes the highest level writes it; it adds nothing to a name.
+
+**Shift (note keys)**
+Held with a note key it moves the key up one level: a chord key writes the Soprano instead of the Alto, a bass key the Tenor and the Alto instead of the Bass and the Tenor (docs/user-interface.md, Chord entry).
 
 **Root track, chord track**
 Of two selected tracks, the one of the lower ordinal plays the root keys and the other the chord keys.
@@ -88,7 +94,7 @@ How many rows the pattern editor's cursor covers, from 1 to one bar: the same
 value as the edit step. Its first row is the cursor's position.
 
 **Cursor width** (chord width)
-How many note columns of its row the pattern editor's cursor covers: 1, 3, 6, 7 or 13;
+How many note columns of its row the pattern editor's cursor covers: 1, 4, 6, 8 or 12;
 the size of the chord played or entered notes are completed to. One setting for every source of notes. Not the region, which the
 mark makes.
 

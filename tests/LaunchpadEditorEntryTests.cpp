@@ -63,7 +63,7 @@ TEST(an_untaken_pad_plays_a_chord_at_a_wide_chord_width) {
   controller.switchToBuffer(controller.freshBufferName());
   controller.getSong().setScale(Scale::OTONAL);
   controller.getSong().setBorrowedChords(false);
-  controller.chordPlayer().setWidth(7);
+  controller.chordPlayer().setWidth(8);
   // The pad plays the first track, which is the selected (live) one.
   controller.getSong().setCurrentTrackId(controller.getSong().getPlayableTrackIds()[0]);
   LaunchpadManager manager;
@@ -85,7 +85,7 @@ TEST(an_untaken_pad_plays_a_chord_at_a_wide_chord_width) {
   std::this_thread::sleep_for(std::chrono::milliseconds(40));
   controller.chordPlayer().tick();
   later += count_starts();
-  CHECK(later == 3); // the rest of the chord follows the pad's own note
+  CHECK(later == 4); // the rest of the chord (the Alto and the closing note) follows the pad's own note
   manager.handlePadEvent(pad(LaunchpadPadEvent::RELEASE), controller, 0, 1);
   CHECK(!controller.chordPlayer().holds(4)); // the pad is let go
 }
@@ -97,7 +97,7 @@ TEST(a_held_key_chord_sounds_every_note_on_a_column_of_its_own) {
   controller.switchToBuffer(controller.freshBufferName());
   controller.getSong().setScale(Scale::OTONAL);
   controller.getSong().setBorrowedChords(false);
-  controller.chordPlayer().setWidth(7);
+  controller.chordPlayer().setWidth(8);
   const int track = controller.getSong().getPlayableTrackIds()[0];
   controller.getSong().setCurrentTrackId(track);
   std::vector<int> started;
@@ -138,7 +138,7 @@ TEST(grouped_launchpads_play_roots_and_chords_on_the_two_selected_tracks) {
   controller.switchToBuffer(controller.freshBufferName());
   controller.getSong().setScale(Scale::OTONAL);
   controller.getSong().setBorrowedChords(false);
-  controller.chordPlayer().setWidth(7);
+  controller.chordPlayer().setWidth(8);
   controller.getSong().addTrack(std::make_unique<InstrumentTrack>(0));
   auto ids = controller.getSong().getPlayableTrackIds();
   const int bass = ids[0], chords = ids.back();

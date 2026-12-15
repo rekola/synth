@@ -234,7 +234,7 @@ covers a command, a key, a pad and autoplay alike.
 
 ## Chord cursor and chord entry
 
-- The cursor has a width of 1, 3, 6, 7 or 13 note columns (`chords::kCursorWidths`; any other takes the next down:
+- The cursor has a width of 1, 4, 6, 8 or 12 note columns (`chords::kCursorWidths`; any other takes the next down:
   `cursorWidthOrBelow()`; `widen-cursor`/`narrow-cursor` step through them), drawn across them and clipped where the
   track ends; with no mark the region is that span. The width is not the
   selection. Widening past the last note column raises the track's
@@ -243,8 +243,8 @@ covers a command, a key, a pad and autoplay alike.
   the right end when the cursor leaves the track, and `Controller::
   saveTrimmed()` writes none to the file. Both are `SYNC` edits: columns
   follow the notes and are no undo steps.
-- The cursor's columns are by level (`chords::cursorColumns()`: the Bass, the Tenor's two, then the Alto's four or a triad, then the Soprano's six).
-  `chords::chordLevels()` works out what a chord key gives over a held bass at a width (the one function: the chord of the key that has the kind the bass committed to and the bass as its fundamental, else its own first chord; a triad at 6, only the Tenor at 3) and `chords::bassTenor()`/`bassTenorUnder()` say the Tenor, which only a bass key writes and nothing rewrites. Notes of a stack start in turn (`Spread`: a delay and a velocity share, `kStaggerSeconds`, `kLowerTenorPercent`, `kUpperTenorPercent`); `PatternEditor` (`applyChordCompletion()`,
+- The cursor's columns are by level (`chords::cursorColumns()`: the Bass, the Tenor's two, then a triad, or the Alto's four and the closing note (one column holding the next level's anchor, for a cursor whose highest level is the Tenor or the Alto), or the Alto's four and the Soprano's five).
+  `chords::chordLevels()` works out what a chord key gives over a held bass at a width (the one function: the chord of the key that has the kind the bass committed to and the bass as its fundamental, else its own first chord; a triad at 6, the Tenor and the closing note at 4; `raised` is Shift: the Soprano alone at 12) and `chords::raisedBassLevels()` what a bass key with Shift writes (the Tenor and the chord key's levels, no Bass) and `chords::bassTenor()`/`bassTenorUnder()` say the Tenor, which only a bass key writes and nothing rewrites. Notes of a stack start in turn (`Spread`: a delay and a velocity share drawn once at random by `chords::humanize()`: `kStaggerMinSeconds`/`kStaggerMaxSeconds`, `kFirstJitter`, `kLowerTenorPercent`, `kUpperTenorPercent`, `kTenorJitter`; `seedHumanizer()` for a test). Shift is read in `PatternEditor::keyDown()` from `KeyDown::base_key` (the key without Shift, from the GTK window and the kitty protocol) or the lower-cased letter; `PatternEditor` (`applyChordCompletion()`,
   `writeBassMid()`) writes them as delays and velocities and `ChordPlayer::press()` sounds the same notes (`playLater()`). A note the scale lacks is an empty
   `chords::Column` and its column stays empty.
 - The cursor has a height too, which is the edit step (`edit_step_size`, one
