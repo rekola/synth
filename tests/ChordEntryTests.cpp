@@ -2025,6 +2025,38 @@ TEST(while_recording_a_held_bass_and_a_later_chord_are_on_the_rows_the_transport
   CHECK(f.row(1).empty() && f.row(2).empty() && f.row(3).empty());
 }
 
+// Chords typed one after another land on consecutive rows, however far the view scrolls with them.
+TEST(chords_typed_in_a_row_land_on_consecutive_rows_while_the_view_scrolls) {
+  HeightFixture f;
+  f.widen(2);
+  for (int i = 0; i < 60; i++) {
+    CHECK(f.cursorRow() == i);
+    f.down('q');
+    f.down('e');
+    f.up('q');
+    f.up('e');
+    CHECK(f.cursorRow() == i + 1);
+    CHECK(!f.row(i).empty());
+  }
+}
+
+// The transport crossing into the next row between the keys of one chord does not split the chord.
+TEST(while_recording_the_keys_of_one_chord_stay_on_the_row_of_the_first) {
+  ChordFixture f;
+  f.widen(4);
+  f.press(' ');
+  transportAt(f, 2);
+  f.down('q');
+  transportAt(f, 3); // the keys are a few milliseconds apart: the transport moves on between them
+  f.down('e');
+  f.up('q');
+  f.up('e');
+  // The chord of the last key is on the first key's row; the row the transport reached has only the offs.
+  CHECK(f.row(2).size() >= 4);
+  CHECK(f.row(2)[1] == E);
+  for (int v : f.row(3)) CHECK(v == -1 || v == Note::off().getValue() - kC);
+}
+
 // An octave from 10 up is written as one hexadecimal digit and read back.
 TEST(octaves_above_nine_are_written_and_read_in_hex) {
   for (auto tuning : {Tuning::EDO12, Tuning::EDO19, Tuning::EDO31, Tuning::EDO53}) {
