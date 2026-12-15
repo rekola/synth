@@ -118,7 +118,7 @@ overtones the others are; a subharmonic chord hangs from its top note, and is
 entered by it (user-interface.md, Chord entry): the key for A♯↑ in otonal gives
 A♯↑ F♯↑ D♯ C, and in utonal the key for C gives C A♭ F E𝄫, falling from the
 key's own note. A chord is entered as a stack of four levels, the Bass, Tenor, Alto and Soprano, one to each octave: the Alto is the seventh
-chord above, the Soprano the same note an octave higher with its ninth (8:9:10:12:14:15, subharmonic mirrored), and the Bass and Tenor are the bass note
+chord above, the Soprano the same note an octave higher with its ninth (8:9:10:12:14, subharmonic mirrored), and the Bass and Tenor are the bass note
 with its fifth above or below. In practice the fourth note is often dropped, which also keeps two
 degrees of one seventh chord from sounding alike.
 
