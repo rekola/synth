@@ -17,12 +17,12 @@ inline const cellui::Color * commaHue(std::string_view glyph, const StyleProvide
 }
 
 // Text that names notes (a note's name, a chord's) as the pattern editor shows
-// them: in the theme's emphasis, a comma arrow in its own hue.
+// them: in the normal text colour, a comma arrow in its own hue.
 inline cellui::StyledLine styledNoteText(const std::string & text, const StyleProvider & styles) {
   cellui::StyledLine line;
   std::string run;
   auto flush = [&] {
-    if (!run.empty()) line.add(std::move(run), cellui::TextRole::EMPHASIS);
+    if (!run.empty()) line.add(std::move(run));
     run.clear();
   };
   for (size_t at = 0; at < text.size();) {
@@ -31,7 +31,7 @@ inline cellui::StyledLine styledNoteText(const std::string & text, const StylePr
     std::string piece = text.substr(at, n);
     if (auto hue = commaHue(piece, styles)) {
       flush();
-      line.add(std::move(piece), cellui::TextRole::EMPHASIS, *hue);
+      line.add(std::move(piece), cellui::TextRole::PLAIN, *hue);
     } else {
       run += piece;
     }

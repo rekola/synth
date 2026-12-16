@@ -827,8 +827,8 @@ TEST(messages_buffer_draws_a_note_name_with_its_comma_arrow_in_the_arrow_hue) {
     auto & arrow = f.terminal.frame().at(static_cast<int>(y), col + 1);
     auto & rest = f.terminal.frame().at(static_cast<int>(y), col + 3);
     CHECK(letter.fg && arrow.fg && rest.fg);
-    // The name is in the emphasis, the arrow in a hue of its own, the rest as plain text.
-    CHECK(letter.fg->getRed() != rest.fg->getRed() || letter.fg->getGreen() != rest.fg->getGreen() || letter.fg->getBlue() != rest.fg->getBlue());
+    // The name is plain like the rest; only the arrow has a hue of its own.
+    CHECK(letter.fg->getRed() == rest.fg->getRed() && letter.fg->getGreen() == rest.fg->getGreen() && letter.fg->getBlue() == rest.fg->getBlue());
     CHECK(arrow.fg->getRed() != letter.fg->getRed() || arrow.fg->getGreen() != letter.fg->getGreen() || arrow.fg->getBlue() != letter.fg->getBlue());
     return;
   }

@@ -40,7 +40,7 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
   A message is a `cellui::StyledLine` (`setStatus(StyledLine)`, `Controller::log(StyledLine)`; a string is one
   plain span), kept as such in the log and drawn span by span by `MessagesView` and, where it has styling, in
   cells by `StatusLine`; headless prints its text. A message that names notes is `Controller::logNotes()`,
-  which the UI styles with `styledNoteText()` (`NoteText.h`: the name in the theme's emphasis, a comma arrow in its
+  which the UI styles with `styledNoteText()` (`NoteText.h`: the name in the normal text colour, a comma arrow in its
   hue, as the pattern editor draws it); the engine's code calls it without knowing of colours.
 - Planes: the tree is nested (cellui's CLAUDE.md). A widget's own planes (rows, columns, cursors, the clip grid's
   body, the outline's tree) are children of its plane, placed with `placeChild()` in its cells and clipped to it;
