@@ -255,6 +255,9 @@ const vector<Form> & forms() {
       {Kind::SUBHARMONIC_MINOR_NINTH, {Ratio{9, 8}, Ratio{5, 4}, Ratio{3, 2}, Ratio{15, 8}}, Direction::DOWNWARD, Ratio{9, 8}},          // 1/20:1/24:1/30:1/36:1/45
       {Kind::SEPTIMAL_MINOR_NINTH, {Ratio{9, 8}, Ratio{6, 5}, Ratio{3, 2}, Ratio{7, 4}}, Direction::UPWARD},                             // 20:24:30:35:45
       {Kind::SUBHARMONIC_SEPTIMAL_MINOR_NINTH, {Ratio{9, 8}, Ratio{9, 7}, Ratio{3, 2}, Ratio{15, 8}}, Direction::DOWNWARD, Ratio{9, 8}}, // 1/20:1/24:1/30:1/35:1/45
+      // The harmonic seventh with the ninth and the fifteenth harmonic of the next octave of the series, and its mirror.
+      {Kind::HARMONIC_FIFTEENTH, {Ratio{9, 8}, Ratio{5, 4}, Ratio{3, 2}, Ratio{7, 4}, Ratio{15, 8}}, Direction::UPWARD},                      // 8:9:10:12:14:15
+      {Kind::SUBHARMONIC_FIFTEENTH, {Ratio{15, 14}, Ratio{5, 4}, Ratio{3, 2}, Ratio{5, 3}, Ratio{15, 8}}, Direction::DOWNWARD, Ratio{15, 8}}, // 1/8:1/9:1/10:1/12:1/14:1/15
   };
   return table;
 }
@@ -276,7 +279,7 @@ const char * kindName(Kind kind) {
     case Kind::HARMONIC_NINTH:
       return "harmonic ninth";
     case Kind::SUBHARMONIC_HARMONIC_NINTH:
-      return "subharmonic harmonic ninth";
+      return "subharmonic ninth";
     case Kind::MAJOR_NINTH:
       return "major ninth";
     case Kind::SUBHARMONIC_MAJOR_NINTH:
@@ -301,6 +304,10 @@ const char * kindName(Kind kind) {
       return "septimal minor ninth";
     case Kind::SUBHARMONIC_SEPTIMAL_MINOR_NINTH:
       return "subharmonic septimal minor ninth";
+    case Kind::HARMONIC_FIFTEENTH:
+      return "harmonic fifteenth";
+    case Kind::SUBHARMONIC_FIFTEENTH:
+      return "subharmonic fifteenth";
   }
   return "";
 }
@@ -332,11 +339,12 @@ const Form * formOf(Kind kind) {
   return nullptr;
 }
 
-// The note a chord is named after: the lowest of its form, except a subharmonic seventh, a
-// subharmonic 7sus2 and a subharmonic 7♯9, which are named by their top note.
+// The note a chord is named after: the lowest of its form, or for a downward chord the note it hangs from,
+// the one that corresponds to the root of its upward form.
 size_t rootOf(Kind kind, const vector<size_t> & notes, size_t lowest) {
-  if (kind != Kind::SUBHARMONIC_SEVENTH && kind != Kind::SUBHARMONIC_SEVENTH_SUS2 && kind != Kind::SUBHARMONIC_SEVEN_SHARP_NINE) return lowest;
-  auto top = (ratioOf(lowest) * formOf(kind)->top).reduced();
+  auto form = formOf(kind);
+  if (!form || form->direction != Direction::DOWNWARD) return lowest;
+  auto top = (ratioOf(lowest) * form->top).reduced();
   for (auto note : notes) {
     if (ratioOf(note) == top) return note;
   }
@@ -382,11 +390,11 @@ bool hasSide(const vector<size_t> & notes, GamutSide side) {
 
 // The kinds of chord, in the order the lists offer them (seventh chords, triads,
 // then the major sevenths and the 7♯9 chords; the five-note kinds as the enum has them).
-vector<Kind> kindOrder(bool five) {
+vector<Kind> kindOrder(int list) {
   vector<Kind> order;
-  if (five) {
+  if (list >= 5) {
     for (auto & form : forms()) {
-      if (form.above.size() == 4) order.push_back(form.kind);
+      if (static_cast<int>(form.above.size()) == list - 1) order.push_back(form.kind);
     }
   } else {
     order = {Kind::HARMONIC_SEVENTH, Kind::SUBHARMONIC_SEVENTH, Kind::MAJOR, Kind::MINOR, Kind::MAJOR_SEVENTH, Kind::SEVEN_SHARP_NINE, Kind::SEVENTH_SUS2, Kind::SUBHARMONIC_SEVENTH_SUS2, Kind::SUBHARMONIC_SEVEN_SHARP_NINE, Kind::MINOR_SEVENTH};
@@ -398,8 +406,8 @@ vector<Kind> kindOrder(bool five) {
 // note) whose notes are all ratios of the gamut: the notes by gamut index, the
 // lowest of the form first, and the chord's root.
 template <class Use>
-void forEachChord(bool five, Use use) {
-  for (auto kind : kindOrder(five)) {
+void forEachChord(int list, Use use) {
+  for (auto kind : kindOrder(list)) {
     const Form * form = nullptr;
     for (auto & candidate : forms()) {
       if (candidate.kind == kind) form = &candidate;
@@ -437,9 +445,9 @@ Entry readFrom(Kind kind, size_t root, const vector<size_t> & notes, size_t degr
 
 // Every chord of every form that has notes of both scales, each read upward from
 // each of its notes, by kind and by ascending lowest note within a kind.
-ChordTable buildCrossTable(bool five) {
+ChordTable buildCrossTable(int list) {
   ChordTable table;
-  forEachChord(five, [&](Kind kind, const vector<size_t> & notes, size_t root) {
+  forEachChord(list, [&](Kind kind, const vector<size_t> & notes, size_t root) {
     if (!hasSide(notes, GamutSide::OTONAL) || !hasSide(notes, GamutSide::UTONAL)) return;
     for (auto degree : notes) table[degree].push_back(readFrom(kind, root, notes, degree));
   });
@@ -464,13 +472,14 @@ optional<size_t> ownerOf(const Entry & entry) {
 
 // The chords of the kinds the string tables do not list (7sus2, subharmonic 7sus2, subharmonic 7♯9)
 // whose notes are all notes of the scale, each read upward from each of its notes.
-ChordTable buildExtraTable(Scale scale, bool five = false) {
+ChordTable buildExtraTable(Scale scale, int list = 4) {
   ChordTable table;
   auto just = justScale(scale);
   if (!just) return table;
-  forEachChord(five, [&](Kind kind, const vector<size_t> & notes, size_t root) {
-    const bool listed = five ? (kind == Kind::MINOR_NINTH || kind == Kind::SUBHARMONIC_MINOR_NINTH || kind == Kind::SEPTIMAL_MINOR_NINTH || kind == Kind::SUBHARMONIC_SEPTIMAL_MINOR_NINTH)
-                             : (kind == Kind::SEVENTH_SUS2 || kind == Kind::SUBHARMONIC_SEVENTH_SUS2 || kind == Kind::SUBHARMONIC_SEVEN_SHARP_NINE || kind == Kind::MINOR_SEVENTH);
+  forEachChord(list, [&](Kind kind, const vector<size_t> & notes, size_t root) {
+    const bool listed = list >= 6   ? (kind == Kind::HARMONIC_FIFTEENTH || kind == Kind::SUBHARMONIC_FIFTEENTH)
+                        : list == 5 ? (kind == Kind::MINOR_NINTH || kind == Kind::SUBHARMONIC_MINOR_NINTH || kind == Kind::SEPTIMAL_MINOR_NINTH || kind == Kind::SUBHARMONIC_SEPTIMAL_MINOR_NINTH)
+                                    : (kind == Kind::SEVENTH_SUS2 || kind == Kind::SUBHARMONIC_SEVENTH_SUS2 || kind == Kind::SUBHARMONIC_SEVEN_SHARP_NINE || kind == Kind::MINOR_SEVENTH);
     if (!listed) return;
     for (auto note : notes) {
       if (!just->contains(gamut::kExtendedDiamond[note])) return;
@@ -490,11 +499,11 @@ bool borrowedNote(const JustScale & just, size_t index) {
 
 // The chords of a scale that have a borrowed note: every chord of every form whose notes are all
 // notes of the scale or borrowed, each read upward from each of its notes.
-ChordTable buildBorrowedTable(Scale scale, bool five) {
+ChordTable buildBorrowedTable(Scale scale, int list) {
   ChordTable table;
   auto just = justScale(scale);
   if (!just) return table;
-  forEachChord(five, [&](Kind kind, const vector<size_t> & notes, size_t root) {
+  forEachChord(list, [&](Kind kind, const vector<size_t> & notes, size_t root) {
     bool borrowed = false;
     for (auto note : notes) {
       if (borrowedNote(*just, note))
@@ -518,34 +527,43 @@ ChordTable joinTables(const ChordTable & otonal, const ChordTable & utonal, cons
   return table;
 }
 
-// The chords of notes up to four (size 4), or of exactly five.
+// The chords of notes up to four (size 4), of exactly five, or of exactly six.
 const ChordTable & tableFor(Scale scale, int size, bool borrowed = false) {
   static const ChordTable otonal_lists = joinTables(buildTable(kOtonalChords, GamutSide::OTONAL), buildExtraTable(Scale::OTONAL), {});
   static const ChordTable utonal_lists = joinTables(buildTable(kUtonalChords, GamutSide::UTONAL), buildExtraTable(Scale::UTONAL), {});
-  static const ChordTable otonal5_lists = joinTables(buildTable(kOtonalNinths, GamutSide::OTONAL), buildExtraTable(Scale::OTONAL, true), {});
-  static const ChordTable utonal5_lists = joinTables(buildTable(kUtonalNinths, GamutSide::UTONAL), buildExtraTable(Scale::UTONAL, true), {});
-  static const ChordTable cross = buildCrossTable(false);
-  static const ChordTable cross5 = buildCrossTable(true);
+  static const ChordTable otonal5_lists = joinTables(buildTable(kOtonalNinths, GamutSide::OTONAL), buildExtraTable(Scale::OTONAL, 5), {});
+  static const ChordTable utonal5_lists = joinTables(buildTable(kUtonalNinths, GamutSide::UTONAL), buildExtraTable(Scale::UTONAL, 5), {});
+  static const ChordTable otonal6_lists = buildExtraTable(Scale::OTONAL, 6);
+  static const ChordTable utonal6_lists = buildExtraTable(Scale::UTONAL, 6);
+  static const ChordTable cross = buildCrossTable(4);
+  static const ChordTable cross5 = buildCrossTable(5);
+  static const ChordTable cross6 = buildCrossTable(6);
   static const ChordTable diamond = joinTables(otonal_lists, utonal_lists, cross);
   static const ChordTable diamond5 = joinTables(otonal5_lists, utonal5_lists, cross5);
+  static const ChordTable diamond6 = joinTables(otonal6_lists, utonal6_lists, cross6);
   // With the borrowed chords: the scale's own lists, then the chords that borrow.
-  static const ChordTable otonal_b = joinTables(otonal_lists, buildBorrowedTable(Scale::OTONAL, false), {});
-  static const ChordTable utonal_b = joinTables(utonal_lists, buildBorrowedTable(Scale::UTONAL, false), {});
-  static const ChordTable otonal5_b = joinTables(otonal5_lists, buildBorrowedTable(Scale::OTONAL, true), {});
-  static const ChordTable utonal5_b = joinTables(utonal5_lists, buildBorrowedTable(Scale::UTONAL, true), {});
+  static const ChordTable otonal_b = joinTables(otonal_lists, buildBorrowedTable(Scale::OTONAL, 4), {});
+  static const ChordTable utonal_b = joinTables(utonal_lists, buildBorrowedTable(Scale::UTONAL, 4), {});
+  static const ChordTable otonal5_b = joinTables(otonal5_lists, buildBorrowedTable(Scale::OTONAL, 5), {});
+  static const ChordTable utonal5_b = joinTables(utonal5_lists, buildBorrowedTable(Scale::UTONAL, 5), {});
+  static const ChordTable otonal6_b = joinTables(otonal6_lists, buildBorrowedTable(Scale::OTONAL, 6), {});
+  static const ChordTable utonal6_b = joinTables(utonal6_lists, buildBorrowedTable(Scale::UTONAL, 6), {});
   static const ChordTable none;
-  bool five = size >= 5;
+  const int list = size >= 6 ? 6 : size >= 5 ? 5
+                                             : 4;
+  auto pick = [&](const ChordTable & four, const ChordTable & five, const ChordTable & six) -> const ChordTable & { return list == 6 ? six : list == 5 ? five
+                                                                                                                                                       : four; };
   if (borrowed) {
-    if (scale == Scale::OTONAL) return five ? otonal5_b : otonal_b;
-    if (scale == Scale::UTONAL) return five ? utonal5_b : utonal_b;
+    if (scale == Scale::OTONAL) return pick(otonal_b, otonal5_b, otonal6_b);
+    if (scale == Scale::UTONAL) return pick(utonal_b, utonal5_b, utonal6_b);
   }
   switch (scale) {
     case Scale::OTONAL:
-      return five ? otonal5_lists : otonal_lists;
+      return pick(otonal_lists, otonal5_lists, otonal6_lists);
     case Scale::UTONAL:
-      return five ? utonal5_lists : utonal_lists;
+      return pick(utonal_lists, utonal5_lists, utonal6_lists);
     case Scale::DIAMOND:
-      return five ? diamond5 : diamond;
+      return pick(diamond, diamond5, diamond6);
     default:
       return none;
   }
@@ -959,6 +977,7 @@ static Result completeIn(const ScaleChords & scale, vector<int> given, int size,
   if (size >= 6) {
     for (auto entry : candidates(5)) add(entry);
     for (auto entry : candidates(4)) add(entry);
+    for (auto entry : candidates(6)) add(entry);
   } else {
     for (auto entry : candidates(4)) add(entry);
     if (size >= 5) {
@@ -1356,31 +1375,45 @@ struct Larger {
 optional<Larger> largerChord(const ScaleChords & scale, const Completion & alto, int key_note, size_t key_ratio, const map<int, size_t> & known) {
   map<int, size_t> all = known;
   for (size_t i = 0; i < alto.notes.size(); i++) all[alto.notes[i]] = alto.ratios[i];
-  auto result = complete(scale, alto.notes, 5, all);
+  auto result = complete(scale, alto.notes, 6, all);
   if (result.status != Status::OK) return nullopt;
   vector<Completion> candidates;
   for (auto & chord : result.chords) {
-    if (chord.whole.size() != 5) continue;
+    if (chord.whole.size() != 5 && chord.whole.size() != 6) continue;
     bool holds = all_of(alto.ratios.begin(), alto.ratios.end(), [&](size_t note) { return any_of(chord.whole.begin(), chord.whole.end(), [&](size_t in) { return sameNote(in, note); }); });
     if (holds) candidates.push_back(chord);
   }
   if (candidates.empty()) return nullopt;
-  stable_sort(candidates.begin(), candidates.end(), [](const Completion & a, const Completion & b) { return kindRank(a.kind) < kindRank(b.kind); });
+  // A six-note chord first, then the five-note ones in the order of the library.
+  stable_sort(candidates.begin(), candidates.end(), [](const Completion & a, const Completion & b) {
+    return pair(a.whole.size() < b.whole.size(), kindRank(a.kind)) < pair(b.whole.size() < a.whole.size(), kindRank(b.kind));
+  });
   Larger out;
   out.chord = candidates[0];
+  // The chord is read from the key's note, not from the lowest note it was found from.
+  Entry read;
+  read.kind = out.chord.kind;
+  read.root = out.chord.root;
+  read.notes = {key_ratio};
+  out.chord.name = scale.chordName(read) + (out.chord.borrowed ? " (borrowed)" : "");
   const int anchor = key_note + scale.edo();
-  vector<pair<int, size_t>> extras; // value and note
+  // The notes the Alto lacks, the nearest to the key's first. An upward chord's go in the lowest octave above every Alto
+  // note and the extra before; a downward chord's hang from the anchor.
+  vector<pair<Ratio, size_t>> extras; // the note's place in the chord (above its root, reduced) and the note
   for (auto note : out.chord.whole) {
     if (any_of(alto.ratios.begin(), alto.ratios.end(), [&](size_t in) { return sameNote(in, note); })) continue;
-    if (alto.downward) {
-      extras.emplace_back(anchor - stepsAbove(scale, note, key_ratio), note);
-    } else {
-      extras.emplace_back(anchor + stepsAbove(scale, key_ratio, note), note);
-    }
+    extras.emplace_back(alto.downward ? (ratioOf(out.chord.root) / ratioOf(note)).reduced() : (ratioOf(note) / ratioOf(out.chord.root)).reduced(), note);
   }
   sort(extras.begin(), extras.end());
-  if (alto.downward) reverse(extras.begin(), extras.end());
-  for (auto & [value, note] : extras) {
+  int above = *max_element(alto.notes.begin(), alto.notes.end());
+  for (auto & [place, note] : extras) {
+    const int steps = alto.downward ? stepsAbove(scale, note, key_ratio) : stepsAbove(scale, key_ratio, note);
+    int value = alto.downward ? anchor - steps : key_note + steps;
+    if (!alto.downward) {
+      while (value <= above) value += scale.edo();
+      while (value - scale.edo() > above) value -= scale.edo();
+      above = value;
+    }
     if (static_cast<int>(out.extra.size()) < kSopranoColumns) out.extra.push_back(Placed{value, note});
   }
   return out;

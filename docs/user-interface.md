@@ -391,11 +391,14 @@ Over C otonal at width 9:
 | Shift + bass, chord | C2 | C3 G3 | C4 E4 G4 A♯↑4 | closing C5 |
 
 **The Soprano comes from the library.** A chord key with Shift looks for a larger chord of the library that has all four
-notes of its Alto (compared by ratio): the five-note chords that contain them. The first by the library's usual order is
-written, and the others are in the chord palette. The Soprano holds the one or two notes of that chord the Alto lacks,
-each in the octave of the Soprano's anchor: above the Alto for an upward chord, and hanging from the anchor for a
-downward one. The Soprano therefore has two columns, and none of its notes repeats an Alto note an octave up. Over C
-harmonic seventh the first is the harmonic ninth (D5), then the 7♯9 with fifth. A key with no such chord writes its Alto
+notes of its Alto (compared by ratio): the six-note chords first (the harmonic and subharmonic fifteenth), then the
+five-note ones in the library's usual order. The first is written, and the others are in the chord palette. The Soprano
+holds the one or two notes of that chord the Alto lacks, in the order they have in the chord (the ninth before the
+fifteenth), each in the octave of the old Soprano: for an upward chord the lowest octave that puts it above every Alto
+note, and above the note before it; for a downward chord hanging from the Soprano's anchor, the nearest first. The
+Soprano therefore has two columns, and none of its notes repeats an Alto note an octave up. Over C harmonic seventh the
+first is the harmonic fifteenth (D5 and B5); where the scale has the ninth but not the fifteenth it is the harmonic ninth
+(D5), then the 7♯9 with fifth. A key with no such chord writes its Alto
 and its closing note, and the status line says "No larger chord". A note the scale lacks is left out and its column stays
 empty: the other columns do not move up to fill it. Only a bass key writes the Bass, and a chord key alone leaves it
 empty (no default bass).
@@ -412,7 +415,8 @@ key's first chord; the Soprano is the first of them that contains the Alto, and 
 The names say what is written: the Bass alone is the note's name (C); the Bass and Tenor "C harmonic fifth" (or
 "subharmonic"), or the note's name where the scale lacks the Tenor's second note; the Alto the chord's name ("C harmonic
 seventh", a triad by its library name); the Alto and the Soprano the name of the library chord that was found ("C
-harmonic ninth"). A chord key under a bass gets "/ bass" as before, unless the bass is the chord's own root.
+harmonic fifteenth"). A downward chord of any size is named by the note it hangs from ("D subharmonic ninth"), and
+"from X" is added only where it is read from another note. A chord key under a bass gets "/ bass" as before, unless the bass is the chord's own root.
 
 **Humanizing.** The notes of a bass key's stack with Shift, and a chord key's Tenor and closing note at width 4, start in
 turn from the lowest, each a random 4 to 10 ms after the one before it. The velocities get a random offset: the first note

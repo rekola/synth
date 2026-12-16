@@ -70,34 +70,34 @@ std::vector<std::string> namesOf(Scale scale, const char * degree, int size = 4)
 
 using NinthNames = std::vector<std::pair<const char *, std::vector<std::string>>>;
 const NinthNames kOtonalNinthNames = {
-    {"C", {"F harmonic ninth from C", "F major ninth from C", "C 7♯9 with fifth", "C harmonic ninth", "C subharmonic harmonic ninth", "C major ninth", "A subharmonic major ninth from C", "C subharmonic 7♯9 with fifth", "A minor ninth from C", "C subharmonic minor ninth", "F subharmonic minor ninth from C", "A septimal minor ninth from C", "C subharmonic septimal minor ninth"}},
-    {"D♭↓", {"A subharmonic harmonic ninth from D♭↓"}},
-    {"D", {"C harmonic ninth from D", "C subharmonic harmonic ninth from D", "C major ninth from D", "C subharmonic minor ninth from D", "C subharmonic septimal minor ninth from D"}},
-    {"D♯", {"F harmonic ninth from D♯", "C 7♯9 with fifth from D♯", "C subharmonic 7♯9 with fifth from D♯"}},
-    {"E", {"F major ninth from E", "C 7♯9 with fifth from E", "C harmonic ninth from E", "A subharmonic harmonic ninth from E", "C major ninth from E", "A subharmonic major ninth from E", "A minor ninth from E", "C subharmonic minor ninth from E", "F subharmonic minor ninth from E", "A septimal minor ninth from E"}},
-    {"F♭", {"C subharmonic harmonic ninth from F♭", "C subharmonic septimal minor ninth from F♭"}},
-    {"F", {"F harmonic ninth", "F major ninth", "F subharmonic minor ninth"}},
-    {"F♯↑", {"C subharmonic 7♯9 with fifth from F♯↑"}},
-    {"G", {"F harmonic ninth from G", "F major ninth from G", "C 7♯9 with fifth from G", "C harmonic ninth from G", "A subharmonic harmonic ninth from G", "C subharmonic harmonic ninth from G", "C major ninth from G", "A subharmonic major ninth from G", "C subharmonic 7♯9 with fifth from G", "A minor ninth from G", "C subharmonic minor ninth from G", "F subharmonic minor ninth from G", "C subharmonic septimal minor ninth from G"}},
-    {"A", {"F harmonic ninth from A", "F major ninth from A", "A subharmonic harmonic ninth", "A subharmonic major ninth", "A minor ninth", "F subharmonic minor ninth from A", "A septimal minor ninth"}},
-    {"A♯↑", {"C 7♯9 with fifth from A♯↑", "C harmonic ninth from A♯↑", "C subharmonic 7♯9 with fifth from A♯↑"}},
-    {"B♭", {"C subharmonic harmonic ninth from B♭"}},
-    {"B", {"A subharmonic harmonic ninth from B", "C major ninth from B", "A subharmonic major ninth from B", "A minor ninth from B", "C subharmonic minor ninth from B", "A septimal minor ninth from B", "C subharmonic septimal minor ninth from B"}},
+    {"C", {"F harmonic ninth from C", "F major ninth from C", "C 7♯9 with fifth", "C harmonic ninth", "D subharmonic ninth from C", "C major ninth", "B subharmonic major ninth from C", "A♯↑ subharmonic 7♯9 with fifth from C", "A minor ninth from C", "D subharmonic minor ninth from C", "G subharmonic minor ninth from C", "A septimal minor ninth from C", "D subharmonic septimal minor ninth from C"}},
+    {"D♭↓", {"B subharmonic ninth from D♭↓"}},
+    {"D", {"C harmonic ninth from D", "D subharmonic ninth", "C major ninth from D", "D subharmonic minor ninth", "D subharmonic septimal minor ninth"}},
+    {"D♯", {"F harmonic ninth from D♯", "C 7♯9 with fifth from D♯", "A♯↑ subharmonic 7♯9 with fifth from D♯"}},
+    {"E", {"F major ninth from E", "C 7♯9 with fifth from E", "C harmonic ninth from E", "B subharmonic ninth from E", "C major ninth from E", "B subharmonic major ninth from E", "A minor ninth from E", "D subharmonic minor ninth from E", "G subharmonic minor ninth from E", "A septimal minor ninth from E"}},
+    {"F♭", {"D subharmonic ninth from F♭", "D subharmonic septimal minor ninth from F♭"}},
+    {"F", {"F harmonic ninth", "F major ninth", "G subharmonic minor ninth from F"}},
+    {"F♯↑", {"A♯↑ subharmonic 7♯9 with fifth from F♯↑"}},
+    {"G", {"F harmonic ninth from G", "F major ninth from G", "C 7♯9 with fifth from G", "C harmonic ninth from G", "B subharmonic ninth from G", "D subharmonic ninth from G", "C major ninth from G", "B subharmonic major ninth from G", "A♯↑ subharmonic 7♯9 with fifth from G", "A minor ninth from G", "D subharmonic minor ninth from G", "G subharmonic minor ninth", "D subharmonic septimal minor ninth from G"}},
+    {"A", {"F harmonic ninth from A", "F major ninth from A", "B subharmonic ninth from A", "B subharmonic major ninth from A", "A minor ninth", "G subharmonic minor ninth from A", "A septimal minor ninth"}},
+    {"A♯↑", {"C 7♯9 with fifth from A♯↑", "C harmonic ninth from A♯↑", "A♯↑ subharmonic 7♯9 with fifth"}},
+    {"B♭", {"D subharmonic ninth from B♭"}},
+    {"B", {"B subharmonic ninth", "C major ninth from B", "B subharmonic major ninth", "A minor ninth from B", "D subharmonic minor ninth from B", "A septimal minor ninth from B", "D subharmonic septimal minor ninth from B"}},
 };
 
 const NinthNames kUtonalNinthNames = {
-    {"C", {"F subharmonic harmonic ninth from C", "F subharmonic major ninth from C", "E𝄫 subharmonic 7♯9 with fifth from C", "B♭↓ harmonic ninth from C", "B♭↓ subharmonic harmonic ninth from C", "D♭↓ major ninth from C", "B♭↓ subharmonic major ninth from C", "E𝄫 7♯9 with fifth from C", "F minor ninth from C", "B♭↓ minor ninth from C", "D♭↓ subharmonic minor ninth from C", "B♭↓ septimal minor ninth from C", "D♭↓ subharmonic septimal minor ninth from C"}},
-    {"D♭↓", {"D♭↓ harmonic ninth", "D♭↓ major ninth", "B♭↓ subharmonic major ninth from D♭↓", "B♭↓ minor ninth from D♭↓", "D♭↓ subharmonic minor ninth", "B♭↓ septimal minor ninth from D♭↓", "D♭↓ subharmonic septimal minor ninth"}},
+    {"C", {"G subharmonic ninth from C", "G subharmonic major ninth from C", "C subharmonic 7♯9 with fifth", "B♭↓ harmonic ninth from C", "C subharmonic ninth", "D♭↓ major ninth from C", "C subharmonic major ninth", "E𝄫 7♯9 with fifth from C", "F minor ninth from C", "B♭↓ minor ninth from C", "E♭ subharmonic minor ninth from C", "B♭↓ septimal minor ninth from C", "E♭ subharmonic septimal minor ninth from C"}},
+    {"D♭↓", {"D♭↓ harmonic ninth", "D♭↓ major ninth", "C subharmonic major ninth from D♭↓", "B♭↓ minor ninth from D♭↓", "E♭ subharmonic minor ninth from D♭↓", "B♭↓ septimal minor ninth from D♭↓", "E♭ subharmonic septimal minor ninth from D♭↓"}},
     {"D↓", {"B♭↓ harmonic ninth from D↓"}},
-    {"E𝄫", {"E𝄫 subharmonic 7♯9 with fifth", "B♭↓ subharmonic harmonic ninth from E𝄫", "E𝄫 7♯9 with fifth"}},
-    {"E♭", {"F subharmonic harmonic ninth from E♭", "F subharmonic major ninth from E♭", "D♭↓ harmonic ninth from E♭", "D♭↓ major ninth from E♭", "F minor ninth from E♭", "D♭↓ subharmonic minor ninth from E♭", "D♭↓ subharmonic septimal minor ninth from E♭"}},
-    {"F", {"F subharmonic harmonic ninth", "F subharmonic major ninth", "E𝄫 subharmonic 7♯9 with fifth from F", "D♭↓ harmonic ninth from F", "B♭↓ harmonic ninth from F", "B♭↓ subharmonic harmonic ninth from F", "D♭↓ major ninth from F", "B♭↓ subharmonic major ninth from F", "E𝄫 7♯9 with fifth from F", "F minor ninth", "B♭↓ minor ninth from F", "D♭↓ subharmonic minor ninth from F", "B♭↓ septimal minor ninth from F"}},
+    {"E𝄫", {"C subharmonic 7♯9 with fifth from E𝄫", "C subharmonic ninth from E𝄫", "E𝄫 7♯9 with fifth"}},
+    {"E♭", {"G subharmonic ninth from E♭", "G subharmonic major ninth from E♭", "D♭↓ harmonic ninth from E♭", "D♭↓ major ninth from E♭", "F minor ninth from E♭", "E♭ subharmonic minor ninth", "E♭ subharmonic septimal minor ninth"}},
+    {"F", {"G subharmonic ninth from F", "G subharmonic major ninth from F", "C subharmonic 7♯9 with fifth from F", "D♭↓ harmonic ninth from F", "B♭↓ harmonic ninth from F", "C subharmonic ninth from F", "D♭↓ major ninth from F", "C subharmonic major ninth from F", "E𝄫 7♯9 with fifth from F", "F minor ninth", "B♭↓ minor ninth from F", "E♭ subharmonic minor ninth from F", "B♭↓ septimal minor ninth from F"}},
     {"G♭↓", {"E𝄫 7♯9 with fifth from G♭↓"}},
-    {"G", {"F subharmonic harmonic ninth from G", "F subharmonic major ninth from G", "F minor ninth from G"}},
+    {"G", {"G subharmonic ninth", "G subharmonic major ninth", "F minor ninth from G"}},
     {"G♯", {"B♭↓ harmonic ninth from G♯", "B♭↓ septimal minor ninth from G♯"}},
-    {"A♭", {"F subharmonic major ninth from A♭", "E𝄫 subharmonic 7♯9 with fifth from A♭", "D♭↓ harmonic ninth from A♭", "B♭↓ subharmonic harmonic ninth from A♭", "D♭↓ major ninth from A♭", "B♭↓ subharmonic major ninth from A♭", "F minor ninth from A♭", "B♭↓ minor ninth from A♭", "D♭↓ subharmonic minor ninth from A♭", "D♭↓ subharmonic septimal minor ninth from A♭"}},
-    {"B𝄫", {"F subharmonic harmonic ninth from B𝄫", "E𝄫 subharmonic 7♯9 with fifth from B𝄫", "E𝄫 7♯9 with fifth from B𝄫"}},
-    {"B♭↓", {"B♭↓ harmonic ninth", "B♭↓ subharmonic harmonic ninth", "B♭↓ subharmonic major ninth", "B♭↓ minor ninth", "B♭↓ septimal minor ninth"}},
+    {"A♭", {"G subharmonic major ninth from A♭", "C subharmonic 7♯9 with fifth from A♭", "D♭↓ harmonic ninth from A♭", "C subharmonic ninth from A♭", "D♭↓ major ninth from A♭", "C subharmonic major ninth from A♭", "F minor ninth from A♭", "B♭↓ minor ninth from A♭", "E♭ subharmonic minor ninth from A♭", "E♭ subharmonic septimal minor ninth from A♭"}},
+    {"B𝄫", {"G subharmonic ninth from B𝄫", "C subharmonic 7♯9 with fifth from B𝄫", "E𝄫 7♯9 with fifth from B𝄫"}},
+    {"B♭↓", {"B♭↓ harmonic ninth", "C subharmonic ninth from B♭↓", "C subharmonic major ninth from B♭↓", "B♭↓ minor ninth", "B♭↓ septimal minor ninth"}},
     {"B", {"D♭↓ harmonic ninth from B"}},
 };
 
@@ -356,7 +356,7 @@ TEST(chords_five_columns_hold_a_seventh_chord_and_the_ninths_follow) {
   CHECK(fsu.chords[0].notes == notes({26, 38, 43, 69, 79}));
   CHECK(fsu.chords[0].name == "F♯↑ 7♯9");
   CHECK(has(fsu, "A♯↑ subharmonic seventh from F♯↑", lowered({79, 65, 53, 43, 26})));
-  CHECK(has(fsu, "C subharmonic 7♯9 with fifth from F♯↑", lowered({53 + Fsu, 53 + Ds, 53 + C, Asu, G})));
+  CHECK(has(fsu, "A♯↑ subharmonic 7♯9 with fifth from F♯↑", lowered({53 + Fsu, 53 + Ds, 53 + C, Asu, G})));
 
   auto cb = completeIn(Scale::OTONAL, {C, B}, 5);
   CHECK(cb.chords[0].name == "C major seventh");
@@ -395,8 +395,8 @@ TEST(chords_utonal_five_note_chords_complete_from_a_degree) {
   // The chords C names (as their top note) come first: a subharmonic chord hung from an octave above the played C.
   CHECK(c.chords[0].notes == notes(lowered({53 + C, Ab, F, Ebb, C})));
   CHECK(c.chords[0].name == "C subharmonic seventh");
-  CHECK(std::any_of(c.chords.begin(), c.chords.end(), [](const Completion & chord) { return chord.name == "E𝄫 subharmonic 7♯9 with fifth from C" && chord.notes == notes(lowered({53 + C, Bbb, Ab, F, Ebb})); }));
-  CHECK(std::any_of(c.chords.begin(), c.chords.end(), [](const Completion & chord) { return chord.name == "F subharmonic harmonic ninth from C" && chord.notes == notes(lowered({53 + C, Bbb, G, F, Eb})); }));
+  CHECK(std::any_of(c.chords.begin(), c.chords.end(), [](const Completion & chord) { return chord.name == "C subharmonic 7♯9 with fifth" && chord.notes == notes(lowered({53 + C, Bbb, Ab, F, Ebb})); }));
+  CHECK(std::any_of(c.chords.begin(), c.chords.end(), [](const Completion & chord) { return chord.name == "G subharmonic ninth from C" && chord.notes == notes(lowered({53 + C, Bbb, G, F, Eb})); }));
 }
 
 // A given note whose ratio the caller knows is that ratio, whatever its key holds; the
