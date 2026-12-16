@@ -3,6 +3,7 @@
 #include "../src/model/Chords.h"
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <string>
 #include <vector>
@@ -60,58 +61,64 @@ struct Keys {
     if (bass) out[bassKey(*bass)] = noteOf(*bass).value_or(0);
     return out;
   }
-  Levels levels(const char * chord, std::optional<const char *> bass, int width) const {
-    return chordLevels(scale, bass ? std::optional<int>(bassKey(*bass)) : std::nullopt, chordKey(chord), width, known(chord, bass));
+  Levels levels(const char * chord, std::optional<const char *> bass, int width, bool raised = false) const {
+    return chordLevels(scale, bass ? std::optional<int>(bassKey(*bass)) : std::nullopt, chordKey(chord), width, known(chord, bass), raised);
   }
-  Tenor tenor(const char * bass) const { return bassTenor(scale, bassKey(bass), {{bassKey(bass), noteOf(bass).value_or(0)}}); }
+  Tenor tenor(const char * bass, int width = kMaxCursorWidth) const { return bassTenor(scale, bassKey(bass), {{bassKey(bass), noteOf(bass).value_or(0)}}, width); }
+  // What a bass key moved up one register writes: the Tenor and above it, after the (unwritten) Bass column.
+  Row raisedBass(const char * bass, int width) const {
+    auto levels = raisedBassLevels(scale, bassKey(bass), width, {{bassKey(bass), noteOf(bass).value_or(0)}});
+    Row out = {"–"};
+    for (auto & column : levels.upper) out.push_back(spelled(column));
+    while (static_cast<int>(out.size()) < width) out.push_back("–");
+    return out;
+  }
   // What the cursor of a width holds when the bass key is pressed first and then the chord key: the Bass and the
   // Tenor are the bass key's alone, the others the chord key's.
-  Row row(std::optional<const char *> chord, std::optional<const char *> bass, int width) const {
+  Row row(std::optional<const char *> chord, std::optional<const char *> bass, int width, bool raised = false) const {
     auto columns = cursorColumns(width);
     Row out;
     if (columns.lower > 0) out.push_back(bass ? spelled(Placed{bassKey(*bass), noteOf(*bass).value_or(0)}) : "–");
     if (columns.lower > kBassColumns) {
-      for (int i = 0; i < kTenorColumns; i++) out.push_back(bass ? spelled(tenor(*bass).columns[static_cast<std::size_t>(i)]) : "–");
+      for (int i = 0; i < kTenorColumns; i++) out.push_back(bass ? spelled(tenor(*bass, width).columns[static_cast<std::size_t>(i)]) : "–");
     }
     if (chord) {
-      for (auto & column : levels(*chord, bass, width).upper) out.push_back(spelled(column));
+      auto made = levels(*chord, bass, width, raised);
+      for (std::size_t i = 0; i < made.upper.size(); i++) out.push_back(i >= made.from && i < made.to ? spelled(made.upper[i]) : "–");
     } else {
       for (int i = 0; i < columns.upper; i++) out.push_back("–");
     }
     return out;
   }
-  std::string name(const char * chord, std::optional<const char *> bass, int width) const { return levels(chord, bass, width).chord.name; }
+  std::string name(const char * chord, std::optional<const char *> bass, int width, bool raised = false) const { return levels(chord, bass, width, raised).chord.name; }
 };
 
 } // namespace
 
 TEST(the_cursor_has_five_widths_and_steps_through_them) {
-  CHECK(kMaxCursorWidth == 13);
-  const std::vector<int> widths = {1, 3, 6, 7, 13};
+  CHECK(kMaxCursorWidth == 12);
+  const std::vector<int> widths = {1, 4, 6, 8, 12};
   for (std::size_t i = 0; i + 1 < widths.size(); i++) {
     CHECK(widerCursorWidth(widths[i]) == widths[i + 1]);
     CHECK(narrowerCursorWidth(widths[i + 1]) == widths[i]);
   }
-  CHECK(widerCursorWidth(13) == 13);
+  CHECK(widerCursorWidth(12) == 12);
   CHECK(narrowerCursorWidth(1) == 1);
   // A width that is none of them is the next one down.
-  const std::vector<std::pair<int, int>> snapped = {{0, 1}, {1, 1}, {2, 1}, {3, 3}, {4, 3}, {5, 3}, {6, 6}, {7, 7}, {8, 7}, {12, 7}, {13, 13}, {20, 13}};
+  const std::vector<std::pair<int, int>> snapped = {{0, 1}, {1, 1}, {2, 1}, {3, 1}, {4, 4}, {5, 4}, {6, 6}, {7, 6}, {8, 8}, {11, 8}, {12, 12}, {20, 12}};
   for (auto [asked, got] : snapped) {
     CHECK(cursorWidthOrBelow(asked) == got);
     CHECK(cursorColumns(asked).lower == cursorColumns(got).lower && cursorColumns(asked).upper == cursorColumns(got).upper);
   }
   // The columns: a bass key's, then a chord key's.
   CHECK(cursorColumns(1).lower == 0 && cursorColumns(1).upper == 1);
-  CHECK(cursorColumns(3).lower == 1 && cursorColumns(3).upper == 2);
+  CHECK(cursorColumns(4).lower == 1 && cursorColumns(4).upper == 3);
   CHECK(cursorColumns(6).lower == 3 && cursorColumns(6).upper == 3);
-  CHECK(cursorColumns(7).lower == 3 && cursorColumns(7).upper == 4);
-  CHECK(cursorColumns(13).lower == 3 && cursorColumns(13).upper == 10);
+  CHECK(cursorColumns(8).lower == 3 && cursorColumns(8).upper == 5);
+  CHECK(cursorColumns(12).lower == 3 && cursorColumns(12).upper == 9);
   for (int width : widths) {
-    if (width == 1) continue;
-    CHECK(cursorColumns(width).lower + cursorColumns(width).upper == width || width == 3 || width == 6);
+    if (width > 1) CHECK(cursorColumns(width).lower + cursorColumns(width).upper == width);
   }
-  CHECK(cursorColumns(3).lower + cursorColumns(3).upper == 3);
-  CHECK(cursorColumns(6).lower + cursorColumns(6).upper == 6);
 }
 
 // The acceptance rows: keyboard octave 4, borrowed chords on; "–" is an empty column.
@@ -121,68 +128,103 @@ TEST(the_levels_of_the_acceptance_rows) {
   // A plain note: the key's own note in octave K and no chord name.
   CHECK(join(o.row("C", std::nullopt, 1)) == "C4");
   CHECK(o.name("C", std::nullopt, 1).empty());
-  CHECK(join(o.row(std::nullopt, "C", 3)) == "C2 – –");
-  CHECK(join(o.row("C", std::nullopt, 3)) == "– C3 G3");
-  CHECK(o.name("C", std::nullopt, 3) == "C harmonic fifth");
-  CHECK(join(o.row("E", std::nullopt, 3)) == "– E3 A2");
-  CHECK(o.name("E", std::nullopt, 3) == "E subharmonic fifth");
-  CHECK(join(o.row("C", "F", 3)) == "F2 C3 G3");
-  CHECK(o.name("C", "F", 3) == "C harmonic fifth / F");
-  // The bass does not decide the kind of the chord key's Tenor at a width of three.
-  for (const char * bass : {"C", "D", "E", "F", "G", "A"}) {
-    if (!o.has(bass)) continue;
-    CHECK(o.levels("C", bass, 3).chord.downward == false);
-    CHECK(o.levels("E", bass, 3).chord.downward == true);
-    if (o.levels("C", bass, 3).status == Status::OK) CHECK(join(o.row("C", bass, 3)).substr(join(o.row("C", bass, 3)).size() - 5) == "C3 G3");
-    if (o.levels("E", bass, 3).status == Status::OK) CHECK(join(o.row("E", bass, 3)).substr(join(o.row("E", bass, 3)).size() - 5) == "E3 A2");
-  }
+  CHECK(join(o.row(std::nullopt, "C", 4)) == "C2 – – –");
+  CHECK(o.tenor("C").name == "C harmonic fifth");
+  CHECK(join(o.row("C", std::nullopt, 4)) == "– C3 G3 C4");
+  CHECK(o.name("C", std::nullopt, 4) == "C harmonic fifth");
+  CHECK(join(o.row("E", std::nullopt, 4)) == "– E3 A2 E4");
+  CHECK(o.name("E", std::nullopt, 4) == "E subharmonic fifth");
+  CHECK(join(o.row("F♯↑", std::nullopt, 4)) == "– F♯↑3 – F♯↑4");
+  CHECK(o.name("F♯↑", std::nullopt, 4) == "F♯↑");
+  CHECK(join(o.row("C", "F", 4)) == "F2 C3 G3 C4");
+  CHECK(o.name("C", "F", 4) == "C harmonic fifth / F");
+  CHECK(join(o.row("A", "A", 6)) == "A2 A3 E4 A4 C5 E5");
+  CHECK(o.name("A", "A", 6) == "A minor");
+  CHECK(join(o.row("G", "G", 6)) == "G2 G3 D4 G4 B4 D5");
+  CHECK(o.name("G", "G", 6) == "G major");
   CHECK(join(o.row("C", "C", 6)) == "C2 C3 G3 C4 E4 G4");
   CHECK(o.name("C", "C", 6) == "C major");
-  CHECK(join(o.row("C", "C", 7)) == "C2 C3 G3 C4 E4 G4 A♯↑4");
-  CHECK(o.name("C", "C", 7) == "C harmonic seventh");
-  CHECK(join(o.row("C", std::nullopt, 7)) == "– – – C4 E4 G4 A♯↑4");
-  CHECK(join(o.row(std::nullopt, "E", 7)) == "E2 E3 A2 – – – –");
-  CHECK(join(o.row("C", "C", 13)) == "C2 C3 G3 C4 E4 G4 A♯↑4 C5 D5 E5 G5 A♯↑5 B5");
-  CHECK(o.name("C", "C", 13) == "C harmonic ninth");
-  CHECK(join(o.row("D♯", std::nullopt, 13)) == "– – – D♯4 F𝄪4 A♯↑4 D𝄫5 D♯5 – F𝄪5 A♯↑5 D𝄫6 –");
-  CHECK(o.name("D♯", std::nullopt, 13) == "D♯ harmonic seventh");
-  // A chord with no Soprano of its own still has the Soprano's anchor.
-  CHECK(join(o.row("F♯↑", std::nullopt, 13)) == "– – – F♯↑4 G𝄪4 A♯↑4 D𝄪5 F♯↑5 – – – – –");
-  CHECK(o.name("F♯↑", std::nullopt, 13) == "F♯↑ 7♯9");
-  CHECK(join(o.row("F♭", std::nullopt, 13)) == "– – – F♭4 G4 B𝄫4 D♭↓5 F♭5 – – – – –");
-  CHECK(o.name("F♭", std::nullopt, 13) == "B𝄫 harmonic seventh from F♭ (borrowed)");
-  CHECK(join(u.row("C", std::nullopt, 7)) == "– – – C4 A♭3 F3 E𝄫3");
-  CHECK(u.name("C", std::nullopt, 7) == "C subharmonic seventh");
-  CHECK(join(u.row("C", "C", 13)) == "C2 C3 F2 C4 A♭3 F3 E𝄫3 C5 B♭↓4 A♭4 F4 E𝄫4 D♭↓4");
-  CHECK(u.name("C", "C", 13) == "C subharmonic ninth");
+  CHECK(join(o.row("C", "C", 8)) == "C2 C3 G3 C4 E4 G4 A♯↑4 C5");
+  CHECK(o.name("C", "C", 8) == "C harmonic seventh");
+  // At the full width a chord key writes the Alto alone, and moved up one register the Soprano alone.
+  CHECK(join(o.row("C", "C", 12)) == "C2 C3 G3 C4 E4 G4 A♯↑4 – – – – –");
+  CHECK(o.name("C", "C", 12) == "C harmonic seventh");
+  CHECK(join(o.row("C", std::nullopt, 12, true)) == "– – – – – – – C5 D5 E5 G5 A♯↑5");
+  CHECK(o.name("C", std::nullopt, 12, true) == "C harmonic ninth");
+  CHECK(join(o.row("D♯", std::nullopt, 12)) == "– – – D♯4 F𝄪4 A♯↑4 D𝄫5 – – – – –");
+  CHECK(join(o.row("D♯", std::nullopt, 12, true)) == "– – – – – – – D♯5 – F𝄪5 A♯↑5 D𝄫6");
+  CHECK(o.name("D♯", std::nullopt, 12, true) == "D♯ harmonic seventh");
+  // A chord with no Soprano of its own has the Soprano's anchor alone.
+  CHECK(join(o.row("F♯↑", std::nullopt, 12, true)) == "– – – – – – – F♯↑5 – – – –");
+  CHECK(o.name("F♯↑", std::nullopt, 12, true) == "F♯↑ 7♯9");
+  CHECK(join(o.row("F♭", std::nullopt, 12)) == "– – – F♭4 G4 B𝄫4 D♭↓5 – – – – –");
+  CHECK(o.name("F♭", std::nullopt, 12) == "B𝄫 harmonic seventh from F♭ (borrowed)");
+  CHECK(join(u.row("C", std::nullopt, 8)) == "– – – C4 A♭3 F3 E𝄫3 C5");
+  CHECK(u.name("C", std::nullopt, 8) == "C subharmonic seventh");
+  CHECK(join(u.row("C", "C", 12)) == "C2 C3 F2 C4 A♭3 F3 E𝄫3 – – – – –");
+  CHECK(join(u.row("C", "C", 12, true)) == "C2 C3 F2 – – – – C5 B♭↓4 A♭4 F4 E𝄫4");
+  CHECK(u.name("C", std::nullopt, 12, true) == "C subharmonic ninth");
+  // A bass key moved up one register: the Tenor and the Alto, no Bass.
+  CHECK(join(o.raisedBass("C", 4)) == "– C3 G3 C4");
+  CHECK(join(o.raisedBass("C", 6)) == "– C3 G3 C4 E4 G4");
+  CHECK(join(o.raisedBass("C", 8)) == "– C3 G3 C4 E4 G4 A♯↑4 C5");
+  CHECK(join(o.raisedBass("C", 12)) == "– C3 G3 C4 E4 G4 A♯↑4 – – – – –");
+  CHECK(join(o.raisedBass("E", 8)) == "– E3 A2 E4 C4 A3 G♭↓3 E5");
+  // Moved up past what the cursor covers, a chord key writes nothing and says so.
+  for (int width : {6, 8}) {
+    auto none = o.levels("C", std::nullopt, width, true);
+    CHECK(none.status == Status::NO_REGISTER && none.from == none.to);
+  }
 }
 
-// Both thirteen-column rows have every C from C2 to C5.
+// Both full-width rows, the Alto's and the Soprano's, have every C from C2 to C5.
 TEST(a_full_stack_on_c_has_every_c_from_c2_to_c5) {
   for (auto which : {Scale::OTONAL, Scale::UTONAL}) {
     Keys k(which);
-    auto row = k.row("C", "C", 13);
-    for (const char * c : {"C2", "C3", "C4", "C5"}) CHECK(std::find(row.begin(), row.end(), c) != row.end());
+    auto alto = k.row("C", "C", 12);
+    auto soprano = k.row("C", "C", 12, true);
+    std::vector<std::string> all = alto;
+    all.insert(all.end(), soprano.begin(), soprano.end());
+    for (const char * c : {"C2", "C3", "C4", "C5"}) CHECK(std::find(all.begin(), all.end(), c) != all.end());
+  }
+}
+
+// No stack has a note at 15/8 above or 8/15 below its Soprano's anchor.
+TEST(the_soprano_has_five_notes_and_no_fifteenth_harmonic) {
+  for (auto which : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
+    Keys keys(which);
+    for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
+      if (!keys.scale.holds(i)) continue;
+      const int value = kC + keys.scale.stepOf(i);
+      auto levels = chordLevels(keys.scale, std::nullopt, value, 12, {{value, i}}, true);
+      CHECK(levels.upper.size() == 9);
+      if (levels.status != Status::OK) continue;
+      for (std::size_t c = kAltoColumns; c < levels.upper.size(); c++) {
+        if (!levels.upper[c]) continue;
+        const auto between = (gamut::kExtendedDiamond[ratioOf(levels.upper[c])].ratio / gamut::kExtendedDiamond[i].ratio).reduced();
+        CHECK(!(between == Ratio{15, 8}) && !(between == Ratio{8, 15}));
+      }
+    }
   }
 }
 
 // A downward level hangs from the key's own note: no octave shift, for a key's own chord and for a chord read from another note.
 TEST(a_downward_chord_hangs_from_the_keys_own_note) {
   for (auto which : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
-    Keys k(which);
     for (bool borrowed : {false, true}) {
       if (which == Scale::DIAMOND && borrowed) continue;
       Keys keys(which, borrowed);
       for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
         if (!keys.scale.holds(i)) continue;
         const int value = kC + keys.scale.stepOf(i);
-        auto levels = chordLevels(keys.scale, std::nullopt, value, 7, {{value, i}});
+        auto levels = chordLevels(keys.scale, std::nullopt, value, 8, {{value, i}});
         if (levels.status != Status::OK) continue;
         // A chord key alone puts the key's own note in octave K in the first Alto column, whatever the direction.
         CHECK(levels.upper[0] && valueOf(levels.upper[0]) == value && ratioOf(levels.upper[0]) == i);
-        for (auto & column : levels.upper) {
-          if (!column) continue;
-          CHECK(levels.chord.downward ? column->value <= value : column->value >= value);
+        for (std::size_t c = 0; c < 4; c++) {
+          const auto placed = levels.upper[c];
+          if (!placed) continue;
+          CHECK(levels.chord.downward ? placed->value <= value : placed->value >= value);
         }
       }
     }
@@ -197,7 +239,6 @@ TEST(a_width_of_six_gives_every_key_a_triad) {
   Keys u(Scale::UTONAL);
   CHECK(join(u.row("C", std::nullopt, 6)) == "– – – C4 A♭3 F3");
   CHECK(u.name("C", std::nullopt, 6) == "F minor");
-  // Every key has a triad of the library but the two whose note no triad has (the borrowed F𝄫 and G𝄪 have none either): the key's note alone, and the status says so.
   std::vector<std::string> without;
   for (auto which : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
     Keys keys(which);
@@ -222,12 +263,39 @@ TEST(a_width_of_six_gives_every_key_a_triad) {
   CHECK(without == (std::vector<std::string>{"otonal D𝄫", "utonal B♯"}));
 }
 
-// A Soprano of its own is a key's own seventh: any other chord has the anchor alone, and nothing is added.
+// A traditional triad comes before the others: a key that is the root of a major or minor triad gives one.
+TEST(a_key_gives_a_major_or_minor_triad_it_is_the_root_of) {
+  Keys o(Scale::OTONAL);
+  CHECK(o.name("A", std::nullopt, 6) == "A minor");
+  CHECK(o.name("G", std::nullopt, 6) == "G major");
+  CHECK(o.name("C", std::nullopt, 6) == "C major");
+  CHECK(o.name("F", std::nullopt, 6) == "F major");
+  for (auto which : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
+    Keys keys(which);
+    for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
+      if (!keys.scale.holds(i) || keys.scale.isBorrowed(i)) continue;
+      const int value = kC + keys.scale.stepOf(i);
+      auto triad = chordLevels(keys.scale, std::nullopt, value, 6, {{value, i}});
+      if (triad.status != Status::OK) continue;
+      // If any major or minor triad has the key as its root, the key gives one (a run of three comes first).
+      auto candidates = complete(keys.scale, {value}, 3, {{value, i}});
+      bool traditional = false;
+      const std::string root = keys.scale.noteName(i);
+      for (auto & chord : candidates.chords) {
+        traditional = traditional || (chord.triad && (chord.name == root + " major" || chord.name == root + " minor"));
+      }
+      const bool run = !candidates.chords.empty() && candidates.chords[0].triad && candidates.chords[0].whole.empty();
+      if (traditional && !run) CHECK(triad.chord.name == root + " major" || triad.chord.name == root + " minor");
+    }
+  }
+}
+
+// A chord with no Soprano of its own has the anchor alone, and nothing is added.
 TEST(a_chord_with_no_soprano_has_the_anchor_alone) {
   Keys o(Scale::OTONAL);
   for (const char * key : {"F♭", "B♭", "F♯↑"}) {
     if (!o.has(key)) continue;
-    auto levels = o.levels(key, std::nullopt, 13);
+    auto levels = o.levels(key, std::nullopt, 12, true);
     CHECK(levels.status == Status::OK);
     int soprano = 0;
     for (std::size_t i = kAltoColumns; i < levels.upper.size(); i++) soprano += levels.upper[i] ? 1 : 0;
@@ -235,29 +303,31 @@ TEST(a_chord_with_no_soprano_has_the_anchor_alone) {
     CHECK(levels.upper[kAltoColumns] && valueOf(levels.upper[kAltoColumns]) == o.chordKey(key) + kEdo);
   }
   // A chord read from a note that does not name it too: the E subharmonic seventh from C has the anchor C5 and nothing else.
-  auto from = o.levels("C", "E", 13);
+  auto from = o.levels("C", "E", 12, true);
   CHECK(from.status == Status::OK && from.chord.downward);
   CHECK(spelled(from.upper[kAltoColumns]) == "C5");
   for (std::size_t i = kAltoColumns + 1; i < from.upper.size(); i++) CHECK(!from.upper[i]);
   CHECK(from.chord.name.find("ninth") == std::string::npos);
 }
 
-// The names: a ninth where the Soprano has its second note, else a seventh; a plain note has none.
+// The names: a ninth where the Soprano has its second note, else a seventh; a plain note has none; the closing note adds nothing.
 TEST(the_names_say_the_highest_level_written) {
   Keys o(Scale::OTONAL);
   Keys u(Scale::UTONAL);
-  CHECK(o.name("C", std::nullopt, 7) == "C harmonic seventh");
-  CHECK(o.name("C", std::nullopt, 13) == "C harmonic ninth");
-  CHECK(u.name("C", std::nullopt, 7) == "C subharmonic seventh");
-  CHECK(u.name("C", std::nullopt, 13) == "C subharmonic ninth");
-  // A note the scale lacks has no ninth: it stays a seventh at a width of thirteen.
-  CHECK(o.name("D♯", std::nullopt, 13) == "D♯ harmonic seventh");
-  CHECK(o.name("E", std::nullopt, 13).find("E subharmonic seventh") == 0);
-  // The Soprano's last note does not change the name, and the other kinds keep theirs.
-  CHECK(o.name("F♯↑", std::nullopt, 13) == "F♯↑ 7♯9");
-  CHECK(o.name("C", "F", 13).find(" / F") != std::string::npos);
-  CHECK(o.name("C", "C", 3) == "C harmonic fifth");
-  // A bass key alone names its Tenor.
+  CHECK(o.name("C", std::nullopt, 8) == "C harmonic seventh");
+  CHECK(o.name("C", std::nullopt, 12) == "C harmonic seventh");
+  CHECK(o.name("C", std::nullopt, 12, true) == "C harmonic ninth");
+  CHECK(u.name("C", std::nullopt, 12) == "C subharmonic seventh");
+  CHECK(u.name("C", std::nullopt, 12, true) == "C subharmonic ninth");
+  // A note the scale lacks has no ninth: it stays a seventh at a width of twelve.
+  CHECK(o.name("D♯", std::nullopt, 12, true) == "D♯ harmonic seventh");
+  CHECK(o.name("E", std::nullopt, 12).find("E subharmonic seventh") == 0);
+  CHECK(o.name("F♯↑", std::nullopt, 12, true) == "F♯↑ 7♯9");
+  CHECK(o.name("C", "F", 12).find(" / F") != std::string::npos);
+  CHECK(o.name("C", "C", 4) == "C harmonic fifth");
+  // A fifth is named only where it is written.
+  CHECK(o.tenor("F♯↑").columns[1] == std::nullopt);
+  CHECK(o.tenor("F♯↑").name == "F♯↑");
   CHECK(o.tenor("C").name == "C harmonic fifth");
   CHECK(o.tenor("E").name == "E subharmonic fifth");
   CHECK(u.tenor("C").name == "C subharmonic fifth");
@@ -274,7 +344,9 @@ TEST(the_bass_key_writes_a_tenor_in_the_octave_above_it) {
   CHECK(o.tenor("E").downward);
   CHECK(show(u.tenor("C")) == "C3 F2");
   CHECK(u.tenor("C").downward);
-  // Every bass key of the three scales: the anchor is the bass an octave up, and the second note is a fifth from it.
+  // The closing note is the anchor an octave up.
+  CHECK(spelled(o.tenor("C").closing) == "C4");
+  CHECK(spelled(o.tenor("E").closing) == "E4");
   for (auto which : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
     Keys keys(which);
     for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
@@ -284,6 +356,7 @@ TEST(the_bass_key_writes_a_tenor_in_the_octave_above_it) {
       CHECK(tenor.columns.size() == 2);
       if (tenor.columns.size() != 2) continue;
       CHECK(tenor.columns[0] && valueOf(tenor.columns[0]) == bass + kEdo && ratioOf(tenor.columns[0]) == i);
+      CHECK(valueOf(tenor.closing) == bass + 2 * kEdo);
       if (!tenor.columns[1]) continue;
       const int fifth = tenor.downward ? valueOf(tenor.columns[0]) - valueOf(tenor.columns[1]) : valueOf(tenor.columns[1]) - valueOf(tenor.columns[0]);
       CHECK(fifth == 31);
@@ -291,52 +364,84 @@ TEST(the_bass_key_writes_a_tenor_in_the_octave_above_it) {
   }
 }
 
-// The notes of the Bass and the Tenor start in order from the lowest to the highest, softer as they rise.
-TEST(a_bass_and_its_tenor_start_from_the_lowest_to_the_highest) {
-  CHECK(kStaggerSeconds > 0.0 && kLowerTenorPercent > kUpperTenorPercent && kUpperTenorPercent < 100);
-  for (auto which : {Scale::OTONAL, Scale::UTONAL}) {
-    Keys k(which);
-    for (const char * bass : {"C", "E", "G", "D"}) {
-      if (!k.has(bass)) continue;
-      auto tenor = k.tenor(bass);
-      if (!tenor.columns[0] || !tenor.columns[1]) continue;
-      // Pitch order: the lower note, then the higher.
-      const bool down = tenor.downward;
-      const std::size_t lower = down ? 1 : 0;
-      const std::size_t higher = down ? 0 : 1;
-      CHECK(valueOf(tenor.columns[lower]) < valueOf(tenor.columns[higher]));
-      const auto & a = tenor.spread[lower];
-      const auto & b = tenor.spread[higher];
-      CHECK(a.seconds > 0.0);                          // after the Bass, which starts on the row
-      CHECK(b.seconds > a.seconds);                    // the higher after the lower
-      CHECK(b.seconds - a.seconds == kStaggerSeconds); // about 20 ms after the one before
-      CHECK(a.seconds == kStaggerSeconds);
-      CHECK(a.percent == kLowerTenorPercent && b.percent == kUpperTenorPercent);
+// At the triad width the bass key decides the Tenor's kind from the triad the same key gives there.
+TEST(the_tenor_agrees_with_the_triad) {
+  Keys o(Scale::OTONAL);
+  CHECK(join(o.row("G", "G", 6)) == "G2 G3 D4 G4 B4 D5");
+  CHECK(join(o.row("A", "A", 6)) == "A2 A3 E4 A4 C5 E5");
+  for (auto which : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
+    Keys keys(which);
+    for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
+      if (!keys.scale.holds(i) || keys.scale.isBorrowed(i)) continue;
+      const int bass = kC - kBass + keys.scale.stepOf(i);
+      const int key = kC + keys.scale.stepOf(i);
+      auto triad = chordLevels(keys.scale, std::nullopt, key, 6, {{key, i}});
+      if (triad.status != Status::OK) continue;
+      CHECK(bassTenor(keys.scale, bass, {{bass, i}}, 6).downward == triad.chord.downward);
     }
   }
-  // The Tenor a chord key writes at a width of three is spread the same way, the lower note first on the row.
+}
+
+// The notes of a stack start in order from the lowest to the highest, a few milliseconds apart and softer as they rise.
+TEST(a_stack_starts_from_the_lowest_to_the_highest_at_random_intervals) {
+  CHECK(kStaggerMinSeconds > 0.0 && kStaggerMinSeconds < kStaggerMaxSeconds);
+  CHECK(kLowerTenorPercent > kUpperTenorPercent && kUpperTenorPercent + kTenorJitter < kLowerTenorPercent - kTenorJitter + 10);
   Keys o(Scale::OTONAL);
-  for (const char * key : {"C", "E"}) {
-    auto levels = o.levels(key, std::nullopt, 3);
-    CHECK(levels.spread.size() == 2);
-    const bool down = levels.chord.downward;
-    const std::size_t lower = down ? 1 : 0;
-    const std::size_t higher = down ? 0 : 1;
-    CHECK(levels.spread[lower].seconds == 0.0 && levels.spread[higher].seconds == kStaggerSeconds);
-    CHECK(levels.spread[lower].percent == kLowerTenorPercent && levels.spread[higher].percent == kUpperTenorPercent);
+  std::vector<std::vector<double>> entries;
+  for (int n = 0; n < 10; n++) {
+    auto tenor = o.tenor("C");
+    // Pitch order: the lower note first on an upward Tenor.
+    const auto & lower = tenor.spread[0];
+    const auto & higher = tenor.spread[1];
+    const auto & closing = tenor.spread[2];
+    CHECK(tenor.bass.seconds == 0.0 && std::abs(tenor.bass.percent - kFirstPercent) <= kFirstJitter); // the Bass is on the row
+    CHECK(lower.seconds >= kStaggerMinSeconds && lower.seconds <= kStaggerMaxSeconds);
+    CHECK(higher.seconds - lower.seconds >= kStaggerMinSeconds - 1e-9 && higher.seconds - lower.seconds <= kStaggerMaxSeconds + 1e-9);
+    CHECK(closing.seconds - higher.seconds >= kStaggerMinSeconds - 1e-9 && closing.seconds - higher.seconds <= kStaggerMaxSeconds + 1e-9);
+    CHECK(std::abs(lower.percent - kLowerTenorPercent) <= kTenorJitter);
+    CHECK(std::abs(higher.percent - kUpperTenorPercent) <= kTenorJitter);
+    entries.push_back({lower.seconds, higher.seconds, closing.seconds, static_cast<double>(lower.percent), static_cast<double>(higher.percent)});
   }
-  CHECK(o.levels("C", std::nullopt, 7).spread.empty());
+  // The entries are not all alike.
+  bool all_alike = true;
+  for (auto & e : entries) all_alike = all_alike && e == entries[0];
+  CHECK(!all_alike);
+  // A downward Tenor starts with the fifth below the anchor, then the anchor.
+  auto down = o.tenor("E");
+  CHECK(down.downward && down.spread[1].seconds < down.spread[0].seconds);
+  // The same seed gives the same entries.
+  seedHumanizer(7);
+  auto first = o.tenor("C");
+  seedHumanizer(7);
+  auto again = o.tenor("C");
+  for (std::size_t i = 0; i < 3; i++) CHECK(first.spread[i].seconds == again.spread[i].seconds && first.spread[i].percent == again.spread[i].percent);
+  // A whole stack: the first note on the row within three percent, the rest later, in order.
+  for (int n = 0; n < 20; n++) {
+    auto spread = humanize({StackRole::FIRST, StackRole::LOWER_TENOR, StackRole::UPPER_TENOR});
+    CHECK(spread[0].seconds == 0.0 && std::abs(spread[0].percent - kFirstPercent) <= kFirstJitter);
+    CHECK(spread[1].seconds > spread[0].seconds && spread[2].seconds > spread[1].seconds);
+  }
+  // The Tenor a chord key writes at four columns is spread the same way, the lowest note first.
+  for (const char * key : {"C", "E"}) {
+    auto levels = o.levels(key, std::nullopt, 4);
+    CHECK(levels.spread.size() == 3);
+    const bool downwards = levels.chord.downward;
+    const std::size_t lower = downwards ? 1 : 0;
+    const std::size_t higher = downwards ? 0 : 1;
+    CHECK(levels.spread[lower].seconds < levels.spread[higher].seconds && levels.spread[higher].seconds < levels.spread[2].seconds);
+  }
+  CHECK(o.levels("C", std::nullopt, 8).spread.empty());
 }
 
 // No gamut interval between the bass and the key's note: the chord key writes the key's note alone.
 TEST(no_interval_of_the_gamut_gives_the_keys_note_alone) {
   Keys k(Scale::OTONAL);
-  auto none = k.levels("F♭", "A", 7);
+  auto none = k.levels("F♭", "A", 8);
   CHECK(none.status == Status::NO_CHORD_OVER_BASS);
   CHECK(spelled(none.upper[0]) == "F♭4");
   for (std::size_t i = 1; i < none.upper.size(); i++) CHECK(!none.upper[i]);
-  // At a width of three it is the Tenor's anchor alone.
-  auto three = k.levels("F♭", "A", 3);
+  // At a width of four it is the Tenor's anchor alone.
+  auto three = k.levels("F♭", "A", 4);
   CHECK(three.status == Status::NO_CHORD_OVER_BASS);
   CHECK(spelled(three.upper[0]) == "F♭3" && !three.upper[1]);
 }
@@ -344,19 +449,19 @@ TEST(no_interval_of_the_gamut_gives_the_keys_note_alone) {
 // The bass commits the Tenor's kind and the chord follows it; nothing the chord key does changes the Tenor.
 TEST(the_chord_follows_the_kind_the_bass_committed_to) {
   Keys k(Scale::OTONAL);
-  CHECK(join(k.row("C", "F", 7)) == "F2 F3 C4 C4 E4 G4 A♯↑4");
+  CHECK(join(k.row("C", "F", 8)) == "F2 F3 C4 C4 E4 G4 A♯↑4 C5");
   // E bass and C key: the bass committed downward, so the chord is read from C downward, the E subharmonic seventh.
-  auto e = k.levels("C", "E", 7);
+  auto e = k.levels("C", "E", 8);
   CHECK(e.status == Status::OK && e.chord.downward);
   CHECK(e.chord.name.find("E subharmonic seventh from C") == 0);
-  CHECK(join(k.row("C", "E", 7)) == "E2 E3 A2 C4 A3 G♭↓3 E3");
-  CHECK(k.levels("C", "D", 7).chord.name.find("D subharmonic 7sus2 from C") == 0);
+  CHECK(join(k.row("C", "E", 8)) == "E2 E3 A2 C4 A3 G♭↓3 E3 C5");
+  CHECK(k.levels("C", "D", 8).chord.name.find("D subharmonic 7sus2 from C") == 0);
   for (const char * bass : {"C", "E", "G", "F", "D"}) {
     for (const char * chord : {"C", "E", "G", "A", "D"}) {
       if (!k.has(bass) || !k.has(chord)) continue;
-      for (int width : {6, 7, 13}) {
+      for (int width : {6, 8, 12}) {
         auto row = k.row(chord, bass, width);
-        auto tenor = k.tenor(bass);
+        auto tenor = k.tenor(bass, width);
         CHECK(row[1] == spelled(tenor.columns[0]) && row[2] == spelled(tenor.columns[1]));
       }
     }
@@ -366,7 +471,7 @@ TEST(the_chord_follows_the_kind_the_bass_committed_to) {
 // A bass under a held chord: the Tenor has the chord's kind where the bass is its fundamental, else the bass key's rule.
 TEST(a_bass_under_a_held_chord_keeps_the_chord) {
   Keys k(Scale::OTONAL);
-  auto held = k.levels("C", std::nullopt, 7).chord;
+  auto held = k.levels("C", std::nullopt, 8).chord;
   auto show = [](const Tenor & t) { return spelled(t.columns[0]) + " " + spelled(t.columns[1]); };
   auto under = bassTenorUnder(k.scale, k.bassKey("F"), &held, {{k.bassKey("F"), k.noteOf("F").value_or(0)}});
   CHECK(show(under) == "F3 C4");
@@ -375,7 +480,7 @@ TEST(a_bass_under_a_held_chord_keeps_the_chord) {
   CHECK(show(bassTenorUnder(k.scale, k.bassKey("E"), nullptr, {{k.bassKey("E"), k.noteOf("E").value_or(0)}})) == show(k.tenor("E")));
 }
 
-// A key gives its own chord at every width from seven: the same chord, with the Soprano added.
+// A key gives its own chord at every width from eight: the same Alto, with the Soprano alone when it is moved up.
 TEST(a_key_gives_its_own_chord_at_every_width) {
   for (auto which : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
     for (bool borrowed : {false, true}) {
@@ -384,14 +489,14 @@ TEST(a_key_gives_its_own_chord_at_every_width) {
       for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
         if (!k.scale.holds(i) || k.scale.isBorrowed(i)) continue;
         const int value = kC + k.scale.stepOf(i);
-        bool owns = false;
-        for (auto entry : k.scale.chordsOf(i, 4)) owns = owns || (entry->root == i && (entry->kind == Kind::HARMONIC_SEVENTH || entry->kind == Kind::SUBHARMONIC_SEVENTH));
-        auto alto = chordLevels(k.scale, std::nullopt, value, 7, {{value, i}});
+        auto alto = chordLevels(k.scale, std::nullopt, value, 8, {{value, i}});
         if (alto.status != Status::OK) continue;
-        if (owns) CHECK(alto.chord.root == i);
-        auto wide = chordLevels(k.scale, std::nullopt, value, 13, {{value, i}});
-        CHECK(wide.chord.notes == alto.chord.notes);
-        for (std::size_t c = 0; c < alto.upper.size(); c++) CHECK(wide.upper[c] && alto.upper[c] && valueOf(wide.upper[c]) == valueOf(alto.upper[c]));
+        auto wide = chordLevels(k.scale, std::nullopt, value, 12, {{value, i}});
+        auto soprano = chordLevels(k.scale, std::nullopt, value, 12, {{value, i}}, true);
+        CHECK(wide.chord.notes == alto.chord.notes && soprano.chord.notes == alto.chord.notes);
+        CHECK(wide.from == 0 && wide.to == 4 && soprano.from == 4 && soprano.to == 9);
+        for (std::size_t c = 0; c < 4; c++) CHECK(wide.upper[c] && alto.upper[c] && valueOf(wide.upper[c]) == valueOf(alto.upper[c]));
+        for (std::size_t c = 4; c < wide.upper.size(); c++) CHECK(!wide.upper[c]);
       }
     }
   }

@@ -85,6 +85,16 @@ struct ChordFixture : UIFixture {
     terminal.pushKey(key, 0, cellui::Input::Kind::RELEASE);
     ui->step();
   }
+  // A letter key with Shift held: a terminal reports the upper-case letter.
+  void downShift(char key) { down(static_cast<char>(std::toupper(key))); }
+  void upShift(char key) { up(static_cast<char>(std::toupper(key))); }
+  // A digit or punctuation key with Shift held: what the layout makes of it, and the key without Shift where the display says.
+  void pushShifted(int shifted, int base, cellui::Input::Kind kind) {
+    auto input = cellui::keyInput(shifted, cellui::kModShift, kind);
+    if (base > 0) input.withBaseId(base);
+    terminal.push(cellui::BackendEvent::makeInput(input));
+    ui->step();
+  }
   // Longer than the interval that groups keys into one entry.
   void wait() {
     std::this_thread::sleep_for(std::chrono::milliseconds(130));
@@ -105,6 +115,12 @@ struct ChordFixture : UIFixture {
     auto out = row(r);
     const auto lower = static_cast<std::size_t>(chords::cursorColumns(controller->chordPlayer().width()).lower);
     out.erase(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(std::min(lower, out.size())));
+    return out;
+  }
+  // The Alto the chord key wrote at a width of eight or more: its four columns, the closing note or the Soprano after them left out.
+  std::vector<int> alto(int r) {
+    auto out = chordRow(r);
+    if (out.size() > 4) out.resize(4);
     return out;
   }
   std::vector<int> delays(int r) {
@@ -138,23 +154,23 @@ V trimmed(V row) {
 
 // The cursor has five widths, the levels of the stack: a plain note, the Bass and the Tenor's two columns, a triad after them,
 // the Alto, and the Soprano.
-TEST(chord_cursor_widens_to_thirteen_columns_and_the_track_follows) {
+TEST(chord_cursor_widens_to_twelve_columns_and_the_track_follows) {
   ChordFixture f;
   CHECK(f.columns() == 1);
-  for (int width : {3, 6, 7, 13}) {
+  for (int width : {4, 6, 8, 12}) {
     f.widen(1);
     CHECK(f.shows(("Cursor width: " + std::to_string(width)).c_str()));
     CHECK(f.columns() == width);
   }
-  f.widen(1); // no wider than thirteen
+  f.widen(1); // no wider than twelve
   CHECK(f.shows("at its widest"));
-  CHECK(f.columns() == 13);
+  CHECK(f.columns() == 12);
   // Narrowing goes back through the same widths and removes no column.
-  for (int width : {7, 6, 3, 1}) {
+  for (int width : {8, 6, 4, 1}) {
     f.execute("narrow-cursor");
     CHECK(f.shows(("Cursor width: " + std::to_string(width)).c_str()));
   }
-  CHECK(f.columns() == 13);
+  CHECK(f.columns() == 12);
   f.execute("narrow-cursor");
   CHECK(f.shows("one column wide"));
   // The empty columns go when the cursor leaves the track.
@@ -168,11 +184,11 @@ TEST(chord_cursor_leaves_the_columns_in_use_when_it_leaves_the_track) {
   f.down('q');
   f.wait();
   f.up('q');
-  CHECK(f.chordRow(0) == (V{C, E, G, Asu}));
+  CHECK(f.alto(0) == (V{C, E, G, Asu}));
   f.widen(1);
-  f.controller->ensureNoteColumns(f.track_id, 7);
+  f.controller->ensureNoteColumns(f.track_id, 8);
   f.press(cellui::Key::Right, kModCtrl);
-  CHECK(f.columns() == 7);
+  CHECK(f.columns() == 8);
 }
 
 TEST(chord_entry_completes_one_key_to_a_chord_as_wide_as_the_cursor) {
@@ -180,21 +196,21 @@ TEST(chord_entry_completes_one_key_to_a_chord_as_wide_as_the_cursor) {
   f.widen(3);
   f.down('q');
   // At the key press: nothing waits for more keys.
-  CHECK(f.chordRow(0) == (V{C, E, G, Asu}));
+  CHECK(f.alto(0) == (V{C, E, G, Asu}));
   f.wait();
-  CHECK(f.chordRow(0) == (V{C, E, G, Asu}));
+  CHECK(f.alto(0) == (V{C, E, G, Asu}));
   CHECK(f.shows("C harmonic seventh"));
   f.up('q');
   // The cursor has stepped on and kept its width.
   f.down('r');
   f.wait();
   f.up('r');
-  CHECK(f.chordRow(0) == (V{C, E, G, Asu}));
-  CHECK(f.chordRow(1) == (V{F, A, 53 + C, 53 + Ds}));
+  CHECK(f.alto(0) == (V{C, E, G, Asu}));
+  CHECK(f.alto(1) == (V{F, A, 53 + C, 53 + Ds}));
   // One undo removes one chord.
   f.execute("undo");
   CHECK(f.row(1).empty());
-  CHECK(f.chordRow(0) == (V{C, E, G, Asu}));
+  CHECK(f.alto(0) == (V{C, E, G, Asu}));
   f.execute("undo");
   CHECK(f.row(0).empty());
 }
@@ -231,7 +247,7 @@ TEST(chord_entry_root_held_joins_the_chord_on_its_row) {
   f.wait();
   f.up('q');
   f.up('b');
-  CHECK(f.row(1) == (V{G - 2 * 53, G - 53, 9, C, E, G, Asu})); // the bass and its Tenor have columns of their own: the chord is whole
+  CHECK(f.row(1) == (V{G - 2 * 53, G - 53, 9, C, E, G, Asu, 53 + C})); // the bass and its Tenor have columns of their own: the chord is whole
 }
 
 TEST(chord_entry_at_three_columns_names_the_triad) {
@@ -244,8 +260,9 @@ TEST(chord_entry_at_three_columns_names_the_triad) {
   CHECK(f.shows("C major"));
   f.down('y');
   f.up('y');
-  // A has no run of three: the first triad of the library (5:6:7).
-  CHECK(f.chordRow(1) == (V{A, 53, 65}));
+  // A has no run of three: the triad it is the root of, A minor.
+  CHECK(f.chordRow(1) == (V{A, 53, 53 + E}));
+  CHECK(f.shows("A minor"));
 }
 
 TEST(chord_entry_leaves_an_active_selection_alone) {
@@ -270,12 +287,12 @@ TEST(chord_entry_without_key_releases_completes_at_once) {
   ChordFixture f;
   f.widen(3);
   f.type("q");
-  CHECK(f.chordRow(0) == (V{C, E, G, Asu}));
+  CHECK(f.alto(0) == (V{C, E, G, Asu}));
   f.type("w");
   CHECK(f.row(1)[3] == Ds);
   f.execute("undo");
   CHECK(f.row(1).empty());
-  CHECK(f.chordRow(0) == (V{C, E, G, Asu}));
+  CHECK(f.alto(0) == (V{C, E, G, Asu}));
 }
 
 TEST(saving_removes_the_empty_note_columns_from_the_file_only) {
@@ -394,7 +411,7 @@ TEST(chord_palette_writes_a_short_chord_and_empties_the_rest) {
   f.widen(3);
   f.down('y');
   f.up('y');
-  CHECK(f.chordRow(0) == (V{A, 53 + E, 53 + 29, 53 + 48})); // A 7sus2
+  CHECK(f.alto(0) == (V{A, 53 + E, 53 + 29, 53 + 48})); // A 7sus2
   f.meta('/');
   f.press(cellui::Key::Down);
   f.press(cellui::Key::Down);
@@ -567,20 +584,20 @@ TEST(cursor_moves_down_by_its_height_after_an_entry_that_writes_its_first_row) {
 
 TEST(delete_and_backspace_empty_every_cell_under_the_cursor) {
   HeightFixture f;
-  f.fill(8, 4);
-  f.widen(1); // three columns
+  f.fill(8, 5);
+  f.widen(1); // four columns
   f.execute("set-edit-step-4");
   f.press(cellui::Key::Delete);
-  // The fourth column and the rows below the cursor stay.
-  for (int r = 0; r < 4; r++) CHECK(f.chordRow(r) == (V{-1, -1, 3}));
-  for (int r = 4; r < 8; r++) CHECK(f.row(r) == (V{0, 1, 2, 3}));
+  // The fifth column and the rows below the cursor stay.
+  for (int r = 0; r < 4; r++) CHECK(f.chordRow(r) == (V{-1, -1, -1, 4}));
+  for (int r = 4; r < 8; r++) CHECK(f.row(r) == (V{0, 1, 2, 3, 4}));
   CHECK(f.cursorRow() == 0);
   // Backspace empties the cursor's cells and steps back by its height.
   for (int i = 0; i < 6; i++) f.press(cellui::Key::Down);
   f.execute("set-edit-step-2");
   f.press(cellui::Key::Backspace);
-  for (int r : {4, 5}) CHECK(f.row(r) == (V{0, 1, 2, 3}));
-  for (int r : {6, 7}) CHECK(f.chordRow(r) == (V{-1, -1, 3}));
+  for (int r : {4, 5}) CHECK(f.row(r) == (V{0, 1, 2, 3, 4}));
+  for (int r : {6, 7}) CHECK(f.chordRow(r) == (V{-1, -1, -1, 4}));
   CHECK(f.cursorRow() == 4);
 }
 
@@ -599,17 +616,17 @@ TEST(the_fx_column_accepts_the_coarse_correction_symbols_when_typed) {
   }
 }
 
-TEST(chord_entry_at_thirteen_columns_writes_the_alto_and_the_soprano) {
+TEST(chord_entry_at_twelve_columns_writes_the_alto_alone) {
   {
     ChordFixture f;
     f.widen(4);
     f.down('r');
     f.wait();
     f.up('r');
-    // F: the harmonic seventh in the Alto and the run with its ninth in the Soprano.
-    CHECK(f.chordRow(0) == (V{22, 39, 53, 65, 75, 84, 92, 106, 118, 123}));
+    // F: the harmonic seventh in the Alto; the Soprano is the shifted key's.
+    CHECK(trimmed(f.chordRow(0)) == (V{22, 39, 53, 65}));
     f.meta('/');
-    CHECK(f.shows("Chord: 6 notes"));
+    CHECK(f.shows("Chord: 6 notes")); // the palette's chord is as long as the cursor has columns, at most six
   }
   {
     ChordFixture f;
@@ -617,27 +634,26 @@ TEST(chord_entry_at_thirteen_columns_writes_the_alto_and_the_soprano) {
     f.down('q');
     f.wait();
     f.up('q');
-    CHECK(f.chordRow(0) == (V{0, 17, 31, 43, 53, 62, 70, 84, 96, 101}));
+    CHECK(trimmed(f.chordRow(0)) == (V{0, 17, 31, 43}));
   }
   {
-    // F♯↑ has no more of a Soprano than its anchor (the scale lacks the ninth): the other columns stay empty.
+    // F♯↑ has no fifth in the scale: the Alto is the chord it has.
     ChordFixture f;
     f.widen(4);
     f.down('5');
     f.wait();
     f.up('5');
-    CHECK(trimmed(f.chordRow(0)) == (V{26, 38, 43, 69, 79}));
+    CHECK(trimmed(f.chordRow(0)) == (V{26, 38, 43, 69}));
     CHECK(!f.shows("with octave"));
   }
   {
-    // D𝄫 owns a subharmonic 7♯9, which has no Soprano but its anchor.
+    // D𝄫 owns a subharmonic 7♯9.
     ChordFixture f;
     f.widen(4);
     f.down('1');
     f.wait();
     f.up('1');
-    auto row = f.row(0);
-    CHECK(trimmed(f.chordRow(0)) == (V{2, -10, -15, -41, 55}));
+    CHECK(trimmed(f.chordRow(0)) == (V{2, -10, -15, -41}));
   }
   {
     // At four columns no five-note chord is offered.
@@ -646,7 +662,7 @@ TEST(chord_entry_at_thirteen_columns_writes_the_alto_and_the_soprano) {
     f.down('r');
     f.wait();
     f.up('r');
-    CHECK(f.chordRow(0) == (V{F, A, 53 + C, 53 + Ds}));
+    CHECK(f.alto(0) == (V{F, A, 53 + C, 53 + Ds}));
     CHECK(!f.shows("ninth"));
   }
 }
@@ -670,7 +686,7 @@ TEST(chord_palette_is_five_notes_at_most) {
 TEST(off_key_releases_every_column_under_the_cursor) {
   for (auto scale : {Scale::OTONAL, Scale::MAJOR}) {
     ChordFixture f(scale);
-    // Notes in the first two rows, then OFF over three columns of the first.
+    // Notes in the first two rows, then OFF over four columns of the first.
     for (int r = 0; r < 2; r++) {
       f.down('z');
       f.up('z');
@@ -687,7 +703,7 @@ TEST(off_key_releases_every_column_under_the_cursor) {
       for (auto & note : target.pattern->getNotes(target.effective_row)) n += note.isOff() ? 1 : 0;
       return n;
     };
-    CHECK(offs(0) == 3);
+    CHECK(offs(0) == 4);
     CHECK(offs(1) == 0);
     f.execute("undo");
     CHECK(offs(0) == 0);
@@ -703,12 +719,12 @@ TEST(chord_entry_in_another_key_gives_the_chords_of_c_moved) {
   f.down('q');
   f.wait();
   f.up('q');
-  CHECK(f.chordRow(0) == (V{A, A + E, A + G, A + Asu}));
+  CHECK(f.alto(0) == (V{A, A + E, A + G, A + Asu}));
   CHECK(f.shows("A harmonic seventh"));
   f.down('r'); // 4/3
   f.wait();
   f.up('r');
-  CHECK(f.chordRow(1) == (V{A + F, A + F + E, A + F + G, A + F + Asu}));
+  CHECK(f.alto(1) == (V{A + F, A + F + E, A + F + G, A + F + Asu}));
 }
 
 // Q is the tonic and the keys rise from it: the octave is counted from the tonic.
@@ -720,7 +736,7 @@ TEST(chord_entry_in_another_key_follows_the_octave_from_the_tonic) {
   f.down('q');
   f.wait();
   f.up('q');
-  CHECK(f.chordRow(0) == (V{53 + A, 53 + A + E, 53 + A + G, 53 + A + Asu}));
+  CHECK(f.alto(0) == (V{53 + A, 53 + A + E, 53 + A + G, 53 + A + Asu}));
 }
 
 TEST(chord_entry_in_a_diamond_song_uses_the_diamond_keys) {
@@ -731,7 +747,7 @@ TEST(chord_entry_in_a_diamond_song_uses_the_diamond_keys) {
   f.up('7');
   // The harmonic seventh A♭ names comes first, A♭ C E♭ F♯↑ (it takes notes from both scales); the keys
   // are the diamond's, so every note is one of the 13.
-  CHECK(f.chordRow(0) == (V{36, 53, 53 + 14, 53 + 26}));
+  CHECK(f.alto(0) == (V{36, 53, 53 + 14, 53 + 26}));
   // A key of no diamond note writes nothing.
   ChordFixture g(Scale::DIAMOND);
   g.down('4');
@@ -747,7 +763,7 @@ TEST(a_subharmonic_chord_is_entered_by_its_top_note) {
     f.down('q'); // C
     f.wait();
     f.up('q');
-    CHECK(f.chordRow(0) == lowered(V{53, 36, 22, 10})); // C4 A♭3 F3 E𝄫3, falling from the key's own note
+    CHECK(f.alto(0) == lowered(V{53, 36, 22, 10})); // C4 A♭3 F3 E𝄫3, falling from the key's own note
     CHECK(f.shows("C subharmonic seventh"));
   }
   {
@@ -756,7 +772,7 @@ TEST(a_subharmonic_chord_is_entered_by_its_top_note) {
     f.down('t'); // G
     f.wait();
     f.up('t');
-    CHECK(f.chordRow(0) == lowered(V{84, 67, 53, 41})); // G4 E♭4 C4 B𝄫3
+    CHECK(f.alto(0) == lowered(V{84, 67, 53, 41})); // G4 E♭4 C4 B𝄫3
   }
   {
     // The triad, at six columns: the key's own note and the two below it, no note above the key's.
@@ -774,7 +790,7 @@ TEST(a_subharmonic_chord_is_entered_by_its_top_note) {
     f.down('q');
     f.wait();
     f.up('q');
-    CHECK(f.chordRow(0) == (V{C, E, G, Asu}));
+    CHECK(f.alto(0) == (V{C, E, G, Asu}));
   }
 }
 
@@ -784,14 +800,14 @@ TEST(the_palette_writes_a_subharmonic_chord_from_the_played_note) {
   f.widen(3);
   f.down('q');
   f.up('q');
-  CHECK(f.chordRow(0) == lowered(V{53, 36, 22, 10}));
+  CHECK(f.alto(0) == lowered(V{53, 36, 22, 10}));
   f.meta('/');
-  CHECK(f.chordRow(0) == lowered(V{53, 36, 22, 10}));
+  CHECK(f.alto(0) == lowered(V{53, 36, 22, 10}));
   f.press(cellui::Key::Down);
   CHECK(f.shows("G subharmonic seventh from C"));
-  CHECK(f.chordRow(0) == lowered(V{53, 41, 31, 14})); // C4 B𝄫3 G3 E♭3
+  CHECK(f.alto(0) == lowered(V{53, 41, 31, 14})); // C4 B𝄫3 G3 E♭3
   f.press(cellui::Key::Down);
-  CHECK(f.chordRow(0) == (V{0, 10, 27, 41})); // E𝄫 harmonic seventh read upward from C, as before
+  CHECK(f.alto(0) == (V{0, 10, 27, 41})); // E𝄫 harmonic seventh read upward from C, as before
 }
 
 namespace {
@@ -817,7 +833,7 @@ TEST(a_line_of_single_notes_in_utonal_gives_chords_whose_top_notes_are_the_notes
     f.up(key);
   }
   auto top = [&](int row) { return f.row(row)[3] % 53; };
-  CHECK(f.row(0).size() == 7 && f.row(1).size() == 7 && f.row(2).size() == 7);
+  CHECK(f.row(0).size() == 8 && f.row(1).size() == 8 && f.row(2).size() == 8);
   CHECK(top(0) == 0);  // C
   CHECK(top(1) == 41); // B𝄫
   CHECK(top(2) == 31); // G
@@ -831,7 +847,7 @@ TEST(a_key_writes_the_chord_its_note_names) {
     f.down('u'); // A♯↑
     f.wait();
     f.up('u');
-    CHECK(f.chordRow(0) == lowered(V{53 + 43, 53 + 26, 53 + 12, 53}));
+    CHECK(f.alto(0) == lowered(V{53 + 43, 53 + 26, 53 + 12, 53}));
   }
   {
     ChordFixture f(Scale::OTONAL);
@@ -839,7 +855,7 @@ TEST(a_key_writes_the_chord_its_note_names) {
     f.down(keyFor("B"));
     f.wait();
     f.up(keyFor("B"));
-    CHECK(f.chordRow(0) == lowered(V{101, 84, 70, 58}));
+    CHECK(f.alto(0) == lowered(V{101, 84, 70, 58}));
   }
   {
     // E is in no seventh chord it names: F major seventh (a chord no key gives first) read from E, at four columns.
@@ -848,7 +864,7 @@ TEST(a_key_writes_the_chord_its_note_names) {
     f.down('e');
     f.wait();
     f.up('e');
-    CHECK(f.chordRow(0) == (V{E, F, A, 53 + C}));
+    CHECK(f.alto(0) == (V{E, F, A, 53 + C}));
   }
   {
     // Diamond E (the diamond layout puts 5/4 on e): its subharmonic seventh G♭↓ A C E.
@@ -857,7 +873,7 @@ TEST(a_key_writes_the_chord_its_note_names) {
     f.down('e');
     f.wait();
     f.up('e');
-    CHECK(f.chordRow(0) == lowered(V{70, 53, 39, 27}));
+    CHECK(f.alto(0) == lowered(V{70, 53, 39, 27}));
   }
   {
     ChordFixture f(Scale::DIAMOND);
@@ -980,11 +996,11 @@ TEST(a_chord_is_a_run_of_ratios_from_the_played_note) {
     return trimmed(f.chordRow(0));
   };
   CHECK(row(Scale::OTONAL, 2, 'q') == (V{C, E, G}));                                // six columns: the triad
-  CHECK(row(Scale::OTONAL, 3, 'q') == (V{C, E, G, Asu}));                           // seven: the Alto
-  CHECK(row(Scale::OTONAL, 4, 'q') == (V{0, 17, 31, 43, 53, 62, 70, 84, 96, 101})); // thirteen: the Soprano above it
+  CHECK(row(Scale::OTONAL, 3, 'q') == (V{C, E, G, Asu, 53}));                       // eight: the Alto and the closing note
+  CHECK(row(Scale::OTONAL, 4, 'q') == (V{0, 17, 31, 43}));                          // twelve: the Alto, the Soprano is the shifted key's
   CHECK(row(Scale::UTONAL, 2, 'q') == (V{0, -17, -31}));                            // the run hangs from the key's own note
-  CHECK(row(Scale::UTONAL, 3, 'q') == (V{0, -17, -31, -43}));
-  CHECK(row(Scale::UTONAL, 4, 'q') == (V{0, -17, -31, -43, 53, 44, 36, 22, 10, 5}));
+  CHECK(row(Scale::UTONAL, 3, 'q') == (V{0, -17, -31, -43, 53}));
+  CHECK(row(Scale::UTONAL, 4, 'q') == (V{0, -17, -31, -43}));
   CHECK(row(Scale::OTONAL, 2, 'e') == (V{17, 0, -14})); // E has the run E C A below it
 }
 
@@ -1055,7 +1071,7 @@ TEST(borrowed_chords_are_switched_in_the_chord_palette) {
   f.wait();
   f.up('e');
   auto before = f.row(0);
-  CHECK(before == (V{-1, -1, -1, E, F, A, 53 + C})); // E: F major seventh from E, as ever
+  CHECK(before == (V{-1, -1, -1, E, F, A, 53 + C, 53 + E})); // E: F major seventh from E, as ever, and the closing note
   f.meta('/');
   CHECK(f.shows("☐ Borrowed chords"));
   {
@@ -1086,7 +1102,7 @@ TEST(borrowed_chords_are_switched_in_the_chord_palette) {
   CHECK(f.shows("☑ Borrowed chords"));
   CHECK(f.controller->getSong().getBorrowedChords());
   // The first candidate is now E's own chord with G♭↓, marked.
-  CHECK(f.chordRow(0) == lowered(V{53 + E, 53 + C, A, Gbv}));
+  CHECK(f.alto(0) == lowered(V{53 + E, 53 + C, A, Gbv}));
   CHECK(f.shows("(borrowed)"));
   f.press(' ');
   CHECK(f.shows("☐ Borrowed chords"));
@@ -1113,7 +1129,7 @@ TEST(borrowed_chords_in_chord_entry) {
     f.down('e');
     f.wait();
     f.up('e');
-    CHECK(f.chordRow(0) == lowered(V{53 + E, 53 + C, A, Gbv}));
+    CHECK(f.alto(0) == lowered(V{53 + E, 53 + C, A, Gbv}));
     CHECK(f.shows("(borrowed)"));
   }
   {
@@ -1122,7 +1138,7 @@ TEST(borrowed_chords_in_chord_entry) {
     f.down('e');
     f.wait();
     f.up('e');
-    CHECK(f.chordRow(0) == (V{E, F, A, 53 + C}));
+    CHECK(f.alto(0) == (V{E, F, A, 53 + C}));
     CHECK(!f.shows("(borrowed)"));
   }
 }
@@ -1198,7 +1214,7 @@ std::vector<int> trimmedRow(ChordFixture & f, int row) {
 // with one row, and note i in row i (the last row takes the notes beyond it). Every other cell the cursor holds is emptied.
 TEST(a_chord_with_a_cursor_of_several_rows_is_an_arpeggio_inside_the_cursor) {
   ChordFixture f;
-  f.widen(3); // seven columns wide: the bass column, the Tenor's two and four of the chord
+  f.widen(3); // eight columns wide: the bass column, the Tenor's two, four of the chord and the closing note
   f.execute("set-edit-step-3");
   putNote(f, 1, 4, 5); // in the chord's columns, to be cleared
   putNote(f, 2, 0, 9);
@@ -1207,7 +1223,7 @@ TEST(a_chord_with_a_cursor_of_several_rows_is_an_arpeggio_inside_the_cursor) {
   f.up('q');
   CHECK(trimmedRow(f, 0) == (V{-1, -1, -1, C}));
   CHECK(trimmedRow(f, 1) == (V{-1, -1, -1, -1, E}));
-  CHECK(trimmedRow(f, 2) == (V{9, -1, -1, -1, -1, G, Asu})); // the fourth note shares the last row; the bass column and the Tenor's are left as they were
+  CHECK(trimmedRow(f, 2) == (V{9, -1, -1, -1, -1, G, Asu, 53 + C})); // the last notes share the last row; the bass column and the Tenor's are left as they were
   // With more rows than notes, the rows after the chord are empty.
   ChordFixture g;
   g.widen(3);
@@ -1220,7 +1236,7 @@ TEST(a_chord_with_a_cursor_of_several_rows_is_an_arpeggio_inside_the_cursor) {
   CHECK(trimmedRow(g, 1) == (V{-1, -1, -1, -1, E}));
   CHECK(trimmedRow(g, 2) == (V{-1, -1, -1, -1, -1, G}));
   CHECK(trimmedRow(g, 3) == (V{-1, -1, -1, -1, -1, -1, Asu}));
-  CHECK(trimmedRow(g, 4).empty());
+  CHECK(trimmedRow(g, 4) == (V{-1, -1, -1, -1, -1, -1, -1, 53 + C}));
   CHECK(trimmedRow(g, 5).empty());
 }
 
@@ -1324,7 +1340,7 @@ TEST(unarmed_chord_over_a_held_root_is_not_turned_over_it) {
   ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
   f.widen(3);
   auto events = soundOf(f, "bq");
-  CHECK(soundingAfter(events) == (V{G - 2 * 53, G - 53, C, 9, E, G, Asu})); // the bass, its Tenor and the whole chord
+  CHECK(soundingAfter(events) == (V{G - 2 * 53, G - 53, C, 9, E, G, Asu, 53 + C})); // the bass, its Tenor, the whole chord and the closing note
   auto played = playedValues(events);
   CHECK(std::count(played.begin(), played.end(), G) == 1);
 }
@@ -1353,11 +1369,9 @@ TEST(chord_over_a_held_root_sounds_without_a_correction) {
     CHECK(std::none_of(events.begin(), events.end(), [](const Sound & e) { return !e.play; }));
     auto played = playedValues(events);
     CHECK(std::count(played.begin(), played.end(), F - 2 * 53) == 1);
-    // The bass has a column of its own: the chord of the key keeps all its notes (its own F among them).
-    CHECK(std::count(played.begin(), played.end(), F) == 1);
     auto sounding = soundingAfter(events);
-    // The same pitch in two levels sounds in both (the Tenor's F and the Alto's F, C and C).
-    CHECK(sounding == (V{F - 2 * 53, -43, -31, -31, -17, 0, 0, 5, 10, 22, 36, 44, 53}));
+    // The same pitch in two levels sounds in both (the Tenor's and the Alto's F, C and C).
+    CHECK(sounding == (V{F - 2 * 53, -43, -31, -31, -17, 0, 0}));
   }
 }
 
@@ -1370,8 +1384,8 @@ TEST(chord_over_its_own_root_keeps_the_root) {
       auto events = soundOf(f, "zq");
       CHECK(std::none_of(events.begin(), events.end(), [](const Sound & e) { return !e.play; }));
       auto sounding = soundingAfter(events);
-      // All four levels: the bass, its Tenor, the Alto and the Soprano.
-      CHECK(sounding.size() == 13);
+      // The bass, its Tenor and the Alto: the Soprano is the shifted key's.
+      CHECK(sounding.size() == 7);
       CHECK(std::count(sounding.begin(), sounding.end(), C - 2 * 53) == 1);
       auto played = playedValues(events);
       CHECK(std::count(played.begin(), played.end(), C - 2 * 53) == 1);
@@ -1407,7 +1421,7 @@ TEST(chords_are_worked_out_and_named_but_not_written_while_disarmed) {
   f.down('q');
   f.wait();
   f.up('q');
-  CHECK(f.chordRow(0) == (V{C, E, G, Asu}));
+  CHECK(f.alto(0) == (V{C, E, G, Asu}));
 }
 
 // A new body key replaces the body: its notes stop, the new chord is written and sounds at once.
@@ -1421,7 +1435,7 @@ TEST(chord_entry_a_new_body_key_replaces_the_body) {
   f.up('w');
   auto row = f.row(0);
   CHECK(row[3] == Ds);
-  CHECK(row.size() == 7);
+  CHECK(row.size() == 8);
   CHECK(f.row(1).empty());
 }
 
@@ -1433,9 +1447,9 @@ TEST(chord_entry_writes_the_arpeggio_as_note_delays) {
   f.wait();
   f.up('q');
   auto delays = f.delays(0);
-  CHECK(delays.size() == 7);
+  CHECK(delays.size() == 8);
   CHECK(std::is_sorted(delays.begin() + 1, delays.end())); // the bass column has none
-  CHECK(delays[6] > delays[3]);
+  CHECK(delays[7] > delays[3]);
 }
 
 // Roots sound and are written as played; a body pressed after them is voiced over the first one, and
@@ -1480,7 +1494,7 @@ TEST(chord_entry_the_lowest_root_held_is_the_bass) {
     CHECK(std::count(played.begin(), played.end(), C - 2 * 53) == 1);
     CHECK(std::count(played.begin(), played.end(), Ds - 2 * 53) == 1);
     CHECK(std::count(played.begin(), played.end(), E) == 1);
-    CHECK(f.shows("C harmonic ninth"));
+    CHECK(f.shows("C harmonic seventh"));
     CHECK(!f.shows("/ D♯"));
   }
 }
@@ -1505,7 +1519,7 @@ TEST(a_bass_has_a_column_of_its_own) {
     ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, armed);
     f.widen(3);                     // a width of seven
     auto events = soundOf(f, "cq"); // the root E two octaves down, then the C harmonic seventh
-    CHECK(soundingAfter(events) == (V{E - 2 * 53, E - 53, E - 53 + 31, C, E, G, Asu})); // the bass, its Tenor, the whole chord
+    CHECK(soundingAfter(events) == (V{E - 2 * 53, E - 53, E - 53 + 31, C, E, G, Asu, 53 + C})); // the bass, its Tenor, the whole chord and the closing note
   }
 }
 
@@ -1516,7 +1530,7 @@ TEST(a_bass_never_inverts_the_chord) {
   auto played = playedValues(soundOf(f, "vq")); // F bass, C harmonic seventh
   auto body = played;
   body.erase(std::remove(body.begin(), body.end(), F - 2 * 53), body.end());
-  CHECK(sorted(body) == (V{-31, 0, 0, E, G, Asu})); // the bass's Tenor and the whole chord
+  CHECK(sorted(body) == (V{-31, 0, 0, E, G, Asu, 53 + C})); // the bass's Tenor, the whole chord and the closing note
 }
 
 namespace {
@@ -1549,7 +1563,7 @@ TEST(two_selected_tracks_split_the_keys_roots_on_the_lower_track) {
   }
   CHECK(bass == (V{C - 2 * 53}));
   // All four notes of the chord, its own root included, whatever the bass plays.
-  CHECK(sorted(chord) == (V{C, E, G, Asu}));
+  CHECK(sorted(chord) == (V{C, E, G, Asu, 53 + C}));
   // Played again over another bass: the chord is the same.
   f.up('z');
   f.up('q');
@@ -1558,7 +1572,7 @@ TEST(two_selected_tracks_split_the_keys_roots_on_the_lower_track) {
   for (auto & e : events) {
     if (e.play && e.track == split.chord_track) chord.push_back(e.value);
   }
-  CHECK(sorted(chord) == (V{C, E, G, Asu}));
+  CHECK(sorted(chord) == (V{C, E, G, Asu, 53 + C}));
 }
 
 // The selection is the track and those added to it; the cursor leaving the track ends it, and one track is no split.
@@ -1626,7 +1640,7 @@ TEST(the_palette_reads_the_first_column_as_the_bass) {
     f.up('q');
     f.up('v');
     auto written = f.row(0);
-    CHECK(written == (V{F - 2 * 53, F - 53, C, C, E, G, Asu}));
+    CHECK(written == (V{F - 2 * 53, F - 53, C, C, E, G, Asu, 53 + C}));
     // Not the entry just made any more.
     f.down('t'); // a note on the next row, and back
     f.up('t');
@@ -1656,7 +1670,7 @@ TEST(the_palette_reads_the_first_column_as_the_bass) {
   g.press(cellui::Key::Up);
   g.execute("chord-palette");
   g.ui->step();
-  CHECK(g.row(0) == (V{-1, -1, -1, C, E, G, Asu}));
+  CHECK(g.row(0) == (V{-1, -1, -1, C, E, G, Asu, 53 + C}));
   CHECK(g.shows("C harmonic seventh"));
   CHECK(!g.shows("C harmonic seventh /"));
 }
@@ -1706,23 +1720,21 @@ const int kBassOffset = 2 * 53; // the root keys sound two octaves below the cho
 } // namespace
 
 namespace {
-// The notes of the C chord key in C otonal at a width of thirteen: the Alto, 4:5:6:7, then the Soprano, 2 9/4 5/2 3 7/2 15/4.
-const V kCUpper = {C, E, G, Asu, 53 + C, 53 + 9, 53 + 17, 53 + 31, 53 + 43, 53 + 48};
 int lowerColumnsOf(int width) { return width < 2 ? 0 : width < 6 ? 1
                                                                  : 3; }
-// What the C chord key writes at a width, from the first column it writes: a note, the Tenor (C3 G3), a triad, the Alto, the Alto and the Soprano.
+// What the C chord key writes at a width, from the first column it writes: a note, the Tenor and the closing note (C3 G3 C4), a triad, the Alto and the closing note, the Alto.
 V cChordKey(int width) {
   switch (width) {
     case 1:
       return {C};
-    case 3:
-      return {C - 53, G - 53};
+    case 4:
+      return {C - 53, G - 53, C};
     case 6:
       return {C, E, G};
-    case 7:
-      return {C, E, G, Asu};
+    case 8:
+      return {C, E, G, Asu, 53 + C};
     default:
-      return kCUpper;
+      return {C, E, G, Asu};
   }
 }
 V levelsRow(int width, V lower) {
@@ -1740,10 +1752,10 @@ V bassRow(int width, V bass_and_tenor) {
 } // namespace
 
 // The cursor has five widths. A bass key writes the Bass column, and from six columns its Tenor; a chord key writes the Tenor
-// at three columns, a triad at six, the Alto at seven and the Alto and the Soprano at thirteen.
+// at four columns with the closing note, a triad at six, the Alto and the closing note at eight and the Alto at twelve.
 TEST(the_first_column_of_a_wide_cursor_is_the_bass_column_and_the_chord_has_the_rest) {
   int steps = 0;
-  for (int width : {1, 3, 6, 7, 13}) {
+  for (int width : {1, 4, 6, 8, 12}) {
     ChordFixture f;
     f.widen(steps++);
     // A chord key alone leaves the bass and the Tenor empty, and nothing is written outside the cursor.
@@ -1769,8 +1781,8 @@ TEST(the_first_column_of_a_wide_cursor_is_the_bass_column_and_the_chord_has_the_
       CHECK(trimmed(f.row(2)) == trimmed(levelsRow(width, bassRow(width, V{F - kBassOffset, F - 53, C}))));
       CHECK(cellsFrom(f, 2, width) == 0);
     }
-    if (width == 7) CHECK(f.shows("C harmonic seventh / F"));
-    if (width == 3) CHECK(f.shows("C harmonic fifth / F"));
+    if (width == 8) CHECK(f.shows("C harmonic seventh / F"));
+    if (width == 4) CHECK(f.shows("C harmonic fifth / F"));
   }
 }
 
@@ -1779,22 +1791,22 @@ TEST(the_levels_are_written_in_their_columns_and_the_scales_lacks_stay_empty) {
   for (bool armed : {false, true}) {
     ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, armed);
     f.controller->getSong().setBorrowedChords(true);
-    f.widen(4); // a width of thirteen
-    // D♯ has no ninth: its column is empty, and nothing is made up for it.
+    f.widen(4); // a width of twelve
+    // D♯ has no ninth: the chord key writes the Alto alone.
     if (armed) {
       f.down('w');
       f.wait();
       f.up('w');
-      CHECK(trimmed(f.chordRow(0)) == (V{Ds, 29, 43, 55, 53 + Ds, -1, 53 + 29, 53 + 43, 53 + 55}));
-      // F♯↑ owns a 7♯9, which has no Soprano of its own: the anchor of the Soprano alone.
+      CHECK(trimmed(f.chordRow(0)) == (V{Ds, 29, 43, 55}));
+      // F♯↑ owns a 7♯9: its Alto.
       f.down('5');
       f.wait();
       f.up('5');
-      CHECK(trimmed(f.chordRow(1)) == (V{26, 38, 43, 69, 53 + 26}));
+      CHECK(trimmed(f.chordRow(1)) == (V{26, 38, 43, 69}));
     }
     // What is written sounds.
     auto events = soundOf(f, "w");
-    CHECK(soundingAfter(events) == (V{Ds, 29, 43, 55, 53 + Ds, 53 + 29, 53 + 43, 53 + 55}));
+    CHECK(soundingAfter(events) == (V{Ds, 29, 43, 55}));
   }
 }
 
@@ -1825,7 +1837,7 @@ TEST(utonal_levels_have_the_fourth_and_hang_from_their_tonics) {
   f.wait();
   f.up('q');
   f.up('z');
-  CHECK(trimmed(f.row(1)) == (V{C - kBassOffset, C - 53, F - kBassOffset, 0, 36 - 53, 22 - 53, 10 - 53, 53, 44, 36, 22, 10, 5}));
+  CHECK(trimmed(f.row(1)) == (V{C - kBassOffset, C - 53, F - kBassOffset, 0, 36 - 53, 22 - 53, 10 - 53}));
 }
 
 // A chord key joining a held bass never changes what the bass key wrote: the Tenor is the bass key's own.
@@ -1844,7 +1856,7 @@ TEST(a_chord_key_joining_a_held_bass_never_rewrites_the_mid) {
       auto row = f.row(0);
       CHECK((V(row.begin(), row.begin() + 3)) == (V{E - kBassOffset, E - 53, E - 53 - 31}));
     }
-    CHECK(soundingAfter(events).size() == 4);
+    CHECK(soundingAfter(events).size() == 5); // the Alto and the closing note
   }
   // A bass key under a held chord: the chord stays, and the Tenor is on the bass with the chord's kind where the bass is its fundamental.
   ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, true);
@@ -1860,7 +1872,7 @@ TEST(a_chord_key_joining_a_held_bass_never_rewrites_the_mid) {
   CHECK(row[0] == F - kBassOffset);
   CHECK(row[1] == F - 53);
   CHECK(row[2] == C);
-  CHECK((V(row.begin() + 3, row.end())) == (V{C, E, G, Asu}));
+  CHECK((V(row.begin() + 3, row.end())) == (V{C, E, G, Asu, 53 + C}));
 }
 
 // The bass is always two octaves below the chord keys; the root octave commands are gone.
@@ -1891,14 +1903,14 @@ TEST(a_utonal_chord_fills_the_chord_columns_after_the_bass_column) {
   f.down('q');
   f.wait();
   f.up('q');
-  CHECK(f.chordRow(0) == lowered(V{53, 36, 22, 10}));
+  CHECK(f.alto(0) == lowered(V{53, 36, 22, 10}));
   f.down('z');
   f.down('q');
   f.wait();
   f.up('q');
   f.up('z');
   CHECK(f.row(1)[0] == C - kBassOffset);
-  CHECK(cellsFrom(f, 1, 7) == 0);
+  CHECK(cellsFrom(f, 1, 8) == 0);
 }
 
 // What decides whether a bass and a chord share a row is whether the bass is still held, never how long ago it was pressed.
@@ -1912,7 +1924,7 @@ TEST(a_held_bass_and_a_chord_share_a_row_whatever_the_pause_and_a_released_one_d
     f.wait();
     f.up('q');
     f.up('z');
-    CHECK(f.row(0) == (V{C - kBassOffset, C - 53, G - 53, C, E, G, Asu}));
+    CHECK(f.row(0) == (V{C - kBassOffset, C - 53, G - 53, C, E, G, Asu, 53 + C}));
     CHECK(f.row(1).empty());
   }
   // Released first: the bass is a row of its own and the chord goes on the next, whose bass column stays empty.
@@ -1925,7 +1937,7 @@ TEST(a_held_bass_and_a_chord_share_a_row_whatever_the_pause_and_a_released_one_d
   f.wait();
   f.up('q');
   CHECK(f.row(0) == (V{C - kBassOffset, C - 53, G - 53}));
-  CHECK(f.chordRow(1) == (V{C, E, G, Asu}));
+  CHECK(f.alto(1) == (V{C, E, G, Asu}));
   CHECK(emptyCell(f, 1, 0)); // no note and no OFF: the bass goes on sounding
   // A chord key released before the bass is the same row, and a second chord key replaces the body, not the bass.
   f.down('v');
@@ -1991,7 +2003,7 @@ TEST(a_bass_written_without_key_releases_goes_in_the_bass_column) {
   f.type("z");
   CHECK(f.row(0) == (V{C - kBassOffset, C - 53, G - 53}));
   f.type("q");
-  CHECK(f.chordRow(1) == (V{C, E, G, Asu}));
+  CHECK(f.alto(1) == (V{C, E, G, Asu}));
 }
 
 namespace {
@@ -2020,9 +2032,41 @@ TEST(while_recording_a_held_bass_and_a_later_chord_are_on_the_rows_the_transport
   f.up('q');
   f.up('z');
   CHECK(f.row(0) == (V{C - kBassOffset, C - 53, G - 53}));
-  CHECK(f.chordRow(4) == (V{C, E, G, Asu}));
+  CHECK(f.alto(4) == (V{C, E, G, Asu}));
   CHECK(emptyCell(f, 4, 0));
   CHECK(f.row(1).empty() && f.row(2).empty() && f.row(3).empty());
+}
+
+// Chords typed one after another land on consecutive rows, however far the view scrolls with them.
+TEST(chords_typed_in_a_row_land_on_consecutive_rows_while_the_view_scrolls) {
+  HeightFixture f;
+  f.widen(2);
+  for (int i = 0; i < 60; i++) {
+    CHECK(f.cursorRow() == i);
+    f.down('q');
+    f.down('e');
+    f.up('q');
+    f.up('e');
+    CHECK(f.cursorRow() == i + 1);
+    CHECK(!f.row(i).empty());
+  }
+}
+
+// The transport crossing into the next row between the keys of one chord does not split the chord.
+TEST(while_recording_the_keys_of_one_chord_stay_on_the_row_of_the_first) {
+  ChordFixture f;
+  f.widen(4);
+  f.press(' ');
+  transportAt(f, 2);
+  f.down('q');
+  transportAt(f, 3); // the keys are a few milliseconds apart: the transport moves on between them
+  f.down('e');
+  f.up('q');
+  f.up('e');
+  // The chord of the last key is on the first key's row; the row the transport reached has only the offs.
+  CHECK(f.row(2).size() >= 4);
+  CHECK(f.row(2)[3] == E);
+  for (int v : f.row(3)) CHECK(v == -1 || v == Note::off().getValue() - kC);
 }
 
 // An octave from 10 up is written as one hexadecimal digit and read back.
@@ -2046,4 +2090,113 @@ TEST(a_value_below_octave_zero_is_known) {
   CHECK(Note::belowOctaveZero(Tuning::EDO53, 52));
   CHECK(!Note::belowOctaveZero(Tuning::EDO53, 53));
   CHECK(Note::belowOctaveZero(Tuning::EDO12, 11));
+}
+
+// Shift moves a key up one register: a chord key writes the Soprano alone, a bass key the Tenor and the Alto.
+TEST(shift_with_a_chord_key_writes_the_soprano_alone_and_leaves_the_alto) {
+  ChordFixture f;
+  f.widen(4);
+  f.down('q');
+  f.wait();
+  f.up('q');
+  CHECK(trimmed(f.row(0)) == (V{-1, -1, -1, C, E, G, Asu}));
+  f.press(cellui::Key::Up);
+  f.downShift('q');
+  f.wait();
+  f.upShift('q');
+  // The Alto stays; the Soprano is C5 D5 E5 G5 A♯↑5.
+  CHECK(f.row(0) == (V{-1, -1, -1, C, E, G, Asu, 53 + C, 53 + 9, 53 + E, 53 + G, 53 + Asu}));
+  CHECK(f.shows("C harmonic ninth"));
+}
+
+TEST(shift_with_a_chord_key_alone_writes_only_the_soprano) {
+  ChordFixture f;
+  f.widen(4);
+  f.downShift('q');
+  f.wait();
+  f.upShift('q');
+  CHECK(f.row(0) == (V{-1, -1, -1, -1, -1, -1, -1, 53 + C, 53 + 9, 53 + E, 53 + G, 53 + Asu}));
+}
+
+TEST(shift_with_a_bass_key_writes_the_tenor_and_the_alto_and_no_bass) {
+  struct Case {
+    int steps;
+    V row;
+  };
+  const std::vector<Case> cases = {
+      {1, {-1, C - 53, G - 53, C}},                    // four: the Tenor and the closing note
+      {2, {-1, C - 53, G - 53, C, E, G}},              // six: the Tenor and the triad
+      {3, {-1, C - 53, G - 53, C, E, G, Asu, 53 + C}}, // eight: the Tenor, the Alto and the closing note
+      {4, {-1, C - 53, G - 53, C, E, G, Asu}},         // twelve: the Tenor and the Alto
+  };
+  for (auto & c : cases) {
+    ChordFixture f;
+    f.widen(c.steps);
+    f.downShift('z');
+    f.wait();
+    f.upShift('z');
+    CHECK(trimmed(f.row(0)) == c.row);
+  }
+}
+
+TEST(shift_with_a_chord_key_at_four_columns_changes_nothing_and_at_eight_writes_nothing) {
+  {
+    ChordFixture f;
+    f.widen(1);
+    f.downShift('q');
+    f.wait();
+    f.upShift('q');
+    CHECK(f.row(0) == (V{-1, C - 53, G - 53, C}));
+    CHECK(f.shows("C harmonic fifth"));
+  }
+  for (int steps : {2, 3}) {
+    ChordFixture f;
+    f.widen(steps);
+    f.downShift('q');
+    f.wait();
+    f.upShift('q');
+    CHECK(f.row(0).empty());
+    CHECK(f.shows("does not reach the Soprano"));
+  }
+}
+
+TEST(shift_moves_a_key_up_on_any_layout_where_the_display_says_which_key_it_is) {
+  // The shifted character is the layout's; the key without Shift is what makes it a note key.
+  {
+    ChordFixture f;
+    f.widen(4);
+    f.pushShifted('%', '5', cellui::Input::Kind::PRESS); // F♯↑'s key
+    f.wait();
+    f.pushShifted('%', '5', cellui::Input::Kind::RELEASE);
+    CHECK(trimmed(f.row(0)) == (V{-1, -1, -1, -1, -1, -1, -1, 53 + 26}));
+  }
+  {
+    // A terminal that reports no unshifted key: Shift with a digit is no note.
+    ChordFixture f;
+    f.widen(4);
+    f.pushShifted('%', 0, cellui::Input::Kind::PRESS);
+    f.wait();
+    f.pushShifted('%', 0, cellui::Input::Kind::RELEASE);
+    CHECK(f.row(0).empty());
+  }
+}
+
+TEST(shift_at_one_column_writes_the_plain_note) {
+  ChordFixture f;
+  f.downShift('q');
+  f.upShift('q');
+  CHECK(f.row(0) == (V{C}));
+}
+
+// A stack's notes start one after the other, lowest first, a few milliseconds apart.
+TEST(a_bass_key_and_its_tenor_start_one_after_the_other) {
+  chords::seedHumanizer(7);
+  ChordFixture f;
+  f.widen(2);
+  f.down('z');
+  f.wait();
+  f.up('z');
+  auto delays = f.delays(0);
+  CHECK(delays.size() >= 3);
+  CHECK(delays[0] < delays[1] && delays[1] < delays[2]);
 }

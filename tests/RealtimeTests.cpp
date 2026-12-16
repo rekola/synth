@@ -23,7 +23,11 @@
 #include <algorithm>
 #include <cmath>
 #include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
 #include <future>
+#include <mutex>
 #include <thread>
 
 using namespace std;
@@ -594,7 +598,36 @@ TEST(the_realtime_track_can_change_while_playing_without_a_gap_or_a_repeat) {
   }
 }
 
+// Fails the run, with a message, when the test does not finish in time: the waits it makes on the
+// render workers (the tree change, quiesceWorkers()) take no timeout, so a stuck one would hang the suite.
+class TestDeadline {
+ public:
+  TestDeadline(const char * what, std::chrono::seconds limit) : thread_([this, what, limit] {
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (!done_cv_.wait_for(lock, limit, [this] { return done_; })) {
+      std::fprintf(stderr, "[FAIL] %s: did not finish within %lld s (a render worker and the thread waiting for it are stuck)\n", what, static_cast<long long>(limit.count()));
+      std::fflush(stderr);
+      std::_Exit(1);
+    }
+  }) { }
+  ~TestDeadline() {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      done_ = true;
+    }
+    done_cv_.notify_all();
+    thread_.join();
+  }
+
+ private:
+  std::mutex mutex_;
+  std::condition_variable done_cv_;
+  bool done_ = false;
+  std::thread thread_;
+};
+
 TEST(worker_threads_running_free_survive_seeks_calls_and_tree_changes) {
+  TestDeadline deadline("worker_threads_running_free_survive_seeks_calls_and_tree_changes", std::chrono::seconds(60));
   ChannelConfiguration config(48000, 1);
   ThreeTrackSong fixture;
   auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
@@ -619,6 +652,19 @@ TEST(worker_threads_running_free_survive_seeks_calls_and_tree_changes) {
       finite = finite && std::isfinite(out.getChannelData(0)[i]);
       loudest = max(loudest, fabsf(out.getChannelData(0)[i]));
     }
+  }
+  state.quiesceWorkers();
+  // The blocks above are rendered as fast as the thread can, so a starved worker may have delivered
+  // nothing yet: keep playing at a pace the workers can follow until the song is heard.
+  const auto give_up = chrono::steady_clock::now() + chrono::seconds(20);
+  while (loudest == 0.0f && chrono::steady_clock::now() < give_up) {
+    state.renderBlock(128, fixture.song, *mixer);
+    auto out = mixer->encode();
+    for (int i = 0; i < 128; i++) {
+      finite = finite && std::isfinite(out.getChannelData(0)[i]);
+      loudest = max(loudest, fabsf(out.getChannelData(0)[i]));
+    }
+    this_thread::sleep_for(chrono::milliseconds(1));
   }
   state.quiesceWorkers();
   CHECK(finite);

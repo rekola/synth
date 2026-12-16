@@ -66,8 +66,13 @@ void ChordPlayer::cancelLater(int track_id, int column) {
 
 // Sounds a bass key's Tenor with it, in place of the one it had: each note a little after the one before it.
 void ChordPlayer::playTenor(Held * bass, const chords::Tenor & tenor, int track_id, int first_column) {
+  playStack(bass, tenor.columns, std::vector<chords::Spread>(tenor.spread.begin(), tenor.spread.end()), track_id, first_column);
+}
+
+// The same for any notes: a column the spreads do not reach follows the last by a step.
+void ChordPlayer::playStack(Held * bass, const std::vector<chords::Column> & columns, const std::vector<chords::Spread> & spreads, int track_id, int first_column) {
   std::vector<int> values;
-  for (auto & note : tenor.columns) {
+  for (auto & note : columns) {
     if (note) values.push_back(note->value);
   }
   if (bass && values == bass->extra_values) return; // what sounds already is the Tenor
@@ -80,37 +85,61 @@ void ChordPlayer::playTenor(Held * bass, const chords::Tenor & tenor, int track_
     bass->extra_values = values;
   }
   std::vector<int> taken;
-  for (size_t i = 0; i < tenor.columns.size(); i++) {
-    if (!tenor.columns[i]) continue;
+  for (size_t i = 0; i < columns.size(); i++) {
+    if (!columns[i]) continue;
     int column = freeColumn(track_id, first_column);
     while (std::find(taken.begin(), taken.end(), column) != taken.end()) column = freeColumn(track_id, column + 1);
     taken.push_back(column);
-    playLater(track_id, column, tenor.columns[i]->value, velocityOf(tenor.spread[i].percent), tenor.spread[i].seconds);
+    chords::Spread spread{0.0, 100};
+    if (i < spreads.size()) {
+      spread = spreads[i];
+    } else if (!spreads.empty()) {
+      spread.seconds = spreads.back().seconds + 0.006 * static_cast<double>(i + 1 - spreads.size());
+    }
+    playLater(track_id, column, columns[i]->value, velocityOf(spread.percent), spread.seconds);
     if (bass) bass->extra.push_back(column);
   }
 }
 
-void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, int bass_track_id) {
+void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, int bass_track_id, bool raised) {
   if (!controller_.isMonitoring(track_id)) return;
   const bool split = bass_track_id >= 0;
   auto & song = controller_.getSong();
   auto track = song.getMasterTrack().getChildByInternalId(track_id);
   if (!track) return;
   if (root_only || !completes(track_id)) {
+    // A bass key moved up with Shift sounds no Bass: its Tenor and the chord key's Alto.
+    const bool up = raised && root_only && !split && completes(track_id);
     int column = freeColumn(track_id, first_column);
-    playNote(track_id, column, note);
+    if (!up) playNote(track_id, column, note);
     Held h{track_id, column};
     h.root = root_only;
     h.note = note;
     h.ratio = ratio;
     h.order = next_order_++;
+    if (up) {
+      chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
+      std::map<int, std::size_t> known;
+      if (ratio) known[note] = *ratio;
+      auto levels = chords::raisedBassLevels(scale, note, width_, known);
+      if (levels.status != chords::Status::OK) return;
+      controller_.log(levels.chord.name);
+      Held * target = nullptr;
+      if (release_reported) {
+        h.column = -1;
+        held_[key] = h;
+        target = &held_[key];
+      }
+      playStack(target, levels.upper, levels.spread, track_id, first_column + chords::kBassColumns);
+      return;
+    }
     // With the bass on this track a cursor of six columns or more gives it a Tenor, read under the body held.
     if (root_only && !split && completes(track_id) && chords::cursorColumns(width_).lower > chords::kBassColumns) {
       chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
       std::map<int, std::size_t> known;
       if (ratio) known[note] = *ratio;
       const bool under_body = body_.track_id == track_id && !body_.chord.notes.empty();
-      auto tenor = chords::bassTenorUnder(scale, note, under_body ? &body_.chord : nullptr, known);
+      auto tenor = chords::bassTenorUnder(scale, note, under_body ? &body_.chord : nullptr, known, width_);
       controller_.log(tenor.name);
       if (release_reported) {
         held_[key] = h;
@@ -140,14 +169,14 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   std::map<int, std::size_t> known;
   if (ratio) known[note] = *ratio;
   if (root && root->ratio) known[root->note] = *root->ratio;
-  auto levels = chords::chordLevels(scale, root ? std::optional<int>(root->note) : std::nullopt, note, width_, known);
+  auto levels = chords::chordLevels(scale, root ? std::optional<int>(root->note) : std::nullopt, note, width_, known, raised);
   // At a width of three the chord key's Tenor is spread: the lower note first, the higher softer and a little later.
   struct Voice {
     int value;
     chords::Spread spread;
   };
   std::vector<Voice> voices;
-  for (size_t i = 0; i < levels.upper.size(); i++) {
+  for (size_t i = levels.from; i < levels.to && i < levels.upper.size(); i++) {
     if (auto & column = levels.upper[i]) voices.push_back({column->value, i < levels.spread.size() ? levels.spread[i] : chords::Spread()});
   }
   std::sort(voices.begin(), voices.end(), [](const Voice & a, const Voice & b) { return a.value < b.value; });
@@ -157,7 +186,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     controller_.log(levels.chord.name);
   } else {
     if (levels.status == chords::Status::NO_CHORD) controller_.log("No chord of the scale contains these notes");
-    if (levels.status == chords::Status::NO_CHORD_OVER_BASS) controller_.log(levels.message);
+    if (levels.status == chords::Status::NO_CHORD_OVER_BASS || levels.status == chords::Status::NO_REGISTER) controller_.log(levels.message);
   }
   body_.track_id = track_id;
   body_.key = key;
