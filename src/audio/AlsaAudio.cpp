@@ -415,8 +415,9 @@ AlsaAudio::getPollDescriptors(snd_pcm_t * handle) {
 void
 AlsaAudio::play(const AudioBuffer & data, Logger & logger) {
   auto numChannels = data.numberOfChannels();
-  auto tmp_data = unique_ptr<float[]>(new float[data.size() * numChannels]);
-  auto tmp_ptr = tmp_data.get();
+  // Kept between blocks: resize() allocates only when a block is larger than any before.
+  interleaved_.resize(static_cast<size_t>(data.size()) * static_cast<size_t>(numChannels));
+  auto tmp_ptr = interleaved_.data();
 
   for (int j = 0; j < numChannels; j++) {
     auto channel_data = data.getChannelData(j);
