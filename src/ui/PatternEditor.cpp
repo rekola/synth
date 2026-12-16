@@ -1,5 +1,6 @@
 #include "../playback/KeyboardNotes.h"
 #include "PatternEditor.h"
+#include "NoteText.h"
 #include "ContextMenu.h"
 #include "LevelMeter.h"
 #include "TrackNameEdit.h"
@@ -4358,13 +4359,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
 	  while (s.size() < 3) s += ' ';
 	  // The comma arrows (alone or in a sharp or flat) in their own hues; the
 	  // region's foreground inside the highlight, like velocity and delay.
-	  auto comma_hue = [&](std::string_view glyph) -> const Color * {
-	    for (auto up : {"\u2191", "\U0001D130", "\U0001D12C"})
-	      if (glyph == up) return &styles.comma_up_color;
-	    for (auto down : {"\u2193", "\U0001D131", "\U0001D12D"})
-	      if (glyph == down) return &styles.comma_down_color;
-	    return nullptr;
-	  };
+	  auto comma_hue = [&](std::string_view glyph) { return commaHue(glyph, styles); };
 	  int x = current_pos;
 	  for (size_t at = 0; at < s.size();) {
 	    size_t n = 1;
@@ -4775,7 +4770,7 @@ void PatternEditor::logBassName(int track_id, int bass_value, std::optional<std:
   chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
   if (!scale.hasChords()) return;
   auto note = ratio ? ratio : scale.noteAt(bass_value);
-  if (note) getController().log(scale.noteName(*note));
+  if (note) getController().logNotes(scale.noteName(*note));
 }
 
 // What Shift adds to a bass key just written: its Tenor (under the chord of the entry on this row if it has one) and the Tenor's
@@ -4799,7 +4794,7 @@ void PatternEditor::writeBassMid(ActiveKeyboardNote * held, int track_id, RowAdd
     logBassName(track_id, bass_value, ratio);
     return;
   }
-  getController().log(levels.chord.name);
+  getController().logNotes(levels.chord.name);
   // The Bass itself is within a few percent of the velocity played.
   auto target = source_->edit(track_id, row);
   auto bass = target.pattern->getNote(target.effective_row, bass_column);
@@ -4976,7 +4971,7 @@ void PatternEditor::applyChordCompletion(bool released) {
   }
   const std::vector<chords::Column> upper(levels.upper.begin() + static_cast<std::ptrdiff_t>(levels.from), levels.upper.begin() + static_cast<std::ptrdiff_t>(to));
   if (levels.status == chords::Status::OK) {
-    controller.log(levels.message.empty() ? levels.chord.name : levels.chord.name + " (" + levels.message + ")");
+    controller.logNotes(levels.chord.name, levels.message.empty() ? "" : " (" + levels.message + ")");
     s.chord = levels.chord;
     s.has_chord = true;
   } else {
@@ -5371,7 +5366,7 @@ void PatternEditor::writePaletteChord() {
   }
   controller.ensureNoteColumns(palette.track_id, palette.column + count);
   row_edited = true;
-  controller.log(chord.name);
+  controller.logNotes(chord.name);
 
   // Heard as it is shown: the whole chord, until the selection moves or a moment has passed.
   endAudition();

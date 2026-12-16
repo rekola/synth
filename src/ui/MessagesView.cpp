@@ -32,25 +32,14 @@ MessagesView::MessagesView(cellui::Plane & parent) : UIElement(parent) {
 }
 
 void MessagesView::rebuild(const MessageLog & log, int cols) {
-  lines_.clear();
-  int width = std::max(1, cols - kStampWidth);
+  rows_.clear();
+  const int width = std::max(1, cols - kStampWidth);
   for (auto & entry : log.entries()) {
     std::string stamp = stampOf(entry.time);
-    const std::string & text = entry.text;
-    size_t start = 0;
-    while (start <= text.size()) {
-      size_t end = text.find('\n', start);
-      std::string part = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
-      // A line longer than the width continues on the rows below it.
-      do {
-        std::string head = Utf8::truncateToWidth(part, width);
-        if (head.empty() && !part.empty()) head = part.substr(0, 1); // a glyph wider than the view
-        lines_.push_back((stamp.empty() ? std::string(kStampWidth, ' ') : stamp) + head);
-        stamp.clear();
-        part = part.substr(head.size());
-      } while (!part.empty());
-      if (end == std::string::npos) break;
-      start = end + 1;
+    // A message of several lines, or one longer than the width, continues on the rows below it.
+    for (auto & row : cellui::wrapStyled(entry.line, width)) {
+      rows_.push_back({stamp.empty() ? std::string(kStampWidth, ' ') : stamp, std::move(row)});
+      stamp.clear();
     }
   }
   built_total_ = log.total();
@@ -59,7 +48,7 @@ void MessagesView::rebuild(const MessageLog & log, int cols) {
 
 int MessagesView::maxFirst() const {
   auto [rows, cols] = getDim();
-  return std::max(0, static_cast<int>(lines_.size()) - rows);
+  return std::max(0, static_cast<int>(rows_.size()) - rows);
 }
 
 int MessagesView::pageRows() const {
@@ -108,13 +97,14 @@ bool MessagesView::render(const StyleProvider & styles, bool refresh, bool focus
   fill();
   for (int row = 0; row < rows; row++) {
     size_t index = static_cast<size_t>(first_ + row);
-    if (index >= lines_.size()) break;
-    const std::string & line = lines_[index];
+    if (index >= rows_.size()) break;
+    const Row & shown = rows_[index];
     setFgColor(styles.window_border_color.blend(0.5f, styles.window_fg_color));
-    putstr(row, 0, line.substr(0, kStampWidth));
-    setFgColor(styles.window_fg_color);
-    putstr(row, kStampWidth, line.substr(kStampWidth));
+    setUnderline(false);
+    putstr(row, 0, shown.stamp);
+    cellui::putStyledLine(*this, row, kStampWidth, shown.line, cols - kStampWidth, styles);
   }
+  setUnderline(false);
   drawn_ = true;
   drawn_first_ = first_;
   drawn_focus_ = focused;

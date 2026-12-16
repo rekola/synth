@@ -114,9 +114,9 @@ UI::noteTransport(const PlaybackEvent & ev) {
 }
 
 void
-UI::setStatus(std::string s) {
-  if (hasPlane() && getPlane().getAppContext()) getController().messageLog().add(s);
-  showStatus(std::move(s));
+UI::setStatus(cellui::StyledLine line) {
+  if (hasPlane() && getPlane().getAppContext()) getController().messageLog().add(line);
+  showStatus(line);
 }
 
 void

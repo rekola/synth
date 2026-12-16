@@ -123,7 +123,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
       const bool under_body = body_.track_id == track_id && !body_.chord.notes.empty();
       auto levels = chords::shiftedBassLevels(scale, note, under_body ? &body_.chord : nullptr, width_, known);
       if (levels.status == chords::Status::OK) {
-        controller_.log(levels.chord.name);
+        controller_.logNotes(levels.chord.name);
         std::vector<chords::Column> columns(levels.upper.begin() + 1, levels.upper.end());
         std::vector<chords::Spread> spreads(levels.spread.size() > 1 ? levels.spread.begin() + 1 : levels.spread.end(), levels.spread.end());
         Held * target = nullptr;
@@ -137,7 +137,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     }
     if (root_only && completes(track_id)) {
       chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
-      if (auto at = ratio ? ratio : scale.noteAt(note)) controller_.log(scale.noteName(*at));
+      if (auto at = ratio ? ratio : scale.noteAt(note)) controller_.logNotes(scale.noteName(*at));
     }
     if (release_reported) held_[key] = h;
     return;
@@ -169,7 +169,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   std::vector<int> values;
   for (auto & voice : voices) values.push_back(voice.value);
   if (levels.status == chords::Status::OK) {
-    controller_.log(levels.chord.name);
+    controller_.logNotes(levels.chord.name);
   } else {
     if (levels.status == chords::Status::NO_CHORD) controller_.log("No chord of the scale contains these notes");
     if (levels.status == chords::Status::NO_CHORD_OVER_BASS) controller_.log(levels.message);
