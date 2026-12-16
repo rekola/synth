@@ -769,6 +769,8 @@ TEST(messages_buffer_shows_the_status_history_and_is_left_with_q) {
   f.ui->step();
   CHECK((f.controller->getActiveBufferKind() == Buffer::Kind::MESSAGES));
   CHECK(f.terminal.info().focus == "messages");
+  // The text is for the display to select and copy.
+  CHECK(f.terminal.nativeSelection());
   CHECK(f.text().find("First message") != std::string::npos);
   CHECK(f.text().find("with two lines") != std::string::npos);
   CHECK(f.text().find("*Messages*") != std::string::npos);
@@ -782,6 +784,7 @@ TEST(messages_buffer_shows_the_status_history_and_is_left_with_q) {
   f.press('q');
   CHECK(!(f.controller->getActiveBufferKind() == Buffer::Kind::MESSAGES));
   CHECK(f.terminal.info().focus != "messages");
+  CHECK(!f.terminal.nativeSelection());
   CHECK(f.text().find("First message") == std::string::npos);
   CHECK(f.controller->getCurrentSongName() == song);
 }

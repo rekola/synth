@@ -602,9 +602,11 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
 void InteractiveUI::raiseOverlays() {
   menu_->raiseToTop();
   // An info dialog takes no clicks: the terminal selects its text instead
-  // (the blurred screen behind it has none to select).
+  // (the blurred screen behind it has none to select). So does the messages
+  // buffer, which is text to copy and has no pointer gesture of its own.
   auto modal = activeModal();
-  backend_.setNativeSelection(modal && modal->wantsNativeSelection());
+  const bool messages = !modal && !app_.commandPaletteOpen() && messagesShown() && active_element_.lock() == messages_view_;
+  backend_.setNativeSelection((modal && modal->wantsNativeSelection()) || messages);
 }
 
 void
