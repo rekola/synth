@@ -32,7 +32,12 @@ enum class Kind { HARMONIC_SEVENTH,
                   SUBHARMONIC_SEVEN_SHARP_NINE_FIFTH,
                   SEVENTH_SUS2,
                   SUBHARMONIC_SEVENTH_SUS2,
-                  SUBHARMONIC_SEVEN_SHARP_NINE };
+                  SUBHARMONIC_SEVEN_SHARP_NINE,
+                  MINOR_SEVENTH,
+                  MINOR_NINTH,
+                  SUBHARMONIC_MINOR_NINTH,
+                  SEPTIMAL_MINOR_NINTH,
+                  SUBHARMONIC_SEPTIMAL_MINOR_NINTH };
 
 // Which note a chord is built from. An upward chord (its proportion in whole
 // numbers, 4:5:6:7) has its notes above its lowest note; a downward chord (the
@@ -125,6 +130,7 @@ struct Completion {
   bool downward = false;
   bool altered = false; // a suspended or sharp-nine chord: after the plain ones where a key chooses among its chords
   bool triad = false;   // exactly three notes, and a triad of the library: its own run of three, a three-note chord, or a named triad of a longer one
+  Kind kind = Kind::MAJOR; // the library chord it was read from (a run of ratios has none)
   bool seventh = false; // a harmonic or subharmonic seventh chord (or a run of one): it may have a Soprano
   std::vector<std::size_t> whole; // every note of the chord as the list has it, before it is cut to the width (empty for a run)
 };
@@ -136,7 +142,6 @@ enum class Status {
   NOTHING_TO_ADD,     // as many given notes as the chord may have, or more
   NO_CHORD,           // no chord of the degree contains every given note
   NO_CHORD_OVER_BASS, // the bass and the key's note are not at an interval of the gamut (`Result::message` says which notes)
-  NO_REGISTER,        // the cursor does not reach the register a raised key writes
 };
 
 struct Result {
@@ -174,23 +179,26 @@ Result completeOver(const ScaleChords & scale, int bass, int other, int size, co
 // is added for a bass whose ratio is not known (`known`, else the scale's own note).
 void nameOverBass(const ScaleChords & scale, Completion & chord, int bass, const std::map<int, std::size_t> & known = {});
 
-// The cursor is a stack of four octaves, from the bottom the Bass (one column), the Tenor (two), the Alto (four) and the
-// Soprano (five). The Bass is the bass key's note two octaves below the keyboard's octave K, the Tenor on the same note at
-// K - 1; the Alto is on the chord key's note at K, the Soprano on it at K + 1. An upward level fills the octave above its
-// anchor, a downward level hangs in the octave below it, written falling from the anchor. Where the highest level is the Tenor
-// or the Alto a closing column holds the anchor of the level above it (the same note an octave up).
+// The cursor is a stack of four registers, from the bottom the Bass (one column), the Tenor (two), the Alto (four) and the
+// Soprano (two). The Bass is the bass key's note two octaves below the keyboard's octave K, the Tenor on the same note at
+// K - 1; the Alto is on the chord key's note at K, the Soprano on it at K + 1. An upward register fills the octave above its
+// anchor, a downward one hangs in the octave below it, written falling from the anchor. The closing note of a Tenor or an Alto
+// is the anchor of the next register up (the same note an octave higher), written in the first column of that register
+// where it is not used.
 constexpr int kBassColumns = 1;
 constexpr int kTenorColumns = 2;
 constexpr int kAltoColumns = 4;
-constexpr int kSopranoColumns = 5;
+constexpr int kSopranoColumns = 2;
 constexpr int kClosingColumns = 1;
-constexpr int kTriadColumns = 3; // the Alto's three columns at a width of six
-constexpr int kMaxCursorWidth = kBassColumns + kTenorColumns + kAltoColumns + kSopranoColumns;
+constexpr int kTriadColumns = 3;                         // the Alto's columns of a triad
+constexpr int kAltoFirst = kBassColumns + kTenorColumns; // the first Alto column, counted from the Bass column
+constexpr int kSopranoFirst = kAltoFirst + kAltoColumns; // the first Soprano column
+constexpr int kMaxCursorWidth = kSopranoFirst + kSopranoColumns;
 constexpr int kMaxUpperColumns = kAltoColumns + kSopranoColumns;
-// The cursor covers whole levels, with the closing note and the triad as exceptions, so it has five widths and no others.
-constexpr int kTenorWidth = kBassColumns + kTenorColumns + kClosingColumns;               // Bass, Tenor, closing note
-constexpr int kTriadWidth = kBassColumns + kTenorColumns + kTriadColumns;                 // Bass, Tenor and a triad in the Alto
-constexpr int kAltoWidth = kBassColumns + kTenorColumns + kAltoColumns + kClosingColumns; // Bass, Tenor, Alto, closing note
+// The cursor covers whole registers, with the column of a closing note and the triad as exceptions, so it has five widths and no others.
+constexpr int kTenorWidth = kBassColumns + kTenorColumns + kClosingColumns;                 // Bass, Tenor, the column of the Tenor's closing note
+constexpr int kTriadWidth = kBassColumns + kTenorColumns + kTriadColumns + kClosingColumns; // Bass, Tenor, a triad, the column of its closing note
+constexpr int kAltoWidth = kAltoFirst + kAltoColumns + kClosingColumns;                     // Bass, Tenor, Alto, the column of the Alto's closing note
 constexpr std::array<int, 5> kCursorWidths = {1, kTenorWidth, kTriadWidth, kAltoWidth, kMaxCursorWidth};
 // The largest width not above `width` (1 below the first).
 int cursorWidthOrBelow(int width);
@@ -198,9 +206,10 @@ int cursorWidthOrBelow(int width);
 int widerCursorWidth(int width);
 int narrowerCursorWidth(int width);
 
-// The columns of a cursor of a width. `lower` is what a bass key writes: nothing at a width of one, the Bass at four, the
-// Bass and the Tenor from six. `upper` is what a chord key writes: the key's note alone at one, the Tenor and the closing
-// note at four, then the Alto (a triad at six; with the closing note at eight) and, at the widest, the Soprano after it.
+// The columns of a cursor of a width. `lower` is where a chord key starts, after the columns of the bass key's Bass (and
+// from seven its Tenor). `upper` is what a chord key writes: the key's note alone at one, the Tenor and the column of its
+// closing note at four, then the Alto (a triad and its closing note at seven; the Alto and the Alto's closing note at
+// eight) and, at the widest, the Alto and the Soprano.
 struct CursorColumns {
   int lower = 0;
   int upper = 1;
@@ -252,12 +261,18 @@ struct Tenor {
 
 struct Levels {
   Status status = Status::NO_SCALE;
-  std::string message;
-  Completion chord;           // what the chord key's levels were read from (empty with no chord)
-  std::vector<Column> upper;  // what the chord key writes, `cursorColumns(width).upper` columns
-  std::vector<Spread> spread; // at a width of four, each Tenor note's and the closing note's spread; empty otherwise
+  std::string message;        // a status to show with the name (no larger chord, a register the cursor does not reach), or why there is none
+  Completion chord;           // what the levels were read from (empty with no chord)
+  std::vector<Column> upper;  // the columns written, from `first` columns after the Bass column
+  std::vector<Spread> spread; // each column's spread where the notes are humanized; empty otherwise
   std::size_t from = 0;       // the columns of `upper` that are written: from here ...
   std::size_t to = 0;         // ... up to here (the others are left as they are)
+  int first = 0;              // the column of upper[0], counted from the Bass column
+  // The closing note: the column of `upper` that holds it, or -1. It is written only where the register it is borrowed from
+  // (the columns `closing_from` up to `closing_to`, counted from the Bass column) holds no note.
+  int closing = -1;
+  int closing_from = 0;
+  int closing_to = 0;
 };
 
 // The Tenor a bass key writes, decided when it is pressed and never changed after: the bass an octave up and its fifth above
@@ -274,21 +289,22 @@ Tenor bassTenorUnder(const ScaleChords & scale, int bass, const Completion * cho
 // are not at an interval of the gamut (the key's note alone, Status::NO_CHORD_OVER_BASS).
 // - Four: the key's Tenor, of the kind its own first chord has (four columns, no bass): the bass does not decide it, and
 //   the closing note, the key's note an octave above the Tenor's anchor.
-// - Six: the key's triad: its own run of three where the scale has it, else a major or minor triad the key is the root of,
-//   else its first three-note chord.
-// - Eight and twelve: the Alto, of the key's four-note chords the first that has the kind the bass committed to
+// - Seven: the key's triad: its own run of three where the scale has it, else a major or minor triad the key is the root of,
+//   else its first three-note chord; and its closing note, the key's note at K + 1.
+// - Eight and nine: the Alto, of the key's four-note chords the first that has the kind the bass committed to
 //   (bassTenor()) and has the bass as its fundamental, the usual order deciding among them (a chord the key owns, then a
 //   chord no key gives first, then plain before suspended and sharp-nine, then the list's); else the chord it gives with no
-//   bass. At eight the closing note follows, the key's note an octave above. At twelve the key writes the Alto alone, or
-//   with `raised` (the key moved up one register) the Soprano alone, in the columns after the Alto: only a key's own
-//   harmonic or subharmonic seventh has the one of its table, any other chord has the key's note an octave above in the
-//   first column and the others empty. Where the Soprano has a second note the name says ninth.
-Levels chordLevels(const ScaleChords & scale, std::optional<int> bass, int key_note, int width, const std::map<int, std::size_t> & known = {}, bool raised = false);
+//   bass. Then the Alto's closing note, the key's note at K + 1.
+// - With `shifted` (Shift held) at nine the key also writes the Soprano: the first of the library's five-note chords that
+//   contain the Alto's notes (by the order of the kinds), its other note one or two in the octave of the Soprano's anchor;
+//   the name is that chord's, and the closing note is then not written. With none, the Alto and its closing note, and the
+//   message says so. Where the cursor does not reach the register Shift adds, the message says that.
+Levels chordLevels(const ScaleChords & scale, std::optional<int> bass, int key_note, int width, const std::map<int, std::size_t> & known = {}, bool shifted = false);
 
-// What a bass key moved up one register writes, in the columns after the Bass column: the Tenor, then the chord key of the
-// same note's chord at the width (four: the closing note; six: the triad; eight: the Alto and the closing note; twelve: the
-// Alto, the Soprano's columns untouched). The Tenor has the kind of that chord. Nothing at a width of one.
-Levels raisedBassLevels(const ScaleChords & scale, int bass, int width, const std::map<int, std::size_t> & known = {});
+// What a bass key writes at a width of the cursor with Shift: the Bass and the Tenor (of the kind the bass commits to, or
+// of the chord held when there is one) and the Tenor's closing note, in the columns from the Bass column on. Nothing at a width of one.
+// Without Shift a bass key writes the Bass alone.
+Levels shiftedBassLevels(const ScaleChords & scale, int bass, const Completion * chord, int width, const std::map<int, std::size_t> & known = {});
 
 } // namespace chords
 

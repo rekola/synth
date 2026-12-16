@@ -26,7 +26,7 @@ class ChordPlayer {
   explicit ChordPlayer(Controller & controller) : controller_(controller) {}
 
   // The width of the cursor: one plays notes as played. Wider, a bass key sounds the Bass (and from six columns its
-  // Tenor) and a chord key the Tenor and the closing note (four), a triad, the Alto (and the closing note), or with Shift the Soprano (see chords::chordLevels()); Shift moves a bass key up to its Tenor and Alto. Only the
+  // Tenor) and a chord key the Tenor and the closing note (four), a triad, the Alto (and the closing note), or with Shift the Soprano (see chords::chordLevels()); Shift adds the Tenor and its closing note to a bass key, and the Soprano to a chord key. Only the
   // widths of chords::kCursorWidths exist: another is the next one down.
   int width() const { return width_; }
   void setWidth(int width);
@@ -42,7 +42,7 @@ class ChordPlayer {
   // or is the body of a chord that sounds at once. `key` names it for release(); a root held on
   // `bass_track_id` (the split's root track, else `track_id`) is the chord's bass.
   // `release_reported`: a release will follow, else the note stops by itself.
-  void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false, int bass_track_id = -1, bool raised = false);
+  void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false, int bass_track_id = -1, bool shifted = false);
   bool holds(int key) const { return held_.count(key) != 0; }
   void release(int key);
   // Plays what is due and ends what has sounded long enough.

@@ -421,7 +421,6 @@ private:
     int value = -1;
     bool chord = false;
     int order = 0;
-    bool raised = false;              // a bass key moved up with Shift: it wrote and sounds no Bass
     bool root = false;                // a root key's note: a chord key played with it joins it
     std::vector<int> mid_columns;     // a bass key's Tenor: the columns it writes and sounds in
     std::vector<int> mid_values;      // the note sounding in each of them, -1 for none
@@ -477,7 +476,7 @@ private:
     int delay = 0;
     int written = 0; // note columns written, from `column`
     int next_order = 0;
-    bool raised = false;           // the key was pressed with Shift: it writes one register up
+    bool shifted = false;          // the key was pressed with Shift: a bass key adds its Tenor, a chord key the Soprano
     int bass = -1;                 // a root key held under the chord: the chord is voiced over it
     std::vector<int> given;        // the notes played, in the order played
     std::map<int, std::size_t> ratios; // the gamut note a played key gave, by note value
@@ -518,7 +517,7 @@ private:
   };
   Arpeggio arpeggio_;
   void playArpeggio(std::chrono::steady_clock::time_point now);
-  bool enterChordKey(const cellui::KeyDown & e, int key, bool raised, int track_id, int midi_note, std::optional<std::size_t> ratio, int note_column, RowAddress point, int delay, bool transport_owns_row);
+  bool enterChordKey(const cellui::KeyDown & e, int key, bool shifted, int track_id, int midi_note, std::optional<std::size_t> ratio, int note_column, RowAddress point, int delay, bool transport_owns_row);
   // Writes the completion of the entry's notes, if there is one. `released`:
   // no key is held, so the chord is played for a moment.
   void applyChordCompletion(bool released);
@@ -534,7 +533,8 @@ private:
   ActiveKeyboardNote * lowestBass(int track_id);
   // Writes the Tenor in the columns after a bass column (an empty column where the scale lacks the note), in an open
   // Song::Edit, and sounds it with `held`.
-  void writeBassMid(ActiveKeyboardNote * held, int track_id, RowAddress row, int bass_column, int bass_value, std::optional<std::size_t> ratio, int delay, int velocity, bool raised);
+  void writeBassMid(ActiveKeyboardNote * held, int track_id, RowAddress row, int bass_column, int bass_value, std::optional<std::size_t> ratio, int delay, int velocity);
+  bool registerEmpty(int track_id, RowAddress row, int from, int to, const std::vector<int> & own);
   void logBassName(int track_id, int bass_value, std::optional<std::size_t> ratio);
   void writeStack(int track_id, RowAddress row, int first_column, const std::vector<chords::Column> & columns, const std::vector<chords::Spread> & spreads, int delay, int velocity, ActiveKeyboardNote * held);
 
