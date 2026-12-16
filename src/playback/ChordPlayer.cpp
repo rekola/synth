@@ -101,55 +101,41 @@ void ChordPlayer::playStack(Held * bass, const std::vector<chords::Column> & col
   }
 }
 
-void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, int bass_track_id, bool raised) {
+void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, int bass_track_id, bool shifted) {
   if (!controller_.isMonitoring(track_id)) return;
   const bool split = bass_track_id >= 0;
   auto & song = controller_.getSong();
   auto track = song.getMasterTrack().getChildByInternalId(track_id);
   if (!track) return;
   if (root_only || !completes(track_id)) {
-    // A bass key moved up with Shift sounds no Bass: its Tenor and the chord key's Alto.
-    const bool up = raised && root_only && !split && completes(track_id);
     int column = freeColumn(track_id, first_column);
-    if (!up) playNote(track_id, column, note);
+    playNote(track_id, column, note);
     Held h{track_id, column};
     h.root = root_only;
     h.note = note;
     h.ratio = ratio;
     h.order = next_order_++;
-    if (up) {
-      chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
-      std::map<int, std::size_t> known;
-      if (ratio) known[note] = *ratio;
-      auto levels = chords::raisedBassLevels(scale, note, width_, known);
-      if (levels.status != chords::Status::OK) return;
-      controller_.log(levels.chord.name);
-      Held * target = nullptr;
-      if (release_reported) {
-        h.column = -1;
-        held_[key] = h;
-        target = &held_[key];
-      }
-      playStack(target, levels.upper, levels.spread, track_id, first_column + chords::kBassColumns);
-      return;
-    }
-    // With the bass on this track a cursor of six columns or more gives it a Tenor, read under the body held.
-    if (root_only && !split && completes(track_id) && chords::cursorColumns(width_).lower > chords::kBassColumns) {
+    // Shift adds the Tenor and its closing note to the Bass, read under the body held.
+    if (root_only && shifted && !split && completes(track_id) && width_ >= chords::kTenorWidth) {
       chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
       std::map<int, std::size_t> known;
       if (ratio) known[note] = *ratio;
       const bool under_body = body_.track_id == track_id && !body_.chord.notes.empty();
-      auto tenor = chords::bassTenorUnder(scale, note, under_body ? &body_.chord : nullptr, known, width_);
-      controller_.log(tenor.name);
-      if (release_reported) {
-        held_[key] = h;
-        playTenor(&held_[key], tenor, track_id, first_column);
-      } else {
-        playTenor(nullptr, tenor, track_id, first_column);
+      auto levels = chords::shiftedBassLevels(scale, note, under_body ? &body_.chord : nullptr, width_, known);
+      if (levels.status == chords::Status::OK) {
+        controller_.log(levels.chord.name);
+        std::vector<chords::Column> columns(levels.upper.begin() + 1, levels.upper.end());
+        std::vector<chords::Spread> spreads(levels.spread.size() > 1 ? levels.spread.begin() + 1 : levels.spread.end(), levels.spread.end());
+        Held * target = nullptr;
+        if (release_reported) {
+          held_[key] = h;
+          target = &held_[key];
+        }
+        playStack(target, columns, spreads, track_id, first_column + chords::kBassColumns);
+        return;
       }
-      return;
     }
-    if (root_only && completes(track_id) && chords::cursorColumns(width_).lower == chords::kBassColumns) {
+    if (root_only && completes(track_id)) {
       chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
       if (auto at = ratio ? ratio : scale.noteAt(note)) controller_.log(scale.noteName(*at));
     }
@@ -169,7 +155,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   std::map<int, std::size_t> known;
   if (ratio) known[note] = *ratio;
   if (root && root->ratio) known[root->note] = *root->ratio;
-  auto levels = chords::chordLevels(scale, root ? std::optional<int>(root->note) : std::nullopt, note, width_, known, raised);
+  auto levels = chords::chordLevels(scale, root ? std::optional<int>(root->note) : std::nullopt, note, width_, known, shifted);
   // At a width of three the chord key's Tenor is spread: the lower note first, the higher softer and a little later.
   struct Voice {
     int value;
@@ -186,7 +172,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     controller_.log(levels.chord.name);
   } else {
     if (levels.status == chords::Status::NO_CHORD) controller_.log("No chord of the scale contains these notes");
-    if (levels.status == chords::Status::NO_CHORD_OVER_BASS || levels.status == chords::Status::NO_REGISTER) controller_.log(levels.message);
+    if (levels.status == chords::Status::NO_CHORD_OVER_BASS) controller_.log(levels.message);
   }
   body_.track_id = track_id;
   body_.key = key;

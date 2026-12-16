@@ -118,7 +118,7 @@ overtones the others are; a subharmonic chord hangs from its top note, and is
 entered by it (user-interface.md, Chord entry): the key for A♯↑ in otonal gives
 A♯↑ F♯↑ D♯ C, and in utonal the key for C gives C A♭ F E𝄫, falling from the
 key's own note. A chord is entered as a stack of four levels, the Bass, Tenor, Alto and Soprano, one to each octave: the Alto is the seventh
-chord above, the Soprano the same note an octave higher with its ninth (8:9:10:12:14, subharmonic mirrored), and the Bass and Tenor are the bass note
+chord above, the Soprano the one or two notes a larger chord of the library adds to the Alto (a ninth for the harmonic seventh), and the Bass and Tenor are the bass note
 with its fifth above or below. In practice the fourth note is often dropped, which also keeps two
 degrees of one seventh chord from sounding alike.
 
@@ -205,10 +205,14 @@ against E (5/4), a 15/14 apart. Two of them are familiar:
 - C D♯ E A (12:14:15:20) is the minor triad A C E with D♯, a 7/5 above the
   A: A minor with its augmented fourth sounding as well.
 
+The minor seventh A C E G (10:12:15:18) is a chord of the library too, its own mirror (1/10:1/12:1/15:1/18 is the same set of notes
+read downward), so it has no subharmonic form. It is last in the list of each of its notes, so it gives no key a different
+first chord.
+
 ### Five-note chords
 
-Chord entry at a width of five offers these, nine to a scale. Each kind has
-a subharmonic form, and a chord is named after its lowest note in that form.
+The chord palette at a size of five offers these, and a chord key with Shift looks among them for the Soprano of its
+Alto (user-interface.md, Chord entry). Each kind has a subharmonic form, and a chord is named after its lowest note in that form.
 
 | Kind | Proportion | Notes above the lowest |
 |---|---|---|
@@ -218,11 +222,19 @@ a subharmonic form, and a chord is named after its lowest note in that form.
 | subharmonic major ninth | 1/8:1/10:1/12:1/15:1/18 | 6/5, 3/2, 9/5, 9/4 |
 | 7♯9 with fifth | 12:14:15:18:21 | 7/6, 5/4, 3/2, 7/4 |
 | subharmonic 7♯9 with fifth | 1/12:1/14:1/15:1/18:1/21 | 7/6, 7/5, 3/2, 7/4 |
+| minor ninth | 20:24:30:36:45 | 9/8, 6/5, 3/2, 9/5 |
+| subharmonic minor ninth | 1/20:1/24:1/30:1/36:1/45 | 9/8, 5/4, 3/2, 15/8 |
+| septimal minor ninth | 20:24:30:35:45 | 9/8, 6/5, 3/2, 7/4 |
+| subharmonic septimal minor ninth | 1/20:1/24:1/30:1/35:1/45 | 9/8, 9/7, 3/2, 15/8 |
 
-The nine of otonal are F harmonic ninth (C D♯ F G A on C), F major ninth,
+The minor ninth and the septimal minor ninth (a 7sus2 with its minor third added) have the same notes as the subharmonic major
+ninth and the subharmonic 7sus2 with a fifth, read upward from their lowest note instead of downward from their top.
+They come after the older kinds in every list, so no key's first chord changes.
+
+The nine older kinds of otonal are F harmonic ninth (C D♯ F G A on C), F major ninth,
 C 7♯9 with fifth, C harmonic ninth, C subharmonic harmonic ninth, C major ninth,
 A subharmonic major ninth, C subharmonic 7♯9 with fifth and A subharmonic harmonic ninth.
-The nine of utonal are F subharmonic harmonic ninth, F subharmonic major ninth, E𝄫
+The nine older kinds of utonal are F subharmonic harmonic ninth, F subharmonic major ninth, E𝄫
 subharmonic 7♯9 with fifth, B♭↓ harmonic ninth, B♭↓ subharmonic harmonic ninth, D♭↓
 major ninth, B♭↓ subharmonic major ninth, E𝄫 7♯9 with fifth and D♭↓ harmonic
 ninth. A degree's list is every one of the nine that contains it, read
@@ -235,36 +247,36 @@ Otonal, on C (transpose with the tonic):
 
 | Degree | Five-note chords |
 |---|---|
-| C | F harmonic ninth from C, F major ninth from C, C 7♯9 with fifth, C harmonic ninth, C subharmonic harmonic ninth, C major ninth, A subharmonic major ninth from C, C subharmonic 7♯9 with fifth |
+| C | F harmonic ninth from C, F major ninth from C, C 7♯9 with fifth, C harmonic ninth, C subharmonic harmonic ninth, C major ninth, A subharmonic major ninth from C, C subharmonic 7♯9 with fifth, A minor ninth from C, C subharmonic minor ninth, F subharmonic minor ninth from C, A septimal minor ninth from C, C subharmonic septimal minor ninth |
 | D♭↓ | A subharmonic harmonic ninth from D♭↓ |
-| D | C harmonic ninth from D, C subharmonic harmonic ninth from D, C major ninth from D |
+| D | C harmonic ninth from D, C subharmonic harmonic ninth from D, C major ninth from D, C subharmonic minor ninth from D, C subharmonic septimal minor ninth from D |
 | D♯ | F harmonic ninth from D♯, C 7♯9 with fifth from D♯, C subharmonic 7♯9 with fifth from D♯ |
-| E | F major ninth from E, C 7♯9 with fifth from E, C harmonic ninth from E, A subharmonic harmonic ninth from E, C major ninth from E, A subharmonic major ninth from E |
-| F♭ | C subharmonic harmonic ninth from F♭ |
-| F | F harmonic ninth, F major ninth |
+| E | F major ninth from E, C 7♯9 with fifth from E, C harmonic ninth from E, A subharmonic harmonic ninth from E, C major ninth from E, A subharmonic major ninth from E, A minor ninth from E, C subharmonic minor ninth from E, F subharmonic minor ninth from E, A septimal minor ninth from E |
+| F♭ | C subharmonic harmonic ninth from F♭, C subharmonic septimal minor ninth from F♭ |
+| F | F harmonic ninth, F major ninth, F subharmonic minor ninth |
 | F♯↑ | C subharmonic 7♯9 with fifth from F♯↑ |
-| G | F harmonic ninth from G, F major ninth from G, C 7♯9 with fifth from G, C harmonic ninth from G, A subharmonic harmonic ninth from G, C subharmonic harmonic ninth from G, C major ninth from G, A subharmonic major ninth from G, C subharmonic 7♯9 with fifth from G |
-| A | F harmonic ninth from A, F major ninth from A, A subharmonic harmonic ninth, A subharmonic major ninth |
+| G | F harmonic ninth from G, F major ninth from G, C 7♯9 with fifth from G, C harmonic ninth from G, A subharmonic harmonic ninth from G, C subharmonic harmonic ninth from G, C major ninth from G, A subharmonic major ninth from G, C subharmonic 7♯9 with fifth from G, A minor ninth from G, C subharmonic minor ninth from G, F subharmonic minor ninth from G, C subharmonic septimal minor ninth from G |
+| A | F harmonic ninth from A, F major ninth from A, A subharmonic harmonic ninth, A subharmonic major ninth, A minor ninth, F subharmonic minor ninth from A, A septimal minor ninth |
 | A♯↑ | C 7♯9 with fifth from A♯↑, C harmonic ninth from A♯↑, C subharmonic 7♯9 with fifth from A♯↑ |
 | B♭ | C subharmonic harmonic ninth from B♭ |
-| B | A subharmonic harmonic ninth from B, C major ninth from B, A subharmonic major ninth from B |
+| B | A subharmonic harmonic ninth from B, C major ninth from B, A subharmonic major ninth from B, A minor ninth from B, C subharmonic minor ninth from B, A septimal minor ninth from B, C subharmonic septimal minor ninth from B |
 
 Utonal, on C:
 
 | Degree | Five-note chords |
 |---|---|
-| C | F subharmonic harmonic ninth from C, F subharmonic major ninth from C, E𝄫 subharmonic 7♯9 with fifth from C, B♭↓ harmonic ninth from C, B♭↓ subharmonic harmonic ninth from C, D♭↓ major ninth from C, B♭↓ subharmonic major ninth from C, E𝄫 7♯9 with fifth from C |
-| D♭↓ | D♭↓ harmonic ninth, D♭↓ major ninth, B♭↓ subharmonic major ninth from D♭↓ |
+| C | F subharmonic harmonic ninth from C, F subharmonic major ninth from C, E𝄫 subharmonic 7♯9 with fifth from C, B♭↓ harmonic ninth from C, B♭↓ subharmonic harmonic ninth from C, D♭↓ major ninth from C, B♭↓ subharmonic major ninth from C, E𝄫 7♯9 with fifth from C, F minor ninth from C, B♭↓ minor ninth from C, D♭↓ subharmonic minor ninth from C, B♭↓ septimal minor ninth from C, D♭↓ subharmonic septimal minor ninth from C |
+| D♭↓ | D♭↓ harmonic ninth, D♭↓ major ninth, B♭↓ subharmonic major ninth from D♭↓, B♭↓ minor ninth from D♭↓, D♭↓ subharmonic minor ninth, B♭↓ septimal minor ninth from D♭↓, D♭↓ subharmonic septimal minor ninth |
 | D↓ | B♭↓ harmonic ninth from D↓ |
 | E𝄫 | E𝄫 subharmonic 7♯9 with fifth, B♭↓ subharmonic harmonic ninth from E𝄫, E𝄫 7♯9 with fifth |
-| E♭ | F subharmonic harmonic ninth from E♭, F subharmonic major ninth from E♭, D♭↓ harmonic ninth from E♭, D♭↓ major ninth from E♭ |
-| F | F subharmonic harmonic ninth, F subharmonic major ninth, E𝄫 subharmonic 7♯9 with fifth from F, D♭↓ harmonic ninth from F, B♭↓ harmonic ninth from F, B♭↓ subharmonic harmonic ninth from F, D♭↓ major ninth from F, B♭↓ subharmonic major ninth from F, E𝄫 7♯9 with fifth from F |
+| E♭ | F subharmonic harmonic ninth from E♭, F subharmonic major ninth from E♭, D♭↓ harmonic ninth from E♭, D♭↓ major ninth from E♭, F minor ninth from E♭, D♭↓ subharmonic minor ninth from E♭, D♭↓ subharmonic septimal minor ninth from E♭ |
+| F | F subharmonic harmonic ninth, F subharmonic major ninth, E𝄫 subharmonic 7♯9 with fifth from F, D♭↓ harmonic ninth from F, B♭↓ harmonic ninth from F, B♭↓ subharmonic harmonic ninth from F, D♭↓ major ninth from F, B♭↓ subharmonic major ninth from F, E𝄫 7♯9 with fifth from F, F minor ninth, B♭↓ minor ninth from F, D♭↓ subharmonic minor ninth from F, B♭↓ septimal minor ninth from F |
 | G♭↓ | E𝄫 7♯9 with fifth from G♭↓ |
-| G | F subharmonic harmonic ninth from G, F subharmonic major ninth from G |
-| G♯ | B♭↓ harmonic ninth from G♯ |
-| A♭ | F subharmonic major ninth from A♭, E𝄫 subharmonic 7♯9 with fifth from A♭, D♭↓ harmonic ninth from A♭, B♭↓ subharmonic harmonic ninth from A♭, D♭↓ major ninth from A♭, B♭↓ subharmonic major ninth from A♭ |
+| G | F subharmonic harmonic ninth from G, F subharmonic major ninth from G, F minor ninth from G |
+| G♯ | B♭↓ harmonic ninth from G♯, B♭↓ septimal minor ninth from G♯ |
+| A♭ | F subharmonic major ninth from A♭, E𝄫 subharmonic 7♯9 with fifth from A♭, D♭↓ harmonic ninth from A♭, B♭↓ subharmonic harmonic ninth from A♭, D♭↓ major ninth from A♭, B♭↓ subharmonic major ninth from A♭, F minor ninth from A♭, B♭↓ minor ninth from A♭, D♭↓ subharmonic minor ninth from A♭, D♭↓ subharmonic septimal minor ninth from A♭ |
 | B𝄫 | F subharmonic harmonic ninth from B𝄫, E𝄫 subharmonic 7♯9 with fifth from B𝄫, E𝄫 7♯9 with fifth from B𝄫 |
-| B♭↓ | B♭↓ harmonic ninth, B♭↓ subharmonic harmonic ninth, B♭↓ subharmonic major ninth |
+| B♭↓ | B♭↓ harmonic ninth, B♭↓ subharmonic harmonic ninth, B♭↓ subharmonic major ninth, B♭↓ minor ninth, B♭↓ septimal minor ninth |
 | B | D♭↓ harmonic ninth from B |
 
 ### The 7sus2 and the subharmonic 7♯9
