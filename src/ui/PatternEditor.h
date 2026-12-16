@@ -557,6 +557,7 @@ private:
   void recordEntryNote(int track_id, RowAddress row, int column, int value, std::optional<std::size_t> ratio = std::nullopt);
   // Notes where the song and the cursor are once the entry's step is made.
   void settleLastEntry();
+  std::string chordEntryStatus();
 
   // The chord palette: the completions of some given notes at a size, one a
   // line; moving the selection writes the selected chord and plays it.

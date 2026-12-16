@@ -263,11 +263,13 @@ TEST(chord_entry_at_three_columns_names_the_triad) {
   f.down('q');
   f.up('q');
   CHECK(f.triad(0) == (V{C, E, G}));
+  f.wait(); // the status line settles a moment after the keys
   CHECK(f.shows("C major"));
   f.down('y');
   f.up('y');
   // A has no run of three: the triad it is the root of, A minor.
   CHECK(f.triad(1) == (V{A, 53, 53 + E}));
+  f.wait();
   CHECK(f.shows("A minor"));
 }
 
@@ -2289,4 +2291,32 @@ TEST(a_bass_key_and_its_tenor_start_one_after_the_other) {
   auto delays = f.delays(0);
   CHECK(delays.size() >= 3);
   CHECK(delays[0] < delays[1] && delays[1] < delays[2]);
+}
+
+// A bass key and a chord key pressed almost together give one status line, the chord's name over the bass, not one name and then the other.
+TEST(a_bass_and_a_chord_key_pressed_together_say_one_status) {
+  auto said = [](std::initializer_list<char> keys, bool wait_between) {
+    ChordFixture f;
+    f.controller->getSong().setBorrowedChords(true);
+    f.widen(4);
+    std::vector<std::string> messages;
+    auto connection = f.controller->status_message.connect([&](const std::string & text) { messages.push_back(text); });
+    for (char key : keys) {
+      f.down(key);
+      if (wait_between) f.wait();
+    }
+    f.wait();
+    for (char key : keys) f.up(key);
+    f.wait();
+    return messages;
+  };
+  using M = std::vector<std::string>;
+  // The bass first, the chord a moment later; and the other way about.
+  CHECK(said({'v', 'q'}, false) == (M{"C harmonic seventh / F"}));
+  CHECK(said({'q', 'v'}, false) == (M{"C harmonic seventh / F"}));
+  // One key alone says its name once.
+  CHECK(said({'q'}, false) == (M{"C harmonic seventh"}));
+  CHECK(said({'v'}, false) == (M{"F"}));
+  // Keys that are not together are two messages: the bass, then the chord over it.
+  CHECK(said({'v', 'q'}, true) == (M{"F", "C harmonic seventh / F"}));
 }

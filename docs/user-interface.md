@@ -420,6 +420,9 @@ The names say what is written: the Bass alone is the note's name (C); the Bass a
 seventh", a triad by its library name); the Alto and the Soprano the name of the library chord that was found ("C
 harmonic ninth"). A downward chord of any size is named by the note it hangs from ("D subharmonic ninth"), and
 "from X" is added only where it is read from another note. A chord key under a bass gets "/ bass" as before, unless the bass is the chord's own root.
+The status line says it once the keys have settled: a bass key and a chord key pressed within about 80 ms of each
+other (nobody presses two keys at the same instant) give the one name, the chord over the bass ("C harmonic seventh / F"),
+whichever key came first, and not the bass's name and then the chord's. A key alone is said after the same moment.
 
 **Humanizing.** The notes of a bass key's stack with Shift, and a chord key's Tenor and closing note at width 4, start in
 turn from the lowest, each a random 4 to 10 ms after the one before it. The velocities get a random offset: the first note

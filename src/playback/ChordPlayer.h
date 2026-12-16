@@ -4,8 +4,10 @@
 
 #include <chrono>
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <optional>
+#include <string>
 #include <vector>
 
 class Controller;
@@ -45,9 +47,15 @@ class ChordPlayer {
   void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false, int bass_track_id = -1, bool shifted = false);
   bool holds(int key) const { return held_.count(key) != 0; }
   void release(int key);
-  // Plays what is due and ends what has sounded long enough.
+  // What a bass key and a chord key say on the status line. They are said together after a moment, so keys pressed almost at
+  // once give one message, the chord's name over the bass (`refine` reads it again when the moment is up and says nothing if the
+  // chord has gone); a key pressed alone is said then.
+  static constexpr std::chrono::milliseconds kSettleTime{80};
+  void sayBass(std::string text);
+  void sayChord(std::string text, std::function<std::string()> refine = {});
+  // Plays what is due, ends what has sounded long enough and says what has settled.
   void tick();
-  bool active() const { return audition_.active || !arpeggio_.values.empty() || !held_.empty() || !later_.empty(); }
+  bool active() const { return audition_.active || !arpeggio_.values.empty() || !held_.empty() || !later_.empty() || said_.has_value(); }
   // A note column of the track sounding for this player.
   bool columnInUse(int track_id, int column) const;
   // Ends everything it sounds.
@@ -103,7 +111,16 @@ class ChordPlayer {
   void playArpeggio(std::chrono::steady_clock::time_point now);
   void endAudition();
 
+  struct Said {
+    std::chrono::steady_clock::time_point due;
+    std::string bass;
+    std::string chord;
+    bool has_chord = false;
+    std::function<std::string()> refine;
+  };
+  std::string chordStatus(int track_id, int note, std::optional<std::size_t> ratio, bool shifted) const;
   Controller & controller_;
+  std::optional<Said> said_;
   int width_ = 1;
   int next_order_ = 0;
   std::map<int, Held> held_; // by key, for those whose release is reported
