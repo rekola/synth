@@ -5295,11 +5295,11 @@ void PatternEditor::stepChordPalette(int direction) {
   if (!opened.given.empty()) {
     span = static_cast<int>(chordAt(opened.track_id, opened.row, opened.column).size());
     auto target = source_->edit(opened.track_id, opened.row);
-    for (int i = 0; i < kPaletteColumns; i++) opened.original.push_back(target.pattern->getNote(target.effective_row, opened.column + i));
+    for (int i = 0; i < kPaletteSaved; i++) opened.original.push_back(target.pattern->getNote(target.effective_row, opened.column + i));
     // A cursor of more rows also has what is in its other rows to give back.
     for (int d = 1; d < cursorRows(opened.row); d++) {
       auto below = source_->edit(opened.track_id, RowAddress{opened.row.block, opened.row.row + d});
-      for (int i = 0; i < kPaletteColumns; i++) opened.original_below.push_back(below.pattern->getNote(below.effective_row, opened.column + i));
+      for (int i = 0; i < kPaletteSaved; i++) opened.original_below.push_back(below.pattern->getNote(below.effective_row, opened.column + i));
     }
   }
   auto current = opened.given.empty() ? std::vector<int>() : chordAt(opened.track_id, opened.row, opened.column);
@@ -5358,6 +5358,34 @@ void PatternEditor::fillChordPalette() {
   }
 }
 
+// The Soprano a chosen chord has over the Alto the palette was opened on, at the widest cursor: empty where the chord is of fewer than
+// five notes, lacks a note of the Alto or the cursor has no Soprano.
+std::vector<chords::Column> PatternEditor::paletteSoprano(const chords::Completion & chord) {
+  auto & palette = chord_palette_;
+  if (cursorWidth() < chords::kMaxCursorWidth || chord.whole.size() < 5 || palette.given.empty()) return {};
+  if (static_cast<int>(palette.original.size()) < chords::kAltoColumns) return {};
+  auto & song = getController().getSong();
+  auto track = song.getMasterTrack().getChildByInternalId(palette.track_id);
+  if (!track) return {};
+  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
+  std::vector<int> notes;
+  std::vector<std::size_t> ratios;
+  for (int i = 0; i < chords::kAltoColumns; i++) {
+    auto & note = palette.original[static_cast<size_t>(i)];
+    if (!note.isNoteOn()) return {};
+    notes.push_back(note.getValue());
+    auto known = palette.ratios.find(note.getValue());
+    auto degree = known != palette.ratios.end() ? std::optional<std::size_t>(known->second) : scale.degreeOf(note.getValue());
+    if (!degree) return {};
+    ratios.push_back(*degree);
+  }
+  const int key = palette.given[0];
+  auto known = palette.ratios.find(key);
+  auto key_ratio = known != palette.ratios.end() ? std::optional<std::size_t>(known->second) : scale.degreeOf(key);
+  if (!key_ratio) return {};
+  return chords::sopranoOf(scale, notes, ratios, notes.front() > notes.back(), chord, key, *key_ratio);
+}
+
 void PatternEditor::writePaletteChord() {
   auto & controller = getController();
   auto & song = controller.getSong();
@@ -5379,7 +5407,21 @@ void PatternEditor::writePaletteChord() {
       note.setTuningCorrection(ratioCorrectionCents(song.getTuning(), song.getScale(), chord.ratios[static_cast<size_t>(i)]));
       notes.push_back(note);
     }
+    // At the widest cursor a chord of five or six notes that has the notes of the Alto is written as Shift does: the Alto as it is, then the
+    // Soprano's anchor, the notes the chord adds and the Soprano's closing note.
+    int written = count;
+    if (auto soprano = paletteSoprano(chord); !soprano.empty()) {
+      notes.assign(palette.original.begin(), palette.original.begin() + chords::kAltoColumns);
+      for (auto & column : soprano) {
+        Note note = column ? Note(column->value, has_proto ? proto.getVelocity() : constants::DEFAULT_NOTE_ON_VELOCITY, has_proto ? proto.getDelay() : 0) : Note();
+        if (column) note.setTuningCorrection(ratioCorrectionCents(song.getTuning(), song.getScale(), column->ratio));
+        notes.push_back(note);
+      }
+      written = static_cast<int>(notes.size());
+      palette.span = std::max(palette.span, written);
+    }
     writeChordCells(palette.track_id, palette.row, palette.column, palette.span, notes);
+    count = written;
   }
   controller.ensureNoteColumns(palette.track_id, palette.column + count);
   row_edited = true;
@@ -5423,9 +5465,9 @@ void PatternEditor::closeChordPalette(bool accept) {
       target.pattern->setNote(target.effective_row, palette.column + i, palette.original[static_cast<size_t>(i)]);
     }
     for (std::size_t k = 0; k < palette.original_below.size(); k++) {
-      int d = 1 + static_cast<int>(k) / kPaletteColumns;
+      int d = 1 + static_cast<int>(k) / kPaletteSaved;
       auto below = source_->edit(palette.track_id, RowAddress{palette.row.block, palette.row.row + d});
-      below.pattern->setNote(below.effective_row, palette.column + static_cast<int>(k) % kPaletteColumns, palette.original_below[k]);
+      below.pattern->setNote(below.effective_row, palette.column + static_cast<int>(k) % kPaletteSaved, palette.original_below[k]);
     }
     row_edited = true;
   }

@@ -35,7 +35,7 @@ works in both. The commands that have one so far:
 | `keyboard-quit` (cancel the selection) | Escape | C-g |
 | `toggle-edit-arm` (pattern editor: whether notes are written or only play, see [Edit arm](#edit-arm)) | Escape | Escape |
 | `mark-whole-buffer` (select all) | Ctrl+A | C-x h |
-| `widen-cursor`, `narrow-cursor` (the pattern editor's cursor, to the next of its widths 1, 4, 7, 8, 9; the size of the chords in the open chord palette) | Ctrl+Shift+Right, Ctrl+Shift+Left | C-S-Right, C-S-Left |
+| `widen-cursor`, `narrow-cursor` (the pattern editor's cursor, to the next of its widths 1, 4, 7, 8, 11; the size of the chords in the open chord palette) | Ctrl+Shift+Right, Ctrl+Shift+Left | C-S-Right, C-S-Left |
 | `chord-palette` (open the chord palette; Up and Down choose in it) | Ctrl+Space | M-/ |
 | `toggle-stop-button` (clip grid) | Ctrl+E | |
 | `stop-track-clips` (the cursor track's clips, not the others) | Ctrl+Enter | |
@@ -337,14 +337,16 @@ one below: Bass, Tenor, Alto and Soprano. With K the keyboard's octave:
 | Bass | the bass note, K − 2 | the anchor | the anchor | a bass key |
 | Tenor | the bass note, K − 1 | anchor × 1, 3/2 | anchor × 1, 2/3 | a bass key with Shift (at width 4 a chord key, on its own note) |
 | Alto | the key's note, K | anchor × 1, 5/4, 3/2, 7/4 | anchor × 1, 4/5, 2/3, 4/7 | a chord key |
-| Soprano | the key's note, K + 1 | the notes a larger chord of the library adds | the same, hanging from the anchor | a chord key with Shift |
+| Soprano | the key's note, K + 1 | the anchor, the notes a larger chord of the library adds, and its own closing note (K + 2) | the same, hanging from the anchor | a chord key with Shift |
+
+Each register prefers one chord: the Bass the note, the Tenor the fifth, the Alto the seventh, the Soprano the ninth.
 
 A downward chord hangs from the key's own note: its anchor is the key's note, not an octave above it, and a downward
 block is written falling from its anchor. The bass is always two octaves below the chord keys (a harmonic seventh is
 the overtones 4 to 7 of the note two octaves below its root, so a bass key plays the chord's fundamental); the
 keyboard's octave moves both.
 
-The cursor has five widths: 1, 4, 7, 8 and 9. `widen-cursor` and `narrow-cursor` step through them, and any other
+The cursor has five widths: 1, 4, 7, 8 and 11. `widen-cursor` and `narrow-cursor` step through them, and any other
 width (`set-chord-width`, a pad's setting) takes the next one down.
 
 | Cursor width | Columns | Levels |
@@ -353,9 +355,9 @@ width (`set-chord-width`, a pad's setting) takes the next one down.
 | 4 | 1 + 2 + 1 | Bass, Tenor, the column for the Tenor's closing note |
 | 7 | 1 + 2 + 3 + 1 | Bass, Tenor, a triad, the column for its closing note |
 | 8 | 1 + 2 + 4 + 1 | Bass, Tenor, Alto, the column for the Alto's closing note |
-| 9 | 1 + 2 + 4 + 2 | Bass, Tenor, Alto, Soprano |
+| 11 | 1 + 2 + 4 + 3 + 1 | Bass, Tenor, Alto, Soprano (its anchor and two columns for the notes the larger chord adds), the column for the Soprano's closing note |
 
-The last column of widths 4, 7 and 8 is the first column of the next register and holds only a closing note.
+The last column of widths 4, 7, 8 and 11 holds only a closing note: the first column of the next register, or at 11 a column of its own.
 
 **What each key writes.** Shift adds a register to the key; it no longer moves the key up.
 
@@ -374,32 +376,33 @@ triad. No chord is cut to a width. At width 1 Shift changes nothing.
 
 **The closing note.** The Tenor's closing note goes in the first Alto column, and the Alto's in the first Soprano column.
 It is the anchor of the next register up, for an upward and a downward chord alike: the key's note at K after the Tenor,
-and at K + 1 after the Alto (and after a triad, the same note the Alto's would be). The Bass has none, and nothing closes
-the Soprano. A closing note adds nothing to a name.
+and at K + 1 after the Alto (and after a triad, the same note the Alto's would be). The Bass has none. The Soprano's own closing note is in the last column of the cursor, at K + 2, and is written only where
+a larger chord was found. A closing note adds nothing to a name.
 
 A closing note is written only if the register it is borrowed for is not used: it is used if the same entry writes it, or
 it already holds a note on that row. It never replaces a note of that register. If a key of the same entry then writes the
 register (a chord key pressed while a bass key with Shift is held), the register's own notes replace the closing note.
-Over C otonal at width 9:
+Over C otonal at width 11:
 
 | Keys | Bass | Tenor | Alto | Soprano |
 |---|---|---|---|---|
 | bass | C2 | | | |
 | Shift + bass | C2 | C3 G3 | closing C4 | |
 | chord | | | C4 E4 G4 A♯↑4 | closing C5 |
-| Shift + chord | | | C4 E4 G4 A♯↑4 | D5 (no closing note) |
+| Shift + chord | | | C4 E4 G4 A♯↑4 | C5 D5, and C6 after them (the Alto's closing note kept) |
 | Shift + bass, chord | C2 | C3 G3 | C4 E4 G4 A♯↑4 | closing C5 |
 
 **The Soprano comes from the library.** A chord key with Shift looks for a larger chord of the library that has all four
-notes of its Alto (compared by ratio): the six-note chords first (the harmonic and subharmonic fifteenth), then the
-five-note ones in the library's usual order. The first is written, and the others are in the chord palette. The Soprano
-holds the one or two notes of that chord the Alto lacks, in the order they have in the chord (the ninth before the
-fifteenth), each in the octave of the old Soprano: for an upward chord the lowest octave that puts it above every Alto
+notes of its Alto (compared by ratio): first the Alto's own ninth (the harmonic ninth over an upward Alto, the
+subharmonic ninth over a downward one), where the scale has it; otherwise the first other five-note chord in the library's
+usual order. The six-note chords come last, so Shift never gives one; the fifteenth stays in the library and the chord
+palette. The first is written, and the others are in the chord palette. The Soprano holds the Alto's closing note as its
+anchor, then the one or two notes of that chord the Alto lacks, in the order they have in the chord, each in the octave of
+the old Soprano: for an upward chord the lowest octave that puts it above every Alto
 note, and above the note before it; for a downward chord hanging from the Soprano's anchor, the nearest first. The
-Soprano therefore has two columns, and none of its notes repeats an Alto note an octave up. Over C harmonic seventh the
-first is the harmonic fifteenth (D5 and B5); where the scale has the ninth but not the fifteenth it is the harmonic ninth
-(D5), then the 7♯9 with fifth. A key with no such chord writes its Alto
-and its closing note, and the status line says "No larger chord". A note the scale lacks is left out and its column stays
+notes added never repeat an Alto note an octave up. Over C harmonic seventh the first is the harmonic ninth (C5 D5, then
+the closing note C6); a key whose scale lacks the ninth gets the 7♯9 with fifth or the next chord of the library. A key
+with no such chord writes its Alto and its closing note (no Soprano closing note), and the status line says "No larger chord". A note the scale lacks is left out and its column stays
 empty: the other columns do not move up to fill it. Only a bass key writes the Bass, and a chord key alone leaves it
 empty (no default bass).
 
@@ -415,7 +418,7 @@ key's first chord; the Soprano is the first of them that contains the Alto, and 
 The names say what is written: the Bass alone is the note's name (C); the Bass and Tenor "C harmonic fifth" (or
 "subharmonic"), or the note's name where the scale lacks the Tenor's second note; the Alto the chord's name ("C harmonic
 seventh", a triad by its library name); the Alto and the Soprano the name of the library chord that was found ("C
-harmonic fifteenth"). A downward chord of any size is named by the note it hangs from ("D subharmonic ninth"), and
+harmonic ninth"). A downward chord of any size is named by the note it hangs from ("D subharmonic ninth"), and
 "from X" is added only where it is read from another note. A chord key under a bass gets "/ bass" as before, unless the bass is the chord's own root.
 The status line says it once the keys have settled: a bass key and a chord key pressed within about 80 ms of each
 other (nobody presses two keys at the same instant) give the one name, the chord over the bass ("C harmonic seventh / F"),

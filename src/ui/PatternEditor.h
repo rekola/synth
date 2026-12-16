@@ -572,7 +572,7 @@ private:
     int size = 4;
     int span = 0; // note columns the session rewrites, from `column`
     std::vector<Note> original;
-    std::vector<Note> original_below; // the cursor's other rows, kPaletteColumns each, for a cursor of more rows
+    std::vector<Note> original_below; // the cursor's other rows, kPaletteSaved each, for a cursor of more rows
     std::vector<chords::Completion> lines;
     std::vector<std::string> spelled; // each line's notes by name
     int selected = 0;
@@ -586,6 +586,7 @@ private:
   };
   ChordPalette chord_palette_;
   static constexpr int kPaletteColumns = chords::kMaxSize;
+  static constexpr int kPaletteSaved = chords::kMaxUpperColumns; // the columns a session gives back when it is cancelled: the Alto and the Soprano with its closing note
   int palette_size_ = 4; // the size last used with a cursor of one column
   bool palette_drawn_ = false;
   std::unique_ptr<cellui::Plane> palette_plane_;
@@ -596,6 +597,7 @@ private:
   // Moves the open palette's selection on (1) or back (-1); opens a closed one, `direction` lines from the chord in the pattern.
   void stepChordPalette(int direction);
   void readBass(int track_id, RowAddress row, int column, ChordPalette & palette);
+  std::vector<chords::Column> paletteSoprano(const chords::Completion & chord);
   // Moves the selection by a page of lines, stopping at the ends (the paging keys).
   void pageChordPalette(int direction);
   // The line shown under a screen cell of the open palette (-1 for none), and whether the cell is on the panel.
