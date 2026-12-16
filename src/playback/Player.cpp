@@ -816,8 +816,13 @@ Player::play(AudioAPI & audio) {
   audio_ = &audio;
   block_frames_ = static_cast<int>(audio.getFrameCount());
   CallbackStats callback_stats;
-  callback_stats.setPeriod(static_cast<double>(audio.getFrameCount()) / static_cast<double>(channel_config_.getAudioOutSampleRate()));
-  callback_stats.setRingTime(static_cast<double>(audio.getBufferFrames()) / static_cast<double>(channel_config_.getAudioOutSampleRate()));
+  // The block size is fixed (a switch to a device that needs another is refused), but the queue a device holds is its own.
+  auto describeDeviceTiming = [&] {
+    const auto rate = static_cast<double>(channel_config_.getAudioOutSampleRate());
+    callback_stats.setPeriod(static_cast<double>(audio.getFrameCount()) / rate);
+    callback_stats.setRingTime(static_cast<double>(audio.getBufferFrames()) / rate);
+  };
+  describeDeviceTiming();
 
   auto mixer = createMixer(controller_->getChannelConfiguration(), controller_->getMixerType(), controller_->getUseLegacyBinaural(), controller_->getHrtf());
   // No eager SongState construction here (unlike the single-global-state_
@@ -925,6 +930,7 @@ Player::play(AudioAPI & audio) {
       if (devices_changed_) {
         // What was just reported ready belongs to the old device.
         devices_changed_ = false;
+        describeDeviceTiming();
         continue;
       }
           }
