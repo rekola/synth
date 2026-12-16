@@ -421,6 +421,15 @@
                         }
                       }
 
+                      // A live glide (a key hammered on): the column's sounding note glides to the note as a 0Gxx row would
+                      // make it, `override` carrying the rate. False when nothing sounds in the column.
+                      bool glideNote(int column, Tuning tuning, int note_value, const NoteOverride & glide) {
+                        note_override_ = glide;
+                        const bool started = startGlide(column, tuning, note_value);
+                        note_override_ = {};
+                        return started;
+                      }
+
                      protected:
                       // Shared by broadcastChannelPressure() (poly-pressure-derived) and
                       // applyRealChannelPressure() (real MIDI channel pressure) above - both

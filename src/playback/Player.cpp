@@ -453,6 +453,47 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     }
     break;
 
+    case PlaybackControlEvent::GLIDE_NOTE: {
+      auto track_id = ev.getParameter1();
+      auto column = ev.getParameter2();
+      auto midi_note = ev.getParameter3();
+      auto code = ev.getParameter4();
+      auto midi_velocity = ev.getParameter5();
+      auto content = song.readContent();
+      auto track = content->tracks->master->getChildByInternalId(track_id);
+      if (track && track->getType() == TrackType::INSTRUMENT_CONTROL) {
+        auto tuning = content->scalars.tuning;
+        Note note(midi_note, midi_velocity);
+        NoteOverride note_override;
+        note_override.live = true;
+        if (auto cents = content->scalars.scale_corrections.forNote(note.getValue())) {
+          if (auto written = Note::quantizeTuningCorrection(*cents)) {
+            note_override.has_detune = true;
+            note_override.detune_cents = static_cast<float>(*written);
+          }
+        }
+        NoteOverride glide = note_override;
+        const int edo = edoStepsFor(tuning);
+        const int row_samples = state.rowSamples();
+        if (code > 0 && edo > 0 && row_samples > 0) {
+          // The rate of a 0Gxx row, kept for the row the command would have had.
+          glide.has_glide = true;
+          glide.glide_cents_per_frame = static_cast<float>(code) / 16.0f * 1200.0f / static_cast<float>(edo) / static_cast<float>(row_samples);
+          glide.glide_frames = row_samples;
+          glide.glide_instant = code == 0xFF;
+        }
+        state.noteLiveInput(track->getInternalId());
+        NoteCoordinate coordinate(state.getSongStructure().getOrdinalFor(*track), live_note_counter_++, column);
+        state.onTrack<InstrumentTrackState>(track->getInternalId(), &*content->tracks->pool,
+                                            [=](InstrumentTrackState & track_state, const InstrumentPool * pool) {
+                                              if (glide.has_glide && track_state.glideNote(column, tuning, note.getValue(), glide)) return;
+                                              auto instrument = track_state.getInstrumentSource(*pool);
+                                              if (!instrument) return;
+                                              track_state.noteOn(column, *instrument, tuning, note.getVelocityAsFloat(), note.getValue(), coordinate, note_override);
+                                            });
+      }
+    } break;
+
   case PlaybackControlEvent::QUEUE_LAUNCH:
     state.queueLaunch(ev.getParameter1(), ev.getParameter2(), ev.getParameter3());
     break;

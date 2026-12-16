@@ -312,6 +312,16 @@ Tenor bassTenorUnder(const ScaleChords & scale, int bass, const Completion * cho
 //   message says that.
 Levels chordLevels(const ScaleChords & scale, std::optional<int> bass, int key_note, int width, const std::map<int, std::size_t> & known = {}, bool shifted = false);
 
+// The notes a key hammered on gives to the register the key before it wrote: `count` columns (an empty one where the new key's
+// chord has no note, or is shorter). Shift is the first key's, the new key's own is ignored. `name` is the chord's, for the status.
+struct Hammered {
+  bool ok = false;
+  std::string name;
+  std::vector<Column> columns;
+};
+Hammered hammeredBass(const ScaleChords & scale, int bass, bool shifted, int width, const std::map<int, std::size_t> & known, size_t count);
+Hammered hammeredChord(const ScaleChords & scale, std::optional<int> bass, int key_note, bool shifted, int width, const std::map<int, std::size_t> & known, size_t count);
+
 // What a bass key writes at a width of the cursor with Shift: the Bass and the Tenor (of the kind the bass commits to, or
 // of the chord held when there is one) and the Tenor's closing note, in the columns from the Bass column on. Nothing at a width of one.
 // Without Shift a bass key writes the Bass alone.

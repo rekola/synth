@@ -62,6 +62,9 @@ offers them while the song's "borrowed chords" setting is on (on by default, a
 check box in the chord palette, saved in the song); the scale itself does not
 change and a borrowed note has no key of its own.
 
+**Hammer-on, hammer-off**
+A note key pressed while another key of the same kind is held (hammer-on), or the newest of two held keys let go (hammer-off). The sounding notes glide to the other key's notes and a row with a glide command is written. See `user-interface.md`, "Hammer-on and hammer-off".
+
 **Harmonic fifteenth, subharmonic fifteenth**
 The six-note chord 8:9:10:12:14:15 (C D E G A♯↑ B on C): the harmonic seventh with the 9th and 15th harmonic that the next octave of the series adds. The subharmonic fifteenth is its mirror, 1/8:1/9:1/10:1/12:1/14:1/15, hanging from its first note. A chord key with Shift gives one first, where the scale has its notes, and its Soprano holds the ninth and the fifteenth (docs/extended-diamond.md, Six-note chords).
 

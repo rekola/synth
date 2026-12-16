@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../model/Chords.h"
+#include "../model/Hammer.h"
 
 #include <chrono>
 #include <cstddef>
@@ -72,12 +73,37 @@ class ChordPlayer {
     int order = 0;
     std::vector<int> extra;        // a bass key's Tenor: columns sounding with it
     std::vector<int> extra_values; // and the notes sounding in them
+    bool shifted = false;
+    std::vector<std::optional<int>> slots; // a bass key: the note of each column of its register, empty where the scale lacks it
   };
   struct Body {
     int track_id = -1;
     int key = -1;
     std::vector<int> columns; // sounding with the key
     chords::Completion chord; // what the body was read from: a bass pressed under it reads its Tenor by it
+    std::vector<std::optional<int>> slots; // the note of each column of its register, empty where the scale lacks it
+    bool shifted = false;
+    std::optional<std::size_t> ratio;
+    int note = 0;
+  };
+  // Hammering: a key pressed while one of its kind is held moves the sounding notes to its own, and releasing the newest moves them
+  // back to the one before it. A line is made when the first hammer-on comes, from the key that was held.
+  struct Slot {
+    std::optional<int> value;
+    int column = -1; // where it sounds
+  };
+  struct LineKey {
+    int key;
+    int note;
+    std::optional<std::size_t> ratio;
+  };
+  struct Line {
+    int track_id = -1;
+    int first_column = 0;
+    bool shifted = false;
+    std::vector<LineKey> keys; // in the order pressed
+    std::vector<Slot> slots;
+    bool active() const { return !keys.empty(); }
   };
   struct Audition {
     bool active = false;
@@ -110,6 +136,11 @@ class ChordPlayer {
   void playStack(Held * bass, const std::vector<chords::Column> & columns, const std::vector<chords::Spread> & spreads, int track_id, int first_column);
   void playArpeggio(std::chrono::steady_clock::time_point now);
   void endAudition();
+  bool hammerOn(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool root_only, int bass_track_id);
+  bool startLine(Line & line, bool bass, int track_id);
+  void hammerTo(Line & line, bool bass, const LineKey & target);
+  bool releaseLine(int key);
+  void markTopBass(const Line & line);
 
   struct Said {
     std::chrono::steady_clock::time_point due;
@@ -128,4 +159,5 @@ class ChordPlayer {
   Audition audition_;
   Arpeggio arpeggio_;
   std::vector<Later> later_;
+  Line bass_line_, chord_line_;
 };
