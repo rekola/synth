@@ -101,6 +101,39 @@ void ChordPlayer::playStack(Held * bass, const std::vector<chords::Column> & col
   }
 }
 
+void ChordPlayer::sayBass(std::string text) {
+  if (!said_) said_ = Said();
+  said_->bass = std::move(text);
+  said_->due = std::chrono::steady_clock::now() + kSettleTime;
+}
+
+void ChordPlayer::sayChord(std::string text, std::function<std::string()> refine) {
+  if (!said_) said_ = Said();
+  said_->chord = std::move(text);
+  said_->has_chord = true;
+  said_->refine = std::move(refine);
+  said_->due = std::chrono::steady_clock::now() + kSettleTime;
+}
+
+// The name of the chord a key made, over the lowest root held now.
+std::string ChordPlayer::chordStatus(int track_id, int note, std::optional<std::size_t> ratio, bool shifted) const {
+  auto & song = controller_.getSong();
+  auto track = song.getMasterTrack().getChildByInternalId(track_id);
+  if (!track) return "";
+  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
+  const Held * root = nullptr;
+  for (auto & [k, h] : held_) {
+    if (h.root && h.track_id == track_id && (!root || h.note < root->note)) root = &h;
+  }
+  if (!root) return "";
+  std::map<int, std::size_t> known;
+  if (ratio) known[note] = *ratio;
+  if (root->ratio) known[root->note] = *root->ratio;
+  auto levels = chords::chordLevels(scale, root->note, note, width_, known, shifted);
+  if (levels.status != chords::Status::OK) return "";
+  return levels.message.empty() ? levels.chord.name : levels.chord.name + " (" + levels.message + ")";
+}
+
 void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, int bass_track_id, bool shifted) {
   if (!controller_.isMonitoring(track_id)) return;
   const bool split = bass_track_id >= 0;
@@ -123,7 +156,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
       const bool under_body = body_.track_id == track_id && !body_.chord.notes.empty();
       auto levels = chords::shiftedBassLevels(scale, note, under_body ? &body_.chord : nullptr, width_, known);
       if (levels.status == chords::Status::OK) {
-        controller_.logNotes(levels.chord.name);
+        sayBass(levels.chord.name);
         std::vector<chords::Column> columns(levels.upper.begin() + 1, levels.upper.end());
         std::vector<chords::Spread> spreads(levels.spread.size() > 1 ? levels.spread.begin() + 1 : levels.spread.end(), levels.spread.end());
         Held * target = nullptr;
@@ -137,7 +170,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     }
     if (root_only && completes(track_id)) {
       chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
-      if (auto at = ratio ? ratio : scale.noteAt(note)) controller_.logNotes(scale.noteName(*at));
+      if (auto at = ratio ? ratio : scale.noteAt(note)) sayBass(scale.noteName(*at));
     }
     if (release_reported) held_[key] = h;
     return;
@@ -169,10 +202,10 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   std::vector<int> values;
   for (auto & voice : voices) values.push_back(voice.value);
   if (levels.status == chords::Status::OK) {
-    controller_.logNotes(levels.chord.name);
+    sayChord(levels.chord.name, [this, track_id, note, ratio, shifted] { return chordStatus(track_id, note, ratio, shifted); });
   } else {
-    if (levels.status == chords::Status::NO_CHORD) controller_.log("No chord of the scale contains these notes");
-    if (levels.status == chords::Status::NO_CHORD_OVER_BASS) controller_.log(levels.message);
+    if (levels.status == chords::Status::NO_CHORD) sayChord("No chord of the scale contains these notes");
+    if (levels.status == chords::Status::NO_CHORD_OVER_BASS) sayChord(levels.message);
   }
   body_.track_id = track_id;
   body_.key = key;
@@ -254,9 +287,19 @@ void ChordPlayer::tick() {
     later_.erase(due);
   }
   if (audition_.active && now >= audition_.until) endAudition();
+  if (said_ && now >= said_->due) {
+    // The chord over the bass held now, else what the keys said.
+    std::string text = said_->has_chord ? said_->chord : said_->bass;
+    if (said_->has_chord && said_->refine) {
+      if (auto refined = said_->refine(); !refined.empty()) text = refined;
+    }
+    said_.reset();
+    controller_.logNotes(text);
+  }
 }
 
 void ChordPlayer::stopAll() {
+  said_.reset();
   later_.clear();
   for (auto & [key, held] : held_) {
     if (held.column >= 0) stopNote(held.track_id, held.column);

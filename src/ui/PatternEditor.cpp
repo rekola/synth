@@ -4770,7 +4770,7 @@ void PatternEditor::logBassName(int track_id, int bass_value, std::optional<std:
   chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
   if (!scale.hasChords()) return;
   auto note = ratio ? ratio : scale.noteAt(bass_value);
-  if (note) getController().logNotes(scale.noteName(*note));
+  if (note) getController().chordPlayer().sayBass(scale.noteName(*note));
 }
 
 // What Shift adds to a bass key just written: its Tenor (under the chord of the entry on this row if it has one) and the Tenor's
@@ -4794,7 +4794,7 @@ void PatternEditor::writeBassMid(ActiveKeyboardNote * held, int track_id, RowAdd
     logBassName(track_id, bass_value, ratio);
     return;
   }
-  getController().logNotes(levels.chord.name);
+  getController().chordPlayer().sayBass(levels.chord.name);
   // The Bass itself is within a few percent of the velocity played.
   auto target = source_->edit(track_id, row);
   auto bass = target.pattern->getNote(target.effective_row, bass_column);
@@ -4944,6 +4944,23 @@ bool PatternEditor::enterChordKey(const cellui::KeyDown & e, int key, bool shift
   return true;
 }
 
+// The name of the open entry's chord over the lowest bass held now, which a bass key pressed a moment after the chord key adds;
+// empty where there is no bass or no entry.
+std::string PatternEditor::chordEntryStatus() {
+  auto & s = chord_entry_;
+  if (!s.open || !s.has_chord || s.given.empty()) return "";
+  auto & song = getController().getSong();
+  auto track = song.getMasterTrack().getChildByInternalId(s.track_id);
+  auto * bass = lowestBass(s.track_id);
+  if (!track || !bass) return "";
+  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
+  auto known = s.ratios;
+  if (bass->ratio) known[bass->value] = *bass->ratio;
+  auto levels = chords::chordLevels(scale, bass->value, s.given[0], cursorWidth(), known, s.shifted);
+  if (levels.status != chords::Status::OK) return "";
+  return levels.message.empty() ? levels.chord.name : levels.chord.name + " (" + levels.message + ")";
+}
+
 void PatternEditor::applyChordCompletion(bool released) {
   auto & controller = getController();
   auto & song = controller.getSong();
@@ -4971,14 +4988,14 @@ void PatternEditor::applyChordCompletion(bool released) {
   }
   const std::vector<chords::Column> upper(levels.upper.begin() + static_cast<std::ptrdiff_t>(levels.from), levels.upper.begin() + static_cast<std::ptrdiff_t>(to));
   if (levels.status == chords::Status::OK) {
-    controller.logNotes(levels.chord.name, levels.message.empty() ? "" : " (" + levels.message + ")");
+    controller.chordPlayer().sayChord(levels.message.empty() ? levels.chord.name : levels.chord.name + " (" + levels.message + ")", [this] { return chordEntryStatus(); });
     s.chord = levels.chord;
     s.has_chord = true;
   } else {
     s.chord = chords::Completion();
     s.has_chord = false;
-    if (levels.status == chords::Status::NO_CHORD) controller.log("No chord of the scale contains these notes");
-    if (levels.status == chords::Status::NO_CHORD_OVER_BASS) controller.log(levels.message);
+    if (levels.status == chords::Status::NO_CHORD) controller.chordPlayer().sayChord("No chord of the scale contains these notes");
+    if (levels.status == chords::Status::NO_CHORD_OVER_BASS) controller.chordPlayer().sayChord(levels.message);
   }
   std::vector<int> body; // the notes that sound
   for (auto & column : upper) {
