@@ -808,3 +808,43 @@ TEST(messages_buffer_is_a_buffer_to_switch_among) {
   CHECK(f.controller->killActiveBuffer());
   CHECK(!(f.controller->getActiveBufferKind() == Buffer::Kind::MESSAGES));
 }
+
+TEST(messages_buffer_draws_a_note_name_with_its_comma_arrow_in_the_arrow_hue) {
+  UIFixture f;
+  f.controller->logNotes("B\xE2\x86\x91", " (up a comma)");
+  f.ui->step();
+  auto & entries = f.controller->messageLog().entries();
+  CHECK(!entries.empty());
+  CHECK(entries.back().text() == "B\xE2\x86\x91 (up a comma)");
+  CHECK(f.controller->sendCommand("view-echo-area-messages"));
+  f.ui->step();
+  for (size_t y = 0; y < 40; y++) {
+    auto at = f.line(y).find("B\xE2\x86\x91 (up a comma)");
+    // The status line says it too, so take the buffer's row: the one that starts with a time.
+    if (at == std::string::npos || f.line(y).find(':') == std::string::npos) continue;
+    const int col = static_cast<int>(at);
+    auto & letter = f.terminal.frame().at(static_cast<int>(y), col);
+    auto & arrow = f.terminal.frame().at(static_cast<int>(y), col + 1);
+    auto & rest = f.terminal.frame().at(static_cast<int>(y), col + 3);
+    CHECK(letter.fg && arrow.fg && rest.fg);
+    // The name is in the emphasis, the arrow in a hue of its own, the rest as plain text.
+    CHECK(letter.fg->getRed() != rest.fg->getRed() || letter.fg->getGreen() != rest.fg->getGreen() || letter.fg->getBlue() != rest.fg->getBlue());
+    CHECK(arrow.fg->getRed() != letter.fg->getRed() || arrow.fg->getGreen() != letter.fg->getGreen() || arrow.fg->getBlue() != letter.fg->getBlue());
+    return;
+  }
+  CHECK(false); // no row of the buffer showed the message
+}
+
+TEST(a_styled_message_reaches_the_status_line_in_its_colour_and_the_log_as_text) {
+  UIFixture f;
+  cellui::StyledLine line;
+  line.add("Key ").add("C", cellui::TextRole::PLAIN, cellui::Color("#ff0000"));
+  f.controller->log(line);
+  f.ui->step();
+  CHECK(f.controller->messageLog().entries().back().text() == "Key C");
+  const int last = static_cast<int>(f.lines().size()) - 1;
+  auto at = f.line(static_cast<size_t>(last)).find("Key C");
+  CHECK(at != std::string::npos);
+  auto & cell = f.terminal.frame().at(last, static_cast<int>(at) + 4);
+  CHECK(cell.fg && cell.fg->getRed() > cell.fg->getGreen() + 100);
+}

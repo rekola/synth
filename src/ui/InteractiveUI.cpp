@@ -21,6 +21,7 @@
 #include <cellui/LineChart.h>
 #include "OutlineView.h"
 #include "MessagesView.h"
+#include "NoteText.h"
 #include <cellui/Spinner.h>
 #include "../dsp/DiracAnalyzer.h"
 #include "../audio/AudioAPI.h"
@@ -1096,7 +1097,8 @@ InteractiveUI::initializeWidgets() {
   // never otherwise reaches UI, so relying on each buffer command here to
   // separately call menu_->refreshBuffers() itself missed that path
   // entirely - one listener covers every path uniformly instead.
-  controller_connections_.push_back(getController().status_message.connect([this](const std::string & text) { setStatus(text); }));
+  getController().setNoteStyler([this](const std::string & text) { return styledNoteText(text, styles_); });
+  controller_connections_.push_back(getController().status_message.connect([this](const cellui::StyledLine & line) { setStatus(line); }));
   controller_connections_.push_back(getController().buffers_changed.connect([this]() {
     auto names = getController().getBufferNames();
     vector<string> display_names;
@@ -1707,9 +1709,9 @@ InteractiveUI::offerInput(const cellui::Input & input) {
 }
 
 void
-InteractiveUI::showStatus(std::string s) {
+InteractiveUI::showStatus(const cellui::StyledLine & line) {
   if (status_line_) {
-    status_line_->setMessage(std::move(s));
+    status_line_->setMessage(line);
     render();
   }
 }

@@ -2283,7 +2283,7 @@ TEST(a_bass_and_a_chord_key_pressed_together_say_one_status) {
     f.controller->getSong().setBorrowedChords(true);
     f.widen(4);
     std::vector<std::string> messages;
-    auto connection = f.controller->status_message.connect([&](const std::string & text) { messages.push_back(text); });
+    auto connection = f.controller->status_message.connect([&](const cellui::StyledLine & line) { messages.push_back(line.plain()); });
     for (char key : keys) {
       f.down(key);
       if (wait_between) f.wait();

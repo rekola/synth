@@ -1,5 +1,6 @@
 #include "../playback/KeyboardNotes.h"
 #include "PatternEditor.h"
+#include "NoteText.h"
 #include "ContextMenu.h"
 #include "LevelMeter.h"
 #include "TrackNameEdit.h"
@@ -4358,13 +4359,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
 	  while (s.size() < 3) s += ' ';
 	  // The comma arrows (alone or in a sharp or flat) in their own hues; the
 	  // region's foreground inside the highlight, like velocity and delay.
-	  auto comma_hue = [&](std::string_view glyph) -> const Color * {
-	    for (auto up : {"\u2191", "\U0001D130", "\U0001D12C"})
-	      if (glyph == up) return &styles.comma_up_color;
-	    for (auto down : {"\u2193", "\U0001D131", "\U0001D12D"})
-	      if (glyph == down) return &styles.comma_down_color;
-	    return nullptr;
-	  };
+	  auto comma_hue = [&](std::string_view glyph) { return commaHue(glyph, styles); };
 	  int x = current_pos;
 	  for (size_t at = 0; at < s.size();) {
 	    size_t n = 1;
@@ -5388,7 +5383,7 @@ void PatternEditor::writePaletteChord() {
   }
   controller.ensureNoteColumns(palette.track_id, palette.column + count);
   row_edited = true;
-  controller.log(chord.name);
+  controller.logNotes(chord.name);
 
   // Heard as it is shown: the whole chord, until the selection moves or a moment has passed.
   endAudition();

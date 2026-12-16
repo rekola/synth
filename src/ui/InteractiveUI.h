@@ -76,7 +76,7 @@ class InteractiveUI : public UI {
 
   bool offerInput(const cellui::Input & input);
 
-  void showStatus(std::string s) override;
+  void showStatus(const cellui::StyledLine & line) override;
   void showInfoDialog(const std::string & title, const std::string & markdown) override;
   void showChoiceDialog(const std::string & title, std::vector<std::string> labels, int current,
                         std::function<void(int)> on_choose) override;

@@ -294,7 +294,7 @@ void ChordPlayer::tick() {
       if (auto refined = said_->refine(); !refined.empty()) text = refined;
     }
     said_.reset();
-    controller_.log(text);
+    controller_.logNotes(text);
   }
 }
 

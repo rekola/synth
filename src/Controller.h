@@ -275,8 +275,18 @@ class Controller {
   // A message for the status line, from UI-thread code (a command, a widget,
   // the Launchpad). The audio thread's own messages cross over in the UI
   // event queue instead (LogEvent), as nothing off the UI thread may emit.
-  cellui::Signal<const std::string &> status_message;
-  void log(const std::string & text) { status_message.emit(text); }
+  cellui::Signal<const cellui::StyledLine &> status_message;
+  void log(const std::string & text) { status_message.emit(cellui::StyledLine(text)); }
+  // A message whose parts have looks of their own.
+  void log(const cellui::StyledLine & line) { status_message.emit(line); }
+  // A message that names notes (a note's name, a chord's), each name as the UI styles it, then `rest` as it is.
+  void logNotes(const std::string & notes, const std::string & rest = "") {
+    auto line = note_styler_ ? note_styler_(notes) : cellui::StyledLine(notes);
+    if (!rest.empty()) line.add(rest);
+    log(line);
+  }
+  // How the UI styles text that names notes; with none the names are plain.
+  void setNoteStyler(std::function<cellui::StyledLine(const std::string &)> fn) { note_styler_ = std::move(fn); }
 
   // A clip was opened for step editing on a Launchpad (toggleDrumClipFocus(),
   // right after setFocusedClip(); `opened` true) or closed again (a second
@@ -1585,6 +1595,7 @@ class Controller {
   // its prefix index the same way.
   cellui::CommandRegistry commands_;
   std::function<bool(std::string_view)> command_fallback_;
+  std::function<cellui::StyledLine(const std::string &)> note_styler_;
   std::function<std::set<std::string>(std::string_view)> command_completer_;
   int pending_command_track_ = -1;
   // Live mirror of the active buffer's own focused_clip_ids_/
