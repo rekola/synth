@@ -2,8 +2,20 @@
 
 Terms with a specific meaning in this project.
 
-**Root octave**
-The octave the root keys (the bottom and home rows of the otonal and utonal layouts, a root Launchpad) sound in: the keyboard's octave plus the root octave offset, two below by default.
+**Messages buffer**
+The buffer (`*Messages*`) that keeps the history of what the status line has said. It is the one buffer that is not a song.
+
+**Bass octave**
+The octave the bass keys (the root keys: the bottom and home rows of the otonal and utonal layouts, a root Launchpad) sound in: always two below the keyboard's, where a chord's fundamental lies.
+
+**Level (Bass, Tenor, Alto, Soprano)**
+A chord is a stack of four levels, one per octave, each dividing its octave one round further than the one below. A bass key writes the Bass (K − 2), and with Shift the Tenor too (K − 1: the bass and its fifth above or below, as the first chord of the bass key's note says); a chord key writes the Alto (K: 4:5:6:7) and, with Shift, the Soprano (K + 1: its anchor, then the one or two notes a larger chord of the library, the ninth first, adds to the Alto, and its own closing note at K + 2), upward or downward. A cursor of 11 columns holds them all on one track (1 + 2 + 4 + 3 + 1), 8 the Bass, Tenor, Alto and a closing note (the next level's anchor), 7 the Bass, Tenor, a triad and a closing note, 4 the Bass, Tenor and a closing note (docs/user-interface.md, The levels).
+
+**Closing note**
+The anchor of the next level up (the key's note an octave above that level's anchor), written in the first column of that level: the Tenor's after the Tenor, in the first Alto column, and the Alto's (or a triad's) in the first Soprano column; the Soprano's own is in the last column of the cursor. It is written only where that level is not used (the same entry writes it, or the row already holds a note of it there), never over a note, and a key of the same entry that then writes the level replaces it. The Bass has none, and the Soprano's is written only where a larger chord was found; it adds nothing to a name.
+
+**Shift (note keys)**
+Held with a note key it adds a register to the key: a bass key writes Bass and Tenor instead of the Bass alone, a chord key Alto and Soprano instead of the Alto alone (docs/user-interface.md, Chord entry).
 
 **Root track, chord track**
 Of two selected tracks, the one of the lower ordinal plays the root keys and the other the chord keys.
@@ -50,10 +62,13 @@ offers them while the song's "borrowed chords" setting is on (on by default, a
 check box in the chord palette, saved in the song); the scale itself does not
 change and a borrowed note has no key of its own.
 
+**Harmonic fifteenth, subharmonic fifteenth**
+The six-note chord 8:9:10:12:14:15 (C D E G A♯↑ B on C): the harmonic seventh with the 9th and 15th harmonic that the next octave of the series adds. The subharmonic fifteenth is its mirror, 1/8:1/9:1/10:1/12:1/14:1/15, hanging from its first note. A chord key with Shift gives one first, where the scale has its notes, and its Soprano holds the ninth and the fifteenth (docs/extended-diamond.md, Six-note chords).
+
 **Subharmonic chord**
 The downward form of a chord: its proportion is fractions written from the top
 down (1/4:1/5:1/6:1/7, a subharmonic seventh), and it hangs from its top note, which names
-it ("A♯↑ subharmonic seventh"). The harmonic chord 4:5:6:7 is built on
+it ("A♯↑ subharmonic seventh"; a chord of any size is named so, "D subharmonic ninth"). The harmonic chord 4:5:6:7 is built on
 overtones, this one on undertones, whence the name. See Upward and
 downward chord.
 
@@ -82,7 +97,7 @@ How many rows the pattern editor's cursor covers, from 1 to one bar: the same
 value as the edit step. Its first row is the cursor's position.
 
 **Cursor width** (chord width)
-How many note columns of its row the pattern editor's cursor covers, 1 to 6;
+How many note columns of its row the pattern editor's cursor covers: 1, 4, 7, 8 or 9;
 the size of the chord played or entered notes are completed to. One setting for every source of notes. Not the region, which the
 mark makes.
 

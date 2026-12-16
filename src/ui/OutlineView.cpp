@@ -708,12 +708,14 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
 
     auto & preview_song = getController().getSong();
     int midi_note;
-    if (auto key_note = keyToNote(e.key, preview_song.getTuning(), preview_song.getScale(), preview_song.getKey(), getController().getGlobalOctave())) {
+    // Bass keys sound in the root octave, as they do in the pattern editor.
+    const int preview_octave = routeKey({}, -1, isRootKey(e.key, preview_song.getScale()), getController().getGlobalOctave()).octave;
+    if (auto key_note = keyToNote(e.key, preview_song.getTuning(), preview_song.getScale(), preview_song.getKey(), preview_octave)) {
       midi_note = key_note->value;
     } else {
       auto input_note = keyToMidiNote(e.key, preview_song.getTuning(), preview_song.getScale());
       if (input_note.empty()) return false;
-      midi_note = Note(input_note, preview_song.getTuning(), 0x28, 0, getController().getGlobalOctave()).getValue();
+      midi_note = Note(input_note, preview_song.getTuning(), 0x28, 0, preview_octave).getValue();
     }
 
     auto & row = (*cursorRow());

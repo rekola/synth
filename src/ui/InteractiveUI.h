@@ -43,6 +43,7 @@ class PatternEditor;
 class ArrangementGrid;
 class ClipGrid;
 class OutlineView;
+class MessagesView;
 #include <cellui/Spinner.h>
 
 class InteractiveUI : public UI {
@@ -75,7 +76,7 @@ class InteractiveUI : public UI {
 
   bool offerInput(const cellui::Input & input);
 
-  void setStatus(std::string s) override;
+  void showStatus(const cellui::StyledLine & line) override;
   void showInfoDialog(const std::string & title, const std::string & markdown) override;
   void showChoiceDialog(const std::string & title, std::vector<std::string> labels, int current,
                         std::function<void(int)> on_choose) override;
@@ -283,6 +284,12 @@ class InteractiveUI : public UI {
   // Finds the widget under the pointer from the last frame's hit areas.
   cellui::InputDispatcher & dispatcher_;
   std::weak_ptr<cellui::Widget> active_element_;
+  // The *Messages* buffer's view, shown in place of the song's views while that buffer is in front.
+  std::shared_ptr<MessagesView> messages_view_;
+  bool messages_were_shown_ = false;
+  bool messagesShown() const;
+  // The shown buffer changed between a song and *Messages*: swaps the views and the focus.
+  void syncShownBuffer();
   // The widget that was given the Escape now pending, for bareEscapeBecameMeta().
   std::weak_ptr<cellui::Widget> escape_taker_;
 

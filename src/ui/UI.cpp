@@ -110,7 +110,13 @@ UI::noteTransport(const PlaybackEvent & ev) {
   bool & before = transport_playing_[ev.getBufferName()]; // a buffer not seen yet was stopped
   bool changed = before != playing;
   before = playing;
-  if (changed && ev.getBufferName() == getController().getActiveBufferName()) setStatus(playing ? "Playing" : "Paused");
+  if (changed && ev.getBufferName() == getController().getCurrentSongName()) setStatus(playing ? "Playing" : "Paused");
+}
+
+void
+UI::setStatus(cellui::StyledLine line) {
+  if (hasPlane() && getPlane().getAppContext()) getController().messageLog().add(line);
+  showStatus(line);
 }
 
 void
@@ -610,6 +616,7 @@ UI::initializeCommands() {
     choose<std::string>("Theme", std::move(choices), current, [this](const std::string & name) {
       if (setTheme(name)) reply("Theme " + name); }, true, typed);
   });
+  commands_.define("view-echo-area-messages", [this]() { getController().switchToBuffer(MessagesBuffer::kName); });
   commands_.define("next-buffer", [this]() {
     getController().cycleBuffer(true);
   });
@@ -647,7 +654,7 @@ UI::initializeCommands() {
       return;
     }
     // Emacs's find-file name: the active buffer's own directory, so a bare file name opens a sibling of the open song.
-    auto dir = std::filesystem::path(getController().getActiveBufferName()).parent_path().string();
+    auto dir = std::filesystem::path(getController().getCurrentSongName()).parent_path().string();
     if (!dir.empty()) dir += "/";
     ask({"find-file", "a file name", "Find file: ", dir, true, {}, [this](const std::string & name) {
       if (!name.empty()) findFile(name);
@@ -660,7 +667,7 @@ UI::initializeCommands() {
   };
   commands_.defineWithArgs("save-buffer-as", "", [this, saveAs](const std::string & filename) {
     if (!filename.empty()) saveAs(filename);
-    else ask({"save-buffer-as", "a file name", "Save as: ", getController().getActiveBufferName(), false, {}, saveAs});
+    else ask({"save-buffer-as", "a file name", "Save as: ", getController().getCurrentSongName(), false, {}, saveAs});
   });
   // A name that is no open buffer starts a new blank one, as Emacs's switch-to-buffer does ("New" is this command); an
   // empty answer is the default target.
@@ -747,7 +754,7 @@ UI::initializeCommands() {
     if (!typed.empty()) setQuantization(typed);
     else ask({"set-launch-quantization", "a number of rows (0 = bar)", "Launch quantization (rows, 0 = bar): ", std::to_string(getController().getSong().getLaunchQuantization()), false, {}, setQuantization});
   });
-  // How many note columns played notes are completed to a chord of; 1 plays them as played.
+  // How many note columns played notes are completed to a chord of (1, 3, 6, 7 or 13); 1 plays them as played.
   auto setChordWidth = [this](const std::string & typed) {
     if (typed.empty()) return;
     int width = 0;
@@ -757,13 +764,14 @@ UI::initializeCommands() {
       return;
     }
     getController().chordPlayer().setWidth(width);
-    reply("Chord width: " + std::to_string(width));
+    // Only the widths of the stack exist: another is the next one down.
+    reply("Chord width: " + std::to_string(getController().chordPlayer().width()));
   };
   commands_.defineWithArgs("set-chord-width", "", [this, setChordWidth](const std::string & typed) {
     if (!typed.empty())
       setChordWidth(typed);
     else
-      ask({"set-chord-width", "a number of columns (1-6)", "Chord width (columns, 1 = none): ", std::to_string(getController().chordPlayer().width()), false, {}, setChordWidth});
+      ask({"set-chord-width", "a number of columns (1-" + std::to_string(ChordPlayer::kMaxWidth) + ")", "Chord width (columns, 1 = none): ", std::to_string(getController().chordPlayer().width()), false, {}, setChordWidth});
   });
   // The two bus effect slots: a name from the fixed registry (none, reverb, delay, ...), which findBusEffectDescriptor()
   // checks. Controller::setBusEffectKind() updates the song and the live state alike.
@@ -813,15 +821,6 @@ UI::initializeCommands() {
   // which widget currently has focus.
   commands_.define("octave-up", [this]() { getController().octaveUp(); });
   commands_.define("octave-down", [this]() { getController().octaveDown(); });
-  // The root keys' octave, relative to the keyboard's: the root row of the otonal and utonal layouts and a root Launchpad.
-  commands_.define("root-octave-up", [this]() {
-    getController().rootOctaveUp();
-    setStatus("Root keys: octave " + std::to_string(getController().getRootOctave()) + " (" + std::to_string(getController().getRootOctaveOffset()) + ")");
-  });
-  commands_.define("root-octave-down", [this]() {
-    getController().rootOctaveDown();
-    setStatus("Root keys: octave " + std::to_string(getController().getRootOctave()) + " (" + std::to_string(getController().getRootOctaveOffset()) + ")");
-  });
   // Two tracks selected play together: the lower one the root keys, the other the chord keys.
   auto addTrackToSelection = [this](int direction) {
     auto & controller = getController();
@@ -852,7 +851,7 @@ UI::initializeCommands() {
   commands_.define("clear-track-selection", [this]() { getController().clearSplitTracks(); });
   commands_.define("save-buffer", [this]() {
     getController().sendCommand("save-buffer");
-    setStatus("Saved " + getController().getActiveBufferName());
+    setStatus("Saved " + getController().getCurrentSongName());
   });
   // Controller-level command (Controller.cpp's own definition) - targets
   // Song::getCurrentTrackId(), not any one widget's own cursor, so it

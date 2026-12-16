@@ -15,6 +15,10 @@
 #include "../src/state/TrackInfo.h"
 #include "../src/playback/ClipPlayer.h"
 #include "../src/playback/PlaybackControlEvent.h"
+#include "../src/state/SongState.h"
+#include "../src/instruments/Oscillator.h"
+#include "../src/ambisonic/MixerFactory.h"
+#include "../src/ambisonic/Mixer.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -60,7 +64,7 @@ TEST(controller_save_song_writes_to_the_opened_path) {
   Controller controller(config);
 
   CHECK(controller.openSong(scratch_path.string()));
-  CHECK(controller.getActiveBufferName() == scratch_path.string());
+  CHECK(controller.getCurrentSongName() == scratch_path.string());
 
   // mutate the song so the saved file is distinguishable from the original
   controller.getSong().setTempo(200);
@@ -85,10 +89,10 @@ TEST(controller_switch_to_fresh_buffer_leaves_previous_buffer_open) {
 
   auto fixture = std::string(TESTS_FIXTURES_DIR) + "/center_note.xml";
   CHECK(controller.openSong(fixture));
-  CHECK(controller.getActiveBufferName() == fixture);
+  CHECK(controller.getCurrentSongName() == fixture);
 
   controller.switchToBuffer(controller.freshBufferName());
-  CHECK(controller.getActiveBufferName() != fixture);
+  CHECK(controller.getCurrentSongName() != fixture);
 
   // The fixture is still open, just no longer active.
   auto names = controller.getBufferNames();
@@ -179,7 +183,7 @@ TEST(receive_playback_snapshot_syncs_a_tracks_live_send_into_the_model) {
   ChannelConfiguration config(44100, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
 
   auto track_id = controller.getSong().addTrack(std::make_unique<InstrumentTrack>(0)).getInternalId();
   CHECK(leafNow(controller, track_id).getSends().a == 0.0f); // the track's own untouched default
@@ -203,7 +207,7 @@ TEST(receive_playback_snapshot_leaves_a_track_with_no_live_data_untouched) {
   ChannelConfiguration config(44100, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
 
   auto track_id = controller.getSong().addTrack(std::make_unique<InstrumentTrack>(0)).getInternalId();
   controller.getSong().editTrack(track_id, [](Track & track) { track.setSendA(0.7f); }); // a real, hand-set value - not the default
@@ -222,7 +226,7 @@ TEST(receive_playback_snapshot_syncs_a_tracks_live_azimuth_into_the_model) {
   ChannelConfiguration config(44100, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
 
   auto track_id = controller.getSong().addTrack(std::make_unique<InstrumentTrack>(0)).getInternalId();
   CHECK(leafNow(controller, track_id).getAzimuth() == 0.0f); // the track's own untouched default
@@ -245,7 +249,7 @@ TEST(receive_playback_snapshot_leaves_a_tracks_azimuth_untouched_with_no_live_da
   ChannelConfiguration config(44100, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
 
   auto track_id = controller.getSong().addTrack(std::make_unique<InstrumentTrack>(0)).getInternalId();
   controller.getSong().editTrack(track_id, [](Track & track) { static_cast<LeafTrack &>(track).setAzimuth(15.0f); }); // a real, hand-set value - not the default
@@ -403,7 +407,7 @@ TEST(kill_active_buffer_closes_the_song_and_switches_to_another) {
 
   auto names = controller.getBufferNames();
   CHECK(std::find(names.begin(), names.end(), name) == names.end());
-  CHECK(controller.getActiveBufferName() == other); // switched to the only buffer left
+  CHECK(controller.getCurrentSongName() == other); // switched to the only buffer left
 }
 
 TEST(kill_active_buffer_refuses_the_only_open_buffer) {
@@ -411,9 +415,9 @@ TEST(kill_active_buffer_refuses_the_only_open_buffer) {
   Controller controller(config);
   auto name = controller.freshBufferName();
   controller.switchToBuffer(name);
-  CHECK(controller.getBufferNames().size() == 1);
+  CHECK(controller.getSongNames().size() == 1);
   CHECK(!controller.killActiveBuffer());
-  CHECK(controller.getActiveBufferName() == name); // untouched
+  CHECK(controller.getCurrentSongName() == name); // untouched
 }
 
 // beginSampleCapture() is lazy - called only once real audio has arrived
@@ -2158,22 +2162,22 @@ TEST(controller_find_file_opens_switches_creates_and_fails_cleanly) {
   std::string error;
 
   CHECK(controller.findFile(existing.string(), &error) == Controller::FindFileResult::OPENED);
-  CHECK(controller.getActiveBufferName() == existing.string());
+  CHECK(controller.getCurrentSongName() == existing.string());
 
   CHECK(controller.findFile(missing.string(), &error) == Controller::FindFileResult::CREATED);
-  CHECK(controller.getActiveBufferName() == missing.string());
+  CHECK(controller.getCurrentSongName() == missing.string());
   CHECK(!fs::exists(missing)); // nothing is written until it is saved
   controller.sendCommand("save-buffer");
   CHECK(fs::exists(missing));
 
   // Back to the first, which is open already: only a switch, not a second read.
   CHECK(controller.findFile(existing.string(), &error) == Controller::FindFileResult::OPENED);
-  CHECK(controller.getActiveBufferName() == existing.string());
+  CHECK(controller.getCurrentSongName() == existing.string());
 
   error.clear();
   CHECK(controller.findFile(broken.string(), &error) == Controller::FindFileResult::FAILED);
   CHECK(error.find("Could not load " + broken.string()) == 0);
-  CHECK(controller.getActiveBufferName() == existing.string()); // a failure changes no buffer
+  CHECK(controller.getCurrentSongName() == existing.string()); // a failure changes no buffer
 }
 
 // A threshold arm pins the selection on its track, as a take does, so the track waiting for
@@ -2258,4 +2262,69 @@ TEST(a_threshold_take_in_the_arrangement_keeps_the_selection_pinned_until_it_end
   CHECK(!song.isTrackPinned());
   song.setCurrentTrackId(note_id);
   CHECK(song.getCurrentTrackId() == note_id);
+}
+
+// The cursor steps while the transport is stopped and the render is buffered: the snapshots report the sequencer
+// as heard, a lead behind, and none of them may take the position back to an earlier row.
+TEST(a_buffered_engine_never_takes_a_stopped_position_back_to_an_earlier_row) {
+  ChannelConfiguration config(48000, 1);
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  auto & song = controller.getSong();
+  song.addInstrument(std::make_unique<Oscillator>(WaveformType::SINE));
+  song.addTrack(std::make_unique<InstrumentTrack>(0));
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(song);
+  state.setBuffered(true);
+  state.setRenderAhead(2048);
+  const int frames = 128;
+  for (int block = 0; block < 8; block++) state.renderBlock(frames, song, *mixer);
+  int last = controller.getPlaybackInfo().getAbsolutePosition();
+  for (int step = 0; step < 300; step++) {
+    controller.moveEditPosition(1);
+    state.setPosition(state.getAbsolutePosition() + 1); // the engine drains the event
+    for (int block = 0; block < step % 3; block++) {
+      state.renderBlock(frames, song, *mixer);
+      auto view = state.heardView();
+      PlaybackInfo info;
+      info.setIsPlaying(view.playing);
+      info.setAbsolutePos(view.absolute_pos);
+      info.setPositionEditSeq(view.position_edit_seq);
+      controller.receivePlaybackSnapshot(controller.getCurrentSongName(), info);
+      int now = controller.getPlaybackInfo().getAbsolutePosition();
+      CHECK(now >= last);
+      last = now;
+    }
+  }
+}
+
+// Rows played by the engine are not position edits: the UI's own prediction must stay newer than any snapshot
+// taken before the engine has drained the move, however long the transport has played.
+TEST(playing_rows_do_not_make_later_snapshots_win_over_a_cursor_step) {
+  ChannelConfiguration config(48000, 1);
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  auto & song = controller.getSong();
+  song.addInstrument(std::make_unique<Oscillator>(WaveformType::SINE));
+  song.addTrack(std::make_unique<InstrumentTrack>(0));
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(song);
+  state.setIsPlaying(true);
+  for (int block = 0; block < 600; block++) state.renderBlock(128, song, *mixer); // many rows played
+  CHECK(state.getAbsolutePosition() > 10);
+  state.setIsPlaying(false);
+  auto snapshot = [&] {
+    PlaybackInfo info;
+    info.setIsPlaying(false);
+    info.setAbsolutePos(state.getAbsolutePosition());
+    info.setPositionEditSeq(state.getPositionEditSeq());
+    controller.receivePlaybackSnapshot(controller.getCurrentSongName(), info);
+  };
+  snapshot();
+  int row = controller.getPlaybackInfo().getAbsolutePosition();
+  controller.moveEditPosition(1); // the engine has not drained the event yet
+  snapshot();
+  CHECK(controller.getPlaybackInfo().getAbsolutePosition() == row + 1);
 }

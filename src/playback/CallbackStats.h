@@ -48,8 +48,8 @@ class CallbackStats {
     uint64_t late_starts = 0;      // a callback began more than 1.5 periods after the last one
     double max_gap_ms = 0;         // the longest wait between two callback starts
     double p50_ms = 0, p99_ms = 0, p999_ms = 0; // percentiles of the wall time (to the fine bin's upper edge)
-    double max_cpu_ms = 0;         // the longest callback in thread CPU time (only with the log on); a
-                                   // wall time far above it is time the thread was not running
+    double max_cpu_ms = 0;         // the longest callback in thread CPU time; a wall time far above it
+                                   // is time the thread was not running
     uint64_t xruns = 0;            // as the device backend counts them
     uint64_t heap_allocations = 0; // inside callbacks (operator new calls; counted by util/RtHeapNew.cpp)
     uint64_t heap_frees = 0;
@@ -109,6 +109,11 @@ class CallbackStats {
   // Audio thread: the totals so far of what the render workers failed to deliver in time,
   // what they cost, and what the realtime tracks cost the callback.
   void setRenderReport(const RenderReport & r) {
+    block_.realtime_ns = r.realtime_total_ns - prev_report_.realtime_total_ns;
+    block_.realtime_tracks = r.realtime_tracks;
+    block_.late_chunks = r.late_chunks - prev_report_.late_chunks;
+    block_.worker_overflows = r.worker_overflows - prev_report_.worker_overflows;
+    prev_report_ = r;
     late_chunks_.store(r.late_chunks, std::memory_order_relaxed);
     late_recovered_.store(r.late_recovered, std::memory_order_relaxed);
     worker_overflows_.store(r.worker_overflows, std::memory_order_relaxed);
@@ -135,6 +140,25 @@ class CallbackStats {
 
   // The block period; call again if it changes (a new device).
   void setPeriod(double seconds);
+  // How much sound the device holds queued when full (its ring buffer), for the xrun diagnosis.
+  void setRingTime(double seconds) { ring_ns_ = seconds * 1e9; }
+
+  // Audio thread: around the write of the finished block to the device. The time from one
+  // write to the next is what the device's queue has to cover, so an xrun is a gap between
+  // writes longer than the queue: before the callback began, or inside it.
+  void writeBegin() {
+    write_begin_ns_ = toNs(Clock::now());
+    block_.render_ns = write_begin_ns_ - start_ns_;
+    if (measure_cpu_) block_.render_cpu_ns = threadCpuNs() - start_cpu_ns_;
+  }
+  void writeEnd() { write_end_ns_ = toNs(Clock::now()); }
+
+  // Audio thread, after end(): the device's playback xruns (its count less the input overruns it
+  // also counts) rose during this block.
+  bool playbackXrunThisBlock() const { return xrun_this_block_; }
+  // Audio thread: a line saying where the time went in the block that just xran, or "" when one
+  // was said a moment ago (a burst of xruns is one report).
+  std::string describeXrun();
 
   // Audio thread: around one callback.
   void begin() {
@@ -148,13 +172,21 @@ class CallbackStats {
     }
     last_start_ns_.store(ns, std::memory_order_relaxed);
     start_ns_ = ns;
+    block_ = Block{};
+    block_.idle_ns = write_end_ns_ ? ns - write_end_ns_ : -1;
     if (measure_cpu_) start_cpu_ns_ = threadCpuNs();
   }
-  void end(uint64_t device_xruns) {
+  // `device_xruns` is the device's count (input overruns included), `capture_overruns` those of it.
+  void end(uint64_t device_xruns, uint64_t capture_overruns) {
+    uint64_t playback = device_xruns > capture_overruns ? device_xruns - capture_overruns : 0;
+    xrun_this_block_ = playback > playback_xruns_seen_ && callbacks_.load(std::memory_order_relaxed) > 0;
+    playback_xruns_seen_ = playback;
     int64_t spent = toNs(Clock::now()) - start_ns_;
+    block_.wall_ns = spent;
     record(spent);
     if (measure_cpu_) {
       int64_t cpu = threadCpuNs() - start_cpu_ns_;
+      block_.cpu_ns = cpu;
       if (cpu > max_cpu_ns_.load(std::memory_order_relaxed)) max_cpu_ns_.store(cpu, std::memory_order_relaxed);
     }
     xruns_.store(device_xruns, std::memory_order_relaxed);
@@ -192,6 +224,22 @@ class CallbackStats {
   void reportLoop();
 
   std::atomic<double> period_ns_{0};
+  // What one callback did, for the report of an xrun in it (audio thread only).
+  struct Block {
+    int64_t idle_ns = -1;         // from the end of the last write to this callback's start (-1: no last write)
+    int64_t render_ns = 0;        // start to the write
+    int64_t render_cpu_ns = 0;    // of which the thread ran on a CPU
+    int64_t wall_ns = 0, cpu_ns = 0;
+    int64_t realtime_ns = 0;      // of the render, on tracks no worker had rendered ahead
+    int realtime_tracks = 0;
+    uint64_t late_chunks = 0, worker_overflows = 0; // workers' failures met in this block
+  };
+  Block block_;
+  RenderReport prev_report_;
+  int64_t write_begin_ns_ = 0, write_end_ns_ = 0, last_diagnosis_ns_ = 0;
+  uint64_t playback_xruns_seen_ = 0, xruns_since_diagnosis_ = 0;
+  bool xrun_this_block_ = false;
+  double ring_ns_ = 0;
   int64_t start_ns_ = 0; // audio thread only
   int64_t capture_start_ns_ = 0; // audio thread only
   std::atomic<uint64_t> capture_reads_{0}, capture_overruns_{0};
@@ -214,7 +262,7 @@ class CallbackStats {
   std::array<std::atomic<uint64_t>, kFineBins> fine_{};
   std::atomic<int64_t> max_cpu_ns_{0};
   int64_t start_cpu_ns_ = 0; // audio thread only
-  bool measure_cpu_ = false;
+  bool measure_cpu_ = true; // two system calls a block; what tells computing from being kept waiting
   std::atomic<uint64_t> over_half_{0}, over_period_{0}, late_starts_{0}, xruns_{0};
 
   std::FILE * file_ = nullptr;

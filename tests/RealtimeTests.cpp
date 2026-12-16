@@ -1,5 +1,6 @@
 #include "TestFramework.h"
 #include "../src/playback/RenderWorkers.h"
+#include "../src/playback/CallbackStats.h"
 
 #include "../src/Controller.h"
 #include "../src/ambisonic/ChannelConfiguration.h"
@@ -22,7 +23,11 @@
 #include <algorithm>
 #include <cmath>
 #include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
 #include <future>
+#include <mutex>
 #include <thread>
 
 using namespace std;
@@ -33,7 +38,7 @@ TEST(a_live_note_sounds_in_the_first_block_after_it_arrives) {
   ChannelConfiguration config(48000, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
   auto & song = controller.getSong();
   song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
   auto & track = song.addTrack(make_unique<InstrumentTrack>(0));
@@ -593,7 +598,36 @@ TEST(the_realtime_track_can_change_while_playing_without_a_gap_or_a_repeat) {
   }
 }
 
+// Fails the run, with a message, when the test does not finish in time: the waits it makes on the
+// render workers (the tree change, quiesceWorkers()) take no timeout, so a stuck one would hang the suite.
+class TestDeadline {
+ public:
+  TestDeadline(const char * what, std::chrono::seconds limit) : thread_([this, what, limit] {
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (!done_cv_.wait_for(lock, limit, [this] { return done_; })) {
+      std::fprintf(stderr, "[FAIL] %s: did not finish within %lld s (a render worker and the thread waiting for it are stuck)\n", what, static_cast<long long>(limit.count()));
+      std::fflush(stderr);
+      std::_Exit(1);
+    }
+  }) { }
+  ~TestDeadline() {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      done_ = true;
+    }
+    done_cv_.notify_all();
+    thread_.join();
+  }
+
+ private:
+  std::mutex mutex_;
+  std::condition_variable done_cv_;
+  bool done_ = false;
+  std::thread thread_;
+};
+
 TEST(worker_threads_running_free_survive_seeks_calls_and_tree_changes) {
+  TestDeadline deadline("worker_threads_running_free_survive_seeks_calls_and_tree_changes", std::chrono::seconds(60));
   ChannelConfiguration config(48000, 1);
   ThreeTrackSong fixture;
   auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
@@ -618,6 +652,19 @@ TEST(worker_threads_running_free_survive_seeks_calls_and_tree_changes) {
       finite = finite && std::isfinite(out.getChannelData(0)[i]);
       loudest = max(loudest, fabsf(out.getChannelData(0)[i]));
     }
+  }
+  state.quiesceWorkers();
+  // The blocks above are rendered as fast as the thread can, so a starved worker may have delivered
+  // nothing yet: keep playing at a pace the workers can follow until the song is heard.
+  const auto give_up = chrono::steady_clock::now() + chrono::seconds(20);
+  while (loudest == 0.0f && chrono::steady_clock::now() < give_up) {
+    state.renderBlock(128, fixture.song, *mixer);
+    auto out = mixer->encode();
+    for (int i = 0; i < 128; i++) {
+      finite = finite && std::isfinite(out.getChannelData(0)[i]);
+      loudest = max(loudest, fabsf(out.getChannelData(0)[i]));
+    }
+    this_thread::sleep_for(chrono::milliseconds(1));
   }
   state.quiesceWorkers();
   CHECK(finite);
@@ -1446,10 +1493,19 @@ TEST(late_chunks_are_counted_by_track_and_a_chunk_in_time_after_a_fade_is_not_a_
   state.setRenderAhead(lead);
   state.setRenderWorkers(2);
   state.setIsPlaying(true);
+  // The other worker is never to be late here, however loaded the machine is: after each block
+  // wait until it has run everything posted to it, rather than count on its pace.
+  auto settle_other = [&] {
+    auto done = make_shared<promise<void>>();
+    auto finished = done->get_future();
+    state.postToWorkerForTest(fixture.ids[1], [done] { done->set_value(); });
+    finished.wait();
+  };
   auto block = [&](bool wait) {
     state.renderBlock(frames, fixture.song, *mixer);
     mixer->encode();
     if (wait) this_thread::sleep_for(chrono::milliseconds(3));
+    settle_other();
   };
   for (int i = 0; i < 40; i++) block(true);
   CHECK(state.lateChunks() == 0 && state.lateRecovered() == 0);
@@ -1662,7 +1718,7 @@ TEST(a_live_note_for_a_buffered_track_joins_it_to_the_set_and_the_next_is_not_la
   Controller controller(config);
   controller.setRenderBuffering({2, 1024, 0});
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
   auto & song = controller.getSong();
   song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
   int idle = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
@@ -1710,7 +1766,7 @@ TEST(notes_from_two_live_sources_on_the_realtime_track_both_sound_in_the_callbac
   Controller controller(config);
   controller.setRenderBuffering({2, 1024, 0});
   controller.switchToBuffer(controller.freshBufferName());
-  auto buffer_name = controller.getActiveBufferName();
+  auto buffer_name = controller.getCurrentSongName();
   auto & song = controller.getSong();
   song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
   int selected = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
@@ -2060,6 +2116,7 @@ TEST(a_dropped_jobs_song_wide_changes_reach_a_track_that_becomes_realtime_before
   CHECK(state.workerOverflows() > 0);
   state.setRealtimeTrack(fixture.ids[0]); // before any job of ids[0] runs again
   release.set_value();
+  state.quiesceWorkers(); // the queue is empty again, so the next jobs are not dropped on a slow machine
   for (int i = 0; i < 40; i++) block(); // a lead and more: ids[0] is rendered by the callback
   state.quiesceWorkers();
   // The reference context and the renderers' own of all three tracks.
@@ -2117,4 +2174,27 @@ TEST(a_track_made_realtime_while_its_worker_is_held_past_the_lead_loses_and_repe
   float worst = 0;
   for (size_t i = settled; i < steady.size(); i++) worst = max(worst, fabsf(steady[i] - late[i]));
   CHECK(worst < 1e-6f);
+}
+
+// A block that xruns while a callback is slow says so; input overruns alone say nothing.
+TEST(callback_stats_describes_a_playback_xrun) {
+  CallbackStats stats;
+  stats.setPeriod(0.005);
+  stats.setRingTime(0.010);
+  auto block = [&](uint64_t xruns, uint64_t capture_overruns) {
+    stats.begin();
+    std::this_thread::sleep_for(std::chrono::milliseconds(20)); // wall time with no CPU use
+    stats.writeBegin();
+    stats.writeEnd();
+    stats.end(xruns, capture_overruns);
+  };
+  block(0, 0);
+  CHECK(!stats.playbackXrunThisBlock());
+  block(1, 1); // the device counted an input overrun only
+  CHECK(!stats.playbackXrunThisBlock());
+  block(2, 1);
+  CHECK(stats.playbackXrunThisBlock());
+  auto text = stats.describeXrun();
+  CHECK(text.find("Cause:") != std::string::npos);
+  CHECK(stats.describeXrun().empty()); // a burst is one report
 }

@@ -27,7 +27,21 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
   something, so the audio thread's wakes, about 190 a second, ask for one
   only through `frameDue()`. Tests drive it with `step()` instead
   (`readInput()`, then a frame). `HeadlessUI` is the one with no screen (headless and dumb: on a `cellui::Application` over `NoScreenBackend`, which handles the shutdown signals, and on dumb the line prompt, whose commands are `Controller::commandCompletions()` through an `Application::CommandSource`). `UI::View` (`ARRANGEMENT`/`LIVE`) is UI state independent
-  of which buffer is active; a buffer is just a song.
+  of which buffer is active; a buffer is a `Buffer` (`src/Buffer.h`) of a kind: a `SongBuffer`, or the one `MessagesBuffer`
+  (`*Messages*`: the history of every `UI::setStatus()` message, `Controller::messageLog()`, 1000 entries).
+  `Controller` keeps them all in `buffers_` and one is active (`getActiveBufferName()`/`getActiveBufferKind()`);
+  `getCurrentSongName()` is the last song that was in front, which the transport, the Launchpad and the
+  audio thread follow, so a song plays on while another kind of buffer is in front. `InteractiveUI`
+  shows the workspace of the active kind (`layout()`, `renderComponents()`, `focusableElements()`,
+  `syncShownBuffer()`): for a song the song's widgets, for the messages `MessagesView`, the song's widgets
+  being hidden and left alone (their state is kept). Kill puts a buffer that is not closable
+  away (back to the current song). `view-echo-area-messages` (C-h e) shows the messages, `q` or
+  `kill-buffer` puts them away. A UI backend implements `showStatus()`, never `setStatus()`, which records first.
+  A message is a `cellui::StyledLine` (`setStatus(StyledLine)`, `Controller::log(StyledLine)`; a string is one
+  plain span), kept as such in the log and drawn span by span by `MessagesView` and, where it has styling, in
+  cells by `StatusLine`; headless prints its text. A message that names notes is `Controller::logNotes()`,
+  which the UI styles with `styledNoteText()` (`NoteText.h`: the name in the theme's emphasis, a comma arrow in its
+  hue, as the pattern editor draws it); the engine's code calls it without knowing of colours.
 - Planes: the tree is nested (cellui's CLAUDE.md). A widget's own planes (rows, columns, cursors, the clip grid's
   body, the outline's tree) are children of its plane, placed with `placeChild()` in its cells and clipped to it;
   a child is drawn over its parent, so what lies over them (the pattern editor's headings, the outline's heading and
@@ -225,8 +239,8 @@ covers a command, a key, a pad and autoplay alike.
 
 ## Chord cursor and chord entry
 
-- The cursor has a width of 1 to `kMaxCursorWidth` (`chords::kMaxSize`, 6) note columns
-  (`widen-cursor`/`narrow-cursor`), drawn across them and clipped where the
+- The cursor has a width of 1, 4, 7, 8 or 9 note columns (`chords::kCursorWidths`; any other takes the next down:
+  `cursorWidthOrBelow()`; `widen-cursor`/`narrow-cursor` step through them), drawn across them and clipped where the
   track ends; with no mark the region is that span. The width is not the
   selection. Widening past the last note column raises the track's
   `minNoteColumns` (`Controller::ensureNoteColumns()`, at most
@@ -234,6 +248,10 @@ covers a command, a key, a pad and autoplay alike.
   the right end when the cursor leaves the track, and `Controller::
   saveTrimmed()` writes none to the file. Both are `SYNC` edits: columns
   follow the notes and are no undo steps.
+- The cursor's columns are by level (`chords::cursorColumns()`: the Bass, the Tenor's two, then a triad and its closing note, or the Alto's four and its closing note, or the Alto's four, the Soprano's three (anchor and two added) and the Soprano's closing note; the closing note is one column holding the next level's anchor, in the first column of that level).
+  `chords::chordLevels()` works out what a chord key gives over a held bass at a width (the one function: the chord of the key that has the kind the bass committed to and the bass as its fundamental, else its own first chord; a triad and its closing note at 7, the Tenor and the closing note at 4, the Alto and its closing note at 8; `shifted` is Shift: at 11 the Alto and the Soprano of `largerChord()` (`sopranoOf()`: anchor, added notes, closing note), the Alto's own ninth first, else the first other five-note chord of the library, six-note chords last, that has the Alto's four notes, an upward chord's extra notes in the lowest octave above the Alto and each above the one before, a downward chord's hanging from the anchor, else the Alto and its closing note with the message "No larger chord"; below 11 the key as without Shift and a message that the cursor does not reach the register). `Levels::closing` (with `closing_from`/`closing_to`) says which column is a closing note that is written only where the register it is borrowed for holds nothing (`PatternEditor::registerEmpty()`). `chords::shiftedBassLevels()` is what a bass key with Shift adds to the Bass: the Tenor and its closing note; a plain bass key writes the Bass alone. `chords::bassTenor()`/`bassTenorUnder()` say the Tenor, which only a bass key with Shift writes and nothing rewrites. Notes of a stack start in turn (`Spread`: a delay and a velocity share drawn once at random by `chords::humanize()`: `kStaggerMinSeconds`/`kStaggerMaxSeconds`, `kFirstJitter`, `kLowerTenorPercent`, `kUpperTenorPercent`, `kTenorJitter`; `seedHumanizer()` for a test). Shift is read in `PatternEditor::keyDown()` from `KeyDown::base_key` (the key without Shift, from the GTK window and the kitty protocol) or the lower-cased letter; `PatternEditor` (`applyChordCompletion()`,
+  `writeBassMid()`) writes them as delays and velocities and `ChordPlayer::press()` sounds the same notes (`playLater()`). A note the scale lacks is an empty
+  `chords::Column` and its column stays empty.
 - The cursor has a height too, which is the edit step (`edit_step_size`, one
   value: `edit-step-increase`/`-decrease`, `set-edit-step-1`..`9`), from 1 to
   the bar at the cursor (`PatternSource::barRows()`; `fitEditStep()` reduces
@@ -512,9 +530,9 @@ pad or MIDI key, with or without an editor, a modal open or not) goes to the pla
 chord that sounds as a quick arpeggio; it is ticked once per UI frame by `InteractiveUI` and `HeadlessUI`, and `isAnimating` asks it
 for frames. Armed writing (`ChordEntry`) stays in the editor and does not use the player yet.
 
-With a bass (a root held, on this track or the root track), `chords::completeOver()` gives the chord: none (`Status::NO_CHORD_OVER_BASS`, `Result::message` for the status line, the two notes only) unless the bass and the key's note are at an interval of the gamut; a key that owns a chord (`Completion::root` is its note) gives it as with no bass; any other gives, of the chords it belongs to, the first that contains the bass, those that are no key's first chord (`preferOthersFirstChords()`) before those that are (`Completion::whole`, the list's whole chord), else its first. Names: "X from N" is a chord read from the key's note N (`ScaleChords::chordName()`), "/ B" ends it for the bass B, left out for the root of an upward chord; nothing else uses a slash. A written row does not say which of its notes was the bass.
+With a bass (a root held, on this track or the root track), `chords::completeOver()` gives the chord: none (`Status::NO_CHORD_OVER_BASS`, `Result::message` for the status line, the two notes only) unless the bass and the key's note are at an interval of the gamut; `chords::chordLevels()` (not `completeOver()`, which only its tests use) chooses it under a bass: of the key's four-note chords the first of the kind the bass committed to (its own key's first chord upward or downward) that has the bass as its fundamental, the key's own chord first, else the chord the key gives with no bass. Names: "X from N" is a chord read from the key's note N (`ScaleChords::chordName()`), "/ B" ends it for the bass B, left out for the root of an upward chord; nothing else uses a slash. A written row does not say which of its notes was the bass.
 
-Two tracks played together: `Controller::getSelectedTrackIds()` is the selected track and those added to it (shift+click in `ClipGrid`, `toggleSplitTrack()`; the cursor leaving the track ends it, since the selection is anchored to the track it began on) and `getKeySplit()` is a `KeySplit` (`playback/KeySplit.h`) when they are two pitched tracks: `routeKey()`/`routePad()` are the one place that says which track a key or pad plays (root keys the lower ordinal, in the root octave `Controller::getRootOctave()` = keyboard octave + `getRootOctaveOffset()`, default two below, also with one track) and whether it is a root; written notes use the same function when writing comes. Armed, notes still go to the cursor's track and the status line says the split is not written. `ChordPlayer::press()` takes the bass track: with it on another track nothing of the chord is merged into the bass, on one track a chord note is the bass only at exactly its pitch, and the bass has a column of its own. The headers show R and C (`ClipGrid`: a letter in the header, `PatternEditor`: before the name).
+Two tracks played together: `Controller::getSelectedTrackIds()` is the selected track and those added to it (shift+click in `ClipGrid`, `toggleSplitTrack()`; the cursor leaving the track ends it, since the selection is anchored to the track it began on) and `getKeySplit()` is a `KeySplit` (`playback/KeySplit.h`) when they are two pitched tracks: `routeKey()`/`routePad()` are the one place that says which track a key or pad plays (root keys the lower ordinal, in the bass octave `Controller::getRootOctave()` = keyboard octave + `kBassOctaveOffset` (-2, fixed), also with one track) and whether it is a root; written notes use the same function when writing comes. Armed, notes still go to the cursor's track and the status line says the split is not written. `ChordPlayer::press()` takes the bass track: with it on another track nothing of the chord is merged into the bass, on one track the bass has a column of its own and, from a cursor of seven columns, two Tenor columns after it. The headers show R and C (`ClipGrid`: a letter in the header, `PatternEditor`: before the name).
 
 The edit arm is `Controller`'s one armed track (`isEditArmed()` is whether any track is armed; `toggle-edit-arm` arms the selected track or disarms). It starts off, follows the cursor from track to track while notes are only being entered, and a running clip take pins the selection (the cursor snaps back; disarming ends the take). It gates every note write: a note key (`keyDown()`'s
 note branch, chord entry included: a disarmed key only plays through the chord player, never written), a

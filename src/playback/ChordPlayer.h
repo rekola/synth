@@ -1,9 +1,13 @@
 #pragma once
 
+#include "../model/Chords.h"
+
 #include <chrono>
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <optional>
+#include <string>
 #include <vector>
 
 class Controller;
@@ -16,16 +20,23 @@ class Controller;
 // per UI frame, so it works whatever widget or UI has the input.
 class ChordPlayer {
  public:
-  static constexpr int kMaxWidth = 6;
+  static constexpr int kMaxWidth = chords::kMaxCursorWidth;
   static constexpr std::chrono::milliseconds kAuditionTime{600};
   // The gap between the notes of a body: just enough to break their phases.
   static constexpr std::chrono::milliseconds kArpeggioStep{6};
 
   explicit ChordPlayer(Controller & controller) : controller_(controller) {}
 
-  // The number of note columns a chord is completed to; one plays notes as played.
+  // The width of the cursor: one plays notes as played. Wider, a bass key sounds the Bass (and from six columns its
+  // Tenor) and a chord key the Tenor and the closing note (four), a triad, the Alto (and the closing note), or with Shift the Soprano (see chords::chordLevels()); Shift adds the Tenor and its closing note to a bass key, and the Soprano to a chord key. Only the
+  // widths of chords::kCursorWidths exist: another is the next one down.
   int width() const { return width_; }
   void setWidth(int width);
+  // Sounds a note after `seconds` with the velocity, in a column the caller keeps; cancelLater() forgets one not yet sounded.
+  void playLater(int track_id, int column, int note, int velocity, double seconds);
+  void cancelLater(int track_id, int column);
+  // The velocity a percent of the default one.
+  static int velocityOf(int percent);
   // Whether a note on the track is completed to a chord (the width is above one and the track is pitched).
   bool completes(int track_id) const;
 
@@ -33,12 +44,18 @@ class ChordPlayer {
   // or is the body of a chord that sounds at once. `key` names it for release(); a root held on
   // `bass_track_id` (the split's root track, else `track_id`) is the chord's bass.
   // `release_reported`: a release will follow, else the note stops by itself.
-  void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false, int bass_track_id = -1);
+  void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false, int bass_track_id = -1, bool shifted = false);
   bool holds(int key) const { return held_.count(key) != 0; }
   void release(int key);
-  // Plays what is due and ends what has sounded long enough.
+  // What a bass key and a chord key say on the status line. They are said together after a moment, so keys pressed almost at
+  // once give one message, the chord's name over the bass (`refine` reads it again when the moment is up and says nothing if the
+  // chord has gone); a key pressed alone is said then.
+  static constexpr std::chrono::milliseconds kSettleTime{80};
+  void sayBass(std::string text);
+  void sayChord(std::string text, std::function<std::string()> refine = {});
+  // Plays what is due, ends what has sounded long enough and says what has settled.
   void tick();
-  bool active() const { return audition_.active || !arpeggio_.values.empty() || !held_.empty(); }
+  bool active() const { return audition_.active || !arpeggio_.values.empty() || !held_.empty() || !later_.empty() || said_.has_value(); }
   // A note column of the track sounding for this player.
   bool columnInUse(int track_id, int column) const;
   // Ends everything it sounds.
@@ -53,11 +70,14 @@ class ChordPlayer {
     int note = 0;
     std::optional<std::size_t> ratio;
     int order = 0;
+    std::vector<int> extra;        // a bass key's Tenor: columns sounding with it
+    std::vector<int> extra_values; // and the notes sounding in them
   };
   struct Body {
     int track_id = -1;
     int key = -1;
     std::vector<int> columns; // sounding with the key
+    chords::Completion chord; // what the body was read from: a bass pressed under it reads its Tenor by it
   };
   struct Audition {
     bool active = false;
@@ -70,21 +90,42 @@ class ChordPlayer {
     int from_column = 0;
     bool with_key = false;   // the notes belong to the body, else to the audition
     std::vector<int> values; // still to sound, rising
+    std::vector<std::chrono::steady_clock::time_point> times; // when each is due, where they are spread; else `next` and the step
+    std::vector<int> velocities;                              // each one's, with `times`
     std::chrono::steady_clock::time_point next;
+  };
+  struct Later {
+    std::chrono::steady_clock::time_point at;
+    int track_id;
+    int column;
+    int note;
+    int velocity;
   };
 
   int freeColumn(int track_id, int from) const;
   void playNote(int track_id, int column, int note);
   void stopNote(int track_id, int column);
   void stopBody();
+  void playTenor(Held * bass, const chords::Tenor & tenor, int track_id, int first_column);
+  void playStack(Held * bass, const std::vector<chords::Column> & columns, const std::vector<chords::Spread> & spreads, int track_id, int first_column);
   void playArpeggio(std::chrono::steady_clock::time_point now);
   void endAudition();
 
+  struct Said {
+    std::chrono::steady_clock::time_point due;
+    std::string bass;
+    std::string chord;
+    bool has_chord = false;
+    std::function<std::string()> refine;
+  };
+  std::string chordStatus(int track_id, int note, std::optional<std::size_t> ratio, bool shifted) const;
   Controller & controller_;
+  std::optional<Said> said_;
   int width_ = 1;
   int next_order_ = 0;
   std::map<int, Held> held_; // by key, for those whose release is reported
   Body body_;
   Audition audition_;
   Arpeggio arpeggio_;
+  std::vector<Later> later_;
 };

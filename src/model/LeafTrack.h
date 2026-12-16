@@ -61,7 +61,7 @@ class LeafTrack : public Track {
   // for (a different concept: hiding note columns entirely).
   int getMinNoteColumns() const { return min_note_columns_; }
   // The most note columns a track shows by this floor; the cursor stops widening there.
-  static constexpr int kMaxNoteColumns = 8;
+  static constexpr int kMaxNoteColumns = 16;
   void setMinNoteColumns(int n) { min_note_columns_ = n < 1 ? 1 : n > kMaxNoteColumns ? kMaxNoteColumns
                                                                                       : n; }
 

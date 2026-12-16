@@ -239,7 +239,8 @@ inline const std::string_view rootKeyName(int key, Scale scale) {
   if (at != std::string_view::npos) return keyToMidiNote(kQ[at], Tuning::EDO53, scale);
   at = key > 0 && key < 128 ? kHome.find(static_cast<char>(key)) : std::string_view::npos;
   int chord_key = 0;
-  if (at != std::string_view::npos) chord_key = kNumber[at];
+  if (at != std::string_view::npos)
+    chord_key = static_cast<unsigned char>(kNumber[at]);
   else if (key == 0xF6) chord_key = '0'; // ö
   else if (key == 0xE4) chord_key = '+'; // ä
   if (chord_key == 0) return "";

@@ -19,14 +19,14 @@ namespace {
 
 const int kC = 5 * 53; // C-4 in 53-EDO
 
-std::vector<int> notes(std::initializer_list<int> steps) {
+std::vector<int> notes(const std::vector<int> & steps) {
   std::vector<int> out;
   for (auto step : steps) out.push_back(kC + step);
   return out;
 }
 
 Result completeIn(Scale scale, std::initializer_list<int> given, int size, bool borrowed, Tuning tuning = Tuning::EDO53) {
-  return complete(ScaleChords(scale, tuning, 0, borrowed), notes(given), size);
+  return complete(ScaleChords(scale, tuning, 0, borrowed), notes(std::vector<int>(given)), size);
 }
 
 JustScale justOf(Scale scale) { return justScale(scale).value_or(JustScale{gamut::kExtendedDiamond}); }
@@ -152,9 +152,9 @@ TEST(borrowed_on_gives_the_chords_with_a_borrowed_note) {
          Ds = 12,
          Gdd = 38 };
   auto first = [](Scale scale, int note) { return completeIn(scale, {note}, 4, true).chords[0]; };
-  CHECK(first(Scale::OTONAL, E).notes == notes({53 + E, 53 + C, A, Gbv}));
+  CHECK(first(Scale::OTONAL, E).notes == notes({E, C, A - 53, Gbv - 53}));
   CHECK(first(Scale::OTONAL, E).borrowed);
-  CHECK(first(Scale::OTONAL, Dbv).notes == notes({53 + Dbv, Bbb, Gbv, Fbb}));
+  CHECK(first(Scale::OTONAL, Dbv).notes == notes({Dbv, Bbb - 53, Gbv - 53, Fbb - 53}));
   CHECK(first(Scale::UTONAL, Ab).notes == notes({Ab, 53 + C, 53 + Eb, 53 + Fsu}));
   CHECK(first(Scale::UTONAL, B).notes == notes({B, 53 + Ds, 53 + Fsu, 53 + Gdd}));
   // Off, they write what they wrote.

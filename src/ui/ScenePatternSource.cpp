@@ -112,12 +112,12 @@ ScenePatternSource::clamp(RowAddress address) const {
 
 std::unordered_map<int, bool> &
 ScenePatternSource::selected() const {
-  return selected_[controller_.getActiveBufferName()];
+  return selected_[controller_.getCurrentSongName()];
 }
 
 std::unordered_map<int, RowAddress> &
 ScenePatternSource::positions() const {
-  return positions_[controller_.getActiveBufferName()];
+  return positions_[controller_.getCurrentSongName()];
 }
 
 bool
@@ -164,7 +164,7 @@ ScenePatternSource::position(int track_id) const {
 
 std::unordered_map<int, int> &
 ScenePatternSource::offsets() const {
-  return offsets_[controller_.getActiveBufferName()];
+  return offsets_[controller_.getCurrentSongName()];
 }
 
 int

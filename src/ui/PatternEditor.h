@@ -89,7 +89,9 @@ class PatternEditor : public UIElement {
   // The cursor covers this many note columns of its row, from its own
   // rightward (fewer where the track ends); notes played are completed to a
   // chord that wide.
-  static constexpr int kMaxCursorWidth = chords::kMaxSize;
+  // The first column of a cursor wider than one is the bass column; from six columns the two of the Tenor follow it, and
+  // the others hold what the chord key writes (chords::cursorColumns()).
+  static constexpr int kMaxCursorWidth = chords::kMaxCursorWidth;
   int getCursorWidth() const { return cursorWidth(); }
   // The chord width is the controller's, not the editor's: any source of notes plays chords of it.
   int cursorWidth() const;
@@ -181,7 +183,7 @@ class PatternEditor : public UIElement {
   // is an external listener that only learns about a switch after it
   // already happened, so it tracks the outgoing buffer's own identity
   // itself rather than being handed it. Also fires on a plain rename
-  // (renameActiveBuffer()), which changes getActiveBufferName() without
+  // (renameActiveBuffer()), which changes getCurrentSongName() without
   // the active Song actually changing - told apart from a real switch by
   // Song identity, not by name (see last_active_song_, below).
   void handleBufferChanged();
@@ -420,6 +422,9 @@ private:
     bool chord = false;
     int order = 0;
     bool root = false;                // a root key's note: a chord key played with it joins it
+    std::vector<int> mid_columns;     // a bass key's Tenor: the columns it writes and sounds in
+    std::vector<int> mid_values;      // the note sounding in each of them, -1 for none
+    int off_column = -1;              // a bass key: the bass column its release ends (-2: it wrote none), else the sounding column
     std::optional<std::size_t> ratio; // the root's gamut note
   };
   std::unordered_map<int, ActiveKeyboardNote> active_keyboard_notes_;
@@ -463,13 +468,16 @@ private:
     bool applied = false; // a completion is written
     int track_id = -1;
     RowAddress row;
-    int column = 0; // the cursor's first note column
-    int width = 1;
+    int column = 0;           // the first column the chord key writes (after the bass key's)
+    int bass_column = 0;      // the cursor's first note column: the bass's
+    int width = 1;            // the columns the chord key writes: the cursor's, less the bass key's
+    chords::Completion chord; // what the Chord level was read from, if anything
+    bool has_chord = false;
     int delay = 0;
     int written = 0; // note columns written, from `column`
     int next_order = 0;
+    bool shifted = false;          // the key was pressed with Shift: a bass key adds its Tenor, a chord key the Soprano
     int bass = -1;                 // a root key held under the chord: the chord is voiced over it
-    std::vector<int> silent;       // given notes that were never sounded: the chord was decided at once
     std::vector<int> given;        // the notes played, in the order played
     std::map<int, std::size_t> ratios; // the gamut note a played key gave, by note value
     std::map<int, int> voice_of;       // the column a played key's note sounds on, by note value
@@ -479,10 +487,6 @@ private:
     std::chrono::steady_clock::time_point start; // the first key
   };
   ChordEntry chord_entry_;
-  // The roots played on a row, written as played one column each; a body starts after them.
-  RowAddress roots_row_{-1, -1};
-  int roots_count_ = 0;
-  int roots_base_ = 0;
   int next_root_order_ = 0;
   // A chord played with the cursor wider than a column while disarmed: the notes sound and the completion
   // is played for a moment, nothing is written.
@@ -505,6 +509,7 @@ private:
     int from_column = 0;
     bool audition = false;    // after the keys were released: the audition ends the notes
     std::vector<int> values;  // still to sound, rising
+    std::vector<int> velocities; // each one's, where they are spread (with `times`)
     std::chrono::steady_clock::time_point next;
     std::chrono::steady_clock::duration interval{}; // the gap before the note last played
     // With a cursor of more rows: when each value sounds, one row apart as in playback .
@@ -512,7 +517,7 @@ private:
   };
   Arpeggio arpeggio_;
   void playArpeggio(std::chrono::steady_clock::time_point now);
-  bool enterChordKey(const cellui::KeyDown & e, int track_id, int midi_note, std::optional<std::size_t> ratio, int note_column, RowAddress point, int delay, bool transport_owns_row);
+  bool enterChordKey(const cellui::KeyDown & e, int key, bool shifted, int track_id, int midi_note, std::optional<std::size_t> ratio, int note_column, RowAddress point, int delay, bool transport_owns_row);
   // Writes the completion of the entry's notes, if there is one. `released`:
   // no key is held, so the chord is played for a moment.
   void applyChordCompletion(bool released);
@@ -522,6 +527,16 @@ private:
   void tickChordEntry();
   int freeVoiceColumn(int track_id, int from) const;
   Note chordNote(const Song & song, int value) const;
+  // A note of a level, with the correction of its ratio.
+  Note levelNote(const Song & song, int track_id, const chords::Placed & placed, int delay) const;
+  // The lowest bass key held on the track.
+  ActiveKeyboardNote * lowestBass(int track_id);
+  // Writes the Tenor in the columns after a bass column (an empty column where the scale lacks the note), in an open
+  // Song::Edit, and sounds it with `held`.
+  void writeBassMid(ActiveKeyboardNote * held, int track_id, RowAddress row, int bass_column, int bass_value, std::optional<std::size_t> ratio, int delay, int velocity);
+  bool registerEmpty(int track_id, RowAddress row, int from, int to, const std::vector<int> & own);
+  void logBassName(int track_id, int bass_value, std::optional<std::size_t> ratio);
+  void writeStack(int track_id, RowAddress row, int first_column, const std::vector<chords::Column> & columns, const std::vector<chords::Spread> & spreads, int delay, int velocity, ActiveKeyboardNote * held);
 
   // The last note entry: what the chord palette acts on while nothing has
   // been edited or moved since. `given` are the notes played, not the ones a
@@ -542,6 +557,7 @@ private:
   void recordEntryNote(int track_id, RowAddress row, int column, int value, std::optional<std::size_t> ratio = std::nullopt);
   // Notes where the song and the cursor are once the entry's step is made.
   void settleLastEntry();
+  std::string chordEntryStatus();
 
   // The chord palette: the completions of some given notes at a size, one a
   // line; moving the selection writes the selected chord and plays it.
@@ -552,10 +568,11 @@ private:
     int column = 0;
     std::vector<int> given;
     std::map<int, std::size_t> ratios; // the gamut note of a given note, where known
+    int bass = -1;                     // the note in the bass column, which the palette leaves alone and names the chord over
     int size = 4;
     int span = 0; // note columns the session rewrites, from `column`
     std::vector<Note> original;
-    std::vector<Note> original_below; // the cursor's other rows, kPaletteColumns each, for a cursor of more rows
+    std::vector<Note> original_below; // the cursor's other rows, kPaletteSaved each, for a cursor of more rows
     std::vector<chords::Completion> lines;
     std::vector<std::string> spelled; // each line's notes by name
     int selected = 0;
@@ -568,7 +585,8 @@ private:
     bool on_checkbox = false; // the keyboard focus is on the "Borrowed chords" check box, not the list
   };
   ChordPalette chord_palette_;
-  static constexpr int kPaletteColumns = kMaxCursorWidth;
+  static constexpr int kPaletteColumns = chords::kMaxSize;
+  static constexpr int kPaletteSaved = chords::kMaxUpperColumns; // the columns a session gives back when it is cancelled: the Alto and the Soprano with its closing note
   int palette_size_ = 4; // the size last used with a cursor of one column
   bool palette_drawn_ = false;
   std::unique_ptr<cellui::Plane> palette_plane_;
@@ -578,6 +596,8 @@ private:
   void setBorrowedChords(bool enabled);
   // Moves the open palette's selection on (1) or back (-1); opens a closed one, `direction` lines from the chord in the pattern.
   void stepChordPalette(int direction);
+  void readBass(int track_id, RowAddress row, int column, ChordPalette & palette);
+  std::vector<chords::Column> paletteSoprano(const chords::Completion & chord);
   // Moves the selection by a page of lines, stopping at the ends (the paging keys).
   void pageChordPalette(int direction);
   // The line shown under a screen cell of the open palette (-1 for none), and whether the cell is on the panel.

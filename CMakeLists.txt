@@ -248,7 +248,7 @@ set(CELLUI_ENABLE_GTK ${SYNTH_ENABLE_GTK})
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG db3cfd2b96ca6b8666731561985b026ddcdee683)
+  GIT_TAG 294441581def142cb97dddbbcd2972e0c3e18251)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
@@ -351,6 +351,7 @@ if(SYNTH_BUILD_INTERACTIVE)
       src/ui/SpectrumSlotSink.cpp
       src/ui/HeatmapSlotSink.cpp
       src/ui/OutlineView.cpp
+      src/ui/MessagesView.cpp
       src/ui/PatternEditor.cpp
       src/ui/ArrangementGrid.cpp
       src/ui/ClipGrid.cpp)

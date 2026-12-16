@@ -55,6 +55,7 @@ class AlsaAudio : public AudioAPI {
   BufferRequest request_;
   bool recording_started = false;
   // Last playback write error and when it was logged (play()'s own rate limit).
+  std::vector<float> interleaved_; // play()'s block in the device's channel order
   int last_play_error_ = 0;
   std::chrono::steady_clock::time_point last_play_error_log_;
   // The name capture actually opened with, if it did - getCaptureDeviceName()'s

@@ -14,9 +14,8 @@ struct KeySplit {
   bool has(int track_id) const { return active() && (track_id == root_track || track_id == chord_track); }
 };
 
-// The root octave offset the root keys have from the keyboard's octave unless it is changed.
-constexpr int kDefaultRootOctaveOffset = -2;
-constexpr int kMaxRootOctaveOffset = 4;
+// The bass is always two octaves below the keyboard's octave: the chord's fundamental.
+constexpr int kBassOctaveOffset = -2;
 
 // Where a note goes: its track, whether it is a root (never completed to a chord) and the octave its key is read in.
 struct NoteRoute {
@@ -25,13 +24,13 @@ struct NoteRoute {
   int octave = 0;
 };
 
-// A root key: the root track in a split (the cursor's track otherwise), at the keyboard's octave plus the
-// root offset. Any other key: the chord track in a split, else the cursor's track, at the keyboard's octave.
-inline NoteRoute routeKey(const KeySplit & split, int cursor_track, bool root_key, int octave, int root_offset) {
+// A root key: the root track in a split (the cursor's track otherwise), at the keyboard's octave less two.
+// Any other key: the chord track in a split, else the cursor's track, at the keyboard's octave.
+inline NoteRoute routeKey(const KeySplit & split, int cursor_track, bool root_key, int octave) {
   NoteRoute route;
   route.root = root_key;
   route.track_id = split.active() ? (root_key ? split.root_track : split.chord_track) : cursor_track;
-  route.octave = std::clamp(root_key ? octave + root_offset : octave, constants::MIN_OCTAVE, constants::MAX_OCTAVE);
+  route.octave = std::min(root_key ? octave + kBassOctaveOffset : octave, constants::MAX_OCTAVE); // below 0 the note is cut, not moved
   return route;
 }
 

@@ -816,7 +816,13 @@ Player::play(AudioAPI & audio) {
   audio_ = &audio;
   block_frames_ = static_cast<int>(audio.getFrameCount());
   CallbackStats callback_stats;
-  callback_stats.setPeriod(static_cast<double>(audio.getFrameCount()) / static_cast<double>(channel_config_.getAudioOutSampleRate()));
+  // The block size is fixed (a switch to a device that needs another is refused), but the queue a device holds is its own.
+  auto describeDeviceTiming = [&] {
+    const auto rate = static_cast<double>(channel_config_.getAudioOutSampleRate());
+    callback_stats.setPeriod(static_cast<double>(audio.getFrameCount()) / rate);
+    callback_stats.setRingTime(static_cast<double>(audio.getBufferFrames()) / rate);
+  };
+  describeDeviceTiming();
 
   auto mixer = createMixer(controller_->getChannelConfiguration(), controller_->getMixerType(), controller_->getUseLegacyBinaural(), controller_->getHrtf());
   // No eager SongState construction here (unlike the single-global-state_
@@ -924,6 +930,7 @@ Player::play(AudioAPI & audio) {
       if (devices_changed_) {
         // What was just reported ready belongs to the old device.
         devices_changed_ = false;
+        describeDeviceTiming();
         continue;
       }
           }
@@ -1004,7 +1011,9 @@ Player::play(AudioAPI & audio) {
 
 	    mixer->setLimiterEnabled(active_it == live_states_.end() || active_it->second->limiterEnabled());
 	    auto master = mixer->encode();
+            callback_stats.writeBegin();
             audio.play(master, logger);
+            callback_stats.writeEnd();
 
             // Measured right after the write, when the playback queue is at
             // its fullest. The playback stream runs continuously (silence
@@ -1046,7 +1055,11 @@ Player::play(AudioAPI & audio) {
                   move(master), move(active_raw_bus), move(active_aux_a), move(active_aux_b)));
             }
             reportRenderLateness(callback_stats, audio.getFrameCount());
-            callback_stats.end(audio.xrunCount());
+            callback_stats.end(audio.xrunCount(), audio.captureOverrunCount());
+            if (callback_stats.playbackXrunThisBlock()) {
+              auto diagnosis = callback_stats.describeXrun();
+              if (!diagnosis.empty()) controller_->postToUIFromAudioThread(LogEvent(std::move(diagnosis)));
+            }
           }
           if (ready.capture) {
             // Only reported while capture is wanted - checking again anyway

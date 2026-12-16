@@ -70,7 +70,7 @@ HeadlessUI::initialize(std::shared_ptr<Controller> & controller) {
   // Controller-level commands that name something it doesn't know itself
   // (shared UI commands like "toggle-playing") land here.
   controller->setCommandFallback([this](std::string_view name) { return executeCommand(name); });
-  controller_connections_.push_back(controller->status_message.connect([this](const std::string & text) { setStatus(text); }));
+  controller_connections_.push_back(controller->status_message.connect([this](const cellui::StyledLine & line) { setStatus(line); }));
   // The end of the program (a shutdown signal, the end of the input) ends the loop.
   controller_connections_.push_back(app_->closed.connect([this] { close_ui_ = true; }));
   if (app_->kind() != cellui::BackendKind::DUMB) return;
@@ -100,7 +100,9 @@ HeadlessUI::initialize(std::shared_ptr<Controller> & controller) {
 }
 
 void
-HeadlessUI::setStatus(std::string s) {
+HeadlessUI::showStatus(const cellui::StyledLine & line) {
+  // No colour here: the text alone.
+  const std::string s = line.plain();
   // At a line prompt on a terminal the status goes where the replies go: it never lands in the middle of the
   // prompt, and what a command sets going shows before the next prompt.
   if (app_->hasPrompt()) {
@@ -169,7 +171,7 @@ void HeadlessUI::handleMidiEvent(const MidiEvent & ev) {
 void HeadlessUI::handlePlaybackEvent(const PlaybackEvent & ev) {
   getController().receivePlaybackSnapshot(ev.getBufferName(), ev.getInfo());
   noteTransport(ev);
-  if (ev.getBufferName() != getController().getActiveBufferName()) return;
+  if (ev.getBufferName() != getController().getCurrentSongName()) return;
 
   // Same ordering requirement as the terminal backend: row-advance work
   // runs right after the snapshot lands, before any pad press reads it.

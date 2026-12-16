@@ -53,6 +53,10 @@ class RenderWorkers {
   // True once the destructor has begun: a job waiting on something should give up.
   bool stopping() const { return stop_.load(std::memory_order_acquire); }
 
+  // True while some thread is in waitIdle(): a job waiting for the consumer (a full FIFO) should give
+  // up, since that thread is the consumer and cannot make room until the job returns.
+  bool idleWanted() const { return waiters_.load(std::memory_order_acquire) > 0; }
+
   // How the workers are scheduled, once the first one has started ("" before):
   // see RenderWorkerPriority. Any thread.
   std::string describe() const {

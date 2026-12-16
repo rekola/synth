@@ -1,6 +1,7 @@
 #ifndef _UI_H_
 #define _UI_H_
 
+#include <cellui/StyledText.h>
 #include "UIElement.h"
 #include "Theme.h"
 #include "../util/Logger.h"
@@ -64,6 +65,9 @@ class UI : public UIElement {
   virtual std::shared_ptr<SpectrumSink> spectrumSink() { return nullptr; }
   virtual std::shared_ptr<DiracSink> diracSink() { return nullptr; }
 
+  // Where a message is shown, once setStatus() has recorded it.
+  virtual void showStatus(const cellui::StyledLine & line) = 0;
+
   virtual void refresh() = 0;
   virtual void render() = 0;
 
@@ -72,13 +76,16 @@ class UI : public UIElement {
   // threads to stop and joins them.
   void start(AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad_io, LaunchpadManager & launchpad_manager);
 
-  virtual void setStatus(std::string s) = 0;
+  // Says a message on the status line, and keeps it in the *Messages* buffer's history.
+  void setStatus(cellui::StyledLine line);
+  void setStatus(std::string s) { setStatus(cellui::StyledLine(std::move(s))); }
   // What find-file does with a file name: opens it, or starts a new file by that name (Controller::findFile()), and
   // says which.
   void findFile(const std::string & filename);
   // The answer to a command that asks something (position?): where a person sees what a command says. A UI with a
   // status line shows it there; the line prompt gives it as the command's reply.
   virtual void reply(const std::string & text) { setStatus(text); }
+  virtual void reply(const cellui::StyledLine & line) { setStatus(line); }
 
   // Shows a modal dialog with Markdown content (see Markdown.h) - what a
   // command like "about" calls, so each backend only renders the text.
