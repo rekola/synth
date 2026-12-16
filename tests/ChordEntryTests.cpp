@@ -159,24 +159,24 @@ V trimmed(V row) {
 } // namespace
 
 // The cursor has five widths, the levels of the stack: a plain note, the Bass and the Tenor's two columns, a triad after them,
-// the Alto, and the Soprano.
-TEST(chord_cursor_widens_to_nine_columns_and_the_track_follows) {
+// the Alto, and the Soprano with its closing note.
+TEST(chord_cursor_widens_to_eleven_columns_and_the_track_follows) {
   ChordFixture f;
   CHECK(f.columns() == 1);
-  for (int width : {4, 7, 8, 9}) {
+  for (int width : {4, 7, 8, 11}) {
     f.widen(1);
     CHECK(f.shows(("Cursor width: " + std::to_string(width)).c_str()));
     CHECK(f.columns() == width);
   }
-  f.widen(1); // no wider than nine
+  f.widen(1); // no wider than eleven
   CHECK(f.shows("at its widest"));
-  CHECK(f.columns() == 9);
+  CHECK(f.columns() == 11);
   // Narrowing goes back through the same widths and removes no column.
   for (int width : {8, 7, 4, 1}) {
     f.execute("narrow-cursor");
     CHECK(f.shows(("Cursor width: " + std::to_string(width)).c_str()));
   }
-  CHECK(f.columns() == 9);
+  CHECK(f.columns() == 11);
   f.execute("narrow-cursor");
   CHECK(f.shows("one column wide"));
   // The empty columns go when the cursor leaves the track.
@@ -622,7 +622,7 @@ TEST(the_fx_column_accepts_the_coarse_correction_symbols_when_typed) {
   }
 }
 
-TEST(chord_entry_at_nine_columns_writes_the_alto_and_its_closing_note) {
+TEST(chord_entry_at_eleven_columns_writes_the_alto_and_its_closing_note) {
   {
     ChordFixture f;
     f.widen(4);
@@ -2110,7 +2110,7 @@ V entered(ChordFixture & f, std::initializer_list<char> keys, int r = 0) {
 const int kFsharpUp = 26;
 } // namespace
 
-// The acceptance rows: C otonal, borrowed chords on, the keyboard's octave, nine columns.
+// The acceptance rows: C otonal, borrowed chords on, the keyboard's octave, eleven columns.
 TEST(shift_adds_a_register_to_the_key) {
   ChordFixture f;
   f.controller->getSong().setBorrowedChords(true);
@@ -2122,8 +2122,8 @@ TEST(shift_adds_a_register_to_the_key) {
   // The chord key alone writes the Alto and its closing note; Shift adds the Soprano of a larger chord.
   CHECK(entered(f, {'q'}, 2) == (V{-1, -1, -1, C, E, G, Asu, 53 + C}));
   CHECK(f.shows("C harmonic seventh"));
-  CHECK(entered(f, {'Q'}, 3) == (V{-1, -1, -1, C, E, G, Asu, 53 + 9, 53 + 48}));
-  CHECK(f.shows("C harmonic fifteenth"));
+  CHECK(entered(f, {'Q'}, 3) == (V{-1, -1, -1, C, E, G, Asu, 53 + C, 53 + 9, -1, 106 + C}));
+  CHECK(f.shows("C harmonic ninth"));
   // The Tenor's closing note gives way to a chord key of the same entry.
   CHECK(entered(f, {'Z', 'q'}, 4) == (V{C - kBassOffset, C - 53, G - 53, C, E, G, Asu, 53 + C}));
   CHECK(f.shows("C harmonic seventh"));
@@ -2133,7 +2133,7 @@ TEST(shift_adds_a_register_to_the_key) {
   CHECK(entered(f, {'5'}, 6) == (V{-1, -1, -1, kFsharpUp, 38, 43, 69, 53 + kFsharpUp}));
   CHECK(f.shows("F♯↑ 7♯9"));
   // A's 7sus2 with its minor third added: its Alto, then the C.
-  CHECK(entered(f, {'Y'}, 7) == (V{-1, -1, -1, A, 53 + E, 53 + 29, 53 + 48, 106}));
+  CHECK(entered(f, {'Y'}, 7) == (V{-1, -1, -1, A, 53 + E, 53 + 29, 53 + 48, 53 + A, 106 + C, -1, 106 + A}));
   CHECK(f.shows("A septimal minor ninth"));
 }
 
@@ -2171,15 +2171,15 @@ TEST(a_closing_note_never_replaces_a_note_of_the_register_it_is_borrowed_from) {
     // The Alto's closing note in the first Soprano column: not over a Soprano that is there.
     ChordFixture f;
     f.widen(4);
-    CHECK(entered(f, {'Q'}) == (V{-1, -1, -1, C, E, G, Asu, 53 + 9, 53 + 48}));
+    CHECK(entered(f, {'Q'}) == (V{-1, -1, -1, C, E, G, Asu, 53 + C, 53 + 9, -1, 106 + C}));
     f.press(cellui::Key::Up);
     f.down('q');
     f.wait();
     f.up('q');
-    CHECK(f.row(0).size() > 8 && f.row(0)[7] == 53 + 9 && f.row(0)[8] == 53 + 48); // another entry's Soprano stays
+    CHECK(f.row(0).size() > 10 && f.row(0)[8] == 53 + 9 && f.row(0)[10] == 106 + C); // another entry's Soprano stays
   }
   {
-    // The same entry's own Soprano gives way to the Alto's closing note when its key is replaced.
+    // The same entry's own Soprano and its closing note give way to the Alto's closing note when its key is replaced.
     ChordFixture f;
     f.widen(4);
     f.down('Q');
@@ -2189,8 +2189,25 @@ TEST(a_closing_note_never_replaces_a_note_of_the_register_it_is_borrowed_from) {
     f.up('q');
     f.up('Q');
     CHECK(f.row(0)[7] == 53 + C);
-    CHECK(trimmed(f.row(0)).size() == 8); // and the Soprano's second note goes with it
+    CHECK(trimmed(f.row(0)).size() == 8); // and the Soprano's other columns go with it
   }
+}
+
+// The fifteenth stays in the palette, after the five-note chords: on a Shift entry it writes the Soprano layout, with the closing note.
+TEST(the_palette_offers_the_fifteenth_on_a_shifted_chord_entry_in_the_soprano_layout) {
+  ChordFixture f;
+  f.controller->getSong().setBorrowedChords(true);
+  f.widen(4);
+  CHECK(entered(f, {'Q'}) == (V{-1, -1, -1, C, E, G, Asu, 53 + C, 53 + 9, -1, 106 + C}));
+  f.meta('/');
+  CHECK(f.shows("Chord: 6 notes"));
+  CHECK(f.shows("C harmonic ninth"));
+  for (int i = 0; i < 60 && !f.shows("C harmonic fifteenth"); i++) f.press(cellui::Key::Down);
+  CHECK(f.shows("C harmonic fifteenth"));
+  CHECK(trimmed(f.row(0)) == (V{-1, -1, -1, C, E, G, Asu, 53 + C, 53 + 9, 53 + 48, 106 + C}));
+  // Cancelling gives the entry back.
+  f.ctrl('g');
+  CHECK(trimmed(f.row(0)) == (V{-1, -1, -1, C, E, G, Asu, 53 + C, 53 + 9, -1, 106 + C}));
 }
 
 // The sizes: Shift on a bass key at each width, and the closing notes of both kinds of chord.

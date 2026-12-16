@@ -118,7 +118,7 @@ overtones the others are; a subharmonic chord hangs from its top note, and is
 entered by it (user-interface.md, Chord entry): the key for A♯↑ in otonal gives
 A♯↑ F♯↑ D♯ C, and in utonal the key for C gives C A♭ F E𝄫, falling from the
 key's own note. A chord is entered as a stack of four levels, the Bass, Tenor, Alto and Soprano, one to each octave: the Alto is the seventh
-chord above, the Soprano the one or two notes a larger chord of the library adds to the Alto (a ninth for the harmonic seventh), and the Bass and Tenor are the bass note
+chord above, the Soprano its anchor and the one or two notes a larger chord of the library adds to the Alto (a ninth for the harmonic seventh), and the Bass and Tenor are the bass note
 with its fifth above or below. In practice the fourth note is often dropped, which also keeps two
 degrees of one seventh chord from sounding alike.
 
@@ -275,9 +275,9 @@ Utonal, on C:
 ### Six-note chords
 
 The harmonic fifteenth is the harmonic seventh with the two notes the next octave of the series adds, the 9th and the 15th harmonic, and
-the subharmonic fifteenth is its mirror, hanging from its first note. A chord key with Shift looks for one first (user-interface.md,
-Chord entry), so the Soprano holds the ninth in its first column and the fifteenth in its second; a six-note chord is in no list of four
-or five notes.
+the subharmonic fifteenth is its mirror, hanging from its first note. A chord key with Shift looks for one last (user-interface.md,
+Chord entry), after the Alto's own ninth and the five-note chords, so Shift never gives it; it is in the chord palette at a size of six,
+where it writes the Soprano's anchor, the ninth and the fifteenth, and the closing note.
 
 | Kind | Proportion | Notes above the lowest |
 |---|---|---|

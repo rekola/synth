@@ -1152,7 +1152,7 @@ CursorColumns cursorColumns(int width) {
     case kAltoWidth:
       return {kAltoFirst, kAltoColumns + kClosingColumns};
     default:
-      return {kAltoFirst, kAltoColumns + kSopranoColumns};
+      return {kAltoFirst, kAltoColumns + kSopranoColumns + kClosingColumns};
   }
 }
 
@@ -1370,8 +1370,43 @@ size_t kindRank(Kind kind) {
 // it for a downward one, the nearest first.
 struct Larger {
   Completion chord;
-  vector<Column> extra;
+  vector<Column> soprano; // the anchor, the notes added, the closing note (see sopranoOf())
 };
+} // namespace
+
+vector<Column> sopranoOf(const ScaleChords & scale, const vector<int> & alto_notes, const vector<size_t> & alto_ratios, bool downward, const Completion & chord, int key_note, size_t key_ratio) {
+  auto in_alto = [&](size_t note) { return any_of(alto_ratios.begin(), alto_ratios.end(), [&](size_t in) { return sameNote(in, note); }); };
+  bool holds = all_of(alto_ratios.begin(), alto_ratios.end(), [&](size_t note) { return any_of(chord.whole.begin(), chord.whole.end(), [&](size_t in) { return sameNote(in, note); }); });
+  if (!holds || alto_notes.empty()) return {};
+  const int anchor = key_note + scale.edo();
+  vector<Column> out(static_cast<size_t>(kSopranoColumns + kClosingColumns));
+  out[0] = Placed{anchor, key_ratio};
+  out.back() = Placed{anchor + scale.edo(), key_ratio};
+  // The notes the Alto lacks, in the order they have in the chord (above its root, reduced).
+  vector<pair<Ratio, size_t>> extras;
+  for (auto note : chord.whole) {
+    if (in_alto(note)) continue;
+    extras.emplace_back(downward ? (ratioOf(chord.root) / ratioOf(note)).reduced() : (ratioOf(note) / ratioOf(chord.root)).reduced(), note);
+  }
+  sort(extras.begin(), extras.end());
+  int above = *max_element(alto_notes.begin(), alto_notes.end());
+  size_t at = 1;
+  for (auto & [place, note] : extras) {
+    const int steps = downward ? stepsAbove(scale, note, key_ratio) : stepsAbove(scale, key_ratio, note);
+    int value = downward ? anchor - steps : key_note + steps;
+    if (!downward) {
+      while (value <= above) value += scale.edo();
+      while (value - scale.edo() > above) value -= scale.edo();
+      above = value;
+    }
+    if (static_cast<int>(at) <= kSopranoAdded) out[at++] = Placed{value, note};
+  }
+  return out;
+}
+
+namespace {
+
+// The Soprano of an Alto: the library's first larger chord that has all its notes (by ratio).
 optional<Larger> largerChord(const ScaleChords & scale, const Completion & alto, int key_note, size_t key_ratio, const map<int, size_t> & known) {
   map<int, size_t> all = known;
   for (size_t i = 0; i < alto.notes.size(); i++) all[alto.notes[i]] = alto.ratios[i];
@@ -1384,10 +1419,11 @@ optional<Larger> largerChord(const ScaleChords & scale, const Completion & alto,
     if (holds) candidates.push_back(chord);
   }
   if (candidates.empty()) return nullopt;
-  // A six-note chord first, then the five-note ones in the order of the library.
-  stable_sort(candidates.begin(), candidates.end(), [](const Completion & a, const Completion & b) {
-    return pair(a.whole.size() < b.whole.size(), kindRank(a.kind)) < pair(b.whole.size() < a.whole.size(), kindRank(b.kind));
-  });
+  // The Alto's own ninth first (harmonic for an upward Alto, subharmonic for a downward one), then the other five-note chords in the
+  // order of the library, the six-note chords last.
+  const Kind ninth = alto.downward ? Kind::SUBHARMONIC_HARMONIC_NINTH : Kind::HARMONIC_NINTH;
+  auto rank = [&](const Completion & c) { return pair(c.whole.size() == 6, c.kind == ninth ? size_t(0) : kindRank(c.kind) + 1); };
+  stable_sort(candidates.begin(), candidates.end(), [&](const Completion & a, const Completion & b) { return rank(a) < rank(b); });
   Larger out;
   out.chord = candidates[0];
   // The chord is read from the key's note, not from the lowest note it was found from.
@@ -1396,26 +1432,7 @@ optional<Larger> largerChord(const ScaleChords & scale, const Completion & alto,
   read.root = out.chord.root;
   read.notes = {key_ratio};
   out.chord.name = scale.chordName(read) + (out.chord.borrowed ? " (borrowed)" : "");
-  const int anchor = key_note + scale.edo();
-  // The notes the Alto lacks, the nearest to the key's first. An upward chord's go in the lowest octave above every Alto
-  // note and the extra before; a downward chord's hang from the anchor.
-  vector<pair<Ratio, size_t>> extras; // the note's place in the chord (above its root, reduced) and the note
-  for (auto note : out.chord.whole) {
-    if (any_of(alto.ratios.begin(), alto.ratios.end(), [&](size_t in) { return sameNote(in, note); })) continue;
-    extras.emplace_back(alto.downward ? (ratioOf(out.chord.root) / ratioOf(note)).reduced() : (ratioOf(note) / ratioOf(out.chord.root)).reduced(), note);
-  }
-  sort(extras.begin(), extras.end());
-  int above = *max_element(alto.notes.begin(), alto.notes.end());
-  for (auto & [place, note] : extras) {
-    const int steps = alto.downward ? stepsAbove(scale, note, key_ratio) : stepsAbove(scale, key_ratio, note);
-    int value = alto.downward ? anchor - steps : key_note + steps;
-    if (!alto.downward) {
-      while (value <= above) value += scale.edo();
-      while (value - scale.edo() > above) value -= scale.edo();
-      above = value;
-    }
-    if (static_cast<int>(out.extra.size()) < kSopranoColumns) out.extra.push_back(Placed{value, note});
-  }
+  out.soprano = sopranoOf(scale, alto.notes, alto.ratios, alto.downward, out.chord, key_note, key_ratio);
   return out;
 }
 
@@ -1531,17 +1548,16 @@ Levels chordLevels(const ScaleChords & scale, optional<int> bass, int key_note, 
     out.to = out.upper.size();
     return out;
   }
-  out.to = kAltoColumns + kClosingColumns; // the second Soprano column is not written with the closing note
+  out.to = kAltoColumns + kClosingColumns; // the Alto and its closing note: the Soprano's anchor
   if (!shifted) return out;
-  // Shift: the Alto and the Soprano.
+  // Shift: the Alto and the Soprano, the anchor kept, the notes the larger chord adds, and the Soprano's closing note.
   auto larger = largerChord(scale, chord, key_note, *key_ratio, known);
   if (!larger) {
     out.message = "No larger chord";
     return out;
   }
   out.closing = -1;
-  out.upper[kAltoColumns] = nullopt;
-  for (size_t i = 0; i < larger->extra.size(); i++) out.upper[kAltoColumns + i] = larger->extra[i];
+  for (size_t i = 0; i < larger->soprano.size(); i++) out.upper[kAltoColumns + i] = larger->soprano[i];
   out.to = out.upper.size();
   out.chord = larger->chord;
   nameUnder(out.chord);

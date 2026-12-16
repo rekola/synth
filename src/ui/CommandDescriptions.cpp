@@ -117,7 +117,7 @@ commandDescription(std::string_view name) {
       {"undo", "Undo the last change"},
       {"undo-redo", "Redo the last undone change"},
       {"set-chord-width", "Set how many note columns played notes are completed to a chord of: 1, 4, 7, 8 or 9 (another takes the next down; 1 plays them as played)"},
-      {"widen-cursor", "Make the cursor the next width up (1, 4, 7, 8, 9 note columns), for entering chords"},
+      {"widen-cursor", "Make the cursor the next width up (1, 4, 7, 8, 11 note columns), for entering chords"},
       {"yank", "Paste the clipboard at the cursor"},
   };
   constexpr std::string_view kEditStep = "set-edit-step-";
