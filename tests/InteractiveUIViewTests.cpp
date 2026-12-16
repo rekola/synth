@@ -14,6 +14,12 @@
 #include "../src/playback/VisualizationResultEvent.h"
 #include "../src/ui/SpectrumSlotSink.h"
 #include "../src/ui/HeatmapSlotSink.h"
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+#include "../src/audio/NullAudio.h"
+#include "../src/launchpad/LaunchpadIO.h"
+#include "../src/midi/MidiInput.h"
 
 #include <chrono>
 #include <cmath>
@@ -1983,6 +1989,14 @@ size_t placedPictures(UIFixture & f) {
   return n;
 }
 
+// A MIDI input that never has events, for a test that runs the real loop.
+class SilentMidiInput : public MidiInput {
+ public:
+  void setSource(const std::string &, Logger &) override { }
+  std::vector<MidiEvent> readEvents() override { return {}; }
+  void addTo(WaitSet &, WaitSet::Group) override { }
+};
+
 // One frame composed: a picture a sink published is taken, and its writer is wanted again.
 void consumeFrame(UIFixture & f) {
   f.terminal.eventLoop().iterate(false);
@@ -2847,3 +2861,70 @@ TEST(a_scope_writer_under_a_paused_slot_draws_nothing_and_once_after_the_resume)
   spectrum.flush();
   CHECK(spectrum.drawn() == drawn + 1);  // once; the next waits for a frame
 }
+
+#ifndef _WIN32
+struct UILoopAccess {
+  static void start(InteractiveUI & ui, AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad) { ui.startUI(audio, midi, launchpad); }
+};
+
+// The real loop (startUI()) at a 15 Hz pacer: three writers fed flat out get one frame each per presented frame, and the
+// display is shown at most 15 a second. A publish asks for a frame through the frame requester, so this is what shows the
+// frame hook and the pacer, not the writers, hold the cap.
+TEST(the_real_loop_shows_at_most_15_frames_a_second_for_three_writers_fed_flat_out) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  f.modal_turns.disconnect();
+  f.terminal.eventLoop().setBefore(nullptr);
+  f.terminal.setLinkPin(cellui::LinkClass::HZ_15);
+  f.terminal.setMinFrameInterval(std::chrono::microseconds(1000000 / 15));
+  auto & meter = static_cast<MeterSlotSink &>(*f.ui->meterSink());
+  auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
+  auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
+  std::atomic<bool> stop{false};
+  std::atomic<uint64_t> readings{0};
+  auto feeder = [&](auto feed) {
+    return std::thread([&, feed] {
+      for (int i = 0; !stop.load(); i++) {
+        feed(i);
+        readings.fetch_add(1);
+      }
+    });
+  };
+  std::thread a = feeder([&](int i) { meter.levels({0.1f + 0.01f * static_cast<float>(i % 80), 0.5f}, "M"); });
+  std::thread b = feeder([&](int i) {
+    spectrum.fft(flatSpectrum(-10.0f - static_cast<float>(i % 60), 20.0f), 50.0f);
+    spectrum.flush();
+  });
+  std::thread c = feeder([&](int i) {
+    heatmap.grid(hotCell(static_cast<size_t>(i * 7) % 400, 10.0f + static_cast<float>(i % 40)), kNoDiffuse);
+    heatmap.flush();
+  });
+  constexpr auto kRun = std::chrono::seconds(3);
+  const auto begin = std::chrono::steady_clock::now();
+  const size_t frames_before = f.terminal.frameCount();
+  const auto m0 = meter.drawn(), s0 = spectrum.drawn(), h0 = heatmap.drawn();
+  auto stopper = f.terminal.eventLoop().onFrame([&] {
+    if (std::chrono::steady_clock::now() - begin >= kRun) f.terminal.eventLoop().quit();
+  });
+  // startUI() puts the program's stderr behind a pipe: put it back.
+  const int saved_stderr = dup(STDERR_FILENO);
+  NullAudio audio(44100, 2);
+  SilentMidiInput midi;
+  LaunchpadIO launchpad(nullptr);
+  UILoopAccess::start(*f.ui, audio, midi, launchpad);
+  dup2(saved_stderr, STDERR_FILENO);
+  close(saved_stderr);
+  const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+  stop = true;
+  a.join();
+  b.join();
+  c.join();
+  const size_t shown = f.terminal.frameCount() - frames_before;
+  CHECK(static_cast<double>(shown) <= 15.0 * seconds + 1.0);
+  CHECK(shown >= 15);  // the loop kept the pacer busy
+  for (auto drawn : {meter.drawn() - m0, spectrum.drawn() - s0, heatmap.drawn() - h0}) {
+    CHECK(drawn <= shown + 1);
+    CHECK(drawn * 2 >= shown);
+  }
+  CHECK(readings.load() > 10 * shown);
+}
+#endif
