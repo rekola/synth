@@ -2122,8 +2122,8 @@ TEST(shift_adds_a_register_to_the_key) {
   // The chord key alone writes the Alto and its closing note; Shift adds the Soprano of a larger chord.
   CHECK(entered(f, {'q'}, 2) == (V{-1, -1, -1, C, E, G, Asu, 53 + C}));
   CHECK(f.shows("C harmonic seventh"));
-  CHECK(entered(f, {'Q'}, 3) == (V{-1, -1, -1, C, E, G, Asu, 53 + 9}));
-  CHECK(f.shows("C harmonic ninth"));
+  CHECK(entered(f, {'Q'}, 3) == (V{-1, -1, -1, C, E, G, Asu, 53 + 9, 53 + 48}));
+  CHECK(f.shows("C harmonic fifteenth"));
   // The Tenor's closing note gives way to a chord key of the same entry.
   CHECK(entered(f, {'Z', 'q'}, 4) == (V{C - kBassOffset, C - 53, G - 53, C, E, G, Asu, 53 + C}));
   CHECK(f.shows("C harmonic seventh"));
@@ -2171,12 +2171,12 @@ TEST(a_closing_note_never_replaces_a_note_of_the_register_it_is_borrowed_from) {
     // The Alto's closing note in the first Soprano column: not over a Soprano that is there.
     ChordFixture f;
     f.widen(4);
-    CHECK(entered(f, {'Q'}) == (V{-1, -1, -1, C, E, G, Asu, 53 + 9}));
+    CHECK(entered(f, {'Q'}) == (V{-1, -1, -1, C, E, G, Asu, 53 + 9, 53 + 48}));
     f.press(cellui::Key::Up);
     f.down('q');
     f.wait();
     f.up('q');
-    CHECK(f.row(0)[7] == 53 + 9); // another entry's Soprano stays
+    CHECK(f.row(0).size() > 8 && f.row(0)[7] == 53 + 9 && f.row(0)[8] == 53 + 48); // another entry's Soprano stays
   }
   {
     // The same entry's own Soprano gives way to the Alto's closing note when its key is replaced.
@@ -2189,6 +2189,7 @@ TEST(a_closing_note_never_replaces_a_note_of_the_register_it_is_borrowed_from) {
     f.up('q');
     f.up('Q');
     CHECK(f.row(0)[7] == 53 + C);
+    CHECK(trimmed(f.row(0)).size() == 8); // and the Soprano's second note goes with it
   }
 }
 

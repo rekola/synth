@@ -9,7 +9,7 @@ The buffer (`*Messages*`) that keeps the history of what the status line has sai
 The octave the bass keys (the root keys: the bottom and home rows of the otonal and utonal layouts, a root Launchpad) sound in: always two below the keyboard's, where a chord's fundamental lies.
 
 **Level (Bass, Tenor, Alto, Soprano)**
-A chord is a stack of four levels, one per octave, each dividing its octave one round further than the one below. A bass key writes the Bass (K − 2), and with Shift the Tenor too (K − 1: the bass and its fifth above or below, as the first chord of the bass key's note says); a chord key writes the Alto (K: 4:5:6:7) and, with Shift, the Soprano (K + 1: the one or two notes a larger chord of the library adds to the Alto), upward or downward. A cursor of 9 columns holds them all on one track (1 + 2 + 4 + 2), 8 the Bass, Tenor, Alto and a closing note (the next level's anchor), 7 the Bass, Tenor, a triad and a closing note, 4 the Bass, Tenor and a closing note (docs/user-interface.md, The levels).
+A chord is a stack of four levels, one per octave, each dividing its octave one round further than the one below. A bass key writes the Bass (K − 2), and with Shift the Tenor too (K − 1: the bass and its fifth above or below, as the first chord of the bass key's note says); a chord key writes the Alto (K: 4:5:6:7) and, with Shift, the Soprano (K + 1: the one or two notes a larger chord of the library, a fifteenth first, adds to the Alto), upward or downward. A cursor of 9 columns holds them all on one track (1 + 2 + 4 + 2), 8 the Bass, Tenor, Alto and a closing note (the next level's anchor), 7 the Bass, Tenor, a triad and a closing note, 4 the Bass, Tenor and a closing note (docs/user-interface.md, The levels).
 
 **Closing note**
 The anchor of the next level up (the key's note an octave above that level's anchor), written in the first column of that level: the Tenor's after the Tenor, in the first Alto column, and the Alto's (or a triad's) in the first Soprano column. It is written only where that level is not used (the same entry writes it, or the row already holds a note of it there), never over a note, and a key of the same entry that then writes the level replaces it. The Bass has none and nothing closes the Soprano; it adds nothing to a name.
@@ -62,10 +62,13 @@ offers them while the song's "borrowed chords" setting is on (on by default, a
 check box in the chord palette, saved in the song); the scale itself does not
 change and a borrowed note has no key of its own.
 
+**Harmonic fifteenth, subharmonic fifteenth**
+The six-note chord 8:9:10:12:14:15 (C D E G A♯↑ B on C): the harmonic seventh with the 9th and 15th harmonic that the next octave of the series adds. The subharmonic fifteenth is its mirror, 1/8:1/9:1/10:1/12:1/14:1/15, hanging from its first note. A chord key with Shift gives one first, where the scale has its notes, and its Soprano holds the ninth and the fifteenth (docs/extended-diamond.md, Six-note chords).
+
 **Subharmonic chord**
 The downward form of a chord: its proportion is fractions written from the top
 down (1/4:1/5:1/6:1/7, a subharmonic seventh), and it hangs from its top note, which names
-it ("A♯↑ subharmonic seventh"). The harmonic chord 4:5:6:7 is built on
+it ("A♯↑ subharmonic seventh"; a chord of any size is named so, "D subharmonic ninth"). The harmonic chord 4:5:6:7 is built on
 overtones, this one on undertones, whence the name. See Upward and
 downward chord.
 

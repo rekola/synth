@@ -37,7 +37,9 @@ enum class Kind { HARMONIC_SEVENTH,
                   MINOR_NINTH,
                   SUBHARMONIC_MINOR_NINTH,
                   SEPTIMAL_MINOR_NINTH,
-                  SUBHARMONIC_SEPTIMAL_MINOR_NINTH };
+                  SUBHARMONIC_SEPTIMAL_MINOR_NINTH,
+                  HARMONIC_FIFTEENTH,
+                  SUBHARMONIC_FIFTEENTH };
 
 // Which note a chord is built from. An upward chord (its proportion in whole
 // numbers, 4:5:6:7) has its notes above its lowest note; a downward chord (the
@@ -67,7 +69,7 @@ inline bool hasChords(Scale scale) {
 // of both, the otonal ones before the utonal ones), then the chords that take
 // notes from both.
 // `size` 4 (or less) is the list of chords of two to four notes, 5 the
-// five-note chords.
+// five-note chords, 6 the six-note ones.
 // With `borrowed`, otonal and utonal also have the chords that take notes from the other
 // scale (division.h): every chord whose notes are all in the scale or borrowed, with at
 // least one borrowed note.
