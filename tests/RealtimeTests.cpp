@@ -1,5 +1,6 @@
 #include "TestFramework.h"
 #include "../src/playback/RenderWorkers.h"
+#include "../src/playback/CallbackStats.h"
 
 #include "../src/Controller.h"
 #include "../src/ambisonic/ChannelConfiguration.h"
@@ -2173,4 +2174,27 @@ TEST(a_track_made_realtime_while_its_worker_is_held_past_the_lead_loses_and_repe
   float worst = 0;
   for (size_t i = settled; i < steady.size(); i++) worst = max(worst, fabsf(steady[i] - late[i]));
   CHECK(worst < 1e-6f);
+}
+
+// A block that xruns while a callback is slow says so; input overruns alone say nothing.
+TEST(callback_stats_describes_a_playback_xrun) {
+  CallbackStats stats;
+  stats.setPeriod(0.005);
+  stats.setRingTime(0.010);
+  auto block = [&](uint64_t xruns, uint64_t capture_overruns) {
+    stats.begin();
+    std::this_thread::sleep_for(std::chrono::milliseconds(20)); // wall time with no CPU use
+    stats.writeBegin();
+    stats.writeEnd();
+    stats.end(xruns, capture_overruns);
+  };
+  block(0, 0);
+  CHECK(!stats.playbackXrunThisBlock());
+  block(1, 1); // the device counted an input overrun only
+  CHECK(!stats.playbackXrunThisBlock());
+  block(2, 1);
+  CHECK(stats.playbackXrunThisBlock());
+  auto text = stats.describeXrun();
+  CHECK(text.find("Cause:") != std::string::npos);
+  CHECK(stats.describeXrun().empty()); // a burst is one report
 }
