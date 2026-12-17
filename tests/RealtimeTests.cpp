@@ -19,6 +19,7 @@
 #include "../src/playback/PlaybackControlEvent.h"
 #include "../src/state/SongState.h"
 #include "../src/util/RtHeap.h"
+#include "../src/util/ThreadSupport.h"
 
 #include <algorithm>
 #include <cmath>
@@ -2197,4 +2198,47 @@ TEST(callback_stats_describes_a_playback_xrun) {
   auto text = stats.describeXrun();
   CHECK(text.find("Cause:") != std::string::npos);
   CHECK(stats.describeXrun().empty()); // a burst is one report
+}
+
+// ---- Scheduling ----
+
+TEST(a_worker_is_scheduled_below_what_the_audio_thread_actually_holds) {
+  using Kind = SchedulingGrant::Kind;
+  const SchedulingGrant none;
+  CHECK(workerGrantBelow(none) == none); // a refused callback leaves the workers ordinary
+  CHECK((workerGrantBelow({Kind::FIFO, 70}) == SchedulingGrant{Kind::FIFO, 60}));
+  CHECK((workerGrantBelow({Kind::FIFO, 50}) == SchedulingGrant{Kind::FIFO, 49})); // not 60, which would outrank it
+  CHECK((workerGrantBelow({Kind::FIFO, 2}) == SchedulingGrant{Kind::FIFO, 1}));
+  CHECK((workerGrantBelow({Kind::FIFO, 1}) == SchedulingGrant{Kind::NICE, RenderWorkerPriority::kWorkerNice}));
+  CHECK((workerGrantBelow({Kind::NICE, -10}) == SchedulingGrant{Kind::NICE, -5}));
+  CHECK((workerGrantBelow({Kind::NICE, -3}) == none));
+  // Never level with or above the audio thread, whatever it holds.
+  for (int p = 1; p <= 99; p++) {
+    auto w = workerGrantBelow({Kind::FIFO, p});
+    CHECK(w.kind != Kind::FIFO || w.value < p);
+  }
+}
+
+// The real thing, on whatever the machine grants: the worker's grant is derived from the audio thread's own.
+TEST(a_worker_started_after_the_audio_thread_reports_a_grant_below_it) {
+  SchedulingGrant audio_held, worker_held;
+  std::string worker_text;
+  std::thread audio([&] {
+    AudioThreadPriority priority;
+    audio_held = priority.grant();
+    CHECK(audioThreadGrant() == audio_held);
+    std::thread worker([&] {
+      RenderWorkerPriority worker_priority;
+      worker_held = worker_priority.grant();
+      worker_text = worker_priority.describe();
+    });
+    worker.join();
+  });
+  audio.join();
+  using Kind = SchedulingGrant::Kind;
+  CHECK(audioThreadGrant().kind == Kind::ORDINARY); // dropped with the thread's priority object
+  if (audio_held.kind == Kind::ORDINARY) CHECK(worker_held.kind == Kind::ORDINARY);
+  if (audio_held.kind == Kind::FIFO) CHECK(worker_held.kind != Kind::FIFO || worker_held.value < audio_held.value);
+  if (audio_held.kind == Kind::NICE) CHECK(worker_held.kind != Kind::FIFO && (worker_held.kind == Kind::ORDINARY || worker_held.value > audio_held.value));
+  CHECK(worker_text.find("audio thread: " + describeGrant(audio_held)) != std::string::npos);
 }
