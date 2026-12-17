@@ -59,7 +59,10 @@ private:
 // states; `reader_slot` is that thread's way of reading the song's content.
 static std::unique_ptr<SongState>
 buildState(const Song & song, const ChannelConfiguration & config, const Controller::RenderBuffering & buffering, int block_frames, size_t reader_slot) {
-  auto state = std::make_unique<SongState>(config);
+  // A live engine: a clip that needs stretching waits for a thread that builds it, not the callback or a worker.
+  ChannelConfiguration live_config = config;
+  live_config.setAsyncSampleVariants(true);
+  auto state = std::make_unique<SongState>(live_config);
   state->initialize(song, reader_slot);
   if (buffering.threads > 0 && block_frames > 0) {
     // The lead is a whole number of blocks: the tracks are rendered a block at a time.

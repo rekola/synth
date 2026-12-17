@@ -1,6 +1,8 @@
 #ifndef _SAMPLETRACKSTATE_H_
 #define _SAMPLETRACKSTATE_H_
 
+#include "../model/SampleContent.h"
+#include <array>
 #include "LeafTrackState.h"
 #include "RenderContext.h"
 
@@ -105,6 +107,7 @@ public:
   // need to do this itself.
   AudioBuffer render(int frames, const InstrumentPool &, RenderContext & context) override {
     clearFinishedVoices();
+    servicePendingVariants();
 
     std::vector<std::pair<int, AudioBuffer> > chunks;
     auto & pending = context.getPendingSampleEvents(getTrackId());
@@ -126,11 +129,14 @@ public:
               // authored in.
               // At the song's pitch here (standard pitch and YUxx/YDxx): a lap
               // already sounding keeps the pitch it started with.
+              trigger_frame_ = i;
               triggerVoice(*event.content, static_cast<int>(context.getBpm(i)), event.start_offset_frames, voice_id, context.globalPitchCents(i));
+              trigger_frame_ = 0;
             } else if (event.kind == SampleTrackEvent::STOP) {
 	      // A short natural release, not a hard cut - stopping outright
 	      // here would click (SampleTrackEvent's own comment).
 	      stopVoices(voice_id);
+	      pending_variants_[variantSlot(voice_id)].active = false;
 	    }
 	  }
 	  it = pending.erase(it);
@@ -152,6 +158,7 @@ public:
     data.zero();
     for (auto & [ pos, s ] : chunks) data.assignNamed(s, pos);
     applyPerformanceAudio(data);
+    variant_clock_ += frames;
 
     setTrackInfo(TrackInfo(isActive(), data.isClipping(), isActive() ? data.calculateMainRMS() : input_loudness_,
       getSends().main, getSends().a, getSends().b, getPosition().azimuth, true));
@@ -207,6 +214,12 @@ public:
   // `pitch_cents`: the song's pitch (resolveSampleAudio()).
   void triggerClip(const Clip & clip, int song_tempo, int start_offset_frames = 0, double pitch_cents = 0.0);
 
+  // Also gives up the clips that wait for their stretched audio.
+  void stopAllVoices() override {
+    for (auto & pending : pending_variants_) pending.active = false;
+    LeafTrackState::stopAllVoices();
+  }
+
  private:
   // The fixed voices a SampleTrack has - see this class's own doc comment
   // for why these stay fixed, named ids rather than a general "which voice"
@@ -223,6 +236,25 @@ public:
   // (stopVoices(voice_id)) so a fresh trigger on one never disturbs the
   // other. A no-op if `content` carries no buffer.
   void triggerVoice(const SampleContent & content, int song_tempo, int start_offset_frames, int voice_id, double pitch_cents);
+
+  // A launch whose tempo- or pitch-adjusted audio is still being built (ChannelConfiguration::asyncSampleVariants()):
+  // what was sounding on the voice has stopped, as at any launch, and the clip starts when the audio is
+  // ready, as far into it as the time that has passed, so it stays on the grid. A later trigger or a stop
+  // for the voice takes the place of it. At most a clip and a background voice wait.
+  struct PendingVariant {
+    SampleContent content;
+    int song_tempo = 0;
+    int start_offset_frames = 0;
+    double pitch_cents = 0.0;
+    int64_t created_at = 0; // variant_clock_ when the launch was due
+    bool active = false;
+  };
+  static size_t variantSlot(int voice_id) { return voice_id == kBackgroundVoiceId ? 1 : 0; }
+  void servicePendingVariants();
+  std::array<PendingVariant, 2> pending_variants_;
+  int64_t variant_clock_ = 0; // frames rendered
+  int trigger_frame_ = 0;     // the frame of the block a trigger is due at
+  static constexpr int64_t kMaxVariantWaitSeconds = 30;
 
   float input_loudness_ = 0.0f;
   MonitorInput monitor_input_;

@@ -105,3 +105,98 @@ TEST(sample_standard_pitch_round_trips_and_defaults_to_440) {
   old.loadParameters(old_params);
   CHECK(old.getOriginalStandardPitch() == 440.0f);
 }
+
+// ---- Adjusted audio built off the audio thread ----
+
+#include "../src/instruments/Oscillator.h"
+#include "../src/model/InstrumentPool.h"
+#include "../src/model/SampleVariants.h"
+#include "../src/state/RenderContext.h"
+
+#include <chrono>
+
+namespace {
+
+double msSince(std::chrono::steady_clock::time_point t) {
+  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+}
+
+// A sample recorded at 90 BPM, launched in a 120 BPM song: it has to be stretched.
+struct StretchLaunch {
+  static ChannelConfiguration configFor(bool async) {
+    ChannelConfiguration c(kRate);
+    c.setAsyncSampleVariants(async);
+    return c;
+  }
+  ChannelConfiguration config;
+  SampleContent content;
+  InstrumentPool pool;
+  RenderContext context;
+  std::unique_ptr<SampleTrackState> state;
+
+  explicit StretchLaunch(bool async) : config(configFor(async)), context(config) {
+    context.setBpm(120.0f);
+    auto buffer = make_shared<AudioBuffer>(1, kRate * 4);
+    auto data = buffer->getChannelData(0);
+    for (int i = 0; i < kRate * 4; i++) data[i] = 0.5f * static_cast<float>(sin(2.0 * M_PI * 440.0 * i / kRate));
+    content.setBuffer(buffer);
+    content.setNativeSampleRate(kRate);
+    content.setOriginalTempo(90);
+    state = std::make_unique<SampleTrackState>(config, false, false, 0, SphericalPosition{}, SendLevels{});
+  }
+  float loudest(int frames) {
+    auto out = state->render(frames, pool, context);
+    float peak = 0;
+    if (out.numberOfChannels() > 0)
+      for (int i = 0; i < out.numberOfFrames(); i++) peak = max(peak, fabsf(out.getChannelData(0)[i]));
+    return peak;
+  }
+};
+
+} // namespace
+
+TEST(a_cold_stretch_launch_on_a_live_state_is_built_elsewhere_and_the_clip_comes_in_late_on_the_grid) {
+  StretchLaunch launch(true);
+  launch.context.addPendingSampleStart(0, 0, launch.content);
+  auto began = std::chrono::steady_clock::now();
+  const float first = launch.loudest(128); // the block that holds the launch
+  CHECK(msSince(began) < 20.0);            // a 4 s SoundTouch pass takes far longer
+  CHECK(first == 0.0f);                    // nothing sounds until the audio is built
+  sample_variants::drain();
+  // The clip has been waiting: it starts as far in as the blocks that passed.
+  float peak = 0;
+  for (int i = 0; i < 4; i++) peak = max(peak, launch.loudest(128));
+  CHECK(peak > 0.05f);
+}
+
+TEST(a_stop_replaces_a_stretch_that_is_still_being_built) {
+  StretchLaunch launch(true);
+  launch.context.addPendingSampleStart(0, 0, launch.content);
+  launch.loudest(128);
+  launch.context.addPendingSampleStop(0, 0);
+  launch.loudest(128);
+  sample_variants::drain();
+  float peak = 0;
+  for (int i = 0; i < 4; i++) peak = max(peak, launch.loudest(128));
+  CHECK(peak == 0.0f); // the stop won: the late arrival does not start
+}
+
+TEST(an_offline_stretch_launch_is_built_in_line_and_starts_at_once) {
+  StretchLaunch launch(false);
+  launch.context.addPendingSampleStart(0, 0, launch.content);
+  CHECK(launch.loudest(128) > 0.05f);
+}
+
+TEST(a_variant_built_for_audio_that_has_since_changed_is_not_found_by_the_new_audio) {
+  StretchLaunch launch(true);
+  auto old_cache = launch.content.stretchCache();
+  SampleContent edited = launch.content;
+  auto buffer = make_shared<AudioBuffer>(1, kRate);
+  buffer->zero();
+  edited.setBuffer(buffer); // an edit: a cache of its own
+  CHECK(edited.stretchCache() != old_cache);
+  sample_variants::request(launch.content, kRate, 120, 0.0);
+  sample_variants::drain();
+  CHECK(launch.content.getStretchedBuffer(120, 0.0) != nullptr);
+  CHECK(edited.getStretchedBuffer(120, 0.0) == nullptr);
+}

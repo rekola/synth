@@ -188,6 +188,7 @@ add_library(synth_engine STATIC
 	src/util/RtAudit.cpp
 	src/util/RtHeap.cpp
 	src/util/Retire.cpp
+	src/model/SampleVariants.cpp
 	src/util/WaitSet.cpp
 	src/launchpad/LaunchpadIO.cpp
 )

@@ -5,9 +5,11 @@
 #include "../state/PositionedVoice.h"
 #include "../dsp/Resampler.h"
 #include "../audio/TimeStretcher.h"
+#include "SampleVariants.h"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 using namespace std;
 
@@ -201,19 +203,15 @@ sampleShiftCents(const SampleContent & content, double pitch_cents) {
   return std::round(shift * 10.0) / 10.0;
 }
 
-ResolvedSampleAudio
-resolveSampleAudio(const SampleContent & content, int output_rate, int song_tempo, double pitch_cents) {
-  ResolvedSampleAudio result;
-  if (!content.getBuffer()) return result;
+namespace {
 
+// `content` at `output_rate` and trimmed to its in and out points. `in_frame`/`out_frame` are in that audio.
+std::shared_ptr<AudioBuffer> resampledAndTrimmed(const SampleContent & content, int output_rate, int & in_frame, int & out_frame) {
   // Resampled on demand, never in place - content.getBuffer() itself is
   // never mutated to do this (see SampleContent::getNativeSampleRate()'s
   // own doc comment on why: saving must always write the original,
   // untouched audio, regardless of whatever output rate the current
-  // session happens to be running under). Not cached (a per-trigger
-  // resample is cheap relative to how rarely a clip is actually
-  // (re-)triggered - a real cache is a plausible future optimization, not
-  // needed for correctness).
+  // session happens to be running under).
   auto native_rate = content.getNativeSampleRate();
   shared_ptr<AudioBuffer> samples = content.getBuffer();
   if (native_rate > 0 && native_rate != output_rate) {
@@ -231,7 +229,7 @@ resolveSampleAudio(const SampleContent & content, int output_rate, int song_temp
   }
 
   auto total_frames = samples->numberOfFrames();
-  if (total_frames <= 0) return result;
+  if (total_frames <= 0) return nullptr;
 
   // Trim points are authored in seconds, each "how much to cut from that
   // end" (SampleContent::getInPoint()/getOutPoint()'s own doc comment) -
@@ -240,8 +238,8 @@ resolveSampleAudio(const SampleContent & content, int output_rate, int song_temp
   // is right now, rather than trusting stored values that could have
   // gone stale (a hand-edited trim past a since-replaced, shorter
   // recording).
-  auto in_frame = static_cast<int>(lround(static_cast<double>(content.getInPoint()) * output_rate));
-  auto out_frame = total_frames - static_cast<int>(lround(static_cast<double>(content.getOutPoint()) * output_rate));
+  in_frame = static_cast<int>(lround(static_cast<double>(content.getInPoint()) * output_rate));
+  out_frame = total_frames - static_cast<int>(lround(static_cast<double>(content.getOutPoint()) * output_rate));
   if (in_frame < 0) in_frame = 0;
   if (out_frame > total_frames) out_frame = total_frames;
   if (in_frame >= out_frame) {
@@ -252,47 +250,68 @@ resolveSampleAudio(const SampleContent & content, int output_rate, int song_temp
     in_frame = 0;
     out_frame = total_frames;
   }
+  return samples;
+}
+
+}
+
+std::shared_ptr<AudioBuffer>
+buildSampleVariant(const SampleContent & content, int output_rate, int song_tempo, double shift_cents) {
+  if (!content.getBuffer()) return nullptr;
+  int in_frame = 0, out_frame = 0;
+  auto samples = resampledAndTrimmed(content, output_rate, in_frame, out_frame);
+  if (!samples) return nullptr;
+  const bool stretch = content.getOriginalTempo() > 0 && content.getOriginalTempo() != song_tempo;
+  auto trimmed_frames = out_frame - in_frame;
+  vector<float> trimmed(static_cast<size_t>(trimmed_frames));
+  auto src = samples->getChannelData(0);
+  for (int i = 0; i < trimmed_frames; i++) trimmed[static_cast<size_t>(i)] = src[in_frame + i];
+
+  auto ratio = stretch ? static_cast<double>(song_tempo) / static_cast<double>(content.getOriginalTempo()) : 1.0;
+  auto stretched = stretchMono(trimmed, output_rate, ratio, std::exp2(shift_cents / 1200.0));
+
+  auto buf = make_shared<AudioBuffer>(1, static_cast<int>(stretched.size()));
+  auto dst = buf->getChannelData(0);
+  for (size_t i = 0; i < stretched.size(); i++) dst[i] = stretched[i];
+  return buf;
+}
+
+bool
+sampleNeedsVariant(const SampleContent & content, int song_tempo, double pitch_cents) {
+  return (content.getOriginalTempo() > 0 && content.getOriginalTempo() != song_tempo) || sampleShiftCents(content, pitch_cents) != 0.0;
+}
+
+ResolvedSampleAudio
+resolveSampleAudio(const SampleContent & content, int output_rate, int song_tempo, double pitch_cents) {
+  ResolvedSampleAudio result;
+  if (!content.getBuffer()) return result;
 
   // Pitch-preserving time-stretch when this content's own recorded tempo
   // disagrees with the song's current one - 0 means unknown/not set
   // (SampleContent::getOriginalTempo()'s own "don't guess" convention),
   // so an originalTempo-less clip always plays at its own real duration,
-  // regardless of song_tempo. Stretches only the
-  // already-trimmed, already-resampled-to-output-rate range above (never
+  // regardless of song_tempo. Stretches only the trimmed range (never
   // audio that will never actually play), and only once per (content,
-  // song_tempo) pair - a cache hit here means `samples` becomes the
-  // stretched buffer, ready to play in full, and in_frame/out_frame are
-  // reset to its own whole extent (the trim was already baked in when it
-  // was built, so nothing left to re-trim). Cached on SampleContent
-  // itself, not here - see getStretchedBuffer()'s own comment for why.
-  // A recording made at another standard pitch is pitch-shifted the same
-  // way, its duration kept.
+  // song_tempo) pair: the result is the whole of what plays, the trim
+  // already baked in. Cached on SampleContent itself - see
+  // getStretchedBuffer()'s own comment for why. A recording made at
+  // another standard pitch is pitch-shifted the same way, its duration kept.
   const double shift_cents = sampleShiftCents(content, pitch_cents);
-  const bool stretch = content.getOriginalTempo() > 0 && content.getOriginalTempo() != song_tempo;
-  if (stretch || shift_cents != 0.0) {
-    auto cached = content.getStretchedBuffer(song_tempo, shift_cents);
-    if (cached) {
-      samples = cached;
-    } else {
-      auto trimmed_frames = out_frame - in_frame;
-      vector<float> trimmed(static_cast<size_t>(trimmed_frames));
-      auto src = samples->getChannelData(0);
-      for (int i = 0; i < trimmed_frames; i++) trimmed[static_cast<size_t>(i)] = src[in_frame + i];
-
-      auto ratio = stretch ? static_cast<double>(song_tempo) / static_cast<double>(content.getOriginalTempo()) : 1.0;
-      auto stretched = stretchMono(trimmed, output_rate, ratio, std::exp2(shift_cents / 1200.0));
-
-      auto buf = make_shared<AudioBuffer>(1, static_cast<int>(stretched.size()));
-      auto dst = buf->getChannelData(0);
-      for (size_t i = 0; i < stretched.size(); i++) dst[i] = stretched[i];
-
-      content.setStretchedBuffer(buf, song_tempo, shift_cents);
-      samples = move(buf);
+  if (sampleNeedsVariant(content, song_tempo, pitch_cents)) {
+    auto variant = content.getStretchedBuffer(song_tempo, shift_cents);
+    if (!variant) {
+      variant = buildSampleVariant(content, output_rate, song_tempo, shift_cents);
+      if (!variant) return result;
+      content.setStretchedBuffer(variant, song_tempo, shift_cents);
     }
-    in_frame = 0;
-    out_frame = samples->numberOfFrames();
+    result.out_frame = variant->numberOfFrames();
+    result.samples = move(variant);
+    return result;
   }
 
+  int in_frame = 0, out_frame = 0;
+  auto samples = resampledAndTrimmed(content, output_rate, in_frame, out_frame);
+  if (!samples) return result;
   result.samples = move(samples);
   result.in_frame = in_frame;
   result.out_frame = out_frame;
@@ -370,9 +389,55 @@ mixIntoSampleContent(SampleContent & dest, int output_rate, int64_t needed_frame
   }
 }
 
+// Starts the clips whose adjusted audio has been built since they were launched.
+void SampleTrackState::servicePendingVariants() {
+  for (auto & pending : pending_variants_) {
+    if (!pending.active) continue;
+    const int rate = getChannelConfiguration().getAudioOutSampleRate();
+    const int64_t elapsed = variant_clock_ - pending.created_at;
+    if (elapsed > kMaxVariantWaitSeconds * rate) {
+      pending.active = false;
+      continue;
+    }
+    const double shift = sampleShiftCents(pending.content, pending.pitch_cents);
+    if (!pending.content.peekStretchedBuffer(pending.song_tempo, shift)) {
+      sample_variants::request(pending.content, rate, pending.song_tempo, shift); // again, if the builder was busy
+      continue;
+    }
+    auto ready = std::move(pending);
+    pending.active = false;
+    const auto voice_id = &pending == &pending_variants_[1] ? kBackgroundVoiceId : kClipVoiceId;
+    triggerVoice(ready.content, ready.song_tempo, static_cast<int>(std::min<int64_t>(ready.start_offset_frames + elapsed, std::numeric_limits<int>::max())), voice_id, ready.pitch_cents);
+  }
+}
+
 void SampleTrackState::triggerVoice(const SampleContent & content, int song_tempo, int start_offset_frames, int voice_id, double pitch_cents) {
   auto output_rate = getChannelConfiguration().getAudioOutSampleRate();
-  auto resolved = resolveRealtimeSampleAudio(content, output_rate, song_tempo, pitch_cents);
+  auto & waiting = pending_variants_[variantSlot(voice_id)];
+  waiting.active = false;
+  RealtimeSampleAudio resolved;
+  if (getChannelConfiguration().asyncSampleVariants() && sampleNeedsVariant(content, song_tempo, pitch_cents)) {
+    const double shift = sampleShiftCents(content, pitch_cents);
+    auto variant = content.peekStretchedBuffer(song_tempo, shift);
+    if (!variant) {
+      // Not built yet: the launch takes effect (what was sounding stops) and the clip comes in when it is.
+      stopVoices(voice_id);
+      waiting.content = content;
+      waiting.song_tempo = song_tempo;
+      waiting.start_offset_frames = start_offset_frames;
+      waiting.pitch_cents = pitch_cents;
+      waiting.created_at = variant_clock_ + trigger_frame_;
+      waiting.active = true;
+      sample_variants::request(content, output_rate, song_tempo, shift);
+      return;
+    }
+    resolved.samples = variant;
+    resolved.start_frame = 0.0;
+    resolved.end_frame = variant->numberOfFrames();
+    resolved.playback_ratio = 1.0;
+  } else {
+    resolved = resolveRealtimeSampleAudio(content, output_rate, song_tempo, pitch_cents);
+  }
   if (!resolved.samples) return;
 
   // start_offset_frames arrives in output-frame units (SongState.h's own
