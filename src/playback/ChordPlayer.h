@@ -103,6 +103,8 @@ class ChordPlayer {
     bool shifted = false;
     std::vector<LineKey> keys; // in the order pressed
     std::vector<Slot> slots;
+    std::optional<LineKey> back; // where the notes go back to, once the release is known not to be of all the keys
+    std::chrono::steady_clock::time_point back_due;
     bool active() const { return !keys.empty(); }
   };
   struct Audition {

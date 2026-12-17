@@ -1,5 +1,4 @@
 #include "TestFramework.h"
-#include "../src/model/Hammer.h"
 
 #include "../src/model/Song.h"
 #include "../src/model/InstrumentTrack.h"
@@ -402,57 +401,6 @@ AudioBuffer renderGlideRows(F setup, int & row_samples) {
   return mixer->encode();
 }
 } // namespace
-
-namespace {
-// Like renderGlideRows(), rendered in short blocks as the audio callback does, so the glide moves at its own rate.
-std::vector<float> renderGlideRowsInBlocks(const char * command, int target, int & row_samples) {
-  Song song(Tuning::EDO31);
-  song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
-  auto & track = song.addTrack(make_unique<InstrumentTrack>(0));
-  auto arrangement = song.getArrangement();
-  int id = track.getInternalId();
-  arrangement.setNote(0, id, 0, Note(240, 100));
-  arrangement.setNote(1, id, 0, Note(target, 100));
-  arrangement.setCommand(1, id, Command(command));
-  ChannelConfiguration config(44100, 1);
-  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
-  SongState state(config);
-  state.initialize(song);
-  state.setIsPlaying(true);
-  row_samples = config.getSampleInterval(song.getTempo());
-  std::vector<float> left;
-  const int block = 128;
-  for (int done = 0; done < 3 * row_samples; done += block) {
-    state.renderBlock(block, song, *mixer);
-    auto out = mixer->encode();
-    left.insert(left.end(), out.getChannelData(0), out.getChannelData(0) + block);
-  }
-  return left;
-}
-double frequencyOf(const std::vector<float> & left, int from, int to) {
-  vector<double> times;
-  for (int i = max(from, 1); i < to; i++) {
-    if (left[static_cast<size_t>(i - 1)] < 0 && left[static_cast<size_t>(i)] >= 0) times.push_back(i - 1 + static_cast<double>(-left[static_cast<size_t>(i - 1)]) / static_cast<double>(left[static_cast<size_t>(i)] - left[static_cast<size_t>(i - 1)]));
-  }
-  if (times.size() < 3) return 0.0;
-  return 44100.0 * static_cast<double>(times.size() - 1) / (times.back() - times.front());
-}
-} // namespace
-
-// The code a hammer writes brings the furthest note to its target in a quarter of the row, and it holds there.
-TEST(the_glide_code_of_a_hammer_lands_the_note_in_a_quarter_of_a_row) {
-  int row = 0;
-  const int code = hammer::glideCode(3); // three steps: 12 steps a row
-  const char kHex[] = "0123456789ABCDEF";
-  const std::string command{'0', 'G', kHex[code >> 4], kHex[code & 15]};
-  auto left = renderGlideRowsInBlocks(command.c_str(), 243, row);
-  double f0 = frequencyOf(left, 100, row - 100);
-  // Before a quarter of the row the note is on its way; from there it holds the target, three steps up.
-  double early = frequencyOf(left, row + row / 40, row + row / 10);
-  CHECK(early > f0 * 1.003 && early < f0 * exp2(3.0 / 31.0) * 0.999);
-  double held = frequencyOf(left, row + row * 3 / 10, 2 * row - 100);
-  CHECK_NEAR(static_cast<float>(held / f0), exp2f(3.0f / 31.0f), 0.005f);
-}
 
 // Two steps a row toward a note four steps up takes two rows, then holds.
 TEST(pitch_glide_moves_a_sounding_note_to_the_target_and_holds) {

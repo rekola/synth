@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cmath>
 #include <optional>
 #include <vector>
@@ -9,16 +10,11 @@
 // back to the one before it. These are the parts that need no editor or player.
 namespace hammer {
 
-// The part of a row in which the note with the furthest to go arrives.
-constexpr double kArrivalFraction = 0.25;
+// The glide command's code of a hammer's row: eight scale steps a row, the same whatever the distance.
+constexpr int kGlideCode = 0x80;
 
-// The glide command's code (sixteenths of a step a row) that brings a note `furthest_steps` scale steps in the arrival
-// fraction of a row; FF, the instant glide, where the command cannot say a rate that high.
-inline int glideCode(double furthest_steps) {
-  const double needed = std::ceil(furthest_steps * 16.0 / kArrivalFraction);
-  if (needed >= 255.0) return 255;
-  return needed < 1.0 ? 1 : static_cast<int>(needed);
-}
+// Keys let go within this time of each other are let go together: no hammer-off is made for the newest of them.
+constexpr std::chrono::milliseconds kReleaseTogether{40};
 
 // What one column does in a hammer: its note before and after (none: nothing sounds there, or nothing is aimed there).
 struct Move {
@@ -38,22 +34,12 @@ inline std::vector<Move> plan(const std::vector<std::optional<int>> & sounding, 
   return moves;
 }
 
-// The distance, in scale steps, the furthest gliding note has to go; none when no note glides.
-inline std::optional<int> furthest(const std::vector<Move> & moves) {
-  std::optional<int> best;
-  for (auto & move : moves) {
-    if (!move.glides()) continue;
-    const int distance = std::abs(move.to.value_or(0) - move.from.value_or(0));
-    if (!best || distance > *best) best = distance;
-  }
-  return best;
-}
-
 // The code of the glide command a hammer's row carries. With nothing gliding there is no command.
 inline std::optional<int> rowGlideCode(const std::vector<Move> & moves) {
-  auto distance = furthest(moves);
-  if (!distance) return std::nullopt;
-  return glideCode(*distance);
+  for (auto & move : moves) {
+    if (move.glides()) return kGlideCode;
+  }
+  return std::nullopt;
 }
 
 } // namespace hammer

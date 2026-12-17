@@ -5200,6 +5200,7 @@ bool PatternEditor::startHammerLine(HammerLine & line, bool bass, int track_id) 
 
 bool PatternEditor::hammerOn(int key, int track_id, int note, std::optional<std::size_t> ratio, bool bass, bool transport_owns_row) {
   HammerLine & line = bass ? hammer_bass_ : hammer_chord_;
+  hammerBackDue(std::chrono::steady_clock::now(), true);
   if (!startHammerLine(line, bass, track_id)) return false;
   endAudition();
   ActiveKeyboardNote held{-1, getController().getPlaybackInfo().getAbsolutePosition(), track_id};
@@ -5298,7 +5299,13 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
   }
   line.rows++;
   line.last_position = info.getAbsolutePosition();
-  if (!transport_owns_row && !auto_started_playback_) pending_step_ = std::max(pending_step_, line.rows * step);
+  if (!transport_owns_row && !auto_started_playback_) {
+    // The cursor goes on at once, to one edit step below the row written.
+    const int owed = line.rows * step - line.moved;
+    line.moved = line.rows * step;
+    pending_step_ = std::max(0, pending_step_ - owed);
+    if (owed > 0) source_->moveCursor(limitToSelectionPattern(owed));
+  }
 
   // What is heard.
   const bool monitoring = controller.isMonitoring(line.track_id);
@@ -5342,7 +5349,12 @@ bool PatternEditor::releaseHammer(int key, bool transport_owns_row) {
     line.keys.erase(at);
     if (!line.keys.empty()) {
       // Releasing an older key changes nothing; the newest, with one before it held, moves the notes back to it.
-      if (newest) hammerTo(line, bass, line.keys.back(), transport_owns_row);
+      // It waits a moment: all the keys let go at once make no hammer-off.
+      if (newest) {
+        if (!line.back) line.back_due = std::chrono::steady_clock::now() + hammer::kReleaseTogether;
+        line.back_transport = transport_owns_row;
+      }
+      if (newest || line.back) line.back = line.keys.back();
       return true;
     }
     // The last key: the notes end, and a playing transport writes the offs where it has got to.
@@ -5370,6 +5382,16 @@ bool PatternEditor::releaseHammer(int key, bool transport_owns_row) {
   return false;
 }
 
+void PatternEditor::hammerBackDue(std::chrono::steady_clock::time_point now, bool force) {
+  for (bool bass : {true, false}) {
+    HammerLine & line = bass ? hammer_bass_ : hammer_chord_;
+    if (!line.back || (!force && now < line.back_due)) continue;
+    const HammerKey target = *line.back;
+    line.back.reset();
+    if (line.active()) hammerTo(line, bass, target, line.back_transport);
+  }
+}
+
 void PatternEditor::endAudition() {
   if (!audition_.active) return;
   auto & controller = getController();
@@ -5383,6 +5405,7 @@ void PatternEditor::endAudition() {
 void PatternEditor::tickChordEntry() {
   auto now = std::chrono::steady_clock::now();
   playArpeggio(now);
+  hammerBackDue(now, false);
   if (audition_.active && now >= audition_.until) endAudition();
 }
 

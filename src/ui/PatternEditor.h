@@ -83,7 +83,7 @@ class PatternEditor : public UIElement {
   bool padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio = std::nullopt, bool root = false);
   // The focus level is still easing: the loop keeps drawing frames.
   bool isAnimating() const {
-    return fades_.active() || focus_fade_drawn_ || rowsShifted() || flash_decaying_ || chord_entry_.pending || palette_drawn_ != chord_palette_.open || (chord_palette_.open && chord_palette_.window.animating()) || audition_.active || !arpeggio_.values.empty();
+    return fades_.active() || focus_fade_drawn_ || rowsShifted() || flash_decaying_ || chord_entry_.pending || hammerBackWaiting() || palette_drawn_ != chord_palette_.open || (chord_palette_.open && chord_palette_.window.animating()) || audition_.active || !arpeggio_.values.empty();
   }
 
   // The cursor covers this many note columns of its row, from its own
@@ -512,6 +512,10 @@ private:
     RowAddress first_row;        // where the first key wrote
     int rows = 1;                // rows written, the first included
     int last_position = -1;      // the transport's row at the last write
+    int moved = 0;               // steps the cursor has gone down for the rows written
+    std::optional<HammerKey> back; // the key the notes go back to once the release is known not to be a release of all
+    std::chrono::steady_clock::time_point back_due;
+    bool back_transport = false;
     std::vector<HammerKey> keys; // in the order pressed
     std::vector<HammerSlot> slots;
     bool active() const { return !keys.empty(); }
@@ -520,6 +524,9 @@ private:
   bool hammerOn(int key, int track_id, int note, std::optional<std::size_t> ratio, bool bass, bool transport_owns_row);
   bool startHammerLine(HammerLine & line, bool bass, int track_id);
   void hammerTo(HammerLine & line, bool bass, const HammerKey & target, bool transport_owns_row);
+  // Makes the hammer-off that waited for the other keys' release.
+  void hammerBackDue(std::chrono::steady_clock::time_point now, bool force);
+  bool hammerBackWaiting() const { return hammer_bass_.back || hammer_chord_.back; }
   // A release of a key of a line: true where it was one and the line has dealt with it.
   bool releaseHammer(int key, bool transport_owns_row);
   int next_root_order_ = 0;

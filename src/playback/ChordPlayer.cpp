@@ -305,6 +305,13 @@ void ChordPlayer::endAudition() {
 void ChordPlayer::tick() {
   auto now = std::chrono::steady_clock::now();
   playArpeggio(now);
+  for (bool bass : {true, false}) {
+    Line & line = bass ? bass_line_ : chord_line_;
+    if (!line.back || now < line.back_due) continue;
+    const LineKey target = *line.back;
+    line.back.reset();
+    if (line.active()) hammerTo(line, bass, target);
+  }
   while (!later_.empty()) {
     auto due = std::find_if(later_.begin(), later_.end(), [&](const Later & l) { return now >= l.at; });
     if (due == later_.end()) break;
@@ -397,6 +404,11 @@ bool ChordPlayer::startLine(Line & line, bool bass, int track_id) {
 // A key pressed while one of its kind is held: its notes are not struck, the sounding ones glide to its chord.
 bool ChordPlayer::hammerOn(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool root_only, int) {
   Line & line = root_only ? bass_line_ : chord_line_;
+  if (line.back) {
+    const LineKey target = *line.back;
+    line.back.reset();
+    if (line.active()) hammerTo(line, root_only, target);
+  }
   if (!startLine(line, root_only, track_id)) return false;
   endAudition();
   Held h{track_id, -1};
@@ -484,8 +496,10 @@ bool ChordPlayer::releaseLine(int key) {
         arpeggio_ = Arpeggio();
       }
       line = Line();
-    } else if (newest) {
-      hammerTo(line, bass, line.keys.back());
+    } else {
+      // It waits a moment: all the keys let go at once make no hammer-off.
+      if (newest && !line.back) line.back_due = std::chrono::steady_clock::now() + hammer::kReleaseTogether;
+      if (newest || line.back) line.back = line.keys.back();
     }
     return true;
   }
