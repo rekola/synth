@@ -2358,3 +2358,117 @@ TEST(playback_poll_events_are_classified) {
   CHECK(classifyPlaybackRevents(0x010) == PcmReadiness::BROKEN);
   CHECK(classifyPlaybackRevents(0x020) == PcmReadiness::BROKEN);
 }
+
+// ---- Worker waits never reach the audio thread ----
+
+#include "../src/util/Retire.h"
+
+namespace {
+double msSince(std::chrono::steady_clock::time_point t) {
+  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+}
+
+struct HeldWorker {
+  std::promise<void> release;
+  std::shared_future<void> released = release.get_future().share();
+  void hold(SongState & state, int track) {
+    state.postToWorkerForTest(track, [r = released] { r.wait(); });
+    // Jobs behind the held one, as the next blocks' would be.
+    for (int i = 0; i < 3; i++) state.postToWorkerForTest(track, [] {});
+  }
+};
+} // namespace
+
+TEST(a_track_added_while_a_worker_is_held_does_not_make_the_audio_thread_wait) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  const int frames = 128;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(1024);
+  state.setRenderWorkers(1);
+  state.setIsPlaying(true);
+  auto block = [&] {
+    auto began = std::chrono::steady_clock::now();
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+    return msSince(began);
+  };
+  for (int i = 0; i < 40; i++) {
+    block();
+    this_thread::sleep_for(chrono::milliseconds(3));
+  }
+  HeldWorker held;
+  held.hold(state, fixture.ids[0]);
+  fixture.song.addTrack(make_unique<InstrumentTrack>(0)); // a structure change while the worker is held
+  double worst = 0;
+  for (int i = 0; i < 6; i++) worst = std::max(worst, block());
+  CHECK(worst < 15.0); // the held job lasts until released below
+  held.release.set_value();
+  state.quiesceWorkers();
+}
+
+TEST(clearing_a_track_retires_its_state_until_the_worker_has_finished_with_it) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  const int frames = 128;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(1024);
+  state.setRenderWorkers(1);
+  state.setIsPlaying(true);
+  for (int i = 0; i < 40; i++) {
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+    this_thread::sleep_for(chrono::milliseconds(3));
+  }
+  retire::drain();
+  HeldWorker held;
+  held.hold(state, fixture.ids[0]);
+  for (int i = 0; i < 2; i++) { // the track's own jobs now queue behind the held one
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+  }
+  auto began = std::chrono::steady_clock::now();
+  state.retireTrackState(fixture.ids[0]);
+  for (int i = 0; i < 4; i++) {
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+  }
+  CHECK(msSince(began) < 15.0);
+  CHECK(retire::pending() == 1); // still being rendered: not destroyed
+  held.release.set_value();
+  retire::drain();
+  CHECK(retire::pending() == 0);
+  // The track has a fresh state and sounds again.
+  for (int i = 0; i < 60; i++) {
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+    this_thread::sleep_for(chrono::milliseconds(3));
+  }
+  CHECK(state.getChildByInternalId(fixture.ids[0]) != nullptr);
+  state.quiesceWorkers();
+}
+
+TEST(a_state_handed_to_retire_is_destroyed_elsewhere_even_with_a_held_worker) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto state = make_unique<SongState>(config);
+  state->initialize(fixture.song);
+  state->setBuffered(true);
+  state->setRenderAhead(1024);
+  state->setRenderWorkers(2);
+  HeldWorker held;
+  held.hold(*state, fixture.ids[0]);
+  auto began = std::chrono::steady_clock::now();
+  retire::later(std::move(state));
+  CHECK(msSince(began) < 5.0); // destroying it here would join the held worker
+  CHECK(retire::pending() >= 1);
+  held.release.set_value();
+  retire::drain();
+  CHECK(retire::pending() == 0);
+}

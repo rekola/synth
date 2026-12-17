@@ -86,6 +86,15 @@ class TreeNode {
     }
   }
 
+  // Takes a direct child out of the tree without destroying it (nothing if there is none by that id).
+  std::unique_ptr<Derived> releaseChild(int id) {
+    auto it = std::find_if(children_.begin(), children_.end(), [id](const auto & entry) { return entry.first == id; });
+    if (it == children_.end()) return nullptr;
+    auto child = std::move(it->second);
+    children_.erase(it);
+    return child;
+  }
+
   const std::vector<std::pair<int, std::unique_ptr<Derived> > > & getChildren() const { return children_; }
   std::vector<std::pair<int, std::unique_ptr<Derived> > > & getChildren() { return children_; }
 

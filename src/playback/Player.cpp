@@ -2,6 +2,7 @@
 #include "Player.h"
 #include "CallbackStats.h"
 #include "../util/RtAudit.h"
+#include "../util/Retire.h"
 #include "../audio/AudioAPI.h"
 #include "../Controller.h"
 #include "../util/Logger.h"
@@ -298,7 +299,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     // STOP first. Also drops any still-pending row (see
     // pending_positions_'s own comment) - a killed buffer has no state
     // left to ever apply it to.
-    live_states_.erase(ev.getBufferName());
+    if (auto killed = live_states_.extract(ev.getBufferName()); !killed.empty()) retire::later(std::move(killed.mapped())); // its workers are joined elsewhere
     pending_positions_.erase(ev.getBufferName());
     monitoring_.erase(ev.getBufferName());
     if (playing_buffer_name_ == ev.getBufferName()) playing_buffer_name_.clear();
@@ -505,8 +506,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     break;
 
   case PlaybackControlEvent::CLEAR_VOICES:
-    state.quiesceWorkers(); // the track tree changes
-    state.removeChild(ev.getParameter1());
+    state.retireTrackState(ev.getParameter1());
     break;
 
   case PlaybackControlEvent::STOP_NOTE: {
