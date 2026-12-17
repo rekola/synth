@@ -28,7 +28,9 @@ bool denormalsFlushed();
 // says what was and was not obtained.
 // What a thread's scheduling is: ordinary, a raised nice level, or SCHED_FIFO at a priority.
 struct SchedulingGrant {
-  enum class Kind { ORDINARY, NICE, FIFO };
+  enum class Kind { ORDINARY,
+                    NICE,
+                    FIFO };
   Kind kind = Kind::ORDINARY;
   int value = 0; // the nice level, or the FIFO priority
   bool operator==(const SchedulingGrant &) const = default;

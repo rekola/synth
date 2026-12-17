@@ -43,7 +43,7 @@ class StatePreparer {
   void request(uint64_t ticket, Build build) {
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      requests_.push_back({ ticket, std::move(build) });
+      requests_.push_back({ticket, std::move(build)});
     }
     changed_.notify_one();
   }

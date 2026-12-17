@@ -392,8 +392,7 @@ class AlsaSink : public PcmSink {
 } // namespace
 
 // Accounts for what a write did: counts and says each underrun, notes a device that is gone.
-void
-AlsaAudio::noteWrite(const WriteReport & report, Logger & logger) {
+void AlsaAudio::noteWrite(const WriteReport & report, Logger & logger) {
   g_xruns += static_cast<uint64_t>(report.underruns);
   for (int i = 0; i < report.underruns; i++) logger.log("XRUN (playback).");
   suspended_ = report.stalled && report.suspends > 0 && report.error == 0;
@@ -457,16 +456,21 @@ AlsaAudio::wait(Notifier & wake, bool want_capture, int timeout_ms) {
   if (playback == PcmReadiness::WRITABLE) {
     // Spurious or early readiness (a plugin may report before a whole period is free): only a period's room is a ready.
     auto avail = snd_pcm_avail_update(pcm_handle);
-    if (avail < 0) playback = PcmReadiness::BROKEN;
-    else if (static_cast<size_t>(avail) < output_frames) playback = PcmReadiness::NOT_READY;
+    if (avail < 0)
+      playback = PcmReadiness::BROKEN;
+    else if (static_cast<size_t>(avail) < output_frames)
+      playback = PcmReadiness::NOT_READY;
   }
   if (writer_.pending() && playback != PcmReadiness::NOT_READY && play_logger_) {
     // The rest of a block the device did not take: finished before another is wanted.
     AlsaSink sink(pcm_handle, *play_logger_);
     noteWrite(writer_.flush(sink), *play_logger_);
-    if (writer_.pending()) playback = PcmReadiness::NOT_READY;
-    else if (playback == PcmReadiness::BROKEN) playback = PcmReadiness::NOT_READY; // just recovered by the flush
-    else if (snd_pcm_avail_update(pcm_handle) < static_cast<snd_pcm_sframes_t>(output_frames)) playback = PcmReadiness::NOT_READY;
+    if (writer_.pending())
+      playback = PcmReadiness::NOT_READY;
+    else if (playback == PcmReadiness::BROKEN)
+      playback = PcmReadiness::NOT_READY; // just recovered by the flush
+    else if (snd_pcm_avail_update(pcm_handle) < static_cast<snd_pcm_sframes_t>(output_frames))
+      playback = PcmReadiness::NOT_READY;
   }
   result.playback = playback != PcmReadiness::NOT_READY && !writer_.pending();
   for (size_t i = 0; i < capture_fds_.size(); i++) {

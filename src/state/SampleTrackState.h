@@ -136,8 +136,8 @@ public:
 	      // A short natural release, not a hard cut - stopping outright
 	      // here would click (SampleTrackEvent's own comment).
 	      stopVoices(voice_id);
-	      pending_variants_[variantSlot(voice_id)].active = false;
-	    }
+              pending_variants_[variantSlot(voice_id)].active = false;
+            }
 	  }
 	  it = pending.erase(it);
 	}

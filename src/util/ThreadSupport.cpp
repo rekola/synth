@@ -90,9 +90,12 @@ audioThreadGrant() {
 std::string
 describeGrant(const SchedulingGrant & grant) {
   switch (grant.kind) {
-  case SchedulingGrant::Kind::FIFO: return "SCHED_FIFO " + std::to_string(grant.value);
-  case SchedulingGrant::Kind::NICE: return "nice " + std::to_string(grant.value);
-  default: return "ordinary scheduling";
+    case SchedulingGrant::Kind::FIFO:
+      return "SCHED_FIFO " + std::to_string(grant.value);
+    case SchedulingGrant::Kind::NICE:
+      return "nice " + std::to_string(grant.value);
+    default:
+      return "ordinary scheduling";
   }
 }
 
@@ -100,13 +103,14 @@ SchedulingGrant
 workerGrantBelow(const SchedulingGrant & audio) {
   using Kind = SchedulingGrant::Kind;
   switch (audio.kind) {
-  case Kind::FIFO:
-    if (audio.value >= 2) return {Kind::FIFO, std::min(audio.value - 1, RenderWorkerPriority::kWorkerRealtimePriority)};
-    return {Kind::NICE, RenderWorkerPriority::kWorkerNice}; // nothing below FIFO 1 but ordinary threads
-  case Kind::NICE:
-    if (audio.value + 5 < 0) return {Kind::NICE, std::max(audio.value + 5, RenderWorkerPriority::kWorkerNice)};
-    return {};
-  default: return {};
+    case Kind::FIFO:
+      if (audio.value >= 2) return {Kind::FIFO, std::min(audio.value - 1, RenderWorkerPriority::kWorkerRealtimePriority)};
+      return {Kind::NICE, RenderWorkerPriority::kWorkerNice}; // nothing below FIFO 1 but ordinary threads
+    case Kind::NICE:
+      if (audio.value + 5 < 0) return {Kind::NICE, std::max(audio.value + 5, RenderWorkerPriority::kWorkerNice)};
+      return {};
+    default:
+      return {};
   }
 }
 

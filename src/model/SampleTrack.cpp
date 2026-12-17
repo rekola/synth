@@ -253,7 +253,7 @@ std::shared_ptr<AudioBuffer> resampledAndTrimmed(const SampleContent & content, 
   return samples;
 }
 
-}
+} // namespace
 
 std::shared_ptr<AudioBuffer>
 buildSampleVariant(const SampleContent & content, int output_rate, int song_tempo, double shift_cents) {
@@ -276,8 +276,7 @@ buildSampleVariant(const SampleContent & content, int output_rate, int song_temp
   return buf;
 }
 
-bool
-sampleNeedsVariant(const SampleContent & content, int song_tempo, double pitch_cents) {
+bool sampleNeedsVariant(const SampleContent & content, int song_tempo, double pitch_cents) {
   return (content.getOriginalTempo() > 0 && content.getOriginalTempo() != song_tempo) || sampleShiftCents(content, pitch_cents) != 0.0;
 }
 

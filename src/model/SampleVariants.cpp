@@ -56,7 +56,7 @@ struct Builder {
       auto variant = buildSampleVariant(job.content, job.output_rate, job.song_tempo, job.shift_cents);
       if (variant) SampleContent::storeStretched(*job.cache, std::move(variant), job.song_tempo, job.shift_cents);
       std::lock_guard<std::mutex> lock(mutex);
-      wanted.erase({ job.cache.get(), job.output_rate, job.song_tempo, job.shift_cents });
+      wanted.erase({job.cache.get(), job.output_rate, job.song_tempo, job.shift_cents});
     }
   }
 };
@@ -73,8 +73,8 @@ Request request(const SampleContent & content, int output_rate, int song_tempo, 
   std::unique_lock<std::mutex> lock(b.mutex, std::try_to_lock);
   if (!lock.owns_lock()) return Request::BUSY;
   auto cache = content.stretchCache();
-  if (!b.wanted.insert({ cache.get(), output_rate, song_tempo, shift_cents }).second) return Request::QUEUED;
-  b.queue.push_back(Job { content, std::move(cache), output_rate, song_tempo, shift_cents });
+  if (!b.wanted.insert({cache.get(), output_rate, song_tempo, shift_cents}).second) return Request::QUEUED;
+  b.queue.push_back(Job{content, std::move(cache), output_rate, song_tempo, shift_cents});
   lock.unlock();
   b.changed.notify_one();
   return Request::QUEUED;

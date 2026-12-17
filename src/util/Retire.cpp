@@ -68,10 +68,11 @@ Retirer & retirer() {
 
 void later(std::shared_ptr<void> object, std::function<bool()> ready) {
   auto & r = retirer();
-  auto * node = new Node { std::move(object), std::move(ready), nullptr };
+  auto * node = new Node{std::move(object), std::move(ready), nullptr};
   r.count.fetch_add(1, std::memory_order_acq_rel);
   node->next = r.head.load(std::memory_order_relaxed);
-  while (!r.head.compare_exchange_weak(node->next, node, std::memory_order_release, std::memory_order_relaxed)) {}
+  while (!r.head.compare_exchange_weak(node->next, node, std::memory_order_release, std::memory_order_relaxed)) {
+  }
 }
 
 size_t pending() { return retirer().count.load(std::memory_order_acquire); }

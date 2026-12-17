@@ -22,11 +22,11 @@ class PcmSink {
 
 // What one submit() or flush() found.
 struct WriteReport {
-  int underruns = 0;     // -EPIPE answers, each recovered
-  int suspends = 0;      // -ESTRPIPE answers
-  size_t frames = 0;     // frames the device took in this call
-  bool stalled = false;  // the device took no more for now (no room, or still suspended): the rest stays pending
-  int error = 0;         // a failure that is not recoverable: the block was dropped
+  int underruns = 0;    // -EPIPE answers, each recovered
+  int suspends = 0;     // -ESTRPIPE answers
+  size_t frames = 0;    // frames the device took in this call
+  bool stalled = false; // the device took no more for now (no room, or still suspended): the rest stays pending
+  int error = 0;        // a failure that is not recoverable: the block was dropped
 };
 
 // One block at a time to a non-blocking PCM, with what the device did not take kept for the next call.

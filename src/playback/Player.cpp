@@ -840,8 +840,10 @@ void Player::dispatchEvent(std::unique_ptr<PlaybackControlEvent> event) {
     auto held = std::move(batch_events_);
     batch_events_.clear();
     for (auto & one : held) {
-      if (!deferred_events_.empty()) deferred_events_.push_back(std::move(one));
-      else runOrDefer(one);
+      if (!deferred_events_.empty())
+        deferred_events_.push_back(std::move(one));
+      else
+        runOrDefer(one);
     }
   } else if (batch_open_) {
     batch_events_.push_back(std::move(event));
@@ -855,8 +857,10 @@ void Player::processDeferred() {
   auto waiting = std::move(deferred_events_);
   deferred_events_.clear();
   for (auto & event : waiting) {
-    if (!deferred_events_.empty()) deferred_events_.push_back(std::move(event));
-    else dispatchEvent(std::move(event));
+    if (!deferred_events_.empty())
+      deferred_events_.push_back(std::move(event));
+    else
+      dispatchEvent(std::move(event));
   }
 }
 
@@ -873,8 +877,11 @@ Player::play(AudioAPI & audio) {
   preparer_ = std::make_unique<StatePreparer>(event_queue.notifier());
   struct PreparerScope {
     Player & player;
-    ~PreparerScope() { player.preparer_.reset(); player.preparing_.clear(); }
-  } preparer_scope { *this };
+    ~PreparerScope() {
+      player.preparer_.reset();
+      player.preparing_.clear();
+    }
+  } preparer_scope{*this};
   // The block size is fixed (a switch to a device that needs another is refused), but the queue a device holds is its own.
   auto describeDeviceTiming = [&] {
     const auto rate = static_cast<double>(channel_config_.getAudioOutSampleRate());
@@ -1004,7 +1011,7 @@ Player::play(AudioAPI & audio) {
         describeDeviceTiming();
         continue;
       }
-          }
+    }
           if (ready.playback) {
             rt_audit::Scope audit;
             callback_stats.begin();

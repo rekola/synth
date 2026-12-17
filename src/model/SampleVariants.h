@@ -12,8 +12,8 @@
 namespace sample_variants {
 
 enum class Request {
-  QUEUED,  // asked for now, or was already
-  BUSY,    // the queue was being used by the builder: ask again next block
+  QUEUED, // asked for now, or was already
+  BUSY,   // the queue was being used by the builder: ask again next block
 };
 
 // Never waits. A variant already asked for (same cache, tempo and shift) is not asked for again.

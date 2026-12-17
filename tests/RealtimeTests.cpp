@@ -2266,7 +2266,10 @@ struct FakePcm : PcmSink {
     taken.insert(taken.end(), data, data + static_cast<size_t>(a) * channels);
     return a;
   }
-  int recover(int) override { recoveries++; return recover_answer; }
+  int recover(int) override {
+    recoveries++;
+    return recover_answer;
+  }
 };
 
 AudioBuffer ramp(int frames) {
