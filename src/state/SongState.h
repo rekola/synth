@@ -1677,6 +1677,9 @@ class SongState : public TrackState {
     held_rows = rows;
   }
 
+  // The length of a row in samples at the song's tempo, for a live glide.
+  int rowSamples() const { return getChannelConfiguration().getSampleInterval(tempo_); }
+
   // Stops every launched clip now, releasing its voices, and forgets
   // everything queued - on a transport stop too (seq -1 for that).
   void silenceLive(int seq) {

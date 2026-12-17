@@ -562,8 +562,8 @@ owns a chord gives it, the same as with no root ("C harmonic seventh / F"); a ke
 of its chords that contains the root (the whole chord counts, before it is cut to the width), else its usual first. A key that owns none gives, with or without a root, a chord that is no other key's first chord before one that is: each key gives a chord no other key gives, where the scale has one. That rule looks at every chord of the key's list that has the number of notes the width asks for, wherever it stands in the list (a triad before it does not stop the search); a key whose usual first chord has a borrowed note, with borrowed chords on, keeps it. A chord name says "from X" for the note of the key
 it is read from when that is not the note it is named after, and "/ X" for the root: "D subharmonic seventh from F♭ / D".
 Only the
-body is ever changed by the program. A new body key replaces the body (its notes stop and the
-new ones sound), a root pressed after it is added after the body's columns and never
+body is ever changed by the program. A new body key pressed after the old one is let go replaces the body (its notes stop and the
+new ones sound; pressed while the old one is held it is a hammer-on, below), a root pressed after it is added after the body's columns and never
 retriggers it, and a new root is added to the old one (both stay). With no root held the body has its
 own voicing. Letting go of a root leaves the body sounding; the body sounds as
 long as its key is held, and a quick tap rings on for a moment.
@@ -579,6 +579,16 @@ Nothing is completed when the cursor is one column wide, when the key is not a n
 scale, and when no chord of the degree exists, which the status line says (the note is written as played).
 Other scales have no chords: the cursor widens all the same, and notes
 played together are written side by side as they are played.
+
+### Hammer-on and hammer-off
+
+A note key pressed while another key of the same kind is held is a *hammer-on*: a bass key under a held bass key, or a chord key under a held chord key, in every register. A chord key under only a bass key is no hammer; it is ordinary two-handed entry. Letting go of the newest held key of a kind while an older one is still held is a *hammer-off*: the notes go back to the older key's. Letting go of an older key while a newer one is held changes nothing.
+
+The first key writes its row as usual. Each hammer-on and hammer-off writes the target notes on a new row one edit step below the row before it, with the glide command `-Gxx` on it. The sounding notes glide to the targets and are not played again. The new key writes the same registers as the key it follows (its own Shift is ignored). A column that sounds but has no target gets an OFF; a target with nothing sounding is played as usual. The glide is fast enough that the furthest note arrives a quarter of the way through the row (`FF` where more is needed). Hammered notes are not humanized. The cursor moves on when all keys are released, to one edit step below the last row written, and the whole entry is one undo step. While recording, the rows are the transport's rows at each press and release.
+
+The same glide is heard when nothing is written (edit arm off). The target chord is chosen as for any key press, and the status line shows its name.
+
+A terminal that does not report key releases cannot hammer: it cannot tell a held key from a pressed one, so keys are entered as before.
 
 ## Chord palette
 

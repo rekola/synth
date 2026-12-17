@@ -1565,6 +1565,42 @@ Levels chordLevels(const ScaleChords & scale, optional<int> bass, int key_note, 
   return out;
 }
 
+Hammered hammeredBass(const ScaleChords & scale, int bass, bool shifted, int width, const std::map<int, std::size_t> & known, size_t count) {
+  Hammered out;
+  out.columns.resize(count);
+  if (shifted && width >= kTenorWidth) {
+    auto levels = shiftedBassLevels(scale, bass, nullptr, width, known);
+    if (levels.status == Status::OK) {
+      out.ok = true;
+      out.name = levels.chord.name;
+      for (size_t i = 0; i < count && i < levels.upper.size(); i++) out.columns[i] = levels.upper[i];
+      return out;
+    }
+  }
+  // The Bass alone: the note's own name.
+  auto at = known.find(bass);
+  auto ratio = at != known.end() ? std::optional<std::size_t>(at->second) : scale.noteAt(bass);
+  if (!ratio || count == 0) return out;
+  out.ok = true;
+  out.name = scale.noteName(*ratio);
+  out.columns[0] = Placed{bass, *ratio};
+  return out;
+}
+
+Hammered hammeredChord(const ScaleChords & scale, std::optional<int> bass, int key_note, bool shifted, int width, const std::map<int, std::size_t> & known, size_t count) {
+  Hammered out;
+  out.columns.resize(count);
+  auto levels = chordLevels(scale, bass, key_note, width, known, shifted);
+  if (levels.status != Status::OK) return out;
+  out.ok = true;
+  out.name = levels.message.empty() ? levels.chord.name : levels.chord.name + " (" + levels.message + ")";
+  for (size_t i = 0; i < count; i++) {
+    const size_t at = levels.from + i;
+    if (at < levels.to && at < levels.upper.size()) out.columns[i] = levels.upper[at];
+  }
+  return out;
+}
+
 Levels shiftedBassLevels(const ScaleChords & scale, int bass, const Completion * chord, int width, const map<int, size_t> & known) {
   Levels out;
   width = cursorWidthOrBelow(width);

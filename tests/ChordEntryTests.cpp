@@ -5,6 +5,7 @@
 #include <set>
 
 #include "../src/model/ArrangementOps.h"
+#include "../src/model/Hammer.h"
 #include "../src/model/LeafTrack.h"
 
 #include "../src/playback/KeyboardNotes.h"
@@ -1432,8 +1433,9 @@ TEST(chords_are_worked_out_and_named_but_not_written_while_disarmed) {
   CHECK(f.alto(0) == (V{C, E, G, Asu}));
 }
 
-// A new body key replaces the body: its notes stop, the new chord is written and sounds at once.
-TEST(chord_entry_a_new_body_key_replaces_the_body) {
+// A chord key pressed while another is held no longer replaces the body: it is a hammer-on, and the new chord is written on the
+// next row, the first row keeping the first key's chord.
+TEST(chord_entry_a_new_body_key_while_one_is_held_is_a_hammer_on) {
   ChordFixture f;
   f.widen(3);
   f.down('q');
@@ -1441,10 +1443,10 @@ TEST(chord_entry_a_new_body_key_replaces_the_body) {
   f.wait();
   f.up('q');
   f.up('w');
-  auto row = f.row(0);
-  CHECK(row[3] == Ds);
-  CHECK(row.size() == 8);
-  CHECK(f.row(1).empty());
+  CHECK(f.row(0)[3] == C);
+  CHECK(f.row(0).size() == 8);
+  CHECK(f.row(1)[3] == Ds);
+  CHECK(f.row(2).empty());
 }
 
 // The body's notes are staggered by a few ticks, written as delays so that playback sounds as the keys did.
@@ -1473,9 +1475,9 @@ TEST(chord_entry_roots_are_added_to_the_body_and_never_change_it) {
     auto played = startedNotes(f);
     // The body of the chord, without the root again.
     CHECK(std::count(played.begin(), played.end(), kC + C) == 1);
-    f.down('x'); // another root, played as such
+    f.down('x'); // another root: a hammer-on, the sounding root glides and nothing is struck
     auto more = startedNotes(f);
-    CHECK(more.size() == 1);
+    CHECK(more.empty());
     f.up('z');
     f.up('x');
     // Letting go of roots stops no body note: only the roots' own.
@@ -1485,21 +1487,21 @@ TEST(chord_entry_roots_are_added_to_the_body_and_never_change_it) {
       auto event = queue.pop();
       if (event && event->getType() == PlaybackControlEvent::STOP_NOTE) stops++;
     }
-    // The roots' own notes: one each.
-    CHECK(stops == 2);
+    // The one voice the two roots share: the second only bent the first.
+    CHECK(stops == 1);
     f.up('q');
   }
 }
 
-// The lowest root held is the bass, whichever was pressed first.
-TEST(chord_entry_the_lowest_root_held_is_the_bass) {
+// The root pressed last while another is held is a hammer-on: it is the bass, and its note is not struck again.
+TEST(chord_entry_the_newest_root_held_is_the_bass) {
   for (bool armed : {false, true}) {
     ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, armed);
     f.widen(4);
-    auto events = soundOf(f, "xzq"); // roots D♯ then C, then the C chord
+    auto events = soundOf(f, "xzq"); // roots D♯ then C (which bends the D♯ to it), then the C chord
     auto played = playedValues(events);
-    // Neither root is played again, and the body is the C chord over C.
-    CHECK(std::count(played.begin(), played.end(), C - 2 * 53) == 1);
+    // Only the first root is struck, and the body is the C chord over C.
+    CHECK(std::count(played.begin(), played.end(), C - 2 * 53) == 0);
     CHECK(std::count(played.begin(), played.end(), Ds - 2 * 53) == 1);
     CHECK(std::count(played.begin(), played.end(), E) == 1);
     CHECK(f.shows("C harmonic seventh"));
@@ -1948,7 +1950,8 @@ TEST(a_held_bass_and_a_chord_share_a_row_whatever_the_pause_and_a_released_one_d
   CHECK(f.row(0) == (V{C - kBassOffset}));
   CHECK(f.alto(1) == (V{C, E, G, Asu}));
   CHECK(emptyCell(f, 1, 0)); // no note and no OFF: the bass goes on sounding
-  // A chord key released before the bass is the same row, and a second chord key replaces the body, not the bass.
+  // A chord key released before the bass is the same row, and a second chord key hammers on the first: its chord is on the next
+  // row, the bass column left alone.
   f.down('v');
   f.down('q');
   f.wait();
@@ -1958,23 +1961,27 @@ TEST(a_held_bass_and_a_chord_share_a_row_whatever_the_pause_and_a_released_one_d
   f.up('q');
   f.up('v');
   CHECK(f.row(2)[0] == F - kBassOffset);
-  CHECK(f.row(2)[3] == Ds);
-  CHECK(f.row(3).empty());
+  CHECK(f.row(2)[3] == C);
+  CHECK(f.row(3)[3] == Ds);
+  CHECK(emptyCell(f, 3, 0));
 }
 
-// Several bass keys held: the lowest is the bass column, which another above it leaves alone.
-TEST(only_the_lowest_of_the_bass_keys_held_is_written_in_the_bass_column) {
+// Several bass keys held are hammers: the first is written as it is, each next on a row below, and releasing the newest goes back.
+TEST(several_bass_keys_held_are_hammered_one_row_each) {
   ChordFixture f;
   f.widen(3);
   f.down('x'); // D♯
-  f.down('z'); // C, lower: it replaces
-  f.down('b'); // G, higher: sounds and is not written
+  f.down('z'); // C
+  f.down('b'); // G
   f.wait();
   f.up('b');
   f.up('x');
   f.up('z');
-  CHECK(f.row(0) == (V{C - kBassOffset}));
-  CHECK(f.row(1).empty());
+  CHECK(f.row(0) == (V{Ds - kBassOffset}));
+  CHECK(f.row(1) == (V{C - kBassOffset}));
+  CHECK(f.row(2) == (V{G - kBassOffset}));
+  CHECK(f.row(3) == (V{C - kBassOffset})); // the newest let go: back to the one before it
+  CHECK(f.row(4).empty());
 }
 
 // At a width of one there is no bass column: any key writes its note in that column.
@@ -2016,6 +2023,7 @@ TEST(a_bass_written_without_key_releases_goes_in_the_bass_column) {
 }
 
 namespace {
+int glideAt(ChordFixture & f, int r); // below, with the rest of the hammer's helpers
 // Moves the transport to a row, as the engine's snapshot does while it plays.
 void transportAt(ChordFixture & f, int row) {
   PlaybackInfo info = f.controller->getPlaybackInfo();
@@ -2053,29 +2061,29 @@ TEST(chords_typed_in_a_row_land_on_consecutive_rows_while_the_view_scrolls) {
   for (int i = 0; i < 60; i++) {
     CHECK(f.cursorRow() == i);
     f.down('q');
-    f.down('e');
     f.up('q');
-    f.up('e');
     CHECK(f.cursorRow() == i + 1);
     CHECK(!f.row(i).empty());
   }
 }
 
-// The transport crossing into the next row between the keys of one chord does not split the chord.
-TEST(while_recording_the_keys_of_one_chord_stay_on_the_row_of_the_first) {
+// A second chord key pressed once the transport has moved on is a hammer-on on the row the transport is at; the first key's row keeps
+// its chord.
+TEST(while_recording_a_second_chord_key_is_written_on_the_row_the_transport_reached) {
   ChordFixture f;
   f.widen(4);
   f.press(' ');
   transportAt(f, 2);
   f.down('q');
-  transportAt(f, 3); // the keys are a few milliseconds apart: the transport moves on between them
+  transportAt(f, 3);
   f.down('e');
   f.up('q');
   f.up('e');
-  // The chord of the last key is on the first key's row; the row the transport reached has only the offs.
   CHECK(f.row(2).size() >= 4);
-  CHECK(f.row(2)[3] == E);
-  for (int v : f.row(3)) CHECK(v == -1 || v == Note::off().getValue() - kC);
+  CHECK(f.row(2)[3] == C);
+  CHECK(f.row(3).size() >= 4);
+  CHECK(f.row(3)[3] == E);
+  CHECK(glideAt(f, 3) >= 0);
 }
 
 // An octave from 10 up is written as one hexadecimal digit and read back.
@@ -2179,19 +2187,6 @@ TEST(a_closing_note_never_replaces_a_note_of_the_register_it_is_borrowed_from) {
     f.wait();
     f.up('q');
     CHECK(f.row(0).size() > 10 && f.row(0)[8] == 53 + 9 && f.row(0)[10] == 106 + C); // another entry's Soprano stays
-  }
-  {
-    // The same entry's own Soprano and its closing note give way to the Alto's closing note when its key is replaced.
-    ChordFixture f;
-    f.widen(4);
-    f.down('Q');
-    f.wait();
-    f.down('q');
-    f.wait();
-    f.up('q');
-    f.up('Q');
-    CHECK(f.row(0)[7] == 53 + C);
-    CHECK(trimmed(f.row(0)).size() == 8); // and the Soprano's other columns go with it
   }
 }
 
@@ -2319,4 +2314,289 @@ TEST(a_bass_and_a_chord_key_pressed_together_say_one_status) {
   CHECK(said({'v'}, false) == (M{"F"}));
   // Keys that are not together are two messages: the bass, then the chord over it.
   CHECK(said({'v', 'q'}, true) == (M{"F", "C harmonic seventh / F"}));
+}
+
+// ---- Hammering on and off ----
+
+namespace {
+// The glide command a row carries: its code, or -1 for none.
+int glideAt(ChordFixture & f, int r) {
+  auto target = resolveEditTarget(f.controller->getSong(), f.track_id, r);
+  for (auto & command : target.pattern->getCommandsAt(target.effective_row)) {
+    if (command.isPitchGlide()) return command.getPitchGlideCode();
+  }
+  return -1;
+}
+bool offAt(ChordFixture & f, int r, int column) {
+  auto target = resolveEditTarget(f.controller->getSong(), f.track_id, r);
+  return target.pattern->getNote(target.effective_row, column).isOff();
+}
+// What the player was asked for since it was last read: the notes struck and the notes glided.
+struct Heard {
+  std::vector<int> struck, glided, stopped;
+  int rate = -1;
+};
+Heard heard(ChordFixture & f) {
+  Heard out;
+  auto & queue = f.controller->getPlaybackEventQueue();
+  while (queue.hasEvents()) {
+    auto event = queue.pop();
+    if (!event) continue;
+    if (event->getType() == PlaybackControlEvent::PLAY_NOTE) out.struck.push_back(event->getParameter3() - kC);
+    if (event->getType() == PlaybackControlEvent::GLIDE_NOTE) {
+      out.glided.push_back(event->getParameter3() - kC);
+      out.rate = event->getParameter4();
+    }
+    if (event->getType() == PlaybackControlEvent::STOP_NOTE) out.stopped.push_back(event->getParameter2());
+  }
+  return out;
+}
+// The code a hammer's row should carry: the furthest any column goes, in steps.
+int rateOf(const V & from, const V & to) {
+  int furthest = 0;
+  for (size_t i = 0; i < from.size() && i < to.size(); i++) furthest = std::max(furthest, std::abs(to[i] - from[i]));
+  return hammer::glideCode(furthest);
+}
+const V kChordC = {C, E, G, Asu, 53 + C};
+const V kChordF = {F, A, 53 + C, 53 + Ds, 53 + F};
+} // namespace
+
+// A chord key pressed while another is held bends the notes to its chord on a new row, and releasing it bends them back.
+TEST(a_chord_key_hammered_on_and_off_writes_a_row_for_each_and_glides) {
+  HeightFixture f;
+  f.widen(3);
+  f.down('q');
+  f.wait();
+  CHECK(f.chordRow(0) == kChordC);
+  heard(f);
+  f.down('r');
+  f.wait();
+  CHECK(f.chordRow(1) == kChordF);
+  CHECK(glideAt(f, 1) == rateOf(kChordC, kChordF));
+  // The sounding notes move: nothing is struck again.
+  auto on = heard(f);
+  CHECK(on.struck.empty() && on.glided.size() == 5);
+  CHECK(on.rate == glideAt(f, 1));
+  CHECK(f.shows("F harmonic seventh"));
+  f.up('r');
+  f.wait();
+  CHECK(f.chordRow(2) == kChordC);
+  CHECK(glideAt(f, 2) == rateOf(kChordF, kChordC));
+  auto off = heard(f);
+  CHECK(off.struck.empty() && off.glided.size() == 5);
+  f.up('q');
+  f.wait();
+  // The first row has no glide command, and the cursor is one step below the last row written.
+  CHECK(glideAt(f, 0) == -1);
+  CHECK(f.cursorRow() == 3);
+  // The whole entry, all its rows, is one undo step.
+  f.execute("undo");
+  CHECK(f.blank(0) && f.blank(1) && f.blank(2));
+}
+
+// Releasing the older key first leaves the newest in charge: nothing is written for it.
+TEST(releasing_the_older_key_of_a_hammer_writes_nothing) {
+  HeightFixture f;
+  f.widen(3);
+  f.down('q');
+  f.wait();
+  f.down('r');
+  f.wait();
+  heard(f);
+  f.up('q');
+  f.wait();
+  CHECK(f.blank(2));
+  auto none = heard(f);
+  CHECK(none.struck.empty() && none.glided.empty() && none.stopped.empty()); // the notes keep sounding
+  f.up('r');
+  f.wait();
+  CHECK(f.blank(2));
+  CHECK(f.chordRow(1) == kChordF);
+  CHECK(f.cursorRow() == 2);
+  CHECK(!heard(f).stopped.empty()); // the last release ends them
+}
+
+// The same for a bass key.
+TEST(a_bass_key_hammered_on_glides_to_its_note_on_a_new_row) {
+  HeightFixture f;
+  f.widen(3);
+  f.down('z');
+  f.wait();
+  CHECK(f.row(0) == (V{C - kBassOffset}));
+  heard(f);
+  f.down('v');
+  f.wait();
+  CHECK(f.row(1) == (V{F - kBassOffset}));
+  CHECK(glideAt(f, 1) == rateOf({C - kBassOffset}, {F - kBassOffset}));
+  auto on = heard(f);
+  CHECK(on.struck.empty() && on.glided == (V{F - kBassOffset}));
+  f.up('z');
+  f.up('v');
+  f.wait();
+  CHECK(f.blank(2));
+  CHECK(f.cursorRow() == 2);
+  // A hammer-off of a bass key.
+  HeightFixture g;
+  g.widen(3);
+  g.down('z');
+  g.down('v');
+  g.wait();
+  g.up('v');
+  g.wait();
+  CHECK(g.row(2) == (V{C - kBassOffset}));
+  CHECK(glideAt(g, 2) == rateOf({F - kBassOffset}, {C - kBassOffset}));
+  g.up('z');
+  CHECK(g.cursorRow() == 3);
+  g.execute("undo");
+  CHECK(g.blank(0) && g.blank(1) && g.blank(2));
+}
+
+// The bass key's Shift decides the registers, and the new key's own Shift is ignored.
+TEST(a_hammered_bass_key_writes_the_registers_of_the_key_before_it) {
+  ChordFixture f;
+  f.widen(3);
+  f.downShift('z');
+  f.wait();
+  CHECK(f.row(0) == (V{C - kBassOffset, C - 53, G - 53, C}));
+  f.down('v'); // without Shift: the Tenor is bent too
+  f.wait();
+  CHECK(f.row(1) == (V{F - kBassOffset, F - 53, C, F}));
+  f.up('v');
+  f.up('z');
+  // The other way about: the first key has none, so the second adds none, even with Shift.
+  ChordFixture g;
+  g.widen(3);
+  g.down('z');
+  g.wait();
+  g.downShift('v');
+  g.wait();
+  CHECK(g.row(1) == (V{F - kBassOffset}));
+}
+
+// A column with no target gets an OFF; a chord key under only a bass key is no hammer.
+TEST(a_hammer_ends_the_columns_the_new_chord_does_not_reach) {
+  ChordFixture f;
+  f.controller->getSong().setBorrowedChords(true);
+  f.widen(4);
+  f.downShift('q'); // C harmonic ninth: the Alto, the Soprano's anchor, D5 and its closing note
+  f.wait();
+  CHECK(f.row(0) == (V{-1, -1, -1, C, E, G, Asu, 53 + C, 53 + 9, -1, 106 + C}));
+  f.down('5'); // F♯↑ has no larger chord: its Alto and closing note
+  f.wait();
+  auto row = f.row(1);
+  CHECK(row.size() > 7 && V(row.begin() + 3, row.begin() + 8) == (V{kFsharpUp, 38, 43, 69, 53 + kFsharpUp}));
+  CHECK(offAt(f, 1, 8));  // D5 has no target
+  CHECK(offAt(f, 1, 10)); // nor C6
+  CHECK(!offAt(f, 1, 9)); // nothing sounded in the empty column
+  f.up('5');
+  f.up('q');
+}
+
+TEST(a_chord_key_under_a_held_bass_is_not_a_hammer) {
+  HeightFixture f;
+  f.widen(3);
+  f.down('z');
+  f.down('q');
+  f.wait();
+  CHECK(f.row(0) == (V{C - kBassOffset, -1, -1, C, E, G, Asu, 53 + C}));
+  CHECK(f.blank(1));
+  f.up('q');
+  f.up('z');
+  CHECK(f.cursorRow() == 1);
+}
+
+// The first key's Shift decides the chord's registers; the new chord key's own is ignored.
+TEST(a_hammered_chord_key_writes_the_registers_of_the_key_before_it) {
+  ChordFixture f;
+  f.controller->getSong().setBorrowedChords(true);
+  f.widen(4);
+  f.downShift('q');
+  f.wait();
+  f.down('r'); // no Shift: the Soprano is bent as well
+  f.wait();
+  auto row = trimmed(f.row(1));
+  CHECK((V(row.begin() + 3, row.end())) == (V{F, A, 53 + C, 53 + Ds, 53 + F, 53 + G, -1, 106 + F}));
+  f.up('r');
+  f.up('q');
+}
+
+// While recording, the rows are the ones the transport is at when each key goes down or comes up.
+TEST(while_recording_a_hammer_is_written_on_the_transport_rows) {
+  ChordFixture f;
+  f.widen(3);
+  f.press(' ');
+  transportAt(f, 0);
+  f.down('q');
+  f.wait();
+  transportAt(f, 4);
+  f.down('r');
+  f.wait();
+  transportAt(f, 6);
+  f.up('r');
+  f.wait();
+  f.up('q');
+  CHECK(f.alto(0) == (V{C, E, G, Asu}));
+  CHECK(f.alto(4) == (V{F, A, 53 + C, 53 + Ds}));
+  CHECK(glideAt(f, 4) >= 0);
+  CHECK(f.alto(6) == (V{C, E, G, Asu}));
+  CHECK(glideAt(f, 6) >= 0);
+  CHECK(f.blank(1) && f.blank(5));
+}
+
+// A terminal that reports no releases cannot tell a key is held: no hammering.
+TEST(without_key_releases_nothing_is_hammered) {
+  ChordFixture f;
+  f.widen(3);
+  f.terminal.pushKey('q', 0, cellui::Input::Kind::UNKNOWN);
+  f.ui->step();
+  f.wait();
+  f.terminal.pushKey('r', 0, cellui::Input::Kind::UNKNOWN);
+  f.ui->step();
+  f.wait();
+  CHECK(f.alto(0) == (V{C, E, G, Asu}));
+  CHECK(f.alto(1) == (V{F, A, 53 + C, 53 + Ds}));
+  CHECK(glideAt(f, 1) == -1);
+}
+
+// Disarmed nothing is written, but the keys still sound as a hammer: the notes glide and are not struck again.
+TEST(disarmed_a_hammered_key_only_glides_the_sounding_notes) {
+  for (bool bass : {false, true}) {
+    ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
+    f.widen(3);
+    const char first = bass ? 'z' : 'q', second = bass ? 'v' : 'r';
+    f.down(first);
+    f.wait();
+    heard(f);
+    f.down(second);
+    f.wait();
+    auto on = heard(f);
+    CHECK(on.struck.empty());
+    CHECK(on.glided.size() == (bass ? 1u : 5u));
+    CHECK(f.blank(0) && f.blank(1));
+    // The newest let go: back to the first, still without a new note.
+    f.up(second);
+    f.wait();
+    auto off = heard(f);
+    CHECK(off.struck.empty() && off.glided.size() == (bass ? 1u : 5u));
+    CHECK(off.stopped.empty());
+    // The last key ends the notes.
+    f.up(first);
+    f.wait();
+    CHECK(!heard(f).stopped.empty());
+  }
+}
+
+// The chord key of a hammer takes the bass held under it: the bass line's newest key.
+TEST(a_chord_hammered_over_a_bass_is_named_over_it) {
+  ChordFixture f;
+  f.widen(3);
+  f.down('z');
+  f.down('q');
+  f.wait();
+  f.down('r');
+  f.wait();
+  CHECK(f.shows("F harmonic seventh / C"));
+  f.up('r');
+  f.up('q');
+  f.up('z');
 }

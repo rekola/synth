@@ -92,6 +92,9 @@ class PlaybackControlEvent {
   // SET_PERFORMANCE: a performance effect held on a track
   // (SongState::setPerformance()) - parameter1 = track_id, parameter2 = the
   // PerformanceEffect, parameter3 = pressure 0-127, or performance::kRelease.
+  // GLIDE_NOTE: a held key hammered on (live): parameter1 = track_id, parameter2 = the note column, parameter3 = the note's
+  // value, parameter4 = the glide command's code (sixteenths of a step a row, FF instant), parameter5 = velocity. The note
+  // sounding in the column glides to the note and is not struck again; with nothing sounding it plays as usual.
   // SET_METRONOME: parameter1 = 1 to click on every beat while the
   // transport plays, 0 to stop. buffer_name is unused.
   // SET_CAPTURE_DEVICE/SET_PLAYBACK_DEVICE: switch the audio input/output
@@ -139,7 +142,8 @@ class PlaybackControlEvent {
               BATCH_END,
               SET_CAPTURE_DEVICE,
               SET_PLAYBACK_DEVICE,
-              SET_PERFORMANCE };
+              SET_PERFORMANCE,
+              GLIDE_NOTE };
 
   // buffer_name says which open buffer this event targets - required for
   // every type except the genuinely buffer-agnostic ones (TERMINATE,

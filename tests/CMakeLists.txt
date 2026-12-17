@@ -29,6 +29,7 @@ add_executable(synth_tests
 	JustIntonationTests.cpp
 	ChordsTests.cpp
 	ChordLevelsTests.cpp
+	HammerTests.cpp
 	BorrowedChordsTests.cpp
 	GamutTests.cpp
 	DiamondScaleTests.cpp

@@ -426,6 +426,9 @@ private:
     std::vector<int> mid_values;      // the note sounding in each of them, -1 for none
     int off_column = -1;              // a bass key: the bass column its release ends (-2: it wrote none), else the sounding column
     std::optional<std::size_t> ratio; // the root's gamut note
+    bool shifted = false;             // pressed with Shift (a bass key's Tenor, a chord key's Soprano)
+    bool body_key = false;            // a chord key of an entry
+    bool hammer = false;              // pressed while a key of its kind was held: it writes no notes of its own, its notes are the line's
   };
   std::unordered_map<int, ActiveKeyboardNote> active_keyboard_notes_;
 
@@ -481,12 +484,44 @@ private:
     std::vector<int> given;        // the notes played, in the order played
     std::map<int, std::size_t> ratios; // the gamut note a played key gave, by note value
     std::map<int, int> voice_of;       // the column a played key's note sounds on, by note value
+    int first_abs = 0;                 // the note column of the first column of the register the key wrote
+    std::vector<std::optional<int>> slot_values; // the note written in each column of it, empty where the scale lacks it
     std::vector<int> voices;       // columns sounding with no release to end them
     std::vector<int> added_voices; // columns where added notes sound with the held keys
     std::chrono::steady_clock::time_point deadline;
     std::chrono::steady_clock::time_point start; // the first key
   };
   ChordEntry chord_entry_;
+
+  // Hammering. A key pressed while one of its kind is held (a bass key under a bass key, a chord key under a chord key) does not
+  // strike its notes: the ones sounding glide to its chord, written on a new row with the glide command; releasing the newest
+  // moves them back to the one before. A line of keys is made at the first hammer-on, from the key that was held.
+  struct HammerSlot {
+    std::optional<int> value; // the note sounding in it
+    int written = -1;         // the note column it is written in
+    int live = -1;            // the column it sounds in
+  };
+  struct HammerKey {
+    int key;
+    int note;
+    std::optional<std::size_t> ratio;
+  };
+  struct HammerLine {
+    int track_id = -1;
+    bool shifted = false;
+    RowAddress first_row;        // where the first key wrote
+    int rows = 1;                // rows written, the first included
+    int last_position = -1;      // the transport's row at the last write
+    std::vector<HammerKey> keys; // in the order pressed
+    std::vector<HammerSlot> slots;
+    bool active() const { return !keys.empty(); }
+  };
+  HammerLine hammer_bass_, hammer_chord_;
+  bool hammerOn(int key, int track_id, int note, std::optional<std::size_t> ratio, bool bass, bool transport_owns_row);
+  bool startHammerLine(HammerLine & line, bool bass, int track_id);
+  void hammerTo(HammerLine & line, bool bass, const HammerKey & target, bool transport_owns_row);
+  // A release of a key of a line: true where it was one and the line has dealt with it.
+  bool releaseHammer(int key, bool transport_owns_row);
   int next_root_order_ = 0;
   // A chord played with the cursor wider than a column while disarmed: the notes sound and the completion
   // is played for a moment, nothing is written.
