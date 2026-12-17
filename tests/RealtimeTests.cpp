@@ -2472,3 +2472,89 @@ TEST(a_state_handed_to_retire_is_destroyed_elsewhere_even_with_a_held_worker) {
   retire::drain();
   CHECK(retire::pending() == 0);
 }
+
+// ---- Bounded control work before a block ----
+
+#include "../src/audio/NullAudio.h"
+
+TEST(an_event_for_a_buffer_still_being_built_waits_with_those_behind_it_and_then_runs_in_order) {
+  ChannelConfiguration config(48000, 1);
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  auto buffer = controller.getCurrentSongName();
+  auto & song = controller.getSong();
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+  int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  Notifier wake;
+  Player player(config, &controller);
+  player.prepareStatesOffThreadForTest(wake, 60);
+  auto began = std::chrono::steady_clock::now();
+  player.queueEventForTest(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, buffer, id, 0, 60, 100));
+  player.queueEventForTest(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_POSITION, buffer, 24));
+  player.queueEventForTest(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, buffer, id, 0));
+  CHECK(msSince(began) < 30.0); // the caller did not build the state
+  CHECK(player.deferredEventsForTest() == 3);
+  CHECK(player.getLiveStateForTest(buffer) == nullptr);
+  // Events that come while it waits go behind them.
+  player.queueEventForTest(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_POSITION, buffer, 40));
+  CHECK(player.deferredEventsForTest() == 4);
+  CHECK(wake.wait(2000)); // raised by the thread that built it
+  player.processDeferredForTest();
+  CHECK(player.deferredEventsForTest() == 0);
+  auto * state = player.getLiveStateForTest(buffer);
+  CHECK(state != nullptr);
+  if (state) CHECK(state->getAbsolutePosition() == 40); // the last one won
+}
+
+TEST(blocks_keep_flowing_while_a_buffers_state_is_built_for_its_first_note) {
+  ChannelConfiguration config(48000, 1);
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  auto buffer = controller.getCurrentSongName();
+  auto & song = controller.getSong();
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+  int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  NullAudio audio(48000, 2, 128);
+  Player player(controller.getChannelConfiguration(), &controller);
+  player.setPrepareDelayForTest(150);
+  std::thread audio_thread([&] { player.play(audio); });
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (audio.blocksPlayed() < 20 && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  const auto before = audio.blocksPlayed();
+  const auto xruns_before = audio.xrunCount();
+  controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, buffer, id, 0, 60, 100));
+  std::this_thread::sleep_for(std::chrono::milliseconds(120)); // the state is still being built
+  // 120 ms is 45 blocks of 2.67 ms; building it in the loop would have stopped them all.
+  CHECK(audio.blocksPlayed() >= before + 30);
+  CHECK(audio.xrunCount() <= xruns_before + 1);
+  controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::TERMINATE));
+  audio_thread.join();
+}
+
+TEST(an_xrun_report_tells_control_work_and_the_device_from_a_late_wakeup) {
+  CallbackStats stats;
+  stats.setPeriod(0.005);
+  stats.setRingTime(0.010);
+  auto block = [&](uint64_t xruns, int64_t control_ns, int write_ms) {
+    stats.noteControl(control_ns);
+    stats.begin();
+    stats.writeBegin();
+    std::this_thread::sleep_for(std::chrono::milliseconds(write_ms));
+    stats.writeEnd();
+    stats.end(xruns, 0);
+  };
+  block(0, 0, 0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(30)); // the loop was away from its callback
+  block(1, 28000000, 0);
+  CHECK(stats.playbackXrunThisBlock());
+  CHECK(stats.describeXrun().find("control work") != std::string::npos);
+  auto summary = stats.summary();
+  CHECK(summary.control_max_ms > 20.0);
+  CHECK(CallbackStats::format(summary).find("control_max_ms=") != std::string::npos);
+  stats.setPeriod(0.005);
+  std::this_thread::sleep_for(std::chrono::milliseconds(2100)); // past the report's quiet time
+  block(1, 0, 25);
+  block(2, 0, 25);
+  CHECK(stats.describeXrun().find("the device took long") != std::string::npos);
+  CHECK(stats.summary().write_max_ms > 20.0);
+}

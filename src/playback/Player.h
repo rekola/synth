@@ -4,6 +4,7 @@
 #include "PlaybackControlEvent.h"
 #include "PlaybackEvent.h"
 #include "BufferDirectory.h"
+#include "StatePreparer.h"
 #include "../state/SongState.h"
 #include "../state/VoiceState.h"
 #include "../ambisonic/MixerType.h"
@@ -12,6 +13,7 @@
 #include "../dsp/Metronome.h"
 #include "../model/RhythmPatternLibrary.h"
 
+#include <chrono>
 #include <deque>
 #include <memory>
 #include <string>
@@ -35,6 +37,17 @@ class Player {
       metronome_click_(channel_config.getAudioOutSampleRate()) { }
 
   void handlePlaybackControlEvent(PlaybackControlEvent & ev);
+
+  // Tests: states built on a thread of their own, as play() does, with `delay_ms` added to each build (the
+  // events that need one wait in deferred_events_, in order, and processDeferred() runs them once it is ready).
+  void prepareStatesOffThreadForTest(Notifier & wake, int delay_ms) {
+    prepare_delay_ms_ = delay_ms;
+    preparer_ = std::make_unique<StatePreparer>(wake);
+  }
+  void queueEventForTest(std::unique_ptr<PlaybackControlEvent> event) { handleQueuedEvent(std::move(event)); }
+  void processDeferredForTest() { processDeferred(); }
+  size_t deferredEventsForTest() const { return deferred_events_.size(); }
+  void setPrepareDelayForTest(int delay_ms) { prepare_delay_ms_ = delay_ms; }
 
   // Test-only introspection - the actual real-time render loop (play())
   // never calls this. -1 when `name` has no live SongState (whether it's
@@ -175,6 +188,19 @@ private:
   bool batch_open_ = false;
   std::deque<std::unique_ptr<PlaybackControlEvent>> batch_events_;
   void handleQueuedEvent(std::unique_ptr<PlaybackControlEvent> event);
+  void dispatchEvent(std::unique_ptr<PlaybackControlEvent> event);
+  bool runOrDefer(std::unique_ptr<PlaybackControlEvent> & event);
+  void processDeferred();
+  // Events that need a state still being built, in the order they came, and the buffers being built (the loop's
+  // thread only). Only play() builds off-thread; handlePlaybackControlEvent() called directly builds in line.
+  std::deque<std::unique_ptr<PlaybackControlEvent>> deferred_events_;
+  std::unordered_map<std::string, uint64_t> preparing_; // buffer -> the ticket its state was asked for under
+  uint64_t next_ticket_ = 0;
+  int prepare_delay_ms_ = 0; // tests only
+  bool event_deferred_ = false;
+  std::unique_ptr<StatePreparer> preparer_;
+  SongState * readyState(const std::string & name, const Song & song);
+  SongState & adoptState(const std::string & name, std::unique_ptr<SongState> state);
 
   // Get-or-creates buffer `name`'s own live SongState against `song`,
   // constructing and initializing a fresh one the first time any event
@@ -269,6 +295,8 @@ private:
   // follow a real change, rarely enough that the figure shown doesn't
   // flicker with every block's own queue depth.
   static constexpr int kLatencyUpdateIntervalMs = 250;
+  // Control work before a due block may take this share of the period (the rest waits one block).
+  static constexpr int kControlBudgetDivisor = 4;
   int latency_frames_ = -1;
   bool latency_nominal_ = false;
   int latency_countdown_ = 0;

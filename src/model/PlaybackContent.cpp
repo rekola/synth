@@ -1,5 +1,6 @@
 #include "PlaybackContent.h"
 
+#include <algorithm>
 #include <functional>
 
 namespace {
@@ -117,8 +118,8 @@ ContentPublisher::publish(std::unique_ptr<PlaybackContent> content) {
 
   // Anything older than what the reader announced (or, with the reader
   // idle, anything but the newest) can no longer be reached.
-  auto reader = reader_generation_.load();
-  auto keep_from = reader < generation ? reader : generation;
+  auto keep_from = generation;
+  for (auto & slot : reader_generation_) keep_from = std::min(keep_from, slot.load());
   for (auto it = owned_.begin(); it != owned_.end();) {
     if ((*it)->generation < keep_from) it = owned_.erase(it);
     else ++it;

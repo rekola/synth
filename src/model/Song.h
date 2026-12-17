@@ -427,9 +427,10 @@ class Song : public SongObject {
   void publishContent() const;
   // Audio thread: the latest published content, valid for the Reader's
   // lifetime.
-  ContentPublisher::Reader readContent() const {
+  // `slot` is the reader thread's (ContentPublisher): 0 the audio thread, 1 the one preparing a buffer's state.
+  ContentPublisher::Reader readContent(size_t slot = 0) const {
     if (!content_published_mode_) publishContent();
-    return ContentPublisher::Reader(*content_publisher_);
+    return ContentPublisher::Reader(*content_publisher_, slot);
   }
   // Fixes the content as it is now and stops rebuilding it per read; for a
   // render that runs on one thread and does not edit the song meanwhile.

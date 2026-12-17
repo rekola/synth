@@ -54,6 +54,8 @@ CallbackStats::summary() const {
   s.over_period = over_period_.load(std::memory_order_relaxed);
   s.late_starts = late_starts_.load(std::memory_order_relaxed);
   s.max_gap_ms = static_cast<double>(max_gap_ns_.load(std::memory_order_relaxed)) / 1e6;
+  s.control_max_ms = static_cast<double>(control_max_ns_.load(std::memory_order_relaxed)) / 1e6;
+  s.write_max_ms = static_cast<double>(write_max_ns_.load(std::memory_order_relaxed)) / 1e6;
   s.max_cpu_ms = static_cast<double>(max_cpu_ns_.load(std::memory_order_relaxed)) / 1e6;
   uint64_t fine[kFineBins];
   uint64_t fine_total = 0;
@@ -111,10 +113,15 @@ CallbackStats::describeXrun() {
   xruns_since_diagnosis_ = 0;
   last_diagnosis_ns_ = now;
   if (b.idle_ns < 0) return text + "the first block after the stream (re)started, nothing to compare with.";
-  text += fmt::format("{:.1f} ms between writes where the device holds {:.1f} ms (block {:.1f} ms): {:.1f} ms before the callback began, {:.1f} ms inside it. ", ms(b.idle_ns + b.render_ns),
-                      ring, period, ms(b.idle_ns), ms(b.render_ns));
-  if (b.idle_ns >= b.render_ns) {
-    text += "Cause: the audio thread was not running (woke late or was busy in its loop outside rendering): scheduling or CPU contention, not the render.";
+  const int64_t wake_ns = std::max<int64_t>(0, b.idle_ns - b.control_ns);
+  text += fmt::format("{:.1f} ms between writes where the device holds {:.1f} ms (block {:.1f} ms): {:.1f} ms before the callback began ({:.1f} ms of control work, {:.1f} ms of waiting to run), {:.1f} ms inside it ({:.1f} ms handing the block to the device). ",
+                      ms(b.idle_ns + b.render_ns), ring, period, ms(b.idle_ns), ms(b.control_ns), ms(wake_ns), ms(b.render_ns), ms(b.write_ns));
+  if (b.write_ns > b.render_ns && b.write_ns > b.control_ns && b.write_ns > wake_ns) {
+    text += "Cause: the device took long to accept the block (the driver or the audio server), not the song.";
+  } else if (b.control_ns > b.render_ns && b.control_ns > wake_ns) {
+    text += "Cause: control work (events, preparing a buffer) kept the audio thread from the block.";
+  } else if (wake_ns >= b.render_ns) {
+    text += "Cause: the audio thread was not running (woke late): scheduling or CPU contention, not the render.";
   } else if (b.render_cpu_ns * 10 >= b.render_ns * 7) {
     text += fmt::format("Cause: rendering too heavy for the audio thread ({:.1f} ms of CPU; {:.1f} ms on {} track(s) rendered on the audio thread itself, the rest mixing, decoding and the send bus).", ms(b.render_cpu_ns),
                         ms(b.realtime_ns), b.realtime_tracks);
@@ -138,6 +145,7 @@ CallbackStats::format(const Summary & s) {
                 static_cast<unsigned long long>(s.heap_allocations), static_cast<unsigned long long>(s.heap_frees),
                 static_cast<unsigned long long>(s.heap_misses), static_cast<unsigned long long>(s.foreign_frees));
   std::string text = head;
+  text += fmt::format(" control_max_ms={:.3f} write_max_ms={:.3f}", s.control_max_ms, s.write_max_ms);
   text += fmt::format(" late_chunks={} late_recovered={} worker_overflows={}", s.late_chunks, s.late_recovered, s.worker_overflows);
   if (!s.late_by_track.empty()) {
     text += " late_by_track=[";

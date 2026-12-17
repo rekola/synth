@@ -80,8 +80,8 @@ class SongState : public TrackState {
     return clipped;
   }
 
-  void initialize(const Song & song) {
-    auto content_reader = song.readContent();
+  void initialize(const Song & song, size_t reader_slot = 0) {
+    auto content_reader = song.readContent(reader_slot);
     auto & scalars = content_reader->scalars;
     tempo_ = scalars.tempo;
     synced_song_tempo_ = tempo_;
