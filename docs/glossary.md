@@ -127,7 +127,8 @@ superpartient), the tritones 7/5 and 10/7
 among them; each gives a pair its seventh chord. A chord in this gamut is
 any set of notes whose intervals are all ratios of the gamut. The gamut
 mirrors itself around the tonic. In 53-EDO its ratios lie on 29 keys, four
-of which carry one ratio of each scale. The diamond is Max Meyer's (1929),
+of which carry one ratio of each scale. In 31-EDO each scale's 18 ratios lie
+on 18 distinct nearest steps. The diamond is Max Meyer's (1929),
 and Harry Partch's is its 11-limit form; the extension is the author's own.
 See extended-diamond.md.
 
@@ -146,7 +147,7 @@ upward became the gamut, first the full scale of medieval music and
 then any complete range. The
 twelve chromatic notes are the gamut behind the tempered major and
 minor scales, the 22 śruti behind the scales of Indian music, the 24
-quarter-tones behind the maqāmāt. A gamut may be fixed, every note
+quarter-tones that 24-EDO renderings of the maqāmāt draw on. A gamut may be fixed, every note
 having one ratio to the tonic; may hold pairs of notes a comma apart,
 as the śruti do; or may be tempered, with no ratios at all. A just
 major scale with free modulation has no gamut, only an unbounded
@@ -159,7 +160,7 @@ step. Keys with no gamut note stay tempered, and a scale with no gamut is
 tempered throughout. The duodene (Ellis's twelve 5-limit notes) is the gamut of
 major and minor; the extended diamond (above) is the gamut of the otonal and
 utonal scales and is just; the quartertone gamut (see
-maqāmāt) is 24-EDO and has no ratios, so the maqamat have none to tune.
+maqāmāt) is 24-EDO and has no ratios, so the maqāmāt presets have none to tune.
 
 **Groove**
 The general word for rhythmic feel: how a pattern's timing (and often
@@ -180,12 +181,15 @@ as most pitched instruments' nearly are, the partials two notes share coincide
 and do not beat. Every EDO approximates these ratios (only its octaves are
 exact), so a song's notes stay on its EDO grid and each one carries a
 small tuning correction, a fraction of a cent to a few tens of cents, that nudges it toward the pure ratio; see
-user-interface.md.
+user-interface.md. The correction is stored rounded (see tuning correction),
+so the pitch that sounds is within 1/32 cent of the ratio where the fine
+correction fits, and within half a cent where only the whole-cent one does.
 
 The application gives every key one fixed ratio to the key of the song, taken
 from the gamut of the song's scale. That works in any EDO, 12 included, and
-every interval between any two notes is then a whole-number ratio. What it
-cannot promise is that every chord comes out pure. In a major scale, the D
+every interval between any two notes is then a whole-number ratio by
+definition. What it cannot promise is that every chord comes out pure, nor
+that a played pitch equals its ratio to more than the correction's rounding. In a major scale, the D
 that suits a G major chord is a little too high for a D minor chord, and one
 fixed D has to be a compromise: in C major D-A is 40/27, a comma flat of the
 fifth. No tuning of a fixed set of notes avoids a comma somewhere.
@@ -249,16 +253,27 @@ incompletely, such as the Delphic Paean of Athenaeus, where some of the notes ar
 unknown.
 
 **Maqāmāt**
-The scales of the quartertone gamut, the modern Arabic system of 24
-equal quarter-tones standardised in Cairo in 1932. A maqām (plural
-maqāmāt) is a seven-note scale built from two tetrachords, ajnās; in
-practice it also carries a melodic path, a dominant and customary
-modulations, of which the application holds only the scale. The gamut
-is tempered, so the just-intonation tuner leaves its keys as they are;
-the neutral degrees at 150 and 350 cents stand where the medieval
-frets put 12/11 and 27/22. Accidentals: half-flat 𝄳 and half-sharp 𝄲
-(one quarter-tone), ♭ and ♯ (two). The scales are Rāst (C D E𝄳 F G A
-B𝄳, given on C), Bayātī, Ḥijāz, Nahāwand, Kurd, ʿAjam, Ṣabā and Sīkāh.
+The scales of the quartertone gamut: 24-EDO pitch collections based on
+selected maqāmāt of the Arabic tradition, not the maqāmāt themselves. Equal
+quarter-tone tuning (24 equal steps to the octave) was debated at the Cairo
+Congress of Arab Music in 1932, and is a convenient approximation here, not a
+description of how the music is performed.
+A maqām (plural maqāmāt) is a seven-note scale built from two or more
+ajnās (singular jins), trichords, tetrachords and pentachords, and
+in practice it also carries a melodic course (*sayr*), a dominant, and
+customary modulations, of which the application holds only the pitch
+collection. In performance the intonation of a degree varies with the maqām
+and the musical context, and the same jins differs in size between maqāmāt
+and between performers: the neutral degrees are not fixed at 150 and 350
+cents. The gamut is tempered, so the just-intonation tuner leaves its keys
+as they are; the 24-EDO degrees at 150 and 350 cents lie within about 1 and
+5 cents of 12/11 and 27/22, neutral ratios given by medieval theorists for the
+frets of the lute. Accidentals: half-flat 𝄳 and half-sharp 𝄲
+(one quarter-tone), ♭ and ♯ (two). The presets are Rāst (C D E𝄳 F G A
+B𝄳, given on C), Bayātī, Ḥijāz, Nahāwand, Kurd, ʿAjam, Ṣabā and Sīkāh. They
+are written on C for convenience, whatever the tonic of the maqām in
+practice. See Johnny Farraj and Sami Abu Shumays, *Inside Arabic Music*
+(Oxford University Press, 2019), or MaqamWorld (maqamworld.com).
 
 **Narrow major and narrow minor**
 Two triads that divide the perfect fourth the way major and minor
@@ -467,7 +482,9 @@ time_signatures.md.
 A note's pitch offset, stored in its fx as a fine `+hh`/`-hh` (sixteenths of
 a cent, up to 15 15/16) or a coarse `>hh`/`<hh` (whole cents, up to 255)
 (commands.md). Not the song's tuning, which always means the EDO
-(12/19/24/31/53 steps per octave).
+(12/19/24/31/53 steps per octave). It is rounded when written: to the
+nearest 1/16 cent where it fits the fine form, otherwise to the nearest cent;
+more than 255 cents is not written.
 
 **Unison**
 Several sounds at the same pitch at once; as an interval, 1:1. Exactly alike

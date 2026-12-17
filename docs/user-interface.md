@@ -644,11 +644,16 @@ window in Japanese text input: each move writes the chord it lands on.
 ## Just intonation
 
 `apply-just-intonation-region` (M-x or the Edit menu, no key binding) gives
-every pitched note in the region a tuning correction: the cents (to a sixteenth) that move it
-from its equal-tempered pitch to a just ratio (`model/JustIntonation.h`). The
+every pitched note in the region a tuning correction: the cents that move it
+from its equal-tempered pitch to a just ratio (`model/JustIntonation.h`),
+rounded to what a note can store. The
 correction goes in the note's fx as the fine `+hh`/`-hh` (sixteenths of a
 cent) where it fits, else the coarse `>hh`/`<hh` (whole cents) (commands.md),
-and `+00` marks a note as tuned that needs none.
+and `+00` marks a note as tuned that needs none. The ratio is exact; the
+stored correction is its cents rounded to the nearest sixteenth where the fine
+form fits (up to 15 15/16 cents) and otherwise to the nearest whole cent, so a
+tuned note is within 1/32 cent of its ratio, or within half a cent where only
+the coarse form fits.
 
 The ratios come from the song's scale. Every scale names a gamut (the glossary
 defines the word) and selecting the scale selects the gamut; the song stores
@@ -662,12 +667,12 @@ nothing else:
 | none, the maqamat | no gamut: tempered, no corrections |
 
 Each key, a step above the song's key, gets the gamut note whose nearest step
-in the song's tuning is that key. Where several notes have the same key (53-EDO's keys 2, 5, 48 and 51, which carry one ratio of each scale; 12, 19 and 31-EDO's several), the one in the song's scale has it,
+in the song's tuning is that key. Where several notes have the same key (53-EDO's keys 2, 5, 48 and 51, which carry one ratio of each scale; 12, 19 and 31-EDO's several, though in 31-EDO the 18 notes of one scale are on 18 steps of their own), the one in the song's scale has it,
 else the one closer to the key in cents. A key no gamut note is nearest to
 stays tempered (`+00`). The rule looks at the key and the note alone, never at
 the chord, so a note sounds the same whatever else is playing, and it sounds
-that way as it is played too - pads, MIDI and keyboard notes - and a recorded
-or typed note is written with its correction.
+that way as it is played too - pads, MIDI and keyboard notes - with the same
+rounded correction a recorded or typed note is written with.
 
 The price is that some triads are a comma off. The duodene has one note for
 each of its twelve keys, so in C major the D is 9/8, the pure fifth G-D and
@@ -697,8 +702,8 @@ Changing the tuning (`set-song-tuning`, Song menu) converts the song by
 pitch: the key moves to the new tuning's nearest step, every other pitched
 note to the step nearest its interval to the key (a tuning correction
 counted; a tie takes the lower step), and a tuned note keeps what is left
-over as its correction, so a tuned chord stays pure and converting there
-and back gives the same notes. Percussion is untouched; one undo step.
+over as its correction, so a tuned chord keeps the ratios it had (to the rounding of its corrections)
+and converting there and back gives the same notes. Percussion is untouched; one undo step.
 Notes yanked into a song in another tuning, in the pattern editor or as a
 clip, are converted the same way, counted from C rather than the key (C stays
 C), and the status line says so. A drum note yanked onto a pitched track, or
@@ -754,7 +759,7 @@ lies between theirs. The `q` row has only core notes: the seven of the 7-note st
 Each note on the number row lies near its own pitch (D♭↓ and B in particular).
 The tritone (otonal F♯↑, utonal G♭↓) is `5`, between `r` and `t`, in both scales. The dead key `´` plays nothing.
 A note with no chord of its own gets an inversion of a seventh chord with that note as its root.
-C, F, G and D♭↓ are the same notes in both scales, while D𝄫, B and B♯ are names that stand for a different ratio in each.
+C, F, G are the same ratios in both scales. D𝄫, D♭↓, B and B♯ are the same name and the same 53-EDO key in both, and stand for a different ratio in each: D♭↓ is 15/14 in otonal and 16/15 in utonal.
 
 **Root keys.** The bottom row `z x c v b n m , . -` plays the roots of `q w e r t y u i o p`, and the home row
 `a s d f g h j k l ö ä` the roots of `1 2 3 4 5 6 7 8 9 0 +`, each the note of the chord key it lies under. A root is never completed to a chord at a wide cursor, so a left hand can play the root and a
@@ -765,8 +770,9 @@ Not Caps Lock, the backtick or `§`: those are the note-off keys.
 The table is the layout in the key of C. A key stands for a ratio of the scale's
 gamut, not for a fixed note: `q` is the tonic (1/1) in whatever key the song is
 in, and each other key is its ratio above it. In a song in A otonal `q` writes
-A and `e` (5/4) writes C♯, each with the correction that brings it to exactly
-that ratio, and playing a key sounds the exact ratio. The octave is counted from
+A and `e` (5/4) writes C♯, each with the correction that brings it to that
+ratio (rounded as under [Just intonation](#just-intonation)), and playing a key
+sounds that ratio with the same rounded correction. The octave is counted from
 the tonic: `q` in the current octave is the tonic in that octave, and the keys
 above it rise from there. Chord entry takes the ratios of the keys pressed.
 In the key of C nothing is different. With the chords on the `q` row and the

@@ -26,8 +26,10 @@ artist's choice.
 Three things set these scales apart from major and minor:
 
 1. **Chords use only the gamut's intervals.** Every interval between two
-   notes of a chord is itself a ratio of the gamut, so a chord never contains
-   a near-pure interval or one the scales do not have.
+   notes of a chord is itself a ratio of the gamut, so by definition a chord
+   never contains an interval that is merely close to a ratio of the gamut.
+   That is the chord's ratio definition; what sounds is that ratio tuned to
+   the nearest 1/16 cent where the correction fits (see Tuning).
 2. **Every note has a seventh chord.** From 7 notes on, each degree belongs
    to a harmonic seventh, 4:5:6:7, or its subharmonic form, 1/4:1/5:1/6:1/7.
 3. **Nothing drifts.** Every note has one fixed ratio to the tonic. D enters
@@ -35,11 +37,13 @@ Three things set these scales apart from major and minor:
    ratio of the gamut; so the diatonic wolf fifth and the comma pumps of
    5-limit just intonation cannot occur.
 
-**Notation.** Notes are spelled as in 53-EDO, the default tuning: the natural
+**Notation.** Notes are spelled in the project's Johnston-inspired 53-EDO
+notation (README, Scales and Tunings), the default tuning's: the natural
 notes are the just major scale, 7/4 is the augmented sixth A♯↑, 7/6 the
 augmented second D♯, 8/7 the diminished third E𝄫 and 12/7 the diminished
-seventh B𝄫. An arrow raises or lowers a note by one step of 53-EDO, and a
-ratio is spelled by the key nearest it: 7/4 is A♯↑ and not A♯, because the
+seventh B𝄫. The arrows and the double accidental of 7 steps (35:32) are
+conventions of this project, not Johnston's signs. An arrow raises or lowers
+a note by one step of 53-EDO, and a ratio is spelled by the key nearest it: 7/4 is A♯↑ and not A♯, because the
 tempered A♯↑ lies 5 cents from it and the tempered A♯ 18. D𝄫, D♭↓, B and
 B♯ each name two ratios, one per scale. Degrees are named by letter,
 with the note's accidental attached. Chords are written lowest note first; a
@@ -47,10 +51,16 @@ proportion in fractions is the same chord as the whole numbers beside it.
 
 ## The steps
 
-A round splits every interval between two different notes of the step
-before, at its arithmetic and its harmonic mean, and keeps the results that
-are notes of the scale. The derivations below are for otonal; utonal has
-the subharmonic form of each.
+A round splits intervals between the notes of the step before, the tonic
+and its octave C′ included, and keeps the results that are notes of the
+scale. For two notes x < y (as ratios in the reference octave 1 ≤ r < 2) it
+splits two spans: x up to y, and y up to x′, the lower note raised one
+octave (x′ = 2x). No other placement is tried, so every span is at most an
+octave. A span from a to b is split at its arithmetic mean (a + b)/2 and its
+harmonic mean 2ab/(a + b), and each result is halved or doubled into the
+reference octave. In the examples below an endpoint raised an octave is
+marked with a prime, as G′ = 3/1 and D♯′ = 7/3. The derivations are for
+otonal; utonal has the subharmonic form of each.
 
 **1 note.** The tonic and its octave.
 
@@ -71,12 +81,15 @@ the narrow major triads C D♯ F and G A♯↑ C.
 the core and gives six notes:
 
 - D (9/8) divides C–E, and B (15/8) divides A♯↑–C′.
-- D♭↓ (15/14) divides A–G.
+- D♭↓ (15/14) divides A–G′: the harmonic mean of 5/3 and 3/1 is 15/7, which
+  reduces to 15/14.
 - F♯↑ (7/5) and F𝄪 (35/24) are the two means of D♯–A♯↑.
-- D𝄫 (49/48) divides A♯↑–D♯.
+- D𝄫 (49/48) divides A♯↑–D♯′: the arithmetic mean of 7/4 and 7/3 is 49/24,
+  which reduces to 49/48.
 
 That leaves D without a chord. The second round gives the two notes it
-needs: F♭ (9/7) divides D♭↓–G, and B♭ (9/5) divides G–D. The 15 notes are
+needs: F♭ (9/7) divides D♭↓–G (arithmetic mean), and B♭ (9/5) divides G–D′
+(harmonic mean of 3/2 and 9/4). The 15 notes are
 everything the scale produces from itself, and they bring four more seventh
 chords:
 
@@ -91,8 +104,8 @@ chords:
   seventh. D𝄫 lies 36 cents above the tonic.
 
 **18 notes: the extended scale.** Three more notes arise only between the two
-scales: D𝄪 (49/40) is the mean of E♭ and E, G𝄪 (49/30) the mean of A♭ and
-A, and B♯ (49/25) then divides G𝄪–D𝄪. B♯ is the mirror of the utonal 50/49
+scales: D𝄪 (49/40) is the arithmetic mean of E♭ and E, G𝄪 (49/30) that of A♭ and
+A, and B♯ (49/25) then divides G𝄪–D𝄪′ (harmonic mean of 49/30 and 49/20). B♯ is the mirror of the utonal 50/49
 and completes the last pair of the gamut; D𝄪 and G𝄪, a neutral third and
 sixth, give it its chord, D𝄪 F♯↑ G𝄪 B♯.
 
@@ -107,7 +120,9 @@ because splitting produces more notes than they hold.
 8/7 and 9/8 and no semitone, useful for melody: C D♯ F G A♯↑, the septimal
 minor pentatonic, in otonal, and its mirror C E𝄫 F G B𝄫 in utonal. They are
 not complete, and take their chords from the steps above. The ordinary
-pentatonic (C D E G A) does not occur.
+pentatonic C D E G A is not in the 7-note otonal core, which has no D, but it
+is in the 15-note otonal step, where D (9/8) enters; the utonal scale has its
+mirror C E♭ F A♭ B♭↓ at that step.
 
 ## Chords
 
@@ -403,19 +418,46 @@ the 7-limit tonality diamond, are the two cores and the tritones.
 
 53-EDO is the default tuning, and every note of a scale has a key of its own
 in it. Four keys carry two ratios, one of each scale (keys 2, 5, 48 and 51);
-the song's scale decides which. Played live, recorded or typed, and after
-`apply-just-intonation-region`, each note sounds at its exact ratio to the
-tonic ([user-interface.md](user-interface.md#just-intonation)), and a note
-borrowed from the other scale is tuned as well. Without correction 53-EDO is
-within 5 cents of every ratio of the core, 10 cents at 15 notes and 11 cents
-at 18.
+the song's scale decides which.
 
-31-EDO holds the scales up to 15 notes: every note has a key of its own,
-within 6 cents for the core and about 11 beyond. The extended step needs
-53-EDO. A note keeps its spelling in every tuning, and in 31-EDO the utonal
-A♭↑ would fall on A♭'s key. 12, 19 and 24-EDO are much coarser: the septimal
-ratios lie 19 to 35 cents from their keys and those of 5 about 15, and many
-gamut notes share a key.
+**Ratio and sounding pitch.** A chord's ratio definition is exact: the
+intervals are the gamut's whole-number ratios. What sounds is the tuning's
+step moved by a stored correction, and a correction is rounded: to the
+nearest 1/16 cent where it fits (up to 15 15/16 cents), otherwise to the
+nearest cent (up to 255), and a correction needing more is not written and
+leaves the note tempered ([user-interface.md](user-interface.md#just-intonation)).
+So a note is within 1/32 cent of its ratio where the fine correction fits,
+within half a cent where only the coarse one does, and a key with no gamut
+note stays tempered. After `apply-just-intonation-region` this is the
+pitch of a typed or recorded note. A note played live is given the same rounded
+correction, so the same bound applies to the correction it receives; how
+exactly an instrument then renders that pitch is not specified here, and a
+sampled instrument's partials need not be whole multiples of it (README,
+Pianos and Just Intervals). A note
+borrowed from the other scale is tuned the same way. Without correction
+53-EDO is within 5 cents of every ratio of the core, 10 cents at 15 notes
+and 11 cents at 18.
+
+**31-EDO.** The ratio-based lookup works for all 18 notes of either scale:
+their 18 ratios fall on 18 distinct nearest steps, so each note has a key of
+its own there, within 6 cents of its ratio for the core and about 11 beyond.
+Utonal A♭↑ (80/49) has step 22, while plain A♭ (8/5) has step 21. The
+ratio-keyed parts follow: the correction a key gets, the note keyboard
+(`q`, number row), and chord availability, which counts a chord when every
+note it needs has its own step (borrowed notes aside, above). What 31-EDO does
+not have is the 53-EDO arrow, so the limitations that remain are about names
+and layouts:
+
+- A typed or spelled name ignores `↑` and `↓`, so utonal `A♭↑` is step 21,
+  the same as `A♭`; step 22 is typed as `G𝄪`, which in an otonal song is
+  49/30 and in a utonal song plays 80/49. The scale's list of degree names
+  (used by the Launchpad's step view) is built from spellings, so in utonal
+  it names step 21 twice and has no name for step 22.
+- The Launchpad's lattice layout of the gamut is 53-EDO only; other tunings
+  have the whole-tone/semitone keyboard ([launchpad.md](launchpad.md)).
+
+12, 19 and 24-EDO are much coarser: the septimal ratios lie 19 to 35 cents
+from their keys and those of 5 about 15, and many gamut notes share a key.
 
 ## Technical details
 
@@ -426,11 +468,14 @@ and the two tritones. Two of the eight, G♭↓ A C E and A♭ C E♭ F♯↑, t
 notes from both scales and belong to neither.
 
 **The pairs converge.** The two members of a pair lie ever closer: 204, 71,
-36, 22, 7.7 and 0.7 cents apart. In the last pair the otonal 49/48 and the
-utonal 50/49 are in effect one pitch, and so are the neutral thirds 49/40
-and 60/49. That is why the 18-note step is the last: within the prime limit
-7 there are no further pairs, and at this point otonal and utonal can no
-longer be told apart by ear.
+36, 22, 7.7 and 0.7 cents apart. Four pairs of the gamut are 2401/2400, about
+0.72 cents, apart: otonal 49/48 and utonal 50/49, the neutral thirds 49/40
+and 60/49, the neutral sixths 49/30 and 80/49, and 49/25 and 96/49. Each is
+too close to hear as two pitches in most musical contexts. That is the
+reason the 18-note step is the last: within the prime limit 7 there are no
+further pairs. It is a claim about those pairs only; the otonal and utonal
+scales as wholes stay distinct, since their other notes lie a great deal
+farther apart.
 
 **Series.** Every note of the 7-note otonal core is a harmonic of the F a
 fifth below the tonic, and the tonic is harmonic 12, identity 3, not the
