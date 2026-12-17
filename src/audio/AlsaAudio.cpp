@@ -1,4 +1,5 @@
 #include "AlsaAudio.h"
+#include "PlaybackWriter.h"
 
 #include <string_view>
 
@@ -40,7 +41,9 @@ recoverFromPcmError(Logger & logger, snd_pcm_t * handle, int err, const char * w
     if (err < 0) logger.log(string("ERROR: Can't recover from XRUN on ") + what + ": " + snd_strerror(err));
   } else if (err == -ESTRPIPE) {
     logger.log(string("Device suspended (") + what + ").");
-    while ((err = snd_pcm_resume(handle)) == -EAGAIN) usleep(100 * 1000);
+    // One try, never a wait: a device that has not come back yet is -EAGAIN for the caller to look at again.
+    err = snd_pcm_resume(handle);
+    if (err == -EAGAIN) return err;
     if (err < 0) {
       err = snd_pcm_prepare(handle);
       if (err < 0) logger.log(string("ERROR: Can't recover from suspend on ") + what + ": " + snd_strerror(err));
@@ -57,8 +60,10 @@ recoverFromPcmError(Logger & logger, snd_pcm_t * handle, int err, const char * w
 // not installed globally.
 static int
 openPcm(snd_pcm_t ** handle, const string & name, snd_pcm_stream_t stream) {
+  // Playback never blocks (a write that finds no room says so); capture is only read once it reports data.
+  const int mode = stream == SND_PCM_STREAM_PLAYBACK ? SND_PCM_NONBLOCK : 0;
   if (!isPipeWireDevice(name)) {
-    return snd_pcm_open(handle, isDefaultDevice(name) ? "default" : name.c_str(), stream, 0);
+    return snd_pcm_open(handle, isDefaultDevice(name) ? "default" : name.c_str(), stream, mode);
   }
   auto node = pipeWireNodeName(name);
   // The name goes inside a quoted config string.
@@ -75,7 +80,7 @@ openPcm(snd_pcm_t ** handle, const string & name, snd_pcm_stream_t stream) {
     r = snd_config_load(conf, input);
     snd_input_close(input);
   }
-  if (r >= 0) r = snd_pcm_open_lconf(handle, "synth_pipewire", stream, 0, conf);
+  if (r >= 0) r = snd_pcm_open_lconf(handle, "synth_pipewire", stream, mode, conf);
   snd_config_delete(conf);
   return r;
 }
@@ -369,6 +374,44 @@ bool AlsaAudio::setCaptureDevice(const string & requested, Logger & logger) {
   return true;
 }
 
+namespace {
+// The playback PCM as the writer sees it.
+class AlsaSink : public PcmSink {
+ public:
+  AlsaSink(snd_pcm_t * handle, Logger & logger) : handle_(handle), logger_(logger) {}
+  long write(const float * interleaved, size_t frames) override {
+    snd_pcm_sframes_t r = snd_pcm_writei(handle_, interleaved, static_cast<snd_pcm_uframes_t>(frames));
+    return static_cast<long>(r);
+  }
+  int recover(int error) override { return recoverFromPcmError(logger_, handle_, -error, "playback"); }
+
+ private:
+  snd_pcm_t * handle_;
+  Logger & logger_;
+};
+} // namespace
+
+// Accounts for what a write did: counts and says each underrun, notes a device that is gone.
+void
+AlsaAudio::noteWrite(const WriteReport & report, Logger & logger) {
+  g_xruns += static_cast<uint64_t>(report.underruns);
+  for (int i = 0; i < report.underruns; i++) logger.log("XRUN (playback).");
+  suspended_ = report.stalled && report.suspends > 0 && report.error == 0;
+  if (report.error != 0) {
+    // A device that has gone away fails every block: log it once per distinct error (and again every few
+    // seconds), not once per block.
+    auto now = chrono::steady_clock::now();
+    if (report.error != last_play_error_ || now - last_play_error_log_ > chrono::seconds(5)) {
+      logger.log(string("ERROR. Can't write to PCM device. ") + snd_strerror(report.error));
+      last_play_error_ = report.error;
+      last_play_error_log_ = now;
+    }
+  } else if (report.frames > 0 && last_play_error_ != 0) {
+    logger.log("PCM device is writable again.");
+    last_play_error_ = 0;
+  }
+}
+
 WaitResult
 AlsaAudio::wait(Notifier & wake, bool want_capture, int timeout_ms) {
   // Rebuilt each call from the current streams, so a device switch needs no
@@ -383,14 +426,55 @@ AlsaAudio::wait(Notifier & wake, bool want_capture, int timeout_ms) {
     wait_fds_.push_back(d);
   }
 
+  // A suspended device cannot say when it is back, and its descriptor reports an error at once: look again
+  // soon, on the wake-up alone, rather than spin on it.
+  if (suspended_ && play_logger_) {
+    if (poll(wait_fds_.data(), 1, std::min(timeout_ms, kSuspendedRecheckMs)) > 0 && wait_fds_[0].revents != 0) {
+      WaitResult woken;
+      woken.woken = true;
+      return woken;
+    }
+    AlsaSink sink(pcm_handle, *play_logger_);
+    noteWrite(writer_.flush(sink), *play_logger_);
+    if (writer_.pending() || suspended_) return {};
+    // Back: the stream was primed by the recovery, so a block is wanted.
+    WaitResult back;
+    back.playback = true;
+    return back;
+  }
+
   WaitResult result;
   if (poll(wait_fds_.data(), wait_fds_.size(), timeout_ms) <= 0) return result;
   result.woken = wait_fds_[0].revents != 0;
-  for (size_t i = 0; i < playback_fds_.size(); i++) {
-    if (wait_fds_[1 + i].revents) result.playback = true;
+
+  // What the PCM says, as its own library reads its descriptors (a plugin's are not plain devices').
+  PcmReadiness playback = PcmReadiness::NOT_READY;
+  if (!playback_fds_.empty() && pcm_handle) {
+    unsigned short revents = 0;
+    if (snd_pcm_poll_descriptors_revents(pcm_handle, &wait_fds_[1], static_cast<unsigned int>(playback_fds_.size()), &revents) < 0) revents = POLLERR;
+    playback = classifyPlaybackRevents(revents);
   }
+  if (playback == PcmReadiness::WRITABLE) {
+    // Spurious or early readiness (a plugin may report before a whole period is free): only a period's room is a ready.
+    auto avail = snd_pcm_avail_update(pcm_handle);
+    if (avail < 0) playback = PcmReadiness::BROKEN;
+    else if (static_cast<size_t>(avail) < output_frames) playback = PcmReadiness::NOT_READY;
+  }
+  if (writer_.pending() && playback != PcmReadiness::NOT_READY && play_logger_) {
+    // The rest of a block the device did not take: finished before another is wanted.
+    AlsaSink sink(pcm_handle, *play_logger_);
+    noteWrite(writer_.flush(sink), *play_logger_);
+    if (writer_.pending()) playback = PcmReadiness::NOT_READY;
+    else if (playback == PcmReadiness::BROKEN) playback = PcmReadiness::NOT_READY; // just recovered by the flush
+    else if (snd_pcm_avail_update(pcm_handle) < static_cast<snd_pcm_sframes_t>(output_frames)) playback = PcmReadiness::NOT_READY;
+  }
+  result.playback = playback != PcmReadiness::NOT_READY && !writer_.pending();
   for (size_t i = 0; i < capture_fds_.size(); i++) {
-    if (wait_fds_[1 + playback_fds_.size() + i].revents) result.capture = true;
+    if (!want_capture || !capture_handle) continue;
+    unsigned short revents = 0;
+    if (snd_pcm_poll_descriptors_revents(capture_handle, &wait_fds_[1 + playback_fds_.size()], static_cast<unsigned int>(capture_fds_.size()), &revents) < 0) revents = POLLERR;
+    result.capture = (revents & (POLLIN | POLLERR | POLLHUP | POLLNVAL)) != 0;
+    break;
   }
   return result;
 }
@@ -414,44 +498,19 @@ AlsaAudio::getPollDescriptors(snd_pcm_t * handle) {
 
 void
 AlsaAudio::play(const AudioBuffer & data, Logger & logger) {
-  auto numChannels = data.numberOfChannels();
-  // Kept between blocks: resize() allocates only when a block is larger than any before.
-  interleaved_.resize(static_cast<size_t>(data.size()) * static_cast<size_t>(numChannels));
-  auto tmp_ptr = interleaved_.data();
-
-  for (int j = 0; j < numChannels; j++) {
-    auto channel_data = data.getChannelData(j);
-    for (int i = 0; i < data.size(); i++) {
-      tmp_ptr[i * numChannels + j] = channel_data[i];
-    }
+  play_logger_ = &logger;
+  // The player renders a block only once nothing is pending; if one is, it is a block the song has
+  // already moved past that the device never took, which cannot be made up now.
+  if (writer_.pending()) {
+    dropped_frames_ += writer_.pendingFrames();
+    writer_.drop();
   }
-
-  int r = snd_pcm_writei(pcm_handle, tmp_ptr, static_cast<snd_pcm_uframes_t>(data.size()));
-  if (r < 0) {
-    r = recoverFromPcmError(logger, pcm_handle, r, "playback");
-    if (r >= 0) {
-      // Recovery alone only re-primes the stream (PREPARED, silent) - it
-      // never actually delivers this block's audio. Retry the write now
-      // that it's back so this block isn't just dropped, and so playback
-      // starts accumulating toward its start threshold again immediately
-      // rather than waiting for the next render block to come around.
-      r = snd_pcm_writei(pcm_handle, tmp_ptr, static_cast<snd_pcm_uframes_t>(data.size()));
-    }
-  }
-  if (r < 0) {
-    // A device that has gone away fails every block: log it once per
-    // distinct error (and again every few seconds), not once per block,
-    // and pace the caller so its poll loop doesn't spin on the dead fd.
-    auto now = chrono::steady_clock::now();
-    if (r != last_play_error_ || now - last_play_error_log_ > chrono::seconds(5)) {
-      logger.log(string("ERROR. Can't write to PCM device. ") + snd_strerror(r));
-      last_play_error_ = r;
-      last_play_error_log_ = now;
-    }
+  AlsaSink sink(pcm_handle, logger);
+  auto report = writer_.submit(data, sink);
+  noteWrite(report, logger);
+  if (report.error != 0) {
+    // Pace the caller so its poll loop doesn't spin on a dead fd.
     usleep(static_cast<useconds_t>(1000000.0 * static_cast<double>(data.size()) / getFrequency()));
-  } else if (last_play_error_ != 0) {
-    logger.log("PCM device is writable again.");
-    last_play_error_ = 0;
   }
 }
 

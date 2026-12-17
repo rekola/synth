@@ -2242,3 +2242,119 @@ TEST(a_worker_started_after_the_audio_thread_reports_a_grant_below_it) {
   if (audio_held.kind == Kind::NICE) CHECK(worker_held.kind != Kind::FIFO && (worker_held.kind == Kind::ORDINARY || worker_held.value > audio_held.value));
   CHECK(worker_text.find("audio thread: " + describeGrant(audio_held)) != std::string::npos);
 }
+
+// ---- ALSA playback writing: partial writes, no room, underruns and suspends, against a fake PCM ----
+
+#include "../src/audio/PlaybackWriter.h"
+
+namespace {
+// Takes at most `room` frames per call, then answers `then`; records everything it took.
+struct FakePcm : PcmSink {
+  std::vector<float> taken;
+  std::vector<long> script; // answers to the next writes: >=0 caps the frames taken, <0 is an error
+  int recoveries = 0;
+  int recover_answer = 0;
+  size_t channels = 2;
+  long write(const float * data, size_t frames) override {
+    long a = static_cast<long>(frames);
+    if (!script.empty()) {
+      long s = script.front();
+      script.erase(script.begin());
+      if (s < 0) return s;
+      a = std::min(a, s);
+    }
+    taken.insert(taken.end(), data, data + static_cast<size_t>(a) * channels);
+    return a;
+  }
+  int recover(int) override { recoveries++; return recover_answer; }
+};
+
+AudioBuffer ramp(int frames) {
+  AudioBuffer b(static_cast<short>(2), frames);
+  for (int i = 0; i < frames; i++) {
+    b.getChannelData(0)[i] = static_cast<float>(i);
+    b.getChannelData(1)[i] = static_cast<float>(-i);
+  }
+  return b;
+}
+} // namespace
+
+TEST(a_partial_playback_write_keeps_the_rest_and_loses_no_frame) {
+  FakePcm pcm;
+  pcm.script = {40, 0, 30};
+  PlaybackWriter w;
+  auto r = w.submit(ramp(128), pcm);
+  CHECK(r.stalled);
+  CHECK(w.pending());
+  CHECK(w.pendingFrames() == 88);
+  r = w.flush(pcm); // 30, then the rest
+  CHECK(!w.pending());
+  CHECK(pcm.taken.size() == 256);
+  for (size_t i = 0; i < 128; i++) {
+    CHECK(pcm.taken[i * 2] == static_cast<float>(i));
+    CHECK(pcm.taken[i * 2 + 1] == -static_cast<float>(i));
+  }
+}
+
+TEST(playback_eagain_stalls_without_recovering_or_dropping) {
+  FakePcm pcm;
+  pcm.script = {-EAGAIN};
+  PlaybackWriter w;
+  auto r = w.submit(ramp(64), pcm);
+  CHECK(r.stalled && r.error == 0 && r.underruns == 0);
+  CHECK(pcm.recoveries == 0);
+  CHECK(w.pendingFrames() == 64);
+}
+
+TEST(a_playback_underrun_is_counted_once_and_the_same_block_goes_on) {
+  FakePcm pcm;
+  pcm.script = {-EPIPE};
+  PlaybackWriter w;
+  auto r = w.submit(ramp(64), pcm);
+  CHECK(r.underruns == 1 && pcm.recoveries == 1 && !r.stalled);
+  CHECK(!w.pending() && pcm.taken.size() == 128);
+}
+
+TEST(a_suspended_playback_device_never_blocks_the_writer) {
+  FakePcm pcm;
+  pcm.script = {-ESTRPIPE};
+  pcm.recover_answer = -EAGAIN;
+  PlaybackWriter w;
+  auto r = w.submit(ramp(64), pcm);
+  CHECK(r.stalled && r.suspends == 1 && r.error == 0);
+  CHECK(w.pendingFrames() == 64);
+  pcm.recover_answer = 0;
+  pcm.script = {-ESTRPIPE};
+  r = w.flush(pcm);
+  CHECK(!w.pending());
+}
+
+TEST(a_playback_error_drops_the_block_and_reports_it) {
+  FakePcm pcm;
+  pcm.script = {-ENODEV};
+  PlaybackWriter w;
+  auto r = w.submit(ramp(64), pcm);
+  CHECK(r.error == -ENODEV && !w.pending());
+  FakePcm bad;
+  bad.script = {-EPIPE};
+  bad.recover_answer = -EIO;
+  r = w.submit(ramp(64), bad);
+  CHECK(r.error == -EIO && !w.pending());
+}
+
+TEST(a_repeating_underrun_gives_the_block_back_after_a_bounded_number_of_recoveries) {
+  FakePcm pcm;
+  pcm.script = {-EPIPE, -EPIPE, -EPIPE, -EPIPE, -EPIPE};
+  PlaybackWriter w;
+  auto r = w.submit(ramp(64), pcm);
+  CHECK(r.stalled);
+  CHECK(pcm.recoveries <= PlaybackWriter::kMaxRecoveries);
+}
+
+TEST(playback_poll_events_are_classified) {
+  CHECK(classifyPlaybackRevents(0) == PcmReadiness::NOT_READY);
+  CHECK(classifyPlaybackRevents(0x004) == PcmReadiness::WRITABLE);
+  CHECK(classifyPlaybackRevents(0x004 | 0x008) == PcmReadiness::BROKEN);
+  CHECK(classifyPlaybackRevents(0x010) == PcmReadiness::BROKEN);
+  CHECK(classifyPlaybackRevents(0x020) == PcmReadiness::BROKEN);
+}

@@ -3,6 +3,7 @@
 
 #include "AudioAPI.h"
 #include "DeviceSettings.h"
+#include "PlaybackWriter.h"
 
 #include <alsa/asoundlib.h>
 #include <chrono>
@@ -54,8 +55,14 @@ class AlsaAudio : public AudioAPI {
   size_t output_buffer_frames_ = 0;
   BufferRequest request_;
   bool recording_started = false;
+  // The block in flight, with what the device did not take of it.
+  PlaybackWriter writer_;
+  Logger * play_logger_ = nullptr; // the player's, set by play(): where wait() reports what finishing a write found
+  bool suspended_ = false;         // the device is suspended and has not come back
+  uint64_t dropped_frames_ = 0;    // blocks the song moved past that the device never took
+  static constexpr int kSuspendedRecheckMs = 5;
+  void noteWrite(const WriteReport & report, Logger & logger);
   // Last playback write error and when it was logged (play()'s own rate limit).
-  std::vector<float> interleaved_; // play()'s block in the device's channel order
   int last_play_error_ = 0;
   std::chrono::steady_clock::time_point last_play_error_log_;
   // The name capture actually opened with, if it did - getCaptureDeviceName()'s
