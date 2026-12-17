@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cmath>
 #include <optional>
 #include <vector>
@@ -11,6 +12,9 @@ namespace hammer {
 
 // The glide command's code of a hammer's row: eight scale steps a row, the same whatever the distance.
 constexpr int kGlideCode = 0x80;
+
+// Keys let go within this time of each other are let go together: no hammer-off is made for the newest of them.
+constexpr std::chrono::milliseconds kReleaseTogether{40};
 
 // What one column does in a hammer: its note before and after (none: nothing sounds there, or nothing is aimed there).
 struct Move {

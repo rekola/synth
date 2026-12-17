@@ -1975,6 +1975,7 @@ TEST(several_bass_keys_held_are_hammered_one_row_each) {
   f.down('b'); // G
   f.wait();
   f.up('b');
+  f.wait();
   f.up('x');
   f.up('z');
   CHECK(f.row(0) == (V{Ds - kBassOffset}));
@@ -2386,6 +2387,40 @@ TEST(a_chord_key_hammered_on_and_off_writes_a_row_for_each_and_glides) {
   // The whole entry, all its rows, is one undo step.
   f.execute("undo");
   CHECK(f.blank(0) && f.blank(1) && f.blank(2));
+}
+
+// The cursor goes on to the row below each hammer as it is written, not only when the keys are let go.
+TEST(the_cursor_goes_on_at_each_hammer_on) {
+  HeightFixture f;
+  f.widen(3);
+  f.down('q');
+  f.wait();
+  CHECK(f.cursorRow() == 0);
+  f.down('r');
+  f.wait();
+  CHECK(f.cursorRow() == 2);
+  f.up('r');
+  f.wait();
+  CHECK(f.cursorRow() == 3);
+  f.up('q');
+  f.wait();
+  CHECK(f.cursorRow() == 3);
+}
+
+// Keys let go together make no hammer-off, whichever order they come in.
+TEST(keys_let_go_at_once_make_no_hammer_off) {
+  HeightFixture f;
+  f.widen(3);
+  f.down('q');
+  f.wait();
+  f.down('r');
+  f.wait();
+  f.up('r');
+  f.up('q');
+  f.wait();
+  CHECK(f.chordRow(1) == kChordF);
+  CHECK(f.blank(2));
+  CHECK(f.cursorRow() == 2);
 }
 
 // Releasing the older key first leaves the newest in charge: nothing is written for it.
