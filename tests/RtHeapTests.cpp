@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <thread>
@@ -61,10 +62,13 @@ TEST(rt_heap_a_freed_block_comes_back_to_the_audio_thread) {
   rt_heap::initialize();
   rt_heap::resetStats();
   onRtThread([] {
+    // The address is kept as a number: a pointer is not to be used once freed, and a newer compiler
+    // treats the comparison as it likes.
     void * first = ::operator new(200);
+    const auto first_address = reinterpret_cast<uintptr_t>(first);
     ::operator delete(first);
     void * second = ::operator new(200);
-    CHECK(first == second); // last in, first out on the thread's own list
+    CHECK(first_address == reinterpret_cast<uintptr_t>(second)); // last in, first out on the thread's own list
     ::operator delete(second);
   });
   CHECK(rt_heap::stats().misses == 0);
@@ -119,8 +123,10 @@ TEST(rt_heap_is_refilled_after_a_burst_that_empties_a_class) {
   // More 16-byte blocks than one slab holds: the overflow is malloc's (and
   // counted), and the janitor stocks the class for the next time. The pool
   // converges on what the thread needs at its peak.
+  // Burst again until one has no misses; the deadline is only for a hung janitor.
   uint64_t last_misses = 1;
-  for (int round = 0; round < 10 && last_misses > 0; round++) {
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (last_misses > 0 && std::chrono::steady_clock::now() < deadline) {
     rt_heap::resetStats();
     std::vector<void *> blocks(150000); // made here: the bookkeeping is not what is under test
     onRtThread([&] {
@@ -128,7 +134,7 @@ TEST(rt_heap_is_refilled_after_a_burst_that_empties_a_class) {
       for (auto * p : blocks) ::operator delete(p);
     });
     last_misses = rt_heap::stats().misses;
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    if (last_misses > 0) std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   CHECK(last_misses == 0);
 }

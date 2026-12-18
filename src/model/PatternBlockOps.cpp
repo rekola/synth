@@ -461,13 +461,13 @@ void transposeSong(Song & song, SongScope scope, bool up) {
       return true;
     });
   });
-  // The notes (and the key, when it moves) have changed place together; a
-  // tuned note gets the correction for its new place against the key.
-  int new_key = move_key ? key + delta : key;
-  IntonationContext context{song.getTuning(), new_key,
-                            just_intonation::scaleCorrectionsFor(song.getTuning(), song.getScale(), new_key)};
-  tuneSongPatterns(song, scope, context, true);
-  if (move_key) song.setKey(new_key);
+  // Moving the tonic with the notes preserves their intervals, including a
+  // correction explicitly chosen for a key shared by several ratios.
+  if (move_key) {
+    song.setKey(key + delta);
+  } else {
+    tuneSongPatterns(song, scope, intonationContextOf(song), true);
+  }
 }
 
 // The step of an EDO of `edo` steps nearest `cents`; an exact tie takes the

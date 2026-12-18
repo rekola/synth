@@ -125,6 +125,8 @@ class ClipPlayer {
   // the terminal's clip grid both show. A slot with no clip on an unarmed
   // track is NONE.
   ClipHighlight clipHighlight(int track_id, int clip_index) const;
+  // A clip whose length or contents must stay stable until it is stopped.
+  bool clipInUse(int track_id, int clip_index) const;
 
  private:
   const LiveTrackInfo * liveTrack(int track_id) const;

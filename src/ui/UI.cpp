@@ -662,8 +662,7 @@ UI::initializeCommands() {
   });
   auto saveAs = [this](const std::string & filename) {
     if (filename.empty()) return;
-    getController().saveSongAs(filename);
-    reply("Saved " + filename);
+    if (getController().saveSongAs(filename)) reply("Saved " + filename);
   };
   commands_.defineWithArgs("save-buffer-as", "", [this, saveAs](const std::string & filename) {
     if (!filename.empty()) saveAs(filename);
@@ -851,7 +850,6 @@ UI::initializeCommands() {
   commands_.define("clear-track-selection", [this]() { getController().clearSplitTracks(); });
   commands_.define("save-buffer", [this]() {
     getController().sendCommand("save-buffer");
-    setStatus("Saved " + getController().getCurrentSongName());
   });
   // Controller-level command (Controller.cpp's own definition) - targets
   // Song::getCurrentTrackId(), not any one widget's own cursor, so it
@@ -863,7 +861,7 @@ UI::initializeCommands() {
 
   // Clip menu entries not built yet - say so rather than failing as an
   // unknown command.
-  for (auto name : {"double-clip-length", "halve-clip-length", "rename-clip", "duplicate", "capture-midi", "quantize-region", "insert-scene"}) {
+  for (auto name : {"rename-clip", "duplicate", "capture-midi", "quantize-region", "insert-scene"}) {
     commands_.define(name, [this, name]() { setStatus(std::string(name) + ": not implemented yet"); });
   }
 

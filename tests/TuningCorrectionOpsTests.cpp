@@ -423,10 +423,15 @@ TEST(transposing_a_just_scale_song_keeps_its_scale_ratios) {
   auto view = song.addClip(move(clip));
   applyJustIntonationToSong(song, SongScope::SCENES);
 
+  auto custom = view.getLeafPattern().getNote(0, 1);
+  CHECK(custom.setTuningCorrection(7.5));
+  view.getLeafPattern().setNote(0, 1, custom);
+
   transposeSong(song, SongScope::SCENES, true); // only clips: the key goes along
   CHECK(song.getKey() == kKey + 1);
   CHECK(view.getLeafPattern().getNote(0, 3).getFx() == "-0D"); // still 5/4
   CHECK(view.getLeafPattern().getNote(0, 0).getFx() == "-53");
+  CHECK(view.getLeafPattern().getNote(0, 1).getTuningCorrectionCents() == 7.5);
 }
 
 namespace {

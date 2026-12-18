@@ -20,17 +20,9 @@ constexpr int kChordKeyBase = 0x6000000;
 
 // The song-tuning note nearest in pitch to a 12-EDO MIDI note number.
 int nearestNoteValue(Tuning tuning, int midi_note) {
-  if (tuning == Tuning::EDO12) return midi_note;
-  int best = 0;
-  float best_diff = 1e6f, f = getFrequencyFor(Tuning::EDO12, midi_note);
-  for (int i = 0; i < 255; i++) {
-    float diff = fabsf(f - getFrequencyFor(tuning, i));
-    if (diff < best_diff) {
-      best = i;
-      best_diff = diff;
-    }
-  }
-  return best;
+  const int steps = edoStepsFor(tuning);
+  if (!steps || tuning == Tuning::EDO12) return midi_note;
+  return referenceNoteFor(tuning) + static_cast<int>(lround((midi_note - 69) * steps / 12.0));
 }
 
 } // namespace
@@ -86,7 +78,10 @@ MidiNoteInput::handle(const MidiEvent & ev, Controller & controller, int track_i
     return true;
   }
 
-  int note_value = nearestNoteValue(song.getTuning(), ev.getNote());
+  const int target_id = ev.getType() == MidiEvent::NOTE_ON || held_it == held_.end() ? track_id : held_it->second.track_id;
+  const auto * track = song.getMasterTrack().getChildByInternalId(target_id);
+  if (!track) return false;
+  int note_value = nearestNoteValue(song.getTuningForTrack(*track), ev.getNote());
 
   if (ev.getType() == MidiEvent::NOTE_ON) {
     // A repeated note-on for a held note retriggers its own voice slot.
@@ -94,8 +89,8 @@ MidiNoteInput::handle(const MidiEvent & ev, Controller & controller, int track_i
     held_[ev.getNote()] = { column, track_id };
     controller.endNotePressure(track_id, column);
     // Not written, with a wide chord width: the keys played together are completed to a chord.
-    if (!options.write && controller.chordPlayer().completes(track_id)) {
-      controller.chordPlayer().press(kChordKeyBase + ev.getNote(), track_id, column, note_value, std::nullopt, true);
+    if (!options.write && track->getType() != TrackType::PERCUSSION_CONTROL && controller.chordPlayer().completes(track_id)) {
+      controller.chordPlayer().press(kChordKeyBase + ev.getNote(), track_id, column, note_value, std::nullopt, true, false, -1, true); // no Shift on a MIDI key: its chord is the Alto
       return false;
     }
     if (controller.isMonitoring(track_id)) {

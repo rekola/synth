@@ -14,6 +14,14 @@ struct PlaybackContent;
 
 class Song;
 class Pattern;
+
+// A clip's lap starts its pattern over even when the pattern has its own,
+// shorter repeat period. The same row mapping serves playback and editing.
+template <typename PatternType>
+int clipPatternRow(const PatternType & pattern, int row, int clip_length) {
+  int length = clip_length > 0 ? clip_length : 1;
+  return pattern.getEffectiveRow(row % length, 0);
+}
 class ChannelConfiguration;
 
 // Rounds `raw_row` up to the start of its own next bar (unchanged if
@@ -157,8 +165,8 @@ bool quantizeClip(Song & song, int track_id, int clip_index);
 // The result of resolveInstanceAt() below. `start_row` is the resolved
 // instance event's own row - only meaningful when `clip_index` is a real
 // clip, but a caller needs it there: rendering that clip's own content
-// at `row` means reading it at (row - start_row), wrapped by the clip's
-// own length (Pattern::getEffectiveRow()), not at `row` itself.
+// at `row` means looking up the pattern with clipPatternRow() and the
+// offset from start_row.
 struct ActiveInstance {
   int clip_index; // a real clip's own ordinal index, Arrangement::kStopInstance, or Arrangement::kNoInstance
   int start_row = 0;

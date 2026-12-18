@@ -4,6 +4,8 @@
 #include "SongStructure.h"
 
 #include <charconv>
+#include <chrono>
+#include <mutex>
 #include <cstdlib>
 #include <cstring>
 #include <set>
@@ -1176,15 +1178,99 @@ Song::open(const std::string & filename, const InstrumentProvider & provider, st
   return true;
 }
 
-void
-Song::save(const std::string & filename) const {
-  // Copied into a std::string, not kept as the raw const char* setlocale()
-  // returns: that pointer is only valid until the next setlocale() call, so
-  // the "C" switch below would invalidate it before the restore at the end
-  // of this function gets to use it.
-  auto oldLocale = std::string{ setlocale(LC_ALL, nullptr) };
+namespace {
+
+void collectOwnedSamples(const XMLElement & element, const filesystem::path & samples_dir,
+                         unordered_set<string> & names) {
+  const string_view tag(element.Name());
+  if (tag == "sample" || tag == "sampleBackground") {
+    if (const char * file = element.Attribute("file")) {
+      auto path = filesystem::path(file).lexically_normal();
+      if (path.parent_path() == samples_dir && path.extension() == ".wav") names.insert(path.filename().string());
+    }
+  }
+  for (auto * child = element.FirstChildElement(); child; child = child->NextSiblingElement())
+    collectOwnedSamples(*child, samples_dir, names);
+}
+
+struct SongSaveFiles {
+  filesystem::path staging;
+  vector<pair<filesystem::path, filesystem::path>> samples;
+  size_t published = 0;
+  bool committed = false;
+
+  ~SongSaveFiles() {
+    error_code ec;
+    if (!committed) {
+      for (size_t i = 0; i < published; ++i) filesystem::remove(samples[i].second, ec);
+    }
+    if (!staging.empty()) filesystem::remove_all(staging, ec);
+  }
+};
+
+} // namespace
+
+bool
+Song::save(const std::string & filename, std::string * error) const {
+  namespace fs = filesystem;
+  if (error) error->clear();
+  auto fail = [&](const string & action, const fs::path & path) {
+    if (error) *error = action + ": " + path.string();
+    return false;
+  };
+  if (filename.empty()) return fail("No song filename", filename);
+
+  // Keep the sidecar names reserved against another save in this process.
+  static mutex saves;
+  lock_guard guard(saves);
+  const fs::path song_path(filename);
+  error_code ec;
+  const auto prior = fs::symlink_status(song_path, ec);
+  const auto type = prior.type();
+  if (type != fs::file_type::not_found && type != fs::file_type::regular)
+    return fail("Cannot replace song file", song_path);
+
+  SongSaveFiles files;
+  auto stamp = chrono::steady_clock::now().time_since_epoch().count();
+  auto staging = song_path.parent_path() / (".synth-save-" + to_string(stamp));
+  if (!fs::create_directory(staging, ec)) return fail("Cannot stage song", song_path);
+  files.staging = std::move(staging);
+  fs::permissions(files.staging, fs::perms::owner_all, ec);
+  if (ec) return fail("Cannot protect staged song", song_path);
+
+  const auto samples_dir = song_path.parent_path() / (song_path.stem().string() + ".samples");
+  unordered_set<string> old_names;
+  if (type == fs::file_type::regular) {
+    if (FILE * previous = openFile(filename, "r+b")) {
+      XMLDocument old;
+      if (old.LoadFile(previous) == XML_SUCCESS) {
+        if (auto * root = old.FirstChildElement("song")) collectOwnedSamples(*root, samples_dir.filename(), old_names);
+      }
+      fclose(previous);
+    } else {
+      return fail("Cannot open existing song for writing", song_path);
+    }
+  }
+  unordered_set<string> live_names;
+  auto stageSample = [&](fs::path & destination, const SampleContent & content) {
+    const auto base = destination.stem().string();
+    for (size_t version = 1;; ++version) {
+      if (!fs::exists(destination, ec) && !ec && live_names.insert(destination.filename().string()).second) break;
+      if (ec) return false;
+      destination = samples_dir / (base + "-save" + to_string(version) + ".wav");
+    }
+    const auto source = files.staging / (to_string(files.samples.size()) + ".wav");
+    if (!writeMonoSample(source.string(), *content.getBuffer(), content.getNativeSampleRate())) return false;
+    files.samples.emplace_back(source, destination);
+    return true;
+  };
+
+  struct RestoreLocale {
+    string saved = setlocale(LC_ALL, nullptr);
+    ~RestoreLocale() { setlocale(LC_ALL, saved.c_str()); }
+  } locale;
   setlocale(LC_ALL, "C");
- 
+
   XMLDocument doc;
   doc.InsertEndChild(doc.NewDeclaration());
     
@@ -1247,9 +1333,7 @@ Song::save(const std::string & filename) const {
 	    auto & content = layers[layer_index];
 	    if (!content.getBuffer()) continue;
 	    filesystem::path sample_path(sampleSidecarPath(filename, clip.getId(), static_cast<int>(layer_index)));
-	    std::error_code ec;
-	    filesystem::create_directories(sample_path.parent_path(), ec);
-	    writeMonoSample(sample_path.string(), *content.getBuffer(), content.getNativeSampleRate());
+	    if (!stageSample(sample_path, content)) return fail("Cannot write sample", sample_path);
 
 	    auto sample_element = doc.NewElement("sample");
 	    // Relative to the song's own directory (sample_path.parent_path()'s
@@ -1269,49 +1353,6 @@ Song::save(const std::string & filename) const {
 	  clip_element->InsertEndChild(pattern_element);
 	}
 	clips_element->InsertEndChild(clip_element);
-      }
-    }
-  }
-
-  // Sweeps <song-stem>.samples/ for any .wav that no longer corresponds
-  // to a live sample clip or background bed anywhere in the song -
-  // deleteClip()'s own "purely in-memory" contract (nothing on disk
-  // changes as a side effect of an edit) means a deleted clip's own
-  // sidecar file, or a background bed cleared/never re-merged into, is
-  // only ever cleaned up here, at the one moment the artist actually
-  // asked to persist the current state, not the moment the edit
-  // happened. Independent of has_clips above - even a song with no
-  // sample clips left at all can still have a leftover .samples/
-  // directory from before. A missing directory (nothing was ever
-  // recorded/loaded) isn't an error, just nothing to sweep.
-  {
-    unordered_set<string> live_ids;
-    for (auto & [ track_id, clips ] : compiled->clips_by_track) {
-      for (auto & clip : clips) {
-	// One stem per real layer, not just clip.getId() alone - a
-	// multi-layer clip's later takes live under their own suffixed
-	// stem (sampleSidecarPath()'s own comment), which would otherwise
-	// read as orphaned and get swept the very next save.
-	auto & layers = clip.getSampleLayers();
-	for (size_t layer_index = 0; layer_index < layers.size(); layer_index++) {
-	  if (layers[layer_index].getBuffer()) {
-	    live_ids.insert(filesystem::path(sampleSidecarPath(filename, clip.getId(), static_cast<int>(layer_index))).stem().string());
-	  }
-	}
-      }
-    }
-    for (auto & [ track_id, background ] : compiled->arrangement.getSampleBackgroundsByTrack()) {
-      if (background.getBuffer()) live_ids.insert(sampleBackgroundStem(track_id));
-    }
-
-    filesystem::path song_path(filename);
-    auto samples_dir = song_path.parent_path() / (song_path.stem().string() + ".samples");
-    error_code ec;
-    if (filesystem::is_directory(samples_dir, ec)) {
-      for (auto & entry : filesystem::directory_iterator(samples_dir, ec)) {
-	if (entry.path().extension() != ".wav") continue;
-	if (live_ids.count(entry.path().stem().string())) continue;
-	filesystem::remove(entry.path(), ec);
       }
     }
   }
@@ -1402,9 +1443,7 @@ Song::save(const std::string & filename) const {
     if (!track) continue;
 
     filesystem::path sample_path(sampleBackgroundSidecarPath(filename, track_id));
-    std::error_code ec;
-    filesystem::create_directories(sample_path.parent_path(), ec);
-    writeMonoSample(sample_path.string(), *background.getBuffer(), background.getNativeSampleRate());
+    if (!stageSample(sample_path, background)) return fail("Cannot write sample", sample_path);
 
     auto background_element = doc.NewElement("sampleBackground");
     background_element->SetAttribute("track", trackReferenceText(*this, track_id).c_str());
@@ -1421,12 +1460,38 @@ Song::save(const std::string & filename) const {
     storeChildTrack(*instrument, doc, instruments, getInstrumentPool());
   }
 
-  if (FILE * song_file = openFile(filename, "wb")) {
-    doc.SaveFile(song_file);
-    fclose(song_file);
+  const auto xml = files.staging / "song.xml";
+  FILE * output = openFile(xml.string(), "wb");
+  if (!output) return fail("Cannot stage song XML", song_path);
+  const bool written = doc.SaveFile(output) == XML_SUCCESS && !ferror(output);
+  const int closed = fclose(output);
+  if (!written || closed != 0) return fail("Cannot write song XML", song_path);
+  if (type == fs::file_type::regular) {
+    fs::permissions(xml, prior.permissions(), ec);
+    if (ec) return fail("Cannot preserve song permissions", song_path);
   }
 
-  setlocale(LC_ALL, oldLocale.c_str());
+  if (!files.samples.empty()) {
+    fs::create_directories(samples_dir, ec);
+    if (ec) return fail("Cannot create sample directory", samples_dir);
+    // Publish new sidecars under unused names. The old XML and its samples
+    // are still a complete song until the XML rename succeeds.
+    for (const auto & [source, destination] : files.samples) {
+      fs::rename(source, destination, ec);
+      if (ec) return fail("Cannot publish sample", destination);
+      ++files.published;
+    }
+  }
+  fs::rename(xml, song_path, ec);
+  if (ec) return fail("Cannot replace song XML", song_path);
+  files.committed = true;
+
+  // Cleanup is best effort. Only the previous XML's own sidecars are
+  // eligible, and only after the new song is readable.
+  for (const auto & name : old_names) {
+    if (!live_names.count(name)) fs::remove(samples_dir / name, ec);
+  }
+  return true;
 }
   
 void
@@ -1849,7 +1914,8 @@ Song::placeOf(const std::vector<doc::Op> & ops) const {
       } else if (type == "instance") {
         return { doc::get(d, node->id, kInstanceTrack), doc::get(d, node->id, kInstanceRow), -1 };
       } else if (type == "clip") {
-        return { doc::get(d, node->id, kClipTrack), 0, sceneOf(*node, child_op && depth == 0 ? &op : nullptr) };
+        int row = depth == 0 && op.kind == doc::Op::Kind::SET && op.key == kClipLength.key ? -1 : 0;
+        return {doc::get(d, node->id, kClipTrack), row, sceneOf(*node, child_op && depth == 0 ? &op : nullptr)};
       } else if (auto iid = node->find(tracknodes::kIidKey)) {
         if (auto id = std::get_if<int64_t>(iid)) return { static_cast<int>(*id), -1, -1 };
       }
