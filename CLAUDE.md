@@ -67,6 +67,8 @@ Optional, auto-detected, and cmake says when each isn't used:
   backend (`src/gtk/` in cellui) and `--ui window`. With
   `CELLUI_BUILD_TESTS=ON`, `cellui_gtk_tests` needs a display, so ctest runs
   it under `xvfb-run` (plus `xdotool`) and skips it where neither is there.
+- `libsdl3-dev` (`SYNTH_ENABLE_VULKAN`, Linux only, Ubuntu 25.04+; never built from
+  source) — the Vulkan window, `--ui vulkan`; needs a Vulkan device at run time.
 - `libmysofa-dev` (`SYNTH_ENABLE_BINAURAL`) — binaural ambisonic decoding;
   without it the cardioid stereo decoder is used.
 
@@ -83,7 +85,7 @@ the rules files above.
 ./build/synth --render out.wav songs/demo3.xml   # headless render to WAV
 ```
 
-- `--ui auto|terminal|window|dumb|headless`. `auto` (default) tries the GTK window
+- `--ui auto|terminal|window|vulkan|dumb|headless`. `auto` (default) tries the GTK window
   when the build has it and a display is there, else the terminal, or dumb where
   the terminal cannot be addressed; the choice is made once at start
   (`cellui/BackendChoice.h`; `CELLUI_PLATFORM` names one too). The e2e scripts

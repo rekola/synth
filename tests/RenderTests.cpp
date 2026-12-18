@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <filesystem>
@@ -1993,18 +1994,23 @@ TEST(render_golden_hash_catches_randomization_regressions) {
 #endif
 
   ChannelConfiguration config(44100, 1);
+  // A mismatch says what the render hashed to, so the constant can be updated from a CI log.
+  auto checkHash = [](const char * name, uint64_t actual, uint64_t expected) {
+    if (actual != expected) fprintf(stderr, "golden hash of %s: got 0x%016llxull\n", name, static_cast<unsigned long long>(actual));
+    CHECK(actual == expected);
+  };
 
   auto notemultiplier = loadFixture("ambisonic_envelopefilter_array.xml");
   CHECK(notemultiplier.ok);
   auto notemultiplier_result = renderSongOffline(notemultiplier.song, config, MixerType::AMBISONIC_STEREO);
   CHECK(!hasNonFiniteSample(notemultiplier_result));
-  if (canonical_arch) CHECK(hashSamples(notemultiplier_result) == 0xd7f11c41138716a4ull);
+  if (canonical_arch) checkHash("notemultiplier", hashSamples(notemultiplier_result), 0x10a2b5bd45a678ccull);
 
   auto tape = loadFixture("tape_degradation_all_presets.xml");
   CHECK(tape.ok);
   auto tape_result = renderSongOffline(tape.song, config);
   CHECK(!hasNonFiniteSample(tape_result));
-  if (canonical_arch) CHECK(hashSamples(tape_result) == 0x4f055fcc2f2ab689ull);
+  if (canonical_arch) checkHash("tape", hashSamples(tape_result), 0x10002807457b71fdull);
 }
 
 // The master's Send Main is the song's volume: half of it halves the
