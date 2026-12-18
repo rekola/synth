@@ -782,6 +782,12 @@ TEST(a_track_becoming_realtime_does_not_make_the_callback_wait_for_other_workers
   mixer->encode();
   auto took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
   CHECK(took < 20.0);
+  // Let the target worker finish its queued render before advancing the
+  // simulated playhead. Only the callback above is timed.
+  auto rendered = std::make_shared<std::promise<void>>();
+  auto ready = rendered->get_future();
+  CHECK(state.postToWorkerForTest(fixture.ids[0], [rendered] { rendered->set_value(); }));
+  CHECK(ready.wait_for(std::chrono::seconds(1)) == std::future_status::ready);
   // The handover completes later, without a late block: the track's own worker was not busy.
   for (int block = 0; block < 40; block++) {
     state.renderBlock(frames, fixture.song, *mixer);

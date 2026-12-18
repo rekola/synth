@@ -6,6 +6,7 @@
 #include "TestFramework.h"
 #include <cellui/BufferPlane.h>
 #include <cellui/ImageSlot.h>
+#include <cellui/Utf8.h>
 
 #include "InteractiveUIFixture.h"
 #include "../src/model/ArrangementOps.h"
@@ -2371,6 +2372,129 @@ void dragClip(UIFixture & f, int from_column, int from_row, int to_column, int t
 }
 
 } // namespace
+
+TEST(terminal_ui_clip_length_resizes_the_selected_slot_without_losing_content) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, dragDisplay(), cellui::KeymapProfile::DESKTOP);
+  auto execute = [&f](const char * command) {
+    f.press('P', kModCtrl | cellui::kModShift);
+    f.type(command);
+    f.press(Key::Enter);
+  };
+  auto & song = f.controller->getSong();
+  int track = song.getPlayableTrackIds().front();
+  Clip clip(track);
+  clip.setName("Resize me");
+  clip.setLength(13);
+  clip.setLooping(false);
+  clip.getLeafPattern().setNote(0, 0, Note(60, 100));
+  clip.getLeafPattern().setNote(12, 0, Note(63, 100));
+  placeClipCopy(song, track, 0, clip);
+  placeClipCopy(song, track, 1, clip);
+  const int first = 128, second = 160;
+  placeClipInstance(song, track, first, 0);
+  placeClipInstance(song, track, second, 0);
+  song.setSceneTimeSignature(0, {3, 4});
+  f.ui->step();
+
+  CHECK(f.terminal.info().focus == "clip-grid");
+  CHECK(f.text().find("Length [13] rows (1 bar 1 row)") != std::string::npos);
+  f.press(Key::Down, kModCtrl);
+  CHECK(song.getClips(track)[0].getLength() == 6);
+  CHECK(song.getClips(track)[1].getLength() == 13);
+  CHECK(song.getClips(track)[0].getLeafPattern().getNote(12, 0).hasContent());
+  CHECK(resolveInstanceAt(song, track, first + 6).clip_index == Arrangement::kNoInstance);
+  CHECK(resolveInstanceAt(song, track, second + 6).clip_index == Arrangement::kNoInstance);
+  execute("undo");
+  CHECK(song.getClips(track)[0].getLength() == 13);
+  execute("undo-redo");
+  CHECK(song.getClips(track)[0].getLength() == 6);
+  f.press(Key::Up, kModCtrl);
+  CHECK(song.getClips(track)[0].getLength() == 12);
+
+  // The field's actual screen coordinates, through the same hit test as the terminal.
+  auto lines = f.lines();
+  auto strip = std::find_if(lines.begin(), lines.end(), [](const auto & line) {
+    return line.find("Length [12]") != std::string::npos;
+  });
+  CHECK(strip != lines.end());
+  int y = static_cast<int>(strip - lines.begin());
+  int x = cellui::utf8::displayWidth(strip->substr(0, strip->find("[12]"))) + 1;
+  f.terminal.pushMouse(y, x, Key::Button1);
+  f.terminal.pushMouse(y, x, Key::Button1, 0, cellui::Input::Kind::RELEASE);
+  f.ui->step();
+  f.type("16");
+  f.press(Key::Enter);
+  CHECK(song.getClips(track)[0].getLength() == 16);
+  CHECK(f.terminal.info().focus == "clip-grid");
+  CHECK(resolveInstanceAt(song, track, second + 12).clip_index == 0);
+
+  execute("set-clip-length");
+  f.type("0");
+  f.press(Key::Enter);
+  CHECK(song.getClips(track)[0].getLength() == 16);
+  execute("set-clip-length");
+  f.type("24");
+  f.press(Key::Escape);
+  CHECK(song.getClips(track)[0].getLength() == 16);
+}
+
+TEST(terminal_ui_clip_length_history_clamps_before_the_next_note) {
+  for (bool undo_shortens : {false, true}) {
+    UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+    auto & song = f.controller->getSong();
+    auto tracks = song.getPlayableTrackIds();
+    int track = tracks.front();
+    Clip clip(track);
+    clip.setLength(16);
+    clip.setLooping(false);
+    clip.getLeafPattern().setNote(0, 0, Note(60, 100));
+    placeClipCopy(song, tracks[1], 0, clip); // keep the scene longer than the clip being edited
+    clip.setLength(undo_shortens ? 4 : 12);
+    placeClipCopy(song, track, 0, clip);
+
+    f.otherWindow(); // pattern editor
+    f.execute("toggle-edit-arm");
+    auto edited = song.getClips(track)[0];
+    edited.setLength(undo_shortens ? 12 : 4);
+    if (!undo_shortens) f.execute("undo");
+    CHECK(edited.getLength() == 12);
+    f.controller->focusUndoneClip(track, 0, 8);
+    f.ui->step();
+
+    f.execute(undo_shortens ? "undo" : "undo-redo");
+    CHECK(edited.getLength() == 4);
+    f.press('`'); // enter a note-off independently of the song's scale
+    CHECK(edited.getLength() == 4);
+    CHECK(edited.getLeafPattern().getNote(3, 0).isOff());
+  }
+}
+
+TEST(terminal_ui_clip_length_refuses_a_queued_clip) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  putNoteClip(f, 0, 0);
+  auto & song = f.controller->getSong();
+  int track = song.getPlayableTrackIds().front();
+  auto length = song.getClips(track)[0].getLength();
+  f.controller->getClipPlayer().triggerClip(track, 0);
+  f.ui->step();
+  CHECK(f.controller->getClipPlayer().clipInUse(track, 0));
+  f.execute("double-clip-length");
+  CHECK(song.getClips(track)[0].getLength() == length);
+}
+
+TEST(terminal_ui_clip_length_extends_a_legacy_sample_clip_without_replacing_audio) {
+  UIFixture f(fixture("sample_track_clip.xml"), UI::View::LIVE);
+  auto & song = f.controller->getSong();
+  int track = song.getPlayableTrackIds().front();
+  auto clip = song.getClips(track)[0];
+  auto samples = clip.getSampleContent().getBuffer();
+  CHECK(clip.getLength() == 0);
+  CHECK(f.text().find("Length [1]") != std::string::npos);
+  f.execute("double-clip-length");
+  CHECK(clip.getLength() == 2);
+  CHECK(clip.getSampleContent().getBuffer() == samples);
+  CHECK(!clip.isLooping());
+}
 
 TEST(terminal_ui_dragging_a_clip_moves_it_to_another_slot) {
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, dragDisplay());

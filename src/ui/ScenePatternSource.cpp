@@ -338,6 +338,14 @@ ScenePatternSource::setTrackPosition(int track_id, RowAddress address) {
   selected()[track_id] = true;
 }
 
+void ScenePatternSource::clampClipPosition(int track_id, int scene, int length) {
+  auto & saved = positions();
+  auto it = saved.find(track_id);
+  if (it != saved.end() && it->second.block == scene) {
+    it->second.row = std::min(it->second.row, length - 1);
+  }
+}
+
 void ScenePatternSource::selectClip(int track_id) {
   selected()[track_id] = true;
 }

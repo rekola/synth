@@ -48,6 +48,7 @@ class ScenePatternSource : public PatternSource {
   // playing.
   void setCursor(RowAddress address) { setTrackPosition(cursor_track_id_, address); }
   void setTrackPosition(int track_id, RowAddress address);
+  void clampClipPosition(int track_id, int scene, int length);
 
   RowAddress normalize(int block, int row) const override;
   int blockCount() const override;

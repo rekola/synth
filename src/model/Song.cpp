@@ -1849,7 +1849,8 @@ Song::placeOf(const std::vector<doc::Op> & ops) const {
       } else if (type == "instance") {
         return { doc::get(d, node->id, kInstanceTrack), doc::get(d, node->id, kInstanceRow), -1 };
       } else if (type == "clip") {
-        return { doc::get(d, node->id, kClipTrack), 0, sceneOf(*node, child_op && depth == 0 ? &op : nullptr) };
+        int row = depth == 0 && op.kind == doc::Op::Kind::SET && op.key == kClipLength.key ? -1 : 0;
+        return {doc::get(d, node->id, kClipTrack), row, sceneOf(*node, child_op && depth == 0 ? &op : nullptr)};
       } else if (auto iid = node->find(tracknodes::kIidKey)) {
         if (auto id = std::get_if<int64_t>(iid)) return { static_cast<int>(*id), -1, -1 };
       }

@@ -142,6 +142,13 @@ class PatternEditor : public UIElement {
   void focusLiveRow(int track_id, int scene, int row);
   // The scene (clip) `track_id`'s own live-mode position is in.
   int getLiveScene(int track_id) const { return scene_source_->trackBlock(track_id).value_or(0); }
+  std::optional<int> selectedLiveScene(int track_id) const {
+    return scene_source_->hasClipSelected(track_id) ? scene_source_->trackBlock(track_id) : std::nullopt;
+  }
+  void clipLengthChanged(int track_id, int scene, int length) {
+    scene_source_->clampClipPosition(track_id, scene, length);
+    force_full_redraw_ = true;
+  }
   // Where each track's launched clip is playing, for Live mode's
   // per-track playhead rows.
   void setLivePlayheads(std::unordered_map<int, ScenePatternSource::Playhead> playheads);

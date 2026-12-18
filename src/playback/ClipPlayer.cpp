@@ -484,6 +484,11 @@ ClipPlayer::playheads() const {
   return result;
 }
 
+bool ClipPlayer::clipInUse(int track_id, int clip_index) const {
+  auto state = clipHighlight(track_id, clip_index);
+  return state != ClipHighlight::NONE && state != ClipHighlight::ARMED_EMPTY;
+}
+
 ClipHighlight
 ClipPlayer::clipHighlight(int track_id, int clip_index) const {
   auto & song = controller_.getSong();

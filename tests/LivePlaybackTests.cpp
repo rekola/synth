@@ -97,6 +97,27 @@ TEST(session_launch_takes_one_track_over_while_another_follows_the_arrangement) 
   CHECK(s.state->getLiveTracks().at(s.a).clip_index == 0);
 }
 
+TEST(resized_loop_restarts_its_internal_pattern_at_each_clip_boundary) {
+  LiveSong s;
+  {
+    Song::Edit edit(s.song, "resize clip with an independent pattern");
+    auto clip = s.song.getClips(s.a)[0];
+    clip.getLeafPattern().setLength(3);
+    clip.setLength(2);
+  }
+  placeClipInstance(s.song, s.a, 0, 0);
+  CHECK(resolveReadTarget(s.song, s.a, 2).effective_row == 0);
+
+  s.queue(s.a, 0);
+  s.play(1);
+  CHECK(s.plays(s.a, 100));
+  s.play(1);
+  CHECK(s.plays(s.a, 101));
+  s.play(1);
+  CHECK(s.plays(s.a, 100));
+  CHECK(!s.plays(s.a, 102));
+}
+
 TEST(session_launch_waits_for_the_next_bar) {
   LiveSong s;
   s.play(1);

@@ -914,8 +914,7 @@ class SongState : public TrackState {
 
 	      active_pattern = &clip.getLeafPattern();
 	      from_clip = true;
-	      auto length = clip.getLength() > 0 ? clip.getLength() : 1;
-	      effective_row = active_pattern->getEffectiveRow(rows_since_start, length);
+              effective_row = clipPatternRow(*active_pattern, rows_since_start, clip.getLength());
             } else if (active.clip_index == Arrangement::kNoInstance || (active.clip_index == Arrangement::kStopInstance && !taken_over)) {
               // A stop ends the clips above it; the track's own pattern plays on, as
               // the pattern editor edits it there. A taken-over track's silence is
@@ -1395,7 +1394,7 @@ class SongState : public TrackState {
         if (static_cast<size_t>(active.clip_index) >= clips.size()) continue;
         auto & clip = clips[static_cast<size_t>(active.clip_index)];
         auto & pattern = clip.getLeafPattern();
-        scan(pattern, pattern.getEffectiveRow(row - active.start_row, clip.getLength() > 0 ? clip.getLength() : 1));
+        scan(pattern, clipPatternRow(pattern, row - active.start_row, clip.getLength()));
       }
     }
     globalOp([units](RenderContext & c) { c.setGlobalPitchUnits(units); });
@@ -1460,7 +1459,7 @@ class SongState : public TrackState {
       if (static_cast<size_t>(active.clip_index) >= clips.size()) continue;
       auto & clip = clips[static_cast<size_t>(active.clip_index)];
       auto & pattern = clip.getLeafPattern();
-      if (int at = tempoAt(pattern, pattern.getEffectiveRow(rows_since_start, clip.getLength() > 0 ? clip.getLength() : 1)); at > 0) bpm = at;
+      if (int at = tempoAt(pattern, clipPatternRow(pattern, rows_since_start, clip.getLength())); at > 0) bpm = at;
     }
     return bpm;
   }
