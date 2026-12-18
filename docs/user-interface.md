@@ -101,7 +101,10 @@ as in Emacs, and `next-buffer` and `previous-buffer` switch between them. The
 status line's messages, with the time of each; it is not a song, so it is shown in
 place of the song's views while the song keeps playing. Up/Down, Page Up/Down and
 Home/End (or C-n, C-p, C-v, M-v, M-<, M->) scroll it, and `q` or `kill-buffer`
-returns to the song. An
+returns to the song. Its text can be selected with the mouse (drag), with the
+mark (C-SPC, then the arrow keys; Shift+arrows on the desktop keymap) or all of it
+(`mark-whole-buffer`, C-x h or Ctrl+A), and copied to the clipboard with `kill-ring-save`
+(M-w or Ctrl+C). An
 operation that is a copy or a move is done with the kill ring rather than with
 a command of its own, so there is no "duplicate" or "delete" command for clips.
 
