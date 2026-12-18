@@ -46,7 +46,9 @@ class Player {
     preparer_ = std::make_unique<StatePreparer>(wake);
   }
   void queueEventForTest(std::unique_ptr<PlaybackControlEvent> event) { handleQueuedEvent(std::move(event)); }
-  void processDeferredForTest() { processDeferred(); }
+  void processDeferredForTest() { processDeferred([] { return false; }); }
+  template <typename Pause>
+  void processDeferredForTest(Pause pause) { processDeferred(pause); }
   size_t deferredEventsForTest() const { return deferred_events_.size(); }
   void setPrepareDelayForTest(int delay_ms) { prepare_delay_ms_ = delay_ms; }
 
@@ -185,13 +187,27 @@ private:
    int row;
    int edit_seq; };
   std::unordered_map<std::string, PendingPosition> pending_positions_;
-  // Events between a BATCH_BEGIN and its BATCH_END, handled together at the end.
-  bool batch_open_ = false;
-  std::deque<std::unique_ptr<PlaybackControlEvent>> batch_events_;
+  // Prepare scene launches one event at a time. Only the end makes the
+  // launch targets, settings and transport start visible to the sequencer.
+  struct SceneLaunch {
+    int track_id, target, seq;
+  };
+  std::string batch_buffer_;
+  std::deque<SceneLaunch> batch_launches_;
+  std::unique_ptr<PlaybackControlEvent> batch_scene_, batch_play_;
+  bool batch_committed_ = false;
   void handleQueuedEvent(std::unique_ptr<PlaybackControlEvent> event);
-  void dispatchEvent(std::unique_ptr<PlaybackControlEvent> event);
-  bool runOrDefer(std::unique_ptr<PlaybackControlEvent> & event);
-  void processDeferred();
+  bool dispatchEvent(std::unique_ptr<PlaybackControlEvent> & event);
+  bool commitSceneBatch(const std::string & buffer);
+  // Work from the front in place. If the head still needs a state, the
+  // rest remain behind it without visiting or copying the whole backlog.
+  template <typename Pause>
+  void processDeferred(const Pause & pause) {
+    while (!deferred_events_.empty() && !pause()) {
+      if (!dispatchEvent(deferred_events_.front())) break;
+      deferred_events_.pop_front();
+    }
+  }
   // Events that need a state still being built, in the order they came, and the buffers being built (the loop's
   // thread only). Only play() builds off-thread; handlePlaybackControlEvent() called directly builds in line.
   std::deque<std::unique_ptr<PlaybackControlEvent>> deferred_events_;

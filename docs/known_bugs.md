@@ -122,27 +122,6 @@ Found 2026-07-11, not yet fixed.
   real investigation into SoundTouch's own tunable parameters, or replacing the
   library entirely if tuning doesn't resolve it.
 
-- **`SampleFileLoader.h`'s `writeMonoSample()` return value is ignored at
-  both its call sites in `Song.cpp`** (a real clip's own sidecar, and a
-  SampleTrack background bed's own sidecar), so a write that libsndfile
-  actually rejects fails silently. Confirmed directly: `sf_open()` for
-  `SFM_WRITE` with `sample_rate == 0` (e.g. a `SampleContent` whose
-  `setNativeSampleRate()` was never called - live recording/file-loading
-  always sets a real one, but nothing stops other code from constructing
-  one without it) returns null (`writeMonoSample()` correctly returns
-  `false`), yet libsndfile still leaves an 80-byte stub file on disk
-  first - a valid-looking RIFF/WAVE/fmt header with a zero sample rate and
-  zero-length `data`/`fact` chunks, not a missing file and not an error
-  the writer's own caller ever sees. The next `Song::open()` of that same
-  song then fails outright (`loadMonoSample()` can't read real audio back
-  from the stub), aborting the whole load - so a clip/background whose
-  own sample rate is somehow still 0 at save time produces a song file
-  that looks like it saved fine but never opens again. Not fixed - would
-  need checking `writeMonoSample()`'s own return value at both call sites
-  and either bailing the whole save out the same way a malformed `<sample>`
-  already fails a load, or skipping just that one `<sample>`/
-  `<sampleBackground>` element with a diagnostic.
-
 - **A pause leaves sustained voices ringing, and what survives it is an
   interim choice.** The transport toggle only pauses and resumes: launched
   clips keep their clip and row, queued changes and taken-over tracks stay,

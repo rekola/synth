@@ -197,7 +197,7 @@ class Controller {
   // standard Save As semantics, subsequent plain saves target `filename`
   // too from now on (current_song_name_/buffers_'s key are both renamed,
   // matching what it already means for openSong()).
-  void saveSongAs(const std::string & filename);
+  bool saveSongAs(const std::string & filename);
 
   // Makes buffer `name` active - creating it fresh (an empty song, same
   // starter content the old createNewSong() used to set up) first if it
@@ -993,7 +993,7 @@ class Controller {
   void trimNoteColumns(int track_id);
   // Saves the current song without the empty note columns at the right end
   // of its tracks; the current track keeps its own in the editor.
-  void saveTrimmed(const std::string & filename);
+  bool saveTrimmed(const std::string & filename);
 
   // Sets slot 0 (A) or 1 (B) of the shared send bus (Song::setBusSlotKind())
   // to a fresh, default-parameter instance of `kind`, and - same reasoning

@@ -923,55 +923,63 @@ Player::renderPreview(int frames) {
   return data;
 }
 
-// Runs `event`, or keeps it (in order, with what follows it) while the state it needs is being built.
-bool Player::runOrDefer(std::unique_ptr<PlaybackControlEvent> & event) {
+void Player::handleQueuedEvent(std::unique_ptr<PlaybackControlEvent> event) {
+  if (!deferred_events_.empty() || !dispatchEvent(event)) deferred_events_.push_back(std::move(event));
+}
+
+bool Player::commitSceneBatch(const std::string & buffer) {
+  if (batch_launches_.empty() && !batch_scene_ && !batch_play_) return true;
+  if (auto * song = songNamed(buffer)) {
+    auto * state = readyState(buffer, *song);
+    if (!state) return false;
+    if (batch_scene_) {
+      const auto & ev = *batch_scene_;
+      state->queueSceneChange(ev.getParameter1(), {ev.getParameter2() / 100, ev.getParameter2() % 100},
+                              (ev.getParameter3() & 1) != 0, (ev.getParameter3() & 2) != 0,
+                              ev.getParameter4(), ev.getParameter5() - 1);
+    }
+    for (const auto & launch : batch_launches_) state->queueLaunch(launch.track_id, launch.target, launch.seq);
+    // PLAY targets this same buffer. Its state is already ready, so it
+    // can start the transport here without entering the deferred queue.
+    if (batch_play_) handlePlaybackControlEvent(*batch_play_);
+  }
+  batch_launches_.clear();
+  batch_scene_.reset();
+  batch_play_.reset();
+  batch_committed_ = true;
+  return true;
+}
+
+bool Player::dispatchEvent(std::unique_ptr<PlaybackControlEvent> & event) {
+  const auto type = event->getType();
+  if (type == PlaybackControlEvent::BATCH_BEGIN) {
+    // ClipPlayer::launchScene sends one complete batch at a time. Batches do not nest.
+    batch_buffer_ = event->getBufferName();
+    return true;
+  }
+  if (type == PlaybackControlEvent::BATCH_END) {
+    if (batch_buffer_ != event->getBufferName()) return true;
+    if (!commitSceneBatch(batch_buffer_)) return false;
+    batch_buffer_.clear();
+    return true;
+  }
+  if (!batch_buffer_.empty() && batch_buffer_ == event->getBufferName()) {
+    if (type == PlaybackControlEvent::QUEUE_LAUNCH) {
+      batch_launches_.push_back({event->getParameter1(), event->getParameter2(), event->getParameter3()});
+      return true;
+    }
+    if (type == PlaybackControlEvent::QUEUE_SCENE_CHANGE) {
+      batch_scene_ = std::move(event);
+      return true;
+    }
+    if (type == PlaybackControlEvent::PLAY) {
+      batch_play_ = std::move(event);
+      return true;
+    }
+  }
   event_deferred_ = false;
   handlePlaybackControlEvent(*event);
-  if (!event_deferred_) return true;
-  deferred_events_.push_back(std::move(event));
-  return false;
-}
-
-void Player::handleQueuedEvent(std::unique_ptr<PlaybackControlEvent> event) {
-  // Behind an event that waits, so the order the UI sent them in holds.
-  if (!deferred_events_.empty()) {
-    deferred_events_.push_back(std::move(event));
-    return;
-  }
-  dispatchEvent(std::move(event));
-}
-
-void Player::dispatchEvent(std::unique_ptr<PlaybackControlEvent> event) {
-  auto type = event->getType();
-  if (type == PlaybackControlEvent::BATCH_BEGIN) {
-    batch_open_ = true;
-  } else if (type == PlaybackControlEvent::BATCH_END) {
-    batch_open_ = false;
-    auto held = std::move(batch_events_);
-    batch_events_.clear();
-    for (auto & one : held) {
-      if (!deferred_events_.empty())
-        deferred_events_.push_back(std::move(one));
-      else
-        runOrDefer(one);
-    }
-  } else if (batch_open_) {
-    batch_events_.push_back(std::move(event));
-  } else {
-    runOrDefer(event);
-  }
-}
-
-// The events that waited for a state to be built, now that one may be.
-void Player::processDeferred() {
-  auto waiting = std::move(deferred_events_);
-  deferred_events_.clear();
-  for (auto & event : waiting) {
-    if (!deferred_events_.empty())
-      deferred_events_.push_back(std::move(event));
-    else
-      dispatchEvent(std::move(event));
-  }
+  return !event_deferred_;
 }
 
 void
@@ -1110,8 +1118,11 @@ Player::play(AudioAPI & audio) {
       // (the queue stays raised, so the next wait returns at once), in order. With no block due it all runs.
       const auto control_began = std::chrono::steady_clock::now();
       const auto budget = std::chrono::nanoseconds(callback_stats.periodNs() / kControlBudgetDivisor);
-      auto overBudget = [&] { return ready.playback && std::chrono::steady_clock::now() - control_began > budget; };
-      processDeferred();
+      batch_committed_ = false;
+      auto overBudget = [&] {
+        return ready.playback && (batch_committed_ || std::chrono::steady_clock::now() - control_began > budget);
+      };
+      processDeferred(overBudget);
       while (!overBudget()) {
         auto event = event_queue.tryPop();
         if (!event) break;

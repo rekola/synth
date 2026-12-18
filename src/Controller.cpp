@@ -229,8 +229,10 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
 
   commands_.define("save-buffer", [this]() {
     auto song = getCurrentSong();
-    saveTrimmed(getCurrentSongName());
-    last_saved_versions_[getCurrentSongName()] = song->getSaveMark();
+    if (saveTrimmed(getCurrentSongName())) {
+      last_saved_versions_[getCurrentSongName()] = song->getSaveMark();
+      log("Saved " + getCurrentSongName());
+    }
   });
   // Folds a clip's placement back into its track's own background content,
   // freeing the clip slot without deleting the clip itself - a destructive
@@ -692,11 +694,12 @@ Controller::hasAnyUnsavedChanges() const {
   return false;
 }
 
-void
+bool
 Controller::saveSongAs(const string & filename) {
   auto song = getCurrentSong();
-  saveTrimmed(filename);
+  if (!saveTrimmed(filename)) return false;
   renameActiveBuffer(filename, song->getSaveMark());
+  return true;
 }
 
 void
@@ -1471,14 +1474,17 @@ void Controller::trimNoteColumns(int track_id) {
   song->editTrack(track_id, [&](Track & track) { leafOf(track).setMinNoteColumns(columns); });
 }
 
-void Controller::saveTrimmed(const std::string & filename) {
+bool Controller::saveTrimmed(const std::string & filename) {
   auto song = getCurrentSong();
   auto current_id = song->getCurrentTrackId();
   auto current = asLeafTrack(song->getMasterTrack().getChildByInternalId(current_id));
   int kept = current ? current->getMinNoteColumns() : 0;
   for (auto track_id : song->getRootTrackIds()) trimNoteColumns(track_id);
-  song->save(filename);
+  std::string error;
+  const bool saved = song->save(filename, &error);
   if (kept > 0) ensureNoteColumns(current_id, kept);
+  if (!saved) log(error);
+  return saved;
 }
 
 void

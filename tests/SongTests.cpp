@@ -1203,8 +1203,9 @@ TEST(sample_clip_trim_points_are_omitted_from_xml_when_left_at_their_default) {
   auto buffer = make_shared<AudioBuffer>(1, 4);
   Clip clip(track.getInternalId());
   clip.getSampleContent().setBuffer(buffer); // in/out left at their 0.0f defaults
+  clip.getSampleContent().setNativeSampleRate(48000);
   song.addClip(move(clip));
-  song.save(scratch_path);
+  CHECK(song.save(scratch_path));
 
   auto saved = readFile(scratch_path);
   CHECK(saved.find("<sample ") != string::npos);
@@ -1231,8 +1232,9 @@ TEST(deleting_a_sample_clip_only_removes_its_sidecar_file_on_next_save) {
   auto buffer = make_shared<AudioBuffer>(1, 4);
   Clip clip(track.getInternalId());
   clip.getSampleContent().setBuffer(buffer);
+  clip.getSampleContent().setNativeSampleRate(48000);
   auto clip_id = song.addClip(move(clip)).getId();
-  song.save(scratch_path);
+  CHECK(song.save(scratch_path));
   auto sidecar_path = scratch_samples_dir / (clip_id + ".wav");
   CHECK(fs::exists(sidecar_path));
 
@@ -1244,7 +1246,21 @@ TEST(deleting_a_sample_clip_only_removes_its_sidecar_file_on_next_save) {
   CHECK(song.getClips(track.getInternalId())[0].isEmpty());
   CHECK(fs::exists(sidecar_path)); // still there - deleteClip() never touches disk
 
-  song.save(scratch_path);
+  const auto saved_xml = readFile(scratch_path);
+  const auto saved_audio = readFile(sidecar_path.string());
+  Clip bad_take(track.getInternalId());
+  bad_take.getSampleContent().setBuffer(buffer);
+  bad_take.getSampleContent().setNativeSampleRate(0);
+  song.addClip(std::move(bad_take));
+  string error;
+  CHECK(!song.save(scratch_path, &error));
+  CHECK(!error.empty());
+  CHECK(readFile(scratch_path) == saved_xml);
+  CHECK(readFile(sidecar_path.string()) == saved_audio);
+
+  auto clips = song.getClips(track.getInternalId());
+  deleteClip(song, track.getInternalId(), static_cast<int>(clips.size()) - 1);
+  CHECK(song.save(scratch_path));
   CHECK(!fs::exists(sidecar_path)); // swept as an orphan on the next save
 
   fs::remove(scratch_path);

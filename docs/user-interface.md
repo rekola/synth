@@ -66,6 +66,21 @@ while a prefix waits for its key, and a sequence bound to nothing says so
 (`C-x C-z is undefined`) instead of doing anything else. What the terminal can't do is listed
 under [Terminal](#terminal) at the end.
 
+## Saving songs
+
+Save and Save As stage files next to the destination, so the containing
+directory must be writable. An existing song file must be writable and must
+be a regular file. To save a song opened through a symbolic link, choose the
+target file directly with Save As.
+
+Keep the song XML and its `<stem>.samples/` directory together. The XML
+records the current sample filenames, which may change between saves. A
+successful save removes obsolete WAVs referenced by the previous XML.
+Unreferenced files, including some left by an interrupted save, may remain.
+
+Save reports write errors and keeps your edits marked as unsaved on failure.
+After power loss, recovery depends on what the filesystem had written to disk.
+
 ## Command palette
 
 M-x (Meta-x: the Alt key with x, or Escape and then x) on the terminal keymap and

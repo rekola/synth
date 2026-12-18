@@ -315,7 +315,11 @@ class SongState : public TrackState {
     std::shared_ptr<JobProgress> progress;
     if (auto it = job_progress_.find(top); it != job_progress_.end()) progress = std::move(it->second);
     const uint64_t posted = progress ? progress->posted : 0;
-    fifos_.erase(top);
+    if (progress) progress->retired.store(true, std::memory_order_release);
+    if (auto fifo = fifos_.find(top); fifo != fifos_.end()) {
+      fifo->second->abandon();
+      fifos_.erase(fifo);
+    }
     summaries_.erase(top);
     control_queues_.erase(top);
     render_contexts_.erase(top);
@@ -1979,6 +1983,7 @@ private:
   // takes a track's state back only when they are equal, never by waiting.
   struct JobProgress {
     uint64_t posted = 0;           // the audio thread only
+    std::atomic<bool> retired{false};
     std::atomic<uint64_t> done{0}; // bumped by the worker at the end of a job
     // What the worker's jobs cost (WorkerTimes); written by the worker, read by the audio thread.
     std::atomic<uint64_t> chunks{0};
@@ -2045,6 +2050,13 @@ private:
     const auto posted_at = std::chrono::steady_clock::now();
     const int64_t lead_ns = static_cast<int64_t>(1e9 * render_ahead_ / std::max(1, getChannelConfiguration().getAudioOutSampleRate()));
     const bool posted = workers_->post(id, [=]() {
+      // A replacement state no longer needs this job. A block-size change
+      // also abandons the FIFO but keeps the state, so those jobs still
+      // advance voices and controls before the new-size jobs arrive.
+      if (done_count->retired.load(std::memory_order_acquire)) {
+        done_count->done.fetch_add(1, std::memory_order_release);
+        return;
+      }
       const auto started = std::chrono::steady_clock::now();
       const InstrumentPool & pool = *tracks->pool;
       if (controls) {
@@ -2061,8 +2073,8 @@ private:
       // The consumer frees slots as the playhead passes them; wait for one. Not while the consumer
       // itself waits for the workers to go idle (a track tree change): it cannot free any, so the
       // chunk is dropped, as a late one is.
-      while (out->queued() >= out->capacity() && !pool_of_workers->stopping() && !pool_of_workers->idleWanted()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-      out->push(position, std::move(data), epoch); // refused when still full
+      while (!out->abandoned() && out->queued() >= out->capacity() && !pool_of_workers->stopping() && !pool_of_workers->idleWanted()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      if (!out->abandoned()) out->push(position, std::move(data), epoch);
       board->publish(std::move(summary));
       auto ns = [](auto from, auto to) { return std::chrono::duration_cast<std::chrono::nanoseconds>(to - from).count(); };
       const int64_t render_ns = ns(started, rendered), turnaround_ns = ns(posted_at, rendered);
@@ -2102,11 +2114,12 @@ private:
 
   // Chunks that can be in flight: a lead's worth of blocks, twice over, and some.
   size_t fifoCapacity(int frames) const { return static_cast<size_t>(2 * (render_ahead_ / std::max(1, frames)) + 8); }
-  // The block size changed (a device change): the FIFOs are sized for the old one. With the
-  // workers idle they are made again for the new, and refilled from the playhead's lead.
+  // The block size changed (a device change): replace the FIFOs and let jobs
+  // for the old size finish advancing their track without waiting to publish.
   void resizeFifos(int frames) {
     // A job posted for the old size fills the old FIFO, which nothing reads any more.
     for (auto & [id, fifo] : fifos_) {
+      fifo->abandon();
       fifo = std::make_shared<TrackFifo>(fifoCapacity(frames));
       fifo->flush(play_position_ + aheadOf(id));
       data_expected_from_[id] = play_position_ + aheadOf(id);
@@ -2160,8 +2173,10 @@ private:
     for (auto it = fifos_.begin(); it != fifos_.end();) {
       if (std::any_of(getChildren().begin(), getChildren().end(), [&](auto & c) { return c.first == it->first; }))
         ++it;
-      else
+      else {
+        it->second->abandon();
         it = fifos_.erase(it);
+      }
     }
     for (auto it = ahead_.begin(); it != ahead_.end();) {
       if (std::any_of(getChildren().begin(), getChildren().end(), [&](auto & c) { return c.first == it->first; }))

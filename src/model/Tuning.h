@@ -63,7 +63,7 @@ inline constexpr float kNominalStandardPitchHz = 440.0f;
 // needed at all, is MIDI's).
 inline int referenceNoteFor(Tuning tuning) {
   const int steps = edoStepsFor(tuning == Tuning::PERCUSSION ? Tuning::EDO12 : tuning);
-  return 5 * steps + (9 * steps + 6) / 12; // 69, 109, 138, 178, 304
+  return 5 * steps + (9 * steps + 6) / 12; // 69, 109, 138, 178, 305
 }
 
 // The one note-to-frequency formula, at the nominal standard pitch:
