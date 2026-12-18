@@ -134,7 +134,10 @@ void janitorLoop() {
     }
     for (size_t i = 0; i < s.class_count; i++) {
       auto & c = s.classes[i];
-      if (c.low.exchange(false, std::memory_order_relaxed) && c.remote_count.load(std::memory_order_relaxed) < c.low_mark) carve(s, i);
+      // An empty list means nothing is on its way, whatever the count says: the
+      // audio thread resets the count after taking the list, so a push between
+      // the two leaves a stale count behind.
+      if (c.low.exchange(false, std::memory_order_relaxed) && (!c.remote.load(std::memory_order_acquire) || c.remote_count.load(std::memory_order_relaxed) < c.low_mark)) carve(s, i);
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
