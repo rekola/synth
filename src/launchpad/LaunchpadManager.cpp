@@ -1884,7 +1884,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     // Not written (disarmed, or the editor has no input): a wide chord width still completes pads played together,
     // and a split or a grouped device plays through the chord player, which sounds a note as played at width one.
     if (split.active() || route.root || controller.chordPlayer().completes(route.track_id)) {
-      controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), route.track_id, 0, note_value, ratio, true, route.root, split.active() ? split.root_track : -1);
+      controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), route.track_id, 0, note_value, ratio, true, route.root, split.active() ? split.root_track : -1, !route.root); // a pad has no Shift: its chord is the Alto
       chord_pads_.insert(editor_pad);
       return;
     }
