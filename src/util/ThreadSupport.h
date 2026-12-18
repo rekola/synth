@@ -89,4 +89,17 @@ class RenderWorkerPriority {
   std::string description_;
 };
 
+// Asks for 1 ms timer resolution while it lives, so a short timed wait is not
+// rounded to the system tick (about 15 ms on Windows). Does nothing elsewhere.
+class TimerResolution {
+ public:
+  TimerResolution();
+  ~TimerResolution();
+  TimerResolution(const TimerResolution &) = delete;
+  TimerResolution & operator=(const TimerResolution &) = delete;
+
+ private:
+  bool raised_ = false;
+};
+
 #endif

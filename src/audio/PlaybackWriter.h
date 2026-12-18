@@ -8,14 +8,22 @@
 #include <cstddef>
 #include <vector>
 
+// The errno of a suspended device (the real ESTRPIPE on Linux). Other platforms have no such errno, so it is
+// a value no backend returns there.
+#ifdef ESTRPIPE
+inline constexpr int kDeviceSuspended = ESTRPIPE;
+#else
+inline constexpr int kDeviceSuspended = 0x7ff0;
+#endif
+
 // What the ALSA backend needs of a playback PCM, so the write logic below runs against a fake in tests.
 class PcmSink {
  public:
   virtual ~PcmSink() = default;
   // Writes up to `frames` interleaved frames without blocking: the number the device took (possibly fewer,
-  // possibly 0), or -errno (-EAGAIN: no room now, -EPIPE: underrun, -ESTRPIPE: suspended).
+  // possibly 0), or -errno (-EAGAIN: no room now, -EPIPE: underrun, -kDeviceSuspended: suspended).
   virtual long write(const float * interleaved, size_t frames) = 0;
-  // Brings the stream back after -EPIPE or -ESTRPIPE: 0 when it can be written again, -EAGAIN while a
+  // Brings the stream back after -EPIPE or -kDeviceSuspended: 0 when it can be written again, -EAGAIN while a
   // suspended device has not come back (try again later, nothing waited for), another negative on failure.
   virtual int recover(int error) = 0;
 };
@@ -23,7 +31,7 @@ class PcmSink {
 // What one submit() or flush() found.
 struct WriteReport {
   int underruns = 0;    // -EPIPE answers, each recovered
-  int suspends = 0;     // -ESTRPIPE answers
+  int suspends = 0;     // -kDeviceSuspended answers
   size_t frames = 0;    // frames the device took in this call
   bool stalled = false; // the device took no more for now (no room, or still suspended): the rest stays pending
   int error = 0;        // a failure that is not recoverable: the block was dropped
@@ -74,7 +82,7 @@ class PlaybackWriter {
         report.stalled = true;
         break;
       }
-      if (r == -EPIPE || r == -ESTRPIPE) {
+      if (r == -EPIPE || r == -kDeviceSuspended) {
         (r == -EPIPE ? report.underruns : report.suspends)++;
         if (recoveries++ >= kMaxRecoveries) {
           report.stalled = true;

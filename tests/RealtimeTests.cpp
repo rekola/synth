@@ -2240,7 +2240,9 @@ TEST(a_worker_started_after_the_audio_thread_reports_a_grant_below_it) {
   if (audio_held.kind == Kind::ORDINARY) CHECK(worker_held.kind == Kind::ORDINARY);
   if (audio_held.kind == Kind::FIFO) CHECK(worker_held.kind != Kind::FIFO || worker_held.value < audio_held.value);
   if (audio_held.kind == Kind::NICE) CHECK(worker_held.kind != Kind::FIFO && (worker_held.kind == Kind::ORDINARY || worker_held.value > audio_held.value));
+#ifndef _WIN32 // Windows has no worker class, so its worker text names no audio grant
   CHECK(worker_text.find("audio thread: " + describeGrant(audio_held)) != std::string::npos);
+#endif
 }
 
 // ---- ALSA playback writing: partial writes, no room, underruns and suspends, against a fake PCM ----
@@ -2320,14 +2322,14 @@ TEST(a_playback_underrun_is_counted_once_and_the_same_block_goes_on) {
 
 TEST(a_suspended_playback_device_never_blocks_the_writer) {
   FakePcm pcm;
-  pcm.script = {-ESTRPIPE};
+  pcm.script = {-kDeviceSuspended};
   pcm.recover_answer = -EAGAIN;
   PlaybackWriter w;
   auto r = w.submit(ramp(64), pcm);
   CHECK(r.stalled && r.suspends == 1 && r.error == 0);
   CHECK(w.pendingFrames() == 64);
   pcm.recover_answer = 0;
-  pcm.script = {-ESTRPIPE};
+  pcm.script = {-kDeviceSuspended};
   r = w.flush(pcm);
   CHECK(!w.pending());
 }

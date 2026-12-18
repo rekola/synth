@@ -8,6 +8,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <avrt.h>
+#include <mmsystem.h>
 
 #include <string>
 #else
@@ -115,6 +116,12 @@ workerGrantBelow(const SchedulingGrant & audio) {
 }
 
 #ifdef _WIN32
+TimerResolution::TimerResolution() : raised_(timeBeginPeriod(1) == TIMERR_NOERROR) { }
+
+TimerResolution::~TimerResolution() {
+  if (raised_) timeEndPeriod(1);
+}
+
 AudioThreadPriority::AudioThreadPriority() {
   // Multimedia Class Scheduler: the "Pro Audio" task keeps the thread ahead
   // of ordinary work for the short deadlines of an audio callback.
@@ -130,6 +137,9 @@ AudioThreadPriority::~AudioThreadPriority() {
 
 RenderWorkerPriority::RenderWorkerPriority() { description_ = "render worker: ordinary scheduling (no worker class on this platform)"; }
 #else
+TimerResolution::TimerResolution() = default;
+TimerResolution::~TimerResolution() = default;
+
 namespace {
 // What the system says this thread has now.
 SchedulingGrant

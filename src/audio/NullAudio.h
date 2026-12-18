@@ -2,6 +2,7 @@
 #define _NULLAUDIO_H_
 
 #include "AudioAPI.h"
+#include "../util/ThreadSupport.h"
 
 #include <atomic>
 #include <chrono>
@@ -40,6 +41,7 @@ class NullAudio : public AudioAPI {
  private:
   using Clock = std::chrono::steady_clock;
 
+  TimerResolution timer_resolution_; // blocks a few ms apart need waits finer than the system tick
   size_t block_frames_;
   int periods_;
   std::atomic<size_t> blocks_played_{0}; // read by the thread that watches it
