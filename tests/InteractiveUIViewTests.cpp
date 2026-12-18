@@ -2454,18 +2454,18 @@ TEST(terminal_ui_clip_length_history_clamps_before_the_next_note) {
 
     f.otherWindow(); // pattern editor
     f.execute("toggle-edit-arm");
-    f.type("z"); // select the first clip for editing
     auto edited = song.getClips(track)[0];
     edited.setLength(undo_shortens ? 12 : 4);
     if (!undo_shortens) f.execute("undo");
     CHECK(edited.getLength() == 12);
-    for (int i = 0; i < 8; ++i) f.press(Key::Down);
+    f.controller->focusUndoneClip(track, 0, 8);
+    f.ui->step();
 
     f.execute(undo_shortens ? "undo" : "undo-redo");
     CHECK(edited.getLength() == 4);
-    f.type("x");
+    f.press('`'); // enter a note-off independently of the song's scale
     CHECK(edited.getLength() == 4);
-    CHECK(edited.getLeafPattern().getNote(3, 0).hasContent());
+    CHECK(edited.getLeafPattern().getNote(3, 0).isOff());
   }
 }
 
