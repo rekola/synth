@@ -66,3 +66,39 @@ jobs:
           timeout -s INT 8 ./build/synth --ui headless --null-audio --autoplay songs/demo3.xml 2> headless.log || true
           cat headless.log
           grep -q "Playing" headless.log
+
+  # The Vulkan window (--ui vulkan) is built against the system's SDL3, which Ubuntu 24.04 lacks: this job
+  # is on 26.04 for libsdl3-dev. It only builds and checks the option is listed; the pinned job above is
+  # the one that runs the tests.
+  build-vulkan:
+    runs-on: ubuntu-26.04
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake \
+            libfmt-dev \
+            libsndfile1-dev \
+            libasound2-dev \
+            libunistring-dev \
+            libsoundtouch-dev \
+            libcairo2-dev \
+            pkg-config \
+            libsdl3-dev \
+            libfontconfig-dev \
+            libvulkan-dev \
+            glslang-tools \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxkbcommon-dev libwayland-dev
+
+      - name: Configure
+        run: cmake -B build -DSYNTH_ENABLE_VULKAN=ON
+
+      - name: Build
+        run: cmake --build build -j"$(nproc)" --target synth
+
+      - name: Lists --ui vulkan
+        run: ./build/synth --help | grep -q "vulkan"
