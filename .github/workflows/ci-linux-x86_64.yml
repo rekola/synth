@@ -20,7 +20,7 @@ jobs:
   # changed, purely because the new optimizer made a different choice
   # somewhere the C++ left one open.
   build-and-test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     steps:
       - uses: actions/checkout@v4
@@ -42,6 +42,10 @@ jobs:
             libsoundtouch-dev \
             libcairo2-dev \
             libgtk-4-dev \
+            libsdl3-dev \
+            libvulkan-dev \
+            glslang-tools \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxkbcommon-dev libwayland-dev \
             xvfb \
             xdotool \
             pkg-config \
@@ -49,7 +53,8 @@ jobs:
             libmysofa-dev
 
       - name: Configure
-        run: cmake -B build -DSYNTH_MARCH=x86-64-v2 -DSYNTH_ENABLE_BINAURAL=ON
+        # The Vulkan window is ON, so a missing libsdl3-dev fails the configure.
+        run: cmake -B build -DSYNTH_MARCH=x86-64-v2 -DSYNTH_ENABLE_BINAURAL=ON -DSYNTH_ENABLE_VULKAN=ON
 
       # A bare -j is unlimited under make and exhausts the runner's memory;
       # cap at one job per core.
@@ -59,6 +64,9 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
+      - name: Lists --ui vulkan
+        run: ./build/synth --help | grep -q "vulkan"
+
       # The real Player loop over a device-less backend: no sound hardware on
       # the runner. Fails if the transport never reports playing.
       - name: Headless smoke test
@@ -66,39 +74,3 @@ jobs:
           timeout -s INT 8 ./build/synth --ui headless --null-audio --autoplay songs/demo3.xml 2> headless.log || true
           cat headless.log
           grep -q "Playing" headless.log
-
-  # The Vulkan window (--ui vulkan) is built against the system's SDL3, which Ubuntu 24.04 lacks: this job
-  # is on 26.04 for libsdl3-dev. It only builds and checks the option is listed; the pinned job above is
-  # the one that runs the tests.
-  build-vulkan:
-    runs-on: ubuntu-26.04
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            cmake \
-            libfmt-dev \
-            libsndfile1-dev \
-            libasound2-dev \
-            libunistring-dev \
-            libsoundtouch-dev \
-            libcairo2-dev \
-            pkg-config \
-            libsdl3-dev \
-            libfontconfig-dev \
-            libvulkan-dev \
-            glslang-tools \
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxkbcommon-dev libwayland-dev
-
-      - name: Configure
-        run: cmake -B build -DSYNTH_ENABLE_VULKAN=ON
-
-      - name: Build
-        run: cmake --build build -j"$(nproc)" --target synth
-
-      - name: Lists --ui vulkan
-        run: ./build/synth --help | grep -q "vulkan"
