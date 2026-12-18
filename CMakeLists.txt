@@ -247,10 +247,17 @@ if(NOT SYNTH_ENABLE_GTK)
   message(STATUS "Window UI: not built (GTK 4.10 or later not enabled or not found; --ui window unavailable)")
 endif()
 set(CELLUI_ENABLE_GTK ${SYNTH_ENABLE_GTK})
+# The Vulkan window (--ui vulkan) is optional, Linux only: it builds SDL3 (the X11 and Wayland headers) and
+# needs a Vulkan device at run time. Off by default.
+option(SYNTH_ENABLE_VULKAN "Build the Vulkan window UI (--ui vulkan, Linux)" OFF)
+if(SYNTH_ENABLE_VULKAN AND (WIN32 OR APPLE))
+  message(FATAL_ERROR "SYNTH_ENABLE_VULKAN is Linux only")
+endif()
+set(CELLUI_ENABLE_SDL ${SYNTH_ENABLE_VULKAN})
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG 8d0515214f9741227ec487988bab5136a0bb0d9d)
+  GIT_TAG 1615d8a65075ac22d4fe95522aadf263a167476d)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 

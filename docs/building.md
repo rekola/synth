@@ -16,7 +16,9 @@ configure time at pinned commits, so the first `cmake -B build` needs network ac
 To edit cellui alongside synth, configure with
 `-DFETCHCONTENT_SOURCE_DIR_CELLUI=/path/to/cellui`. `libmysofa-dev` (binaural
 decoding), `libpipewire-0.3-dev` (PipeWire device lists) and `libgtk-4-dev` (GTK 4.10 or later: the window UI,
-`--ui window`) are optional.
+`--ui window`) are optional. `-DSYNTH_ENABLE_VULKAN=ON` (Linux) builds the Vulkan window
+(`--ui vulkan`): it fetches and builds SDL3, so it needs the X11 and Wayland development
+headers, and a Vulkan device at run time.
 
 ## Windows
 
