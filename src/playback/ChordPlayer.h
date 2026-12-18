@@ -70,6 +70,8 @@ class ChordPlayer {
   void stopAll();
 
  private:
+  // The width a chord key writes at: its Tenor without Shift, with Shift the Alto, as far as the width reaches.
+  int keyWidth(bool shifted) const { return width_ <= 1 || shifted ? width_ : chords::kTenorWidth; }
   struct Held {
     int track_id;
     int column;           // -1 for a body key: its notes are the body's
@@ -81,6 +83,7 @@ class ChordPlayer {
     std::vector<int> extra;        // a bass key's Tenor: columns sounding with it
     std::vector<int> extra_values; // and the notes sounding in them
     bool shifted = false;
+    bool silent = false;                   // a bass key with Shift: its Tenor sounds, the Bass does not
     std::vector<std::optional<int>> slots; // a bass key: the note of each column of its register, empty where the scale lacks it
   };
   struct Body {

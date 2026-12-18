@@ -428,6 +428,7 @@ private:
     std::optional<std::size_t> ratio; // the root's gamut note
     bool shifted = false;             // pressed with Shift (a bass key's Tenor, a chord key's Soprano)
     bool body_key = false;            // a chord key of an entry
+    bool silent_bass = false;         // a bass key with Shift: it writes and sounds its Tenor, not the Bass
     bool hammer = false;              // pressed while a key of its kind was held: it writes no notes of its own, its notes are the line's
   };
   std::unordered_map<int, ActiveKeyboardNote> active_keyboard_notes_;
@@ -525,6 +526,8 @@ private:
   bool startHammerLine(HammerLine & line, bool bass, int track_id);
   void hammerTo(HammerLine & line, bool bass, const HammerKey & target, bool transport_owns_row);
   // Makes the hammer-off that waited for the other keys' release.
+  // The width a chord key writes at: its Tenor without Shift, with Shift the Alto, each as far as the cursor reaches.
+  int chordKeyWidth(bool shifted) const;
   void hammerBackDue(std::chrono::steady_clock::time_point now, bool force);
   bool hammerBackWaiting() const { return hammer_bass_.back || hammer_chord_.back; }
   // A release of a key of a line: true where it was one and the line has dealt with it.

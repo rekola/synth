@@ -196,16 +196,18 @@ constexpr int kClosingColumns = 1;
 constexpr int kTriadColumns = 3;                         // the Alto's columns of a triad
 constexpr int kAltoFirst = kBassColumns + kTenorColumns; // the first Alto column, counted from the Bass column
 constexpr int kSopranoFirst = kAltoFirst + kAltoColumns; // the first Soprano column
-constexpr int kMaxCursorWidth = kSopranoFirst + kSopranoColumns + kClosingColumns; // the Soprano's closing note has a column of its own at the end
+constexpr int kSopranoWidth = kSopranoFirst + kSopranoColumns + kClosingColumns; // the Soprano's closing note has a column of its own at the end
 constexpr int kMaxUpperColumns = kAltoColumns + kSopranoColumns + kClosingColumns;
-// The cursor covers whole registers, with the column of a closing note and the triad as exceptions, so it has five widths and no others.
+// The cursor covers whole registers, with the column of a closing note and the triad as exceptions, so it has five widths and no others, of which the editor offers the first four.
 constexpr int kTenorWidth = kBassColumns + kTenorColumns + kClosingColumns;                 // Bass, Tenor, the column of the Tenor's closing note
 constexpr int kTriadWidth = kBassColumns + kTenorColumns + kTriadColumns + kClosingColumns; // Bass, Tenor, a triad, the column of its closing note
 constexpr int kAltoWidth = kAltoFirst + kAltoColumns + kClosingColumns;                     // Bass, Tenor, Alto, the column of the Alto's closing note
-constexpr std::array<int, 5> kCursorWidths = {1, kTenorWidth, kTriadWidth, kAltoWidth, kMaxCursorWidth};
+constexpr std::array<int, 5> kCursorWidths = {1, kTenorWidth, kTriadWidth, kAltoWidth, kSopranoWidth};
+// The widest cursor the editor offers: the Soprano is off for now, so widening stops at the Alto.
+constexpr int kMaxCursorWidth = kAltoWidth;
 // The largest width not above `width` (1 below the first).
 int cursorWidthOrBelow(int width);
-// The next width up or down (the same at the ends).
+// The next width up (as far as kMaxCursorWidth) or down (the same at the ends).
 int widerCursorWidth(int width);
 int narrowerCursorWidth(int width);
 
@@ -311,6 +313,9 @@ Tenor bassTenorUnder(const ScaleChords & scale, int bass, const Completion * cho
 //   Alto and its closing note, and the message says so. Where the cursor does not reach the register Shift adds, the
 //   message says that.
 Levels chordLevels(const ScaleChords & scale, std::optional<int> bass, int key_note, int width, const std::map<int, std::size_t> & known = {}, bool shifted = false);
+
+// What the status says of a chord key pressed with Shift where the cursor stops short of the Alto it moves up to (empty otherwise).
+constexpr const char * kNoAlto = "The cursor does not reach the Alto";
 
 // The notes a key hammered on gives to the register the key before it wrote: `count` columns (an empty one where the new key's
 // chord has no note, or is shorter). Shift is the first key's, the new key's own is ignored. `name` is the chord's, for the status.

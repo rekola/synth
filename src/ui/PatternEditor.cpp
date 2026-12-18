@@ -2189,7 +2189,7 @@ bool PatternEditor::keyUp(const cellui::KeyUp & e) {
 
   // A key of a hammer line has no voice of its own: the line's notes move or end.
   if (!releaseHammer(note_key, transport_owns_row)) {
-    event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, getController().getCurrentSongName(), held.track_id, held.note_column));
+    if (!held.silent_bass) event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, getController().getCurrentSongName(), held.track_id, held.note_column));
     // A bass key's Tenor ends with it.
     for (size_t i = 0; i < held.mid_columns.size(); i++) {
       getController().chordPlayer().cancelLater(held.track_id, held.mid_columns[i]);
@@ -2217,7 +2217,7 @@ bool PatternEditor::keyUp(const cellui::KeyUp & e) {
     } else if (transport_owns_row) {
       auto release_row = info.getAbsolutePosition();
       if (release_row != held.row && held.off_column != -2) {
-        getController().writeReleaseOff(auto_record_cleared_rows_, auto_started_playback_, release_row, held.track_id, held.off_column >= 0 ? held.off_column : held.note_column, info.getCurrentDelay());
+        if (!held.silent_bass) getController().writeReleaseOff(auto_record_cleared_rows_, auto_started_playback_, release_row, held.track_id, held.off_column >= 0 ? held.off_column : held.note_column, info.getCurrentDelay());
         for (size_t i = 0; i < held.mid_columns.size(); i++) {
           if (held.mid_values[i] >= 0) getController().writeReleaseOff(auto_record_cleared_rows_, auto_started_playback_, release_row, held.track_id, held.mid_columns[i], info.getCurrentDelay());
         }
@@ -2312,6 +2312,12 @@ void PatternEditor::bareEscapeStood() {
   if (!arm_toggled_by_escape_) return;
   arm_toggled_by_escape_ = false;
   announceEditArm();
+}
+
+int PatternEditor::chordKeyWidth(bool shifted) const {
+  const int width = cursorWidth();
+  if (width <= 1) return width;
+  return shifted ? width : chords::kTenorWidth;
 }
 
 int PatternEditor::cursorWidth() const {
@@ -2935,14 +2941,14 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
 	      if (!bass_key && auto_started_playback_ && !(was_first_held_note && !transport_owns_row)) {
 		while (edit_target.pattern->getNote(edit_target.effective_row, note_column).isDefined()) note_column++;
 	      }
-              if (!bass_key || write_bass) edit_target.pattern->setNote(edit_target.effective_row, bass_key ? bass_column : note_column, note);
+              if (!bass_key || (write_bass && !shifted_bass)) edit_target.pattern->setNote(edit_target.effective_row, bass_key ? bass_column : note_column, note);
               if (bass_key) off_column = write_bass ? bass_column : -2;
               bass_mid_pending = bass_key && write_bass && shifted_bass;
               if (bass_key && write_bass && !bass_mid_pending) logBassName(track_id, midi_note, entryRatio(key_note));
               bass_column_written = bass_column;
             }
 
-            if (getController().isMonitoring(track_id)) {
+            if (getController().isMonitoring(track_id) && !(bass_mid_pending)) {
               event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, getController().getCurrentSongName(), track_id, note_column, note.getValue(), note.getVelocity()));
             }
             if (has_hold_info) {
@@ -2954,6 +2960,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
                 held_root.root = true;
                 held_root.ratio = entryRatio(key_note);
                 held_root.shifted = bass_mid_pending;
+                held_root.silent_bass = bass_mid_pending;
                 held_root.off_column = off_column;
                 if (bass_mid_pending) writeBassMid(&held_root, track_id, entry_row, bass_column_written, midi_note, entryRatio(key_note), current_delay, note.getVelocity());
               }
@@ -4909,7 +4916,7 @@ bool PatternEditor::enterChordKey(const cellui::KeyDown & e, int key, bool shift
     s.track_id = track_id;
     s.row = point;
     // The chord key writes the columns after the bass key's: those of its own register.
-    const auto columns = chords::cursorColumns(cursorWidth());
+    const auto columns = chords::cursorColumns(chordKeyWidth(shifted));
     s.bass_column = note_column;
     s.column = note_column + columns.lower;
     s.width = columns.upper;
@@ -4968,7 +4975,8 @@ std::string PatternEditor::chordEntryStatus() {
   chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
   auto known = s.ratios;
   if (bass->ratio) known[bass->value] = *bass->ratio;
-  auto levels = chords::chordLevels(scale, bass->value, s.given[0], cursorWidth(), known, s.shifted);
+  auto levels = chords::chordLevels(scale, bass->value, s.given[0], chordKeyWidth(s.shifted), known);
+  if (s.shifted && cursorWidth() == chords::kTenorWidth && levels.message.empty()) levels.message = chords::kNoAlto;
   if (levels.status != chords::Status::OK) return "";
   return levels.message.empty() ? levels.chord.name : levels.chord.name + " (" + levels.message + ")";
 }
@@ -4982,9 +4990,10 @@ void PatternEditor::applyChordCompletion(bool released) {
   if (!track || s.given.empty()) return;
   chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
   const int key_note = s.given[0];
-  auto levels = chords::chordLevels(scale, s.bass >= 0 ? std::optional<int>(s.bass) : std::nullopt, key_note, cursorWidth(), s.ratios, s.shifted);
+  auto levels = chords::chordLevels(scale, s.bass >= 0 ? std::optional<int>(s.bass) : std::nullopt, key_note, chordKeyWidth(s.shifted), s.ratios);
+  if (s.shifted && cursorWidth() == chords::kTenorWidth && levels.message.empty()) levels.message = chords::kNoAlto;
   // Only the register the key writes: the other columns of the cursor are left as they are.
-  const int first_column = static_cast<int>(levels.from) + levels.first - chords::cursorColumns(cursorWidth()).lower;
+  const int first_column = static_cast<int>(levels.from) + levels.first - chords::cursorColumns(chordKeyWidth(s.shifted)).lower;
   size_t to = levels.to;
   // The closing note goes in the next register only where it holds nothing on the row (a closing note of this entry's own earlier write counts as nothing).
   if (levels.closing >= 0 && static_cast<size_t>(levels.closing) + 1 == to && static_cast<size_t>(levels.closing) < levels.upper.size() && levels.upper[static_cast<size_t>(levels.closing)]) {
@@ -5158,7 +5167,11 @@ bool PatternEditor::startHammerLine(HammerLine & line, bool bass, int track_id) 
     if (!base || base->off_column == -2) return false; // it wrote nothing: nothing bends
     line.shifted = base->shifted;
     line.keys = {{base_key, base->value, base->ratio}};
-    line.slots.push_back({base->value, base->off_column >= 0 ? base->off_column : base->note_column, base->note_column});
+    if (base->silent_bass) {
+      line.slots.push_back({std::nullopt, base->note_column, -1}); // the Bass column: nothing sounds there
+    } else {
+      line.slots.push_back({base->value, base->off_column >= 0 ? base->off_column : base->note_column, base->note_column});
+    }
     for (size_t i = 0; i < base->mid_columns.size(); i++) {
       HammerSlot slot;
       slot.written = base->mid_columns[i];
@@ -5244,7 +5257,7 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
   } else {
     auto * root = lowestBass(line.track_id);
     if (root && root->ratio) known[root->value] = *root->ratio;
-    result = chords::hammeredChord(scale, root ? std::optional<int>(root->value) : std::nullopt, target.note, line.shifted, cursorWidth(), known, line.slots.size());
+    result = chords::hammeredChord(scale, root ? std::optional<int>(root->value) : std::nullopt, target.note, false, chordKeyWidth(line.shifted), known, line.slots.size());
   }
   if (!result.ok) return;
   if (bass) {
@@ -5639,7 +5652,7 @@ void PatternEditor::fillChordPalette() {
 // five notes, lacks a note of the Alto or the cursor has no Soprano.
 std::vector<chords::Column> PatternEditor::paletteSoprano(const chords::Completion & chord) {
   auto & palette = chord_palette_;
-  if (cursorWidth() < chords::kMaxCursorWidth || chord.whole.size() < 5 || palette.given.empty()) return {};
+  if (cursorWidth() < chords::kSopranoWidth || chord.whole.size() < 5 || palette.given.empty()) return {};
   if (static_cast<int>(palette.original.size()) < chords::kAltoColumns) return {};
   auto & song = getController().getSong();
   auto track = song.getMasterTrack().getChildByInternalId(palette.track_id);

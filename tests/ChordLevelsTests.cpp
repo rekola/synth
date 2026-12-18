@@ -105,13 +105,14 @@ struct Keys {
 } // namespace
 
 TEST(the_cursor_has_five_widths_and_steps_through_them) {
-  CHECK(kMaxCursorWidth == 11);
+  CHECK(kSopranoWidth == 11 && kMaxCursorWidth == 8);
+  // The Soprano's width is off for now: widening stops at the Alto, though the width still exists.
   const std::vector<int> widths = {1, 4, 7, 8, 11};
   for (std::size_t i = 0; i + 1 < widths.size(); i++) {
-    CHECK(widerCursorWidth(widths[i]) == widths[i + 1]);
+    CHECK(widerCursorWidth(widths[i]) == (widths[i + 1] <= kMaxCursorWidth ? widths[i + 1] : widths[i]));
     CHECK(narrowerCursorWidth(widths[i + 1]) == widths[i]);
   }
-  CHECK(widerCursorWidth(11) == 11);
+  CHECK(widerCursorWidth(8) == 8);
   CHECK(narrowerCursorWidth(1) == 1);
   // A width that is none of them is the next one down.
   const std::vector<std::pair<int, int>> snapped = {{0, 1}, {1, 1}, {2, 1}, {3, 1}, {4, 4}, {5, 4}, {6, 4}, {7, 7}, {8, 8}, {9, 8}, {10, 8}, {11, 11}, {20, 11}};

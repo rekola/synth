@@ -95,7 +95,7 @@ MidiNoteInput::handle(const MidiEvent & ev, Controller & controller, int track_i
     controller.endNotePressure(track_id, column);
     // Not written, with a wide chord width: the keys played together are completed to a chord.
     if (!options.write && controller.chordPlayer().completes(track_id)) {
-      controller.chordPlayer().press(kChordKeyBase + ev.getNote(), track_id, column, note_value, std::nullopt, true);
+      controller.chordPlayer().press(kChordKeyBase + ev.getNote(), track_id, column, note_value, std::nullopt, true, false, -1, true); // no Shift on a MIDI key: its chord is the Alto
       return false;
     }
     if (controller.isMonitoring(track_id)) {
