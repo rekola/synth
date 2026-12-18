@@ -205,9 +205,9 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
         h.slots.clear();
         h.slots.push_back(std::nullopt); // the Bass column: nothing sounds there
         for (size_t i = 1; i < levels.upper.size(); i++) {
-          const auto & column = levels.upper[i];
-          if (column)
-            h.slots.push_back(column->value);
+          const auto & upper_note = levels.upper[i];
+          if (upper_note)
+            h.slots.push_back(upper_note->value);
           else
             h.slots.push_back(std::nullopt);
         }
