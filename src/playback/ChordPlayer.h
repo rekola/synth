@@ -28,6 +28,13 @@ class ChordPlayer {
 
   explicit ChordPlayer(Controller & controller) : controller_(controller) {}
 
+  // The track id of keys that sound a library instrument by name (Library > Instruments) instead of a track. Its notes go to
+  // the preview voices, by column; keys are completed, shifted and hammered on as on a track.
+  static constexpr int kPreviewTrack = -2;
+  // The instrument kPreviewTrack sounds (the library's own name); empty for none.
+  void setPreviewInstrument(std::string name) { preview_instrument_ = std::move(name); }
+  const std::string & previewInstrument() const { return preview_instrument_; }
+
   // The width of the cursor: one plays notes as played. Wider, a bass key sounds the Bass (and from six columns its
   // Tenor) and a chord key the Tenor and the closing note (four), a triad, the Alto (and the closing note), or with Shift the Soprano (see chords::chordLevels()); Shift adds the Tenor and its closing note to a bass key, and the Soprano to a chord key. Only the
   // widths of chords::kCursorWidths exist: another is the next one down.
@@ -131,6 +138,9 @@ class ChordPlayer {
   };
 
   int freeColumn(int track_id, int from) const;
+  // The tuning a track's notes are in; none where the track is gone.
+  std::optional<Tuning> tuningOf(int track_id) const;
+  void sendNote(int track_id, int column, int note, int velocity);
   void playNote(int track_id, int column, int note);
   void stopNote(int track_id, int column);
   void stopBody();
@@ -153,6 +163,7 @@ class ChordPlayer {
   };
   std::string chordStatus(int track_id, int note, std::optional<std::size_t> ratio, bool shifted) const;
   Controller & controller_;
+  std::string preview_instrument_;
   std::optional<Said> said_;
   int width_ = 1;
   int next_order_ = 0;

@@ -246,6 +246,60 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     }
     return;
 
+  case PlaybackControlEvent::PREVIEW_COLUMN_NOTE:
+    {
+      auto & provider = controller_->getInstrumentProvider();
+      std::shared_ptr<Track> instrument = provider.tryGetByLiteralName(ev.getBufferName());
+      if (!instrument) instrument = provider.resolvePath(ev.getBufferName());
+      auto * song = songNamed(activeBufferName());
+      if (!instrument || !song) return;
+      // A note already in the column ends by its own release.
+      if (auto it = preview_columns_.find(ev.getParameter3()); it != preview_columns_.end()) {
+        it->second.voice->stopNote();
+        preview_voices_.push_back(std::move(it->second.voice));
+        preview_columns_.erase(it);
+      }
+      Note note(ev.getParameter1(), ev.getParameter2());
+      const auto tuning = song->readContent()->scalars.tuning;
+      auto voice = instrument->playNote(channel_config_, SphericalPosition{}, SpatialMode::AUTO, tuning, 1.0f,
+                                        note.getVelocityAsFloat(), note.getValue(), SendLevels{}, NoteCoordinate(-1, live_note_counter_++, ev.getParameter3()));
+      if (voice) {
+        PreviewColumn column;
+        column.voice = std::move(voice);
+        column.note = note.getValue();
+        column.tuning = tuning;
+        preview_columns_[ev.getParameter3()] = std::move(column);
+      }
+    }
+    return;
+
+  case PlaybackControlEvent::PREVIEW_COLUMN_GLIDE:
+    // The column's sounding note glides to a note as a 0Gxx row would (parameter3 the rate code, 0xFF at once), a note hammered on.
+    if (auto it = preview_columns_.find(ev.getParameter1()); it != preview_columns_.end()) {
+      auto & column = it->second;
+      const int code = ev.getParameter3();
+      auto * song = songNamed(activeBufferName());
+      const int edo = edoStepsFor(column.tuning);
+      const int row_samples = song ? channel_config_.getSampleInterval(song->readContent()->scalars.tempo) : 0;
+      const double cents = 1200.0 * std::log2(static_cast<double>(getFrequencyFor(column.tuning, ev.getParameter2())) / static_cast<double>(getFrequencyFor(column.tuning, column.note)));
+      column.voice->setPitchGlideTarget(cents);
+      if (code == 0xFF) {
+        column.voice->jumpPitchGlide();
+      } else if (edo > 0 && row_samples > 0) {
+        column.cents_per_frame = static_cast<double>(code) / 16.0 * 1200.0 / edo / row_samples;
+        column.frames_left = row_samples;
+      }
+    }
+    return;
+
+  case PlaybackControlEvent::PREVIEW_COLUMN_STOP:
+    if (auto it = preview_columns_.find(ev.getParameter1()); it != preview_columns_.end()) {
+      it->second.voice->stopNote();
+      preview_voices_.push_back(std::move(it->second.voice));
+      preview_columns_.erase(it);
+    }
+    return;
+
   case PlaybackControlEvent::PREVIEW_POOL_NOTE:
     {
       // OutlineView's own Song > Instruments row audition - unlike
@@ -298,6 +352,11 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     if (preview_note_voice_) preview_note_voice_->stopNote();
     preview_rhythm_pattern_ = nullptr;
     for (auto & voice : preview_voices_) voice->stopNote();
+    for (auto & [column, sounding] : preview_columns_) {
+      sounding.voice->stopNote();
+      preview_voices_.push_back(std::move(sounding.voice));
+    }
+    preview_columns_.clear();
     return;
 
   case PlaybackControlEvent::BUFFER_KILLED:
@@ -804,6 +863,15 @@ Player::renderPreview(int frames) {
   if (preview_note_voice_) {
     rendered.push_back(preview_note_voice_->render(frames));
     if (!preview_note_voice_->isActive()) preview_note_voice_.reset(); // release tail (if any) has fully finished
+  }
+
+  for (auto it = preview_columns_.begin(); it != preview_columns_.end(); ) {
+    auto & column = it->second;
+    column.voice->advancePitchGlide(column.frames_left > 0 ? column.cents_per_frame : 0.0, frames);
+    column.frames_left = std::max(0, column.frames_left - frames);
+    rendered.push_back(column.voice->render(frames));
+    if (column.voice->isActive()) ++it;
+    else it = preview_columns_.erase(it);
   }
 
   if (preview_rhythm_pattern_) {

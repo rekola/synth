@@ -131,6 +131,53 @@ TEST(a_held_key_chord_sounds_every_note_on_a_column_of_its_own) {
   CHECK(stopped == static_cast<int>(sounding));
 }
 
+// A library instrument is auditioned through the chord player on no track: at a wide cursor a held chord key sounds
+// several notes, each in a column of its own, and its release ends exactly those.
+TEST(a_library_preview_chord_key_sounds_the_alto_on_columns_of_its_own) {
+  ChannelConfiguration config{44100, 1};
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  controller.getSong().setScale(Scale::OTONAL);
+  controller.getSong().setBorrowedChords(false);
+  auto & player = controller.chordPlayer();
+  player.setPreviewInstrument("pad.warm");
+  std::vector<int> columns;
+  int stopped = 0;
+  auto drain = [&] {
+    auto & queue = controller.getPlaybackEventQueue();
+    while (queue.hasEvents()) {
+      auto event = queue.pop();
+      if (!event) continue;
+      if (event->getType() == PlaybackControlEvent::PREVIEW_COLUMN_NOTE) {
+        CHECK(event->getBufferName() == "pad.warm");
+        columns.push_back(event->getParameter3());
+      }
+      if (event->getType() == PlaybackControlEvent::PREVIEW_COLUMN_STOP) stopped++;
+    }
+  };
+
+  // At a width of one a key sounds as played, nothing is completed.
+  player.setWidth(1);
+  CHECK(!player.completes(ChordPlayer::kPreviewTrack));
+
+  player.setWidth(chords::kAltoWidth);
+  CHECK(player.completes(ChordPlayer::kPreviewTrack));
+  player.press(4, ChordPlayer::kPreviewTrack, 0, 5 * 53, std::nullopt, true);
+  for (int i = 0; i < 4; i++) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    player.tick();
+  }
+  drain();
+  CHECK(columns.size() >= 2);
+  const auto sounding = columns.size();
+  std::sort(columns.begin(), columns.end());
+  CHECK(std::adjacent_find(columns.begin(), columns.end()) == columns.end()); // no column shared
+  CHECK(stopped == 0);
+  player.release(4);
+  drain();
+  CHECK(stopped == static_cast<int>(sounding));
+}
+
 // Two grouped devices play the two selected tracks: the root device the lower one, alone and in the root octave.
 TEST(grouped_launchpads_play_roots_and_chords_on_the_two_selected_tracks) {
   ChannelConfiguration config{44100, 1};

@@ -361,6 +361,36 @@ TEST(preview_note_sounds_the_named_instrument_and_stop_reclaims_it) {
   CHECK(after_stop.numberOfChannels() == 0);
 }
 
+// PREVIEW_COLUMN_NOTE keeps a voice for each column, so a chord sounds at once and a column ends alone; PREVIEW_STOP ends all.
+TEST(preview_column_notes_sound_together_and_end_by_column) {
+  ChannelConfiguration config(44100, 1);
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  Player player(config, &controller);
+
+  for (int column = 0; column < 3; column++) {
+    PlaybackControlEvent note(PlaybackControlEvent::PREVIEW_COLUMN_NOTE, "pad.warm", 60 + column, 100, column);
+    player.handlePlaybackControlEvent(note);
+  }
+  CHECK(player.getPreviewVoiceCountForTest() == 3);
+
+  // A note in a column already sounding hands the old one off to finish its release.
+  PlaybackControlEvent again(PlaybackControlEvent::PREVIEW_COLUMN_NOTE, "pad.warm", 70, 100, 1);
+  player.handlePlaybackControlEvent(again);
+  CHECK(player.getPreviewVoiceCountForTest() == 4);
+
+  PlaybackControlEvent stop_column(PlaybackControlEvent::PREVIEW_COLUMN_STOP, "", 0);
+  player.handlePlaybackControlEvent(stop_column);
+  CHECK(player.getPreviewVoiceCountForTest() == 4); // moved to its release, not cut
+
+  PlaybackControlEvent stop(PlaybackControlEvent::PREVIEW_STOP);
+  player.handlePlaybackControlEvent(stop);
+  auto after = player.renderPreview(256);
+  for (int blocks = 0; after.numberOfChannels() > 0 && blocks < 1000; blocks++) after = player.renderPreview(256);
+  CHECK(after.numberOfChannels() == 0);
+  CHECK(player.getPreviewVoiceCountForTest() == 0);
+}
+
 // Regression: retriggering PREVIEW_NOTE while a preview note is already
 // sounding used to just destroy the old VoiceState outright (a plain
 // unique_ptr assignment) - a hard cut mid-waveform, an audible click,
