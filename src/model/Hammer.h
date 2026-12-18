@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <optional>
@@ -10,8 +11,19 @@
 // back to the one before it. These are the parts that need no editor or player.
 namespace hammer {
 
-// The glide command's code of a hammer's row: eight scale steps a row, the same whatever the distance.
-constexpr int kGlideCode = 0x80;
+// The part of a row in which the note with the furthest to go arrives, where the glide command can say a rate that high.
+constexpr double kArrivalFraction = 0.5;
+
+// The highest rate the command can say: FF is instant, not a rate.
+constexpr int kMaxGlideCode = 0xFE;
+
+// The glide command's code (sixteenths of a step a row) that brings a note `furthest_steps` scale steps in the arrival
+// fraction of a row, never zero (which would repeat the last rate) and never above what the command can say.
+inline int glideCode(double furthest_steps) {
+  const double needed = std::ceil(furthest_steps * 16.0 / kArrivalFraction);
+  if (needed >= kMaxGlideCode) return kMaxGlideCode;
+  return needed < 1.0 ? 1 : static_cast<int>(needed);
+}
 
 // Keys let go within this time of each other are let go together: no hammer-off is made for the newest of them.
 constexpr std::chrono::milliseconds kReleaseTogether{40};
@@ -34,12 +46,31 @@ inline std::vector<Move> plan(const std::vector<std::optional<int>> & sounding, 
   return moves;
 }
 
+// The distance, in scale steps, the furthest gliding note has to go; none when no note glides.
+inline std::optional<int> furthest(const std::vector<Move> & moves) {
+  std::optional<int> best;
+  for (auto & move : moves) {
+    if (!move.glides()) continue;
+    const int distance = std::abs(move.to.value_or(0) - move.from.value_or(0));
+    if (!best || distance > *best) best = distance;
+  }
+  return best;
+}
+
 // The code of the glide command a hammer's row carries. With nothing gliding there is no command.
 inline std::optional<int> rowGlideCode(const std::vector<Move> & moves) {
-  for (auto & move : moves) {
-    if (move.glides()) return kGlideCode;
-  }
-  return std::nullopt;
+  auto distance = furthest(moves);
+  if (!distance) return std::nullopt;
+  return glideCode(*distance);
+}
+
+// The rows a hammer's glide takes to land its furthest note: the first carries the rate, each next one `G00`, which goes
+// on at that rate. At least one.
+inline int landingRows(const std::vector<Move> & moves) {
+  auto distance = furthest(moves);
+  if (!distance) return 1;
+  const int code = glideCode(*distance);
+  return std::max(1, (*distance * 16 + code - 1) / code);
 }
 
 } // namespace hammer

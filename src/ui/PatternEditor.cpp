@@ -5277,24 +5277,32 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
       }
     }
     if (code) {
-      const int glide_code = code.value_or(0);
-      // The row's glide command, in the column that has one or the first free.
-      auto grid = source_->editGrid(row, true);
-      int command_row = 0;
-      if (auto pattern = grid->obtainCommands(line.track_id, row.row, command_row)) {
-        static const char kHex[] = "0123456789ABCDEF";
-        Command glide(std::string{'0', 'G', kHex[glide_code >> 4], kHex[glide_code & 15]});
-        int column = -1;
-        const auto commands = pattern->getCommandsAt(command_row);
-        for (size_t c = 0; c < commands.size(); c++) {
-          if (commands[c].isPitchGlide()) column = static_cast<int>(c);
-        }
-        if (column >= 0) {
-          pattern->setCommand(command_row, column, glide);
-        } else {
-          pattern->pushCommand(command_row, glide);
+      // The rate on the row, then `G00` on the rows after it, so the glide goes on until the furthest note has landed.
+      const int landing = hammer::landingRows(moves);
+      const int gap = transport_owns_row ? 1 : step;
+      for (int k = 0; k < landing; k++) {
+        const RowAddress at = k == 0 ? row : source_->advance(row, k * gap);
+        if (at.block >= source_->blockCount() || at.row < 0) break;
+        const int glide_code = k == 0 ? code.value_or(0) : 0;
+        // The command goes in the column that has a glide or the first free.
+        auto grid = source_->editGrid(at, true);
+        int command_row = 0;
+        if (auto pattern = grid->obtainCommands(line.track_id, at.row, command_row)) {
+          static const char kHex[] = "0123456789ABCDEF";
+          Command glide(std::string{'0', 'G', kHex[glide_code >> 4], kHex[glide_code & 15]});
+          int column = -1;
+          const auto commands = pattern->getCommandsAt(command_row);
+          for (size_t c = 0; c < commands.size(); c++) {
+            if (commands[c].isPitchGlide()) column = static_cast<int>(c);
+          }
+          if (column >= 0) {
+            pattern->setCommand(command_row, column, glide);
+          } else {
+            pattern->pushCommand(command_row, glide);
+          }
         }
       }
+      if (!transport_owns_row) line.rows += landing - 1; // the next hammer lands below them
     }
   }
   line.rows++;

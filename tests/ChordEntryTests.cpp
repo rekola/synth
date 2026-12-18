@@ -1966,6 +1966,10 @@ TEST(a_held_bass_and_a_chord_share_a_row_whatever_the_pause_and_a_released_one_d
   CHECK(emptyCell(f, 3, 0));
 }
 
+namespace {
+int landing(const V & from, const V & to); // below, with the rest of the hammer's helpers
+}
+
 // Several bass keys held are hammers: the first is written as it is, each next on a row below, and releasing the newest goes back.
 TEST(several_bass_keys_held_are_hammered_one_row_each) {
   ChordFixture f;
@@ -1978,11 +1982,12 @@ TEST(several_bass_keys_held_are_hammered_one_row_each) {
   f.wait();
   f.up('x');
   f.up('z');
+  const int to_c = landing({Ds - kBassOffset}, {C - kBassOffset}), to_g = landing({C - kBassOffset}, {G - kBassOffset});
   CHECK(f.row(0) == (V{Ds - kBassOffset}));
   CHECK(f.row(1) == (V{C - kBassOffset}));
-  CHECK(f.row(2) == (V{G - kBassOffset}));
-  CHECK(f.row(3) == (V{C - kBassOffset})); // the newest let go: back to the one before it
-  CHECK(f.row(4).empty());
+  CHECK(f.row(1 + to_c) == (V{G - kBassOffset}));
+  CHECK(f.row(1 + to_c + to_g) == (V{C - kBassOffset})); // the newest let go: back to the one before it
+  CHECK(f.row(1 + to_c + 2 * to_g).empty());
 }
 
 // At a width of one there is no bass column: any key writes its note in that column.
@@ -2352,6 +2357,19 @@ Heard heard(ChordFixture & f) {
   }
   return out;
 }
+// The code a hammer's row should carry: the furthest any column goes, in steps.
+int rateOf(const V & from, const V & to) {
+  int furthest = 0;
+  for (size_t i = 0; i < from.size() && i < to.size(); i++) furthest = std::max(furthest, std::abs(to[i] - from[i]));
+  return hammer::glideCode(furthest);
+}
+// The rows a glide from one set of notes to the other takes: the hammer's row and the G00 rows after it.
+int landing(const V & from, const V & to) {
+  std::vector<std::optional<int>> a, b;
+  for (int v : from) a.push_back(v);
+  for (int v : to) b.push_back(v);
+  return hammer::landingRows(hammer::plan(a, b));
+}
 const V kChordC = {C, E, G, Asu, 53 + C};
 const V kChordF = {F, A, 53 + C, 53 + Ds, 53 + F};
 } // namespace
@@ -2367,7 +2385,7 @@ TEST(a_chord_key_hammered_on_and_off_writes_a_row_for_each_and_glides) {
   f.down('r');
   f.wait();
   CHECK(f.chordRow(1) == kChordF);
-  CHECK(glideAt(f, 1) == hammer::kGlideCode);
+  CHECK(glideAt(f, 1) == rateOf(kChordC, kChordF));
   // The sounding notes move: nothing is struck again.
   auto on = heard(f);
   CHECK(on.struck.empty() && on.glided.size() == 5);
@@ -2375,18 +2393,21 @@ TEST(a_chord_key_hammered_on_and_off_writes_a_row_for_each_and_glides) {
   CHECK(f.shows("F harmonic seventh"));
   f.up('r');
   f.wait();
-  CHECK(f.chordRow(2) == kChordC);
-  CHECK(glideAt(f, 2) == hammer::kGlideCode);
+  const int span = landing(kChordC, kChordF);
+  CHECK(f.chordRow(1 + span) == kChordC);
+  CHECK(glideAt(f, 1 + span) == rateOf(kChordF, kChordC));
+  // The glide goes on in the rows after the one that carries its rate, until the furthest note has landed.
+  for (int r = 2; r < 1 + span; r++) CHECK(glideAt(f, r) == 0);
   auto off = heard(f);
   CHECK(off.struck.empty() && off.glided.size() == 5);
   f.up('q');
   f.wait();
   // The first row has no glide command, and the cursor is one step below the last row written.
   CHECK(glideAt(f, 0) == -1);
-  CHECK(f.cursorRow() == 3);
+  CHECK(f.cursorRow() == 1 + 2 * span);
   // The whole entry, all its rows, is one undo step.
   f.execute("undo");
-  CHECK(f.blank(0) && f.blank(1) && f.blank(2));
+  CHECK(f.blank(0) && f.blank(1) && f.blank(1 + span));
 }
 
 // The cursor goes on to the row below each hammer as it is written, not only when the keys are let go.
@@ -2398,13 +2419,14 @@ TEST(the_cursor_goes_on_at_each_hammer_on) {
   CHECK(f.cursorRow() == 0);
   f.down('r');
   f.wait();
-  CHECK(f.cursorRow() == 2);
+  const int span = landing(kChordC, kChordF);
+  CHECK(f.cursorRow() == 1 + span);
   f.up('r');
   f.wait();
-  CHECK(f.cursorRow() == 3);
+  CHECK(f.cursorRow() == 1 + 2 * span);
   f.up('q');
   f.wait();
-  CHECK(f.cursorRow() == 3);
+  CHECK(f.cursorRow() == 1 + 2 * span);
 }
 
 // Keys let go together make no hammer-off, whichever order they come in.
@@ -2418,9 +2440,10 @@ TEST(keys_let_go_at_once_make_no_hammer_off) {
   f.up('r');
   f.up('q');
   f.wait();
+  const int span = landing(kChordC, kChordF);
   CHECK(f.chordRow(1) == kChordF);
-  CHECK(f.blank(2));
-  CHECK(f.cursorRow() == 2);
+  CHECK(f.blank(1 + span));
+  CHECK(f.cursorRow() == 1 + span);
 }
 
 // Releasing the older key first leaves the newest in charge: nothing is written for it.
@@ -2434,14 +2457,15 @@ TEST(releasing_the_older_key_of_a_hammer_writes_nothing) {
   heard(f);
   f.up('q');
   f.wait();
-  CHECK(f.blank(2));
+  const int span = landing(kChordC, kChordF);
+  CHECK(f.blank(1 + span));
   auto none = heard(f);
   CHECK(none.struck.empty() && none.glided.empty() && none.stopped.empty()); // the notes keep sounding
   f.up('r');
   f.wait();
-  CHECK(f.blank(2));
+  CHECK(f.blank(1 + span));
   CHECK(f.chordRow(1) == kChordF);
-  CHECK(f.cursorRow() == 2);
+  CHECK(f.cursorRow() == 1 + span);
   CHECK(!heard(f).stopped.empty()); // the last release ends them
 }
 
@@ -2456,14 +2480,15 @@ TEST(a_bass_key_hammered_on_glides_to_its_note_on_a_new_row) {
   f.down('v');
   f.wait();
   CHECK(f.row(1) == (V{F - kBassOffset}));
-  CHECK(glideAt(f, 1) == hammer::kGlideCode);
+  CHECK(glideAt(f, 1) == rateOf({C - kBassOffset}, {F - kBassOffset}));
   auto on = heard(f);
   CHECK(on.struck.empty() && on.glided == (V{F - kBassOffset}));
   f.up('z');
   f.up('v');
   f.wait();
-  CHECK(f.blank(2));
-  CHECK(f.cursorRow() == 2);
+  const int span = landing({C - kBassOffset}, {F - kBassOffset});
+  CHECK(f.blank(1 + span));
+  CHECK(f.cursorRow() == 1 + span);
   // A hammer-off of a bass key.
   HeightFixture g;
   g.widen(3);
@@ -2472,12 +2497,12 @@ TEST(a_bass_key_hammered_on_glides_to_its_note_on_a_new_row) {
   g.wait();
   g.up('v');
   g.wait();
-  CHECK(g.row(2) == (V{C - kBassOffset}));
-  CHECK(glideAt(g, 2) == hammer::kGlideCode);
+  CHECK(g.row(1 + span) == (V{C - kBassOffset}));
+  CHECK(glideAt(g, 1 + span) == rateOf({F - kBassOffset}, {C - kBassOffset}));
   g.up('z');
-  CHECK(g.cursorRow() == 3);
+  CHECK(g.cursorRow() == 1 + 2 * span);
   g.execute("undo");
-  CHECK(g.blank(0) && g.blank(1) && g.blank(2));
+  CHECK(g.blank(0) && g.blank(1) && g.blank(1 + span));
 }
 
 // The bass key's Shift decides the registers, and the new key's own Shift is ignored.
