@@ -143,7 +143,18 @@ class PlaybackControlEvent {
               SET_CAPTURE_DEVICE,
               SET_PLAYBACK_DEVICE,
               SET_PERFORMANCE,
-              GLIDE_NOTE };
+              GLIDE_NOTE,
+              PREVIEW_COLUMN_NOTE,
+              PREVIEW_COLUMN_STOP,
+              PREVIEW_COLUMN_GLIDE };
+
+  // PREVIEW_COLUMN_NOTE/PREVIEW_COLUMN_STOP: a preview voice kept by column, so
+  // several sound at once (a chord) and each can end alone. PREVIEW_COLUMN_NOTE:
+  // buffer_name the library instrument's name as for PREVIEW_NOTE, parameter1 the
+  // note, parameter2 the velocity, parameter3 the column; a note already in that
+  // column ends first. PREVIEW_COLUMN_STOP: parameter1 the column. PREVIEW_COLUMN_GLIDE:
+  // the column's note glides to parameter2 at the rate code parameter3 (as GLIDE_NOTE), parameter1 the column. PREVIEW_STOP
+  // ends them all.
 
   // buffer_name says which open buffer this event targets - required for
   // every type except the genuinely buffer-agnostic ones (TERMINATE,

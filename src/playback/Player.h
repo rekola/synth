@@ -15,6 +15,7 @@
 
 #include <chrono>
 #include <deque>
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -88,7 +89,7 @@ class Player {
   // ear: right after a retrigger, before renderPreview() has run even
   // once, the old and new voice both still count.
   size_t getPreviewVoiceCountForTest() const {
-    return preview_voices_.size() + (preview_note_voice_ ? 1 : 0);
+    return preview_voices_.size() + preview_columns_.size() + (preview_note_voice_ ? 1 : 0);
   }
 
   // Test-only: how many notes this player has started in total, previews
@@ -388,6 +389,15 @@ private:
   // render-then-reclaim loop, which already tolerates a plain mix of
   // "just started" and "already releasing" entries).
   std::vector<std::unique_ptr<VoiceState>> preview_voices_;
+  // The voices of PREVIEW_COLUMN_NOTE, by column: a chord's notes each end alone. One that ends moves to preview_voices_ to finish its release.
+  struct PreviewColumn {
+    std::unique_ptr<VoiceState> voice;
+    int note = 0;                 // the note it started at: a glide's target is in cents from it
+    Tuning tuning = Tuning::EDO31;
+    double cents_per_frame = 0.0; // the glide's rate while frames_left lasts
+    int frames_left = 0;
+  };
+  std::map<int, PreviewColumn> preview_columns_;
 };
 
 #endif

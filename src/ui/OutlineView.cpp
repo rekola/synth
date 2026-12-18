@@ -553,6 +553,7 @@ OutlineView::runDetailsAction(DetailsAction action) {
     break;
   case DetailsAction::STOP:
     held_preview_key_ = -1;
+    getController().chordPlayer().stopAll();
     getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_STOP));
     break;
   case DetailsAction::TOGGLE_TARGET_PICKER:
@@ -639,6 +640,11 @@ bool OutlineView::wheel(const cellui::Wheel & e) {
 
 bool OutlineView::keyUp(const cellui::KeyUp & e) {
   // A held preview-note key's release stops it, even with a popup open.
+  auto & chord_player = getController().chordPlayer();
+  if (const int note_key = e.base_key > 0 ? e.base_key : e.key; chord_player.holds(note_key)) {
+    chord_player.release(note_key);
+    return true;
+  }
   if (e.key != held_preview_key_) return false;
   held_preview_key_ = -1;
   getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_STOP));
@@ -708,10 +714,13 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
 
     auto & preview_song = getController().getSong();
     int midi_note;
+    std::optional<std::size_t> key_ratio; // the key's note in the gamut, where it has one
     // Bass keys sound in the root octave, as they do in the pattern editor.
-    const int preview_octave = routeKey({}, -1, isRootKey(e.key, preview_song.getScale()), getController().getGlobalOctave()).octave;
+    const bool root_key = isRootKey(e.key, preview_song.getScale());
+    const int preview_octave = routeKey({}, -1, root_key, getController().getGlobalOctave()).octave;
     if (auto key_note = keyToNote(e.key, preview_song.getTuning(), preview_song.getScale(), preview_song.getKey(), preview_octave)) {
       midi_note = key_note->value;
+      key_ratio = key_note->gamut_index;
     } else {
       auto input_note = keyToMidiNote(e.key, preview_song.getTuning(), preview_song.getScale());
       if (input_note.empty()) return false;
@@ -719,6 +728,17 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
     }
 
     auto & row = (*cursorRow());
+    if (row.kind == OutlineRowKind::LIBRARY_INSTRUMENT) {
+      // At a width above one the keys are completed as in the pattern editor, Shift and hammering included.
+      auto & chord_player = getController().chordPlayer();
+      chord_player.setPreviewInstrument(row.ref_name);
+      if (chord_player.completes(ChordPlayer::kPreviewTrack)) {
+        const int note_key = e.base_key > 0 ? e.base_key : e.key;
+        const bool shifted = e.mods.shift && !e.mods.ctrl && !e.mods.alt && !e.mods.meta;
+        chord_player.press(note_key, ChordPlayer::kPreviewTrack, 0, midi_note, key_ratio, e.release_reported, root_key, -1, shifted);
+        return true;
+      }
+    }
     if (row.kind == OutlineRowKind::LIBRARY_INSTRUMENT) {
       // Resolved here too (the same literal-name-then-taxonomy-path order
       // Player::handlePlaybackControlEvent() uses for the real PREVIEW_NOTE
