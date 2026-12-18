@@ -19,6 +19,7 @@
 #include "../src/playback/PlaybackControlEvent.h"
 #include "../src/state/SongState.h"
 #include "../src/util/RtHeap.h"
+#include "../src/util/ThreadSupport.h"
 
 #include <algorithm>
 #include <cmath>
@@ -2197,4 +2198,385 @@ TEST(callback_stats_describes_a_playback_xrun) {
   auto text = stats.describeXrun();
   CHECK(text.find("Cause:") != std::string::npos);
   CHECK(stats.describeXrun().empty()); // a burst is one report
+}
+
+// ---- Scheduling ----
+
+TEST(a_worker_is_scheduled_below_what_the_audio_thread_actually_holds) {
+  using Kind = SchedulingGrant::Kind;
+  const SchedulingGrant none;
+  CHECK(workerGrantBelow(none) == none); // a refused callback leaves the workers ordinary
+  CHECK((workerGrantBelow({Kind::FIFO, 70}) == SchedulingGrant{Kind::FIFO, 60}));
+  CHECK((workerGrantBelow({Kind::FIFO, 50}) == SchedulingGrant{Kind::FIFO, 49})); // not 60, which would outrank it
+  CHECK((workerGrantBelow({Kind::FIFO, 2}) == SchedulingGrant{Kind::FIFO, 1}));
+  CHECK((workerGrantBelow({Kind::FIFO, 1}) == SchedulingGrant{Kind::NICE, RenderWorkerPriority::kWorkerNice}));
+  CHECK((workerGrantBelow({Kind::NICE, -10}) == SchedulingGrant{Kind::NICE, -5}));
+  CHECK((workerGrantBelow({Kind::NICE, -3}) == none));
+  // Never level with or above the audio thread, whatever it holds.
+  for (int p = 1; p <= 99; p++) {
+    auto w = workerGrantBelow({Kind::FIFO, p});
+    CHECK(w.kind != Kind::FIFO || w.value < p);
+  }
+}
+
+// The real thing, on whatever the machine grants: the worker's grant is derived from the audio thread's own.
+TEST(a_worker_started_after_the_audio_thread_reports_a_grant_below_it) {
+  SchedulingGrant audio_held, worker_held;
+  std::string worker_text;
+  std::thread audio([&] {
+    AudioThreadPriority priority;
+    audio_held = priority.grant();
+    CHECK(audioThreadGrant() == audio_held);
+    std::thread worker([&] {
+      RenderWorkerPriority worker_priority;
+      worker_held = worker_priority.grant();
+      worker_text = worker_priority.describe();
+    });
+    worker.join();
+  });
+  audio.join();
+  using Kind = SchedulingGrant::Kind;
+  CHECK(audioThreadGrant().kind == Kind::ORDINARY); // dropped with the thread's priority object
+  if (audio_held.kind == Kind::ORDINARY) CHECK(worker_held.kind == Kind::ORDINARY);
+  if (audio_held.kind == Kind::FIFO) CHECK(worker_held.kind != Kind::FIFO || worker_held.value < audio_held.value);
+  if (audio_held.kind == Kind::NICE) CHECK(worker_held.kind != Kind::FIFO && (worker_held.kind == Kind::ORDINARY || worker_held.value > audio_held.value));
+  CHECK(worker_text.find("audio thread: " + describeGrant(audio_held)) != std::string::npos);
+}
+
+// ---- ALSA playback writing: partial writes, no room, underruns and suspends, against a fake PCM ----
+
+#include "../src/audio/PlaybackWriter.h"
+
+namespace {
+// Takes at most `room` frames per call, then answers `then`; records everything it took.
+struct FakePcm : PcmSink {
+  std::vector<float> taken;
+  std::vector<long> script; // answers to the next writes: >=0 caps the frames taken, <0 is an error
+  int recoveries = 0;
+  int recover_answer = 0;
+  size_t channels = 2;
+  long write(const float * data, size_t frames) override {
+    long a = static_cast<long>(frames);
+    if (!script.empty()) {
+      long s = script.front();
+      script.erase(script.begin());
+      if (s < 0) return s;
+      a = std::min(a, s);
+    }
+    taken.insert(taken.end(), data, data + static_cast<size_t>(a) * channels);
+    return a;
+  }
+  int recover(int) override {
+    recoveries++;
+    return recover_answer;
+  }
+};
+
+AudioBuffer ramp(int frames) {
+  AudioBuffer b(static_cast<short>(2), frames);
+  for (int i = 0; i < frames; i++) {
+    b.getChannelData(0)[i] = static_cast<float>(i);
+    b.getChannelData(1)[i] = static_cast<float>(-i);
+  }
+  return b;
+}
+} // namespace
+
+TEST(a_partial_playback_write_keeps_the_rest_and_loses_no_frame) {
+  FakePcm pcm;
+  pcm.script = {40, 0, 30};
+  PlaybackWriter w;
+  auto r = w.submit(ramp(128), pcm);
+  CHECK(r.stalled);
+  CHECK(w.pending());
+  CHECK(w.pendingFrames() == 88);
+  r = w.flush(pcm); // 30, then the rest
+  CHECK(!w.pending());
+  CHECK(pcm.taken.size() == 256);
+  for (size_t i = 0; i < 128; i++) {
+    CHECK(pcm.taken[i * 2] == static_cast<float>(i));
+    CHECK(pcm.taken[i * 2 + 1] == -static_cast<float>(i));
+  }
+}
+
+TEST(playback_eagain_stalls_without_recovering_or_dropping) {
+  FakePcm pcm;
+  pcm.script = {-EAGAIN};
+  PlaybackWriter w;
+  auto r = w.submit(ramp(64), pcm);
+  CHECK(r.stalled && r.error == 0 && r.underruns == 0);
+  CHECK(pcm.recoveries == 0);
+  CHECK(w.pendingFrames() == 64);
+}
+
+TEST(a_playback_underrun_is_counted_once_and_the_same_block_goes_on) {
+  FakePcm pcm;
+  pcm.script = {-EPIPE};
+  PlaybackWriter w;
+  auto r = w.submit(ramp(64), pcm);
+  CHECK(r.underruns == 1 && pcm.recoveries == 1 && !r.stalled);
+  CHECK(!w.pending() && pcm.taken.size() == 128);
+}
+
+TEST(a_suspended_playback_device_never_blocks_the_writer) {
+  FakePcm pcm;
+  pcm.script = {-ESTRPIPE};
+  pcm.recover_answer = -EAGAIN;
+  PlaybackWriter w;
+  auto r = w.submit(ramp(64), pcm);
+  CHECK(r.stalled && r.suspends == 1 && r.error == 0);
+  CHECK(w.pendingFrames() == 64);
+  pcm.recover_answer = 0;
+  pcm.script = {-ESTRPIPE};
+  r = w.flush(pcm);
+  CHECK(!w.pending());
+}
+
+TEST(a_playback_error_drops_the_block_and_reports_it) {
+  FakePcm pcm;
+  pcm.script = {-ENODEV};
+  PlaybackWriter w;
+  auto r = w.submit(ramp(64), pcm);
+  CHECK(r.error == -ENODEV && !w.pending());
+  FakePcm bad;
+  bad.script = {-EPIPE};
+  bad.recover_answer = -EIO;
+  r = w.submit(ramp(64), bad);
+  CHECK(r.error == -EIO && !w.pending());
+}
+
+TEST(a_repeating_underrun_gives_the_block_back_after_a_bounded_number_of_recoveries) {
+  FakePcm pcm;
+  pcm.script = {-EPIPE, -EPIPE, -EPIPE, -EPIPE, -EPIPE};
+  PlaybackWriter w;
+  auto r = w.submit(ramp(64), pcm);
+  CHECK(r.stalled);
+  CHECK(pcm.recoveries <= PlaybackWriter::kMaxRecoveries);
+}
+
+TEST(playback_poll_events_are_classified) {
+  CHECK(classifyPlaybackRevents(0) == PcmReadiness::NOT_READY);
+  CHECK(classifyPlaybackRevents(0x004) == PcmReadiness::WRITABLE);
+  CHECK(classifyPlaybackRevents(0x004 | 0x008) == PcmReadiness::BROKEN);
+  CHECK(classifyPlaybackRevents(0x010) == PcmReadiness::BROKEN);
+  CHECK(classifyPlaybackRevents(0x020) == PcmReadiness::BROKEN);
+}
+
+// ---- Worker waits never reach the audio thread ----
+
+#include "../src/util/Retire.h"
+
+namespace {
+double msSince(std::chrono::steady_clock::time_point t) {
+  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+}
+
+struct HeldWorker {
+  std::promise<void> release;
+  std::shared_future<void> released = release.get_future().share();
+  void hold(SongState & state, int track) {
+    state.postToWorkerForTest(track, [r = released] { r.wait(); });
+    // Jobs behind the held one, as the next blocks' would be.
+    for (int i = 0; i < 3; i++) state.postToWorkerForTest(track, [] {});
+  }
+};
+} // namespace
+
+TEST(a_track_added_while_a_worker_is_held_does_not_make_the_audio_thread_wait) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  const int frames = 128;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(1024);
+  state.setRenderWorkers(1);
+  state.setIsPlaying(true);
+  auto block = [&] {
+    auto began = std::chrono::steady_clock::now();
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+    return msSince(began);
+  };
+  for (int i = 0; i < 40; i++) {
+    block();
+    this_thread::sleep_for(chrono::milliseconds(3));
+  }
+  HeldWorker held;
+  held.hold(state, fixture.ids[0]);
+  fixture.song.addTrack(make_unique<InstrumentTrack>(0)); // a structure change while the worker is held
+  double worst = 0;
+  for (int i = 0; i < 6; i++) worst = std::max(worst, block());
+  CHECK(worst < 15.0); // the held job lasts until released below
+  held.release.set_value();
+  state.quiesceWorkers();
+}
+
+TEST(clearing_a_track_retires_its_state_until_the_worker_has_finished_with_it) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  const int frames = 128;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(fixture.song);
+  state.setBuffered(true);
+  state.setRenderAhead(1024);
+  state.setRenderWorkers(1);
+  state.setIsPlaying(true);
+  for (int i = 0; i < 40; i++) {
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+    this_thread::sleep_for(chrono::milliseconds(3));
+  }
+  retire::drain();
+  HeldWorker held;
+  held.hold(state, fixture.ids[0]);
+  for (int i = 0; i < 2; i++) { // the track's own jobs now queue behind the held one
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+  }
+  auto began = std::chrono::steady_clock::now();
+  state.retireTrackState(fixture.ids[0]);
+  for (int i = 0; i < 4; i++) {
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+  }
+  CHECK(msSince(began) < 15.0);
+  CHECK(retire::pending() == 1); // still being rendered: not destroyed
+  held.release.set_value();
+  retire::drain();
+  CHECK(retire::pending() == 0);
+  // The track has a fresh state and sounds again.
+  for (int i = 0; i < 60; i++) {
+    state.renderBlock(frames, fixture.song, *mixer);
+    mixer->encode();
+    this_thread::sleep_for(chrono::milliseconds(3));
+  }
+  CHECK(state.getChildByInternalId(fixture.ids[0]) != nullptr);
+  state.quiesceWorkers();
+}
+
+TEST(a_state_handed_to_retire_is_destroyed_elsewhere_even_with_a_held_worker) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto state = make_unique<SongState>(config);
+  state->initialize(fixture.song);
+  state->setBuffered(true);
+  state->setRenderAhead(1024);
+  state->setRenderWorkers(2);
+  HeldWorker held;
+  held.hold(*state, fixture.ids[0]);
+  auto began = std::chrono::steady_clock::now();
+  retire::later(std::move(state));
+  CHECK(msSince(began) < 5.0); // destroying it here would join the held worker
+  CHECK(retire::pending() >= 1);
+  held.release.set_value();
+  retire::drain();
+  CHECK(retire::pending() == 0);
+}
+
+// ---- Bounded control work before a block ----
+
+#include "../src/audio/NullAudio.h"
+
+TEST(an_event_for_a_buffer_still_being_built_waits_with_those_behind_it_and_then_runs_in_order) {
+  ChannelConfiguration config(48000, 1);
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  auto buffer = controller.getCurrentSongName();
+  auto & song = controller.getSong();
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+  int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  Notifier wake;
+  Player player(config, &controller);
+  player.prepareStatesOffThreadForTest(wake, 60);
+  auto began = std::chrono::steady_clock::now();
+  player.queueEventForTest(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, buffer, id, 0, 60, 100));
+  player.queueEventForTest(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_POSITION, buffer, 24));
+  player.queueEventForTest(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, buffer, id, 0));
+  CHECK(msSince(began) < 30.0); // the caller did not build the state
+  CHECK(player.deferredEventsForTest() == 3);
+  CHECK(player.getLiveStateForTest(buffer) == nullptr);
+  // Events that come while it waits go behind them.
+  player.queueEventForTest(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_POSITION, buffer, 40));
+  CHECK(player.deferredEventsForTest() == 4);
+  CHECK(wake.wait(2000)); // raised by the thread that built it
+  player.processDeferredForTest();
+  CHECK(player.deferredEventsForTest() == 0);
+  auto * state = player.getLiveStateForTest(buffer);
+  CHECK(state != nullptr);
+  if (state) CHECK(state->getAbsolutePosition() == 40); // the last one won
+}
+
+TEST(blocks_keep_flowing_while_a_buffers_state_is_built_for_its_first_note) {
+  ChannelConfiguration config(48000, 1);
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  auto buffer = controller.getCurrentSongName();
+  auto & song = controller.getSong();
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+  int id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  NullAudio audio(48000, 2, 128);
+  Player player(controller.getChannelConfiguration(), &controller);
+  player.setPrepareDelayForTest(150);
+  std::thread audio_thread([&] { player.play(audio); });
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (audio.blocksPlayed() < 20 && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  const auto before = audio.blocksPlayed();
+  const auto xruns_before = audio.xrunCount();
+  controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, buffer, id, 0, 60, 100));
+  std::this_thread::sleep_for(std::chrono::milliseconds(120)); // the state is still being built
+  // 120 ms is 45 blocks of 2.67 ms; building it in the loop would have stopped them all.
+  CHECK(audio.blocksPlayed() >= before + 30);
+  CHECK(audio.xrunCount() <= xruns_before + 1);
+  controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::TERMINATE));
+  audio_thread.join();
+}
+
+TEST(an_xrun_report_tells_control_work_and_the_device_from_a_late_wakeup) {
+  CallbackStats stats;
+  stats.setPeriod(0.005);
+  stats.setRingTime(0.010);
+  auto block = [&](uint64_t xruns, int64_t control_ns, int write_ms) {
+    stats.noteControl(control_ns);
+    stats.begin();
+    stats.writeBegin();
+    std::this_thread::sleep_for(std::chrono::milliseconds(write_ms));
+    stats.writeEnd();
+    stats.end(xruns, 0);
+  };
+  block(0, 0, 0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(30)); // the loop was away from its callback
+  block(1, 28000000, 0);
+  CHECK(stats.playbackXrunThisBlock());
+  CHECK(stats.describeXrun().find("control work") != std::string::npos);
+  auto summary = stats.summary();
+  CHECK(summary.control_max_ms > 20.0);
+  CHECK(CallbackStats::format(summary).find("control_max_ms=") != std::string::npos);
+  stats.setPeriod(0.005);
+  std::this_thread::sleep_for(std::chrono::milliseconds(2100)); // past the report's quiet time
+  block(1, 0, 25);
+  block(2, 0, 25);
+  CHECK(stats.describeXrun().find("the device took long") != std::string::npos);
+  CHECK(stats.summary().write_max_ms > 20.0);
+}
+
+TEST(blocks_keep_flowing_while_the_mixer_is_replaced) {
+  ChannelConfiguration config(48000, 1);
+  Controller controller(config);
+  NullAudio audio(48000, 2, 128);
+  Player player(controller.getChannelConfiguration(), &controller);
+  std::thread audio_thread([&] { player.play(audio); });
+  auto & queue = controller.getPlaybackEventQueue();
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (audio.blocksPlayed() < 20 && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  const auto before = audio.blocksPlayed();
+  for (int i = 0; i < 10; i++) {
+    queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::MIXER_CHANGED));
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  CHECK(audio.blocksPlayed() >= before + 20);
+  queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::TERMINATE));
+  audio_thread.join();
 }

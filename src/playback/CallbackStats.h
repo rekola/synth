@@ -47,6 +47,8 @@ class CallbackStats {
     uint64_t over_period = 0;      // callbacks longer than the whole period
     uint64_t late_starts = 0;      // a callback began more than 1.5 periods after the last one
     double max_gap_ms = 0;         // the longest wait between two callback starts
+    double control_max_ms = 0;     // the most control work (events, device changes) done between one write and the next callback
+    double write_max_ms = 0;       // the longest hand-over of a block to the device
     double p50_ms = 0, p99_ms = 0, p999_ms = 0; // percentiles of the wall time (to the fine bin's upper edge)
     double max_cpu_ms = 0;         // the longest callback in thread CPU time; a wall time far above it
                                    // is time the thread was not running
@@ -151,7 +153,16 @@ class CallbackStats {
     block_.render_ns = write_begin_ns_ - start_ns_;
     if (measure_cpu_) block_.render_cpu_ns = threadCpuNs() - start_cpu_ns_;
   }
-  void writeEnd() { write_end_ns_ = toNs(Clock::now()); }
+  void writeEnd() {
+    write_end_ns_ = toNs(Clock::now());
+    const int64_t spent = write_end_ns_ - write_begin_ns_;
+    block_.write_ns = spent;
+    if (spent > write_max_ns_.load(std::memory_order_relaxed)) write_max_ns_.store(spent, std::memory_order_relaxed);
+  }
+  // Audio thread: time the loop spent on control work (events, preparing) since the last callback, which is
+  // part of the wait before the next one and not of its own.
+  void noteControl(int64_t ns) { control_pending_ns_ += ns; }
+  int64_t periodNs() const { return static_cast<int64_t>(period_ns_.load(std::memory_order_relaxed)); }
 
   // Audio thread, after end(): the device's playback xruns (its count less the input overruns it
   // also counts) rose during this block.
@@ -173,6 +184,9 @@ class CallbackStats {
     last_start_ns_.store(ns, std::memory_order_relaxed);
     start_ns_ = ns;
     block_ = Block{};
+    block_.control_ns = control_pending_ns_;
+    if (control_pending_ns_ > control_max_ns_.load(std::memory_order_relaxed)) control_max_ns_.store(control_pending_ns_, std::memory_order_relaxed);
+    control_pending_ns_ = 0;
     block_.idle_ns = write_end_ns_ ? ns - write_end_ns_ : -1;
     if (measure_cpu_) start_cpu_ns_ = threadCpuNs();
   }
@@ -227,6 +241,8 @@ class CallbackStats {
   // What one callback did, for the report of an xrun in it (audio thread only).
   struct Block {
     int64_t idle_ns = -1;         // from the end of the last write to this callback's start (-1: no last write)
+    int64_t control_ns = 0;       // of which the loop spent on control work
+    int64_t write_ns = 0;         // the hand-over of the block to the device
     int64_t render_ns = 0;        // start to the write
     int64_t render_cpu_ns = 0;    // of which the thread ran on a CPU
     int64_t wall_ns = 0, cpu_ns = 0;
@@ -236,6 +252,8 @@ class CallbackStats {
   };
   Block block_;
   RenderReport prev_report_;
+  int64_t control_pending_ns_ = 0; // audio thread only
+  std::atomic<int64_t> control_max_ns_{0}, write_max_ns_{0};
   int64_t write_begin_ns_ = 0, write_end_ns_ = 0, last_diagnosis_ns_ = 0;
   uint64_t playback_xruns_seen_ = 0, xruns_since_diagnosis_ = 0;
   bool xrun_this_block_ = false;

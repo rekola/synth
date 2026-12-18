@@ -1,6 +1,7 @@
 #ifndef _PLAYBACKCONTENT_H_
 #define _PLAYBACKCONTENT_H_
 
+#include <array>
 #include "../util/constants.h"
 
 #include "Arrangement.h"
@@ -99,27 +100,32 @@ uint64_t contentDigest(const SongScalars & scalars, const Arrangement & arrangem
 // Hands the audio thread the latest published content without locks or
 // reference counts, and frees displaced content on the UI thread only.
 //
-// The reader announces the newest generation it may touch before loading the
-// pointer, and the publisher frees nothing at or after the announced one, so
-// a reader can never be holding something that is freed under it. One reader
-// thread per publisher.
+// A reader announces the newest generation it may touch before loading the
+// pointer, and the publisher frees nothing at or after the oldest announced
+// one, so a reader can never be holding something that is freed under it.
+// Each reader thread has a slot of its own (0: the audio thread, 1: the thread
+// that prepares a buffer's state), one thread per slot.
 class ContentPublisher {
  public:
-  ContentPublisher() { publish(std::make_unique<PlaybackContent>()); }
+  static constexpr size_t kReaderSlots = 2;
+  ContentPublisher() {
+    for (auto & slot : reader_generation_) slot.store(kIdle);
+    publish(std::make_unique<PlaybackContent>());
+  }
   ContentPublisher(const ContentPublisher &) = delete;
   ContentPublisher & operator=(const ContentPublisher &) = delete;
 
   // UI thread.
   void publish(std::unique_ptr<PlaybackContent> content);
 
-  // Audio thread: valid until the Reader goes out of scope.
+  // Valid until the Reader goes out of scope.
   class Reader {
    public:
-    explicit Reader(const ContentPublisher & publisher) : publisher_(publisher) {
-      publisher_.reader_generation_.store(publisher_.published_generation_.load());
+    explicit Reader(const ContentPublisher & publisher, size_t slot = 0) : publisher_(publisher), slot_(slot) {
+      publisher_.reader_generation_[slot_].store(publisher_.published_generation_.load());
       content_ = publisher_.current_.load();
     }
-    ~Reader() { publisher_.reader_generation_.store(kIdle); }
+    ~Reader() { publisher_.reader_generation_[slot_].store(kIdle); }
     Reader(const Reader &) = delete;
     Reader & operator=(const Reader &) = delete;
     const PlaybackContent & operator*() const { return *content_; }
@@ -127,6 +133,7 @@ class ContentPublisher {
 
    private:
     const ContentPublisher & publisher_;
+    size_t slot_;
     const PlaybackContent * content_;
   };
 
@@ -139,7 +146,7 @@ class ContentPublisher {
 
   std::atomic<const PlaybackContent *> current_{nullptr};
   std::atomic<uint64_t> published_generation_{0};
-  mutable std::atomic<uint64_t> reader_generation_{kIdle};
+  mutable std::array<std::atomic<uint64_t>, kReaderSlots> reader_generation_;
   std::vector<std::unique_ptr<PlaybackContent> > owned_; // UI thread only
 };
 

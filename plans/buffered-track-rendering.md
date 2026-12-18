@@ -77,10 +77,10 @@ real-time one. Each block the audio thread moves a track's queued entries out of
 the sequencer's context into a job and posts it; the worker drains the track's
 control queue, applies the ops, takes the entries, renders, shifts its context,
 pushes the chunk (waiting for FIFO room, never dropping) and publishes the
-summary. The audio thread waits for the workers only where the track tree
-changes (never when the selection changes; the wait sleeps on a notifier
-instead of spinning) (`quiesceWorkers()`: a structure rebuild, `setBuffered(false)`,
-`setRenderWorkers()`, `CLEAR_VOICES`). `suggestedRenderWorkers(cores)`: two
+summary. The audio thread does not wait for the workers: jobs share what
+they write to, a cleared track's state and a closed buffer's whole state are
+retired to a background thread once their jobs are done (`quiesceWorkers()`
+remains for setting a state up and for tests). `suggestedRenderWorkers(cores)`: two
 cores stay free, at most four, none on one core; `cellui::availableCoreCount()`
 gives the cores the process may use.
 
@@ -117,8 +117,8 @@ state now when the tracks are not buffered or the track is realtime, else posts
 it to that top-level track's `ControlQueue`, run by the renderer at the start of
 its next chunk (a lead later). `Player` routes live notes and pressure, note-off,
 stop-all, mute, solo, sends, azimuth, glides, the performance targets, the
-monitor feed and stop, and the input loudness through it; `CLEAR_VOICES` quiesces
-first. The callback drains a control queue only for tracks it renders itself.
+monitor feed and stop, and the input loudness through it; `CLEAR_VOICES` retires the
+state. The callback drains a control queue only for tracks it renders itself.
 
 **Summaries.** What snapshots report (voice counts, track info incl. nested
 tracks, active voices, clipping) comes from a `TrackSummary` per top-level

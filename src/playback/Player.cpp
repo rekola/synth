@@ -2,6 +2,7 @@
 #include "Player.h"
 #include "CallbackStats.h"
 #include "../util/RtAudit.h"
+#include "../util/Retire.h"
 #include "../audio/AudioAPI.h"
 #include "../Controller.h"
 #include "../util/Logger.h"
@@ -24,6 +25,8 @@
 #include "../model/Clip.h"
 
 #include <algorithm>
+#include <future>
+#include <thread>
 #include <cmath>
 #include <fmt/format.h>
 
@@ -52,66 +55,72 @@ private:
  Controller * controller;
 };
 
-SongState &
-Player::stateFor(const string & name, const Song & song) {
-  auto it = live_states_.find(name);
-  if (it != live_states_.end()) return *it->second;
-  auto state = std::make_unique<SongState>(channel_config_);
-  state->initialize(song);
-  const auto buffering = controller_->getRenderBuffering();
-  if (buffering.threads > 0 && block_frames_ > 0) {
+// A buffer's SongState, ready to render: the whole track tree is built here, not left to the first block (a
+// plain lookup of a track's state, as an event makes, does not create one). Run by the thread that prepares
+// states; `reader_slot` is that thread's way of reading the song's content.
+static std::unique_ptr<SongState>
+buildState(const Song & song, const ChannelConfiguration & config, const Controller::RenderBuffering & buffering, int block_frames, size_t reader_slot) {
+  // A live engine: a clip that needs stretching waits for a thread that builds it, not the callback or a worker.
+  ChannelConfiguration live_config = config;
+  live_config.setAsyncSampleVariants(true);
+  auto state = std::make_unique<SongState>(live_config);
+  state->initialize(song, reader_slot);
+  if (buffering.threads > 0 && block_frames > 0) {
     // The lead is a whole number of blocks: the tracks are rendered a block at a time.
-    const int lead = (std::max(buffering.lead_frames, block_frames_) + block_frames_ - 1) / block_frames_ * block_frames_;
+    const int lead = (std::max(buffering.lead_frames, block_frames) + block_frames - 1) / block_frames * block_frames;
     state->setBuffered(true);
     state->setRenderAhead(lead);
     state->setRenderWorkers(buffering.threads);
   }
+  auto content = song.readContent(reader_slot);
+  for (auto & track : content->tracks->master->getChildren()) track->getState(*state, state->getSongStructure());
+  return state;
+}
 
-  // Eagerly builds the whole TrackState tree (Track::getState() creates a
-  // track's own state - and, recursively, its descendants' - the first
-  // time anything asks for it; SongState::renderBlock()'s own per-track
-  // loop is the other, lazy call site, one track at a time) rather than
-  // leaving that to happen incidentally on this buffer's first
-  // renderBlock() call. The single global state_ this replaced never
-  // needed to do this explicitly: it was already being rendered
-  // continuously from Player::play()'s own startup, well before the first
-  // user keystroke could possibly reach handlePlaybackControlEvent(), so
-  // its tree was always already built by the time any PLAY_NOTE/
-  // SET_TRACK_*/etc. event needed it. A brand-new per-buffer SongState has
-  // no such head start - without this, handlePlaybackControlEvent()'s own
-  // state.getChildByInternalId() lookups (a plain lookup, not a
-  // lazy-create - only Track::getState() creates on demand) would
-  // silently miss on this buffer's very first note/control event,
-  // confirmed as a real regression (a buffer's first-ever note went
-  // silent) before this loop was added. Same snapshot-then-release
-  // pattern as renderBlock()'s own track_snapshot, for the same reason
-  // (see its own comment) - getState() itself is cheap (plain
-  // construction, no real DSP work), so nothing here needs the lock held
-  // any longer than the pointer copy takes.
-  {
-    auto content = song.readContent();
-    for (auto & track : content->tracks->master->getChildren()) track->getState(*state, state->getSongStructure());
-  }
-
-  // Row navigation while this buffer was still stateless (see the
-  // MOVE_POSITION/SET_POSITION cases in handlePlaybackControlEvent()) left
-  // its target row (and how many such events contributed to it) parked
-  // here instead of forcing a SongState into existence just to remember
-  // it - apply it now that one genuinely exists, so a buffer that's never
-  // made a sound yet still starts playback from wherever the cursor was
-  // left, not row 0, with its own getPositionEditSeq() already caught up
-  // to however many edits preceded it (see pending_positions_'s own
-  // comment on Player.h - plain setPosition() would instead always stamp
-  // exactly 1 regardless of that count).
+// Takes a built state into the buffers that are live. Row navigation while the buffer had no state parked its
+// target row (and how many such events contributed to it) in pending_positions_: applied now, with the
+// position's edit count caught up to however many edits preceded it.
+SongState &
+Player::adoptState(const std::string & name, std::unique_ptr<SongState> state) {
   auto pending_it = pending_positions_.find(name);
   if (pending_it != pending_positions_.end()) {
     state->setPositionWithEditSeq(pending_it->second.row, pending_it->second.edit_seq);
     pending_positions_.erase(pending_it);
   }
-
   auto & ref = *state;
   live_states_.emplace(name, std::move(state));
   return ref;
+}
+
+SongState &
+Player::stateFor(const string & name, const Song & song) {
+  auto it = live_states_.find(name);
+  if (it != live_states_.end()) return *it->second;
+  return adoptState(name, buildState(song, channel_config_, controller_->getRenderBuffering(), block_frames_, 0));
+}
+
+// The loop's way of getting a buffer's state: built on the preparing thread, so a first use costs the audio
+// thread nothing. Null while it is being built (the event waits; see deferred_events_).
+SongState *
+Player::readyState(const std::string & name, const Song & song) {
+  auto it = live_states_.find(name);
+  if (it != live_states_.end()) return it->second.get();
+  if (!preparer_) return &stateFor(name, song);
+  auto ticket_it = preparing_.find(name);
+  if (ticket_it == preparing_.end()) {
+    if (!directory_) return nullptr;
+    auto entry = directory_->songs.find(name);
+    if (entry == directory_->songs.end()) return nullptr;
+    ticket_it = preparing_.emplace(name, ++next_ticket_).first;
+    preparer_->request(ticket_it->second, [song_ref = entry->second, config = channel_config_, buffering = controller_->getRenderBuffering(), frames = block_frames_, delay = prepare_delay_ms_] {
+      if (delay > 0) std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+      return buildState(*song_ref, config, buffering, frames, 1);
+    });
+  }
+  auto built = preparer_->take(ticket_it->second);
+  if (!built) return nullptr;
+  preparing_.erase(ticket_it);
+  return &adoptState(name, std::move(built));
 }
 
 void Player::reportRenderLateness(CallbackStats & stats, size_t block_frames) {
@@ -298,7 +307,11 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     // STOP first. Also drops any still-pending row (see
     // pending_positions_'s own comment) - a killed buffer has no state
     // left to ever apply it to.
-    live_states_.erase(ev.getBufferName());
+    if (auto preparing = preparing_.find(ev.getBufferName()); preparing != preparing_.end()) {
+      if (preparer_) preparer_->forget(preparing->second);
+      preparing_.erase(preparing);
+    }
+    if (auto killed = live_states_.extract(ev.getBufferName()); !killed.empty()) retire::later(std::move(killed.mapped())); // its workers are joined elsewhere
     pending_positions_.erase(ev.getBufferName());
     monitoring_.erase(ev.getBufferName());
     if (playing_buffer_name_ == ev.getBufferName()) playing_buffer_name_.clear();
@@ -322,6 +335,11 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
 	auto node = pending_positions_.extract(pending_it);
 	node.key() = ev.getNewBufferName();
 	pending_positions_.insert(std::move(node));
+      }
+      if (auto preparing = preparing_.find(ev.getBufferName()); preparing != preparing_.end()) {
+        auto node = preparing_.extract(preparing);
+        node.key() = ev.getNewBufferName();
+        preparing_.insert(std::move(node));
       }
       auto monitoring_it = monitoring_.find(ev.getBufferName());
       if (monitoring_it != monitoring_.end()) {
@@ -396,7 +414,12 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
   auto * song_ptr = songNamed(ev.getBufferName());
   if (!song_ptr) return;
   auto & song = *song_ptr;
-  auto & state = stateFor(ev.getBufferName(), song);
+  auto * state_ptr = readyState(ev.getBufferName(), song);
+  if (!state_ptr) {
+    event_deferred_ = true;
+    return;
+  }
+  auto & state = *state_ptr;
 
   switch (ev.getType()) {
   case PlaybackControlEvent::PLAY_NOTE:
@@ -546,8 +569,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     break;
 
   case PlaybackControlEvent::CLEAR_VOICES:
-    state.quiesceWorkers(); // the track tree changes
-    state.removeChild(ev.getParameter1());
+    state.retireTrackState(ev.getParameter1());
     break;
 
   case PlaybackControlEvent::STOP_NOTE: {
@@ -833,18 +855,54 @@ Player::renderPreview(int frames) {
   return data;
 }
 
+// Runs `event`, or keeps it (in order, with what follows it) while the state it needs is being built.
+bool Player::runOrDefer(std::unique_ptr<PlaybackControlEvent> & event) {
+  event_deferred_ = false;
+  handlePlaybackControlEvent(*event);
+  if (!event_deferred_) return true;
+  deferred_events_.push_back(std::move(event));
+  return false;
+}
+
 void Player::handleQueuedEvent(std::unique_ptr<PlaybackControlEvent> event) {
+  // Behind an event that waits, so the order the UI sent them in holds.
+  if (!deferred_events_.empty()) {
+    deferred_events_.push_back(std::move(event));
+    return;
+  }
+  dispatchEvent(std::move(event));
+}
+
+void Player::dispatchEvent(std::unique_ptr<PlaybackControlEvent> event) {
   auto type = event->getType();
   if (type == PlaybackControlEvent::BATCH_BEGIN) {
     batch_open_ = true;
   } else if (type == PlaybackControlEvent::BATCH_END) {
     batch_open_ = false;
-    for (auto & held : batch_events_) handlePlaybackControlEvent(*held);
+    auto held = std::move(batch_events_);
     batch_events_.clear();
+    for (auto & one : held) {
+      if (!deferred_events_.empty())
+        deferred_events_.push_back(std::move(one));
+      else
+        runOrDefer(one);
+    }
   } else if (batch_open_) {
     batch_events_.push_back(std::move(event));
   } else {
-    handlePlaybackControlEvent(*event);
+    runOrDefer(event);
+  }
+}
+
+// The events that waited for a state to be built, now that one may be.
+void Player::processDeferred() {
+  auto waiting = std::move(deferred_events_);
+  deferred_events_.clear();
+  for (auto & event : waiting) {
+    if (!deferred_events_.empty())
+      deferred_events_.push_back(std::move(event));
+    else
+      dispatchEvent(std::move(event));
   }
 }
 
@@ -857,6 +915,15 @@ Player::play(AudioAPI & audio) {
   audio_ = &audio;
   block_frames_ = static_cast<int>(audio.getFrameCount());
   CallbackStats callback_stats;
+  // States are built on a thread of their own while the loop runs.
+  preparer_ = std::make_unique<StatePreparer>(event_queue.notifier());
+  struct PreparerScope {
+    Player & player;
+    ~PreparerScope() {
+      player.preparer_.reset();
+      player.preparing_.clear();
+    }
+  } preparer_scope{*this};
   // The block size is fixed (a switch to a device that needs another is refused), but the queue a device holds is its own.
   auto describeDeviceTiming = [&] {
     const auto rate = static_cast<double>(channel_config_.getAudioOutSampleRate());
@@ -865,6 +932,7 @@ Player::play(AudioAPI & audio) {
   };
   describeDeviceTiming();
 
+  std::future<std::unique_ptr<Mixer>> pending_mixer;
   auto mixer = createMixer(controller_->getChannelConfiguration(), controller_->getMixerType(), controller_->getUseLegacyBinaural(), controller_->getHrtf());
   // No eager SongState construction here (unlike the single-global-state_
   // design this replaced) - every buffer's own live SongState is now
@@ -960,21 +1028,37 @@ Player::play(AudioAPI & audio) {
     else if (!capture_needed && capture_was_needed) audio.stopRecording();
 
     auto ready = audio.wait(event_queue.notifier(), capture_needed, 1000);
+    // A new mixer (a decoder, its filters) is built on another thread and swapped in at a block boundary.
+    if (pending_mixer.valid() && pending_mixer.wait_for(std::chrono::seconds(0)) == std::future_status::ready) mixer = pending_mixer.get();
+    if (mixer_changed_ && !pending_mixer.valid()) {
+      mixer_changed_ = false;
+      pending_mixer = std::async(std::launch::async, [config = controller_->getChannelConfiguration(), type = controller_->getMixerType(), legacy = controller_->getUseLegacyBinaural(), hrtf = controller_->getHrtf()] {
+        return createMixer(config, type, legacy, hrtf);
+      });
+    }
     refreshDirectory(); // the UI publishes a buffer's entry before any event for it
-    if (ready.woken) {
-      while (auto event = event_queue.tryPop()) handleQueuedEvent(std::move(event));
-      if (mixer_changed_) {
-        mixer = createMixer(controller_->getChannelConfiguration(), controller_->getMixerType(), controller_->getUseLegacyBinaural(), controller_->getHrtf());
-        mixer_changed_ = false;
+    if (ready.woken || !deferred_events_.empty()) {
+      // Control work before a block that is due is bounded: what does not fit in the budget waits one block
+      // (the queue stays raised, so the next wait returns at once), in order. With no block due it all runs.
+      const auto control_began = std::chrono::steady_clock::now();
+      const auto budget = std::chrono::nanoseconds(callback_stats.periodNs() / kControlBudgetDivisor);
+      auto overBudget = [&] { return ready.playback && std::chrono::steady_clock::now() - control_began > budget; };
+      processDeferred();
+      while (!overBudget()) {
+        auto event = event_queue.tryPop();
+        if (!event) break;
+        handleQueuedEvent(std::move(event));
       }
-      pushSnapshots();
+      // The block about to be written is reported on after it; a snapshot now would only delay it.
+      if (!ready.playback) pushSnapshots();
+      callback_stats.noteControl(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - control_began).count());
       if (devices_changed_) {
         // What was just reported ready belongs to the old device.
         devices_changed_ = false;
         describeDeviceTiming();
         continue;
       }
-          }
+    }
           if (ready.playback) {
             rt_audit::Scope audit;
             callback_stats.begin();

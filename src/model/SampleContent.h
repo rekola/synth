@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 
 class ParameterSource;
 
@@ -184,14 +185,36 @@ class SampleContent {
   // nothing about this clip's own audio actually changed).
   // Keyed on the pitch shift too (cents, as resolveSampleAudio() rounds it).
   std::shared_ptr<AudioBuffer> getStretchedBuffer(int song_tempo, double pitch_cents = 0.0) const {
-    if (!stretch_cache_ || stretch_cache_->song_tempo != song_tempo || stretch_cache_->pitch_cents != pitch_cents) return nullptr;
+    if (!stretch_cache_) return nullptr;
+    std::lock_guard<std::mutex> lock(stretch_cache_->mutex);
+    if (stretch_cache_->song_tempo != song_tempo || stretch_cache_->pitch_cents != pitch_cents) return nullptr;
+    return stretch_cache_->buffer;
+  }
+  // The same for the audio thread: never waits for another thread to finish with the cache (a miss then).
+  std::shared_ptr<AudioBuffer> peekStretchedBuffer(int song_tempo, double pitch_cents = 0.0) const {
+    if (!stretch_cache_) return nullptr;
+    std::unique_lock<std::mutex> lock(stretch_cache_->mutex, std::try_to_lock);
+    if (!lock.owns_lock() || stretch_cache_->song_tempo != song_tempo || stretch_cache_->pitch_cents != pitch_cents) return nullptr;
     return stretch_cache_->buffer;
   }
   void setStretchedBuffer(std::shared_ptr<AudioBuffer> buffer, int song_tempo, double pitch_cents = 0.0) const {
-    auto cache = sharedStretchCache();
-    cache->buffer = std::move(buffer);
-    cache->song_tempo = song_tempo;
-    cache->pitch_cents = pitch_cents;
+    storeStretched(*sharedStretchCache(), std::move(buffer), song_tempo, pitch_cents);
+  }
+  // The cache every copy of this content shares: a thread that builds a variant of the audio for a copy
+  // keeps this, and its result lands where all the copies look, unless the content has changed since (then the
+  // content has a cache of its own and the result goes to one nobody reads).
+  struct StretchCache {
+    std::mutex mutex;
+    std::shared_ptr<AudioBuffer> buffer;
+    int song_tempo = 0;
+    double pitch_cents = 0.0;
+  };
+  std::shared_ptr<StretchCache> stretchCache() const { return sharedStretchCache(); }
+  static void storeStretched(StretchCache & cache, std::shared_ptr<AudioBuffer> buffer, int song_tempo, double pitch_cents) {
+    std::lock_guard<std::mutex> lock(cache.mutex);
+    cache.buffer = std::move(buffer);
+    cache.song_tempo = song_tempo;
+    cache.pitch_cents = pitch_cents;
   }
 
   // Reads/writes in_point_/out_point_/original_tempo_ (<sample in="..."
@@ -229,11 +252,6 @@ class SampleContent {
   // every copy of this content, and replaced (not cleared) when the content
   // changes, so a copy made before the change keeps a cache that still
   // matches its own audio.
-  struct StretchCache {
-    std::shared_ptr<AudioBuffer> buffer;
-    int song_tempo = 0;
-    double pitch_cents = 0.0;
-  };
   std::shared_ptr<StretchCache> sharedStretchCache() const {
     if (!stretch_cache_) stretch_cache_ = std::make_shared<StretchCache>();
     return stretch_cache_;

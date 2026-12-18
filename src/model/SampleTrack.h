@@ -40,6 +40,13 @@ struct ResolvedSampleAudio {
 // (sampleShiftCents()).
 ResolvedSampleAudio resolveSampleAudio(const SampleContent & content, int output_rate, int song_tempo, double pitch_cents = 0.0);
 
+// The audio of `content` at the song's tempo and pitch, as resolveSampleAudio() plays it: trimmed, at
+// `output_rate`, stretched and shifted (the whole-buffer SoundTouch pass). Null when there is no audio.
+std::shared_ptr<AudioBuffer> buildSampleVariant(const SampleContent & content, int output_rate, int song_tempo, double shift_cents);
+
+// Whether `content` has to be stretched or shifted to play at `song_tempo` and `pitch_cents`.
+bool sampleNeedsVariant(const SampleContent & content, int song_tempo, double pitch_cents);
+
 // How far, in cents, `content` is shifted to sound at `pitch_cents`: rounded
 // to a tenth of a cent (a shift under that is none) and held to 6 octaves
 // either way, as far as the pitch shift can go and stay usable.

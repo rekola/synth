@@ -1,6 +1,7 @@
 #include "ThreadSupport.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <string>
 
@@ -69,6 +70,50 @@ denormalsFlushed() {
 #endif
 }
 
+namespace {
+std::atomic<int> g_audio_kind{static_cast<int>(SchedulingGrant::Kind::ORDINARY)};
+std::atomic<int> g_audio_value{0};
+void publishAudioGrant(const SchedulingGrant & grant) {
+  g_audio_value.store(grant.value, std::memory_order_relaxed);
+  g_audio_kind.store(static_cast<int>(grant.kind), std::memory_order_release);
+}
+} // namespace
+
+SchedulingGrant
+audioThreadGrant() {
+  SchedulingGrant grant;
+  grant.kind = static_cast<SchedulingGrant::Kind>(g_audio_kind.load(std::memory_order_acquire));
+  grant.value = g_audio_value.load(std::memory_order_relaxed);
+  return grant;
+}
+
+std::string
+describeGrant(const SchedulingGrant & grant) {
+  switch (grant.kind) {
+    case SchedulingGrant::Kind::FIFO:
+      return "SCHED_FIFO " + std::to_string(grant.value);
+    case SchedulingGrant::Kind::NICE:
+      return "nice " + std::to_string(grant.value);
+    default:
+      return "ordinary scheduling";
+  }
+}
+
+SchedulingGrant
+workerGrantBelow(const SchedulingGrant & audio) {
+  using Kind = SchedulingGrant::Kind;
+  switch (audio.kind) {
+    case Kind::FIFO:
+      if (audio.value >= 2) return {Kind::FIFO, std::min(audio.value - 1, RenderWorkerPriority::kWorkerRealtimePriority)};
+      return {Kind::NICE, RenderWorkerPriority::kWorkerNice}; // nothing below FIFO 1 but ordinary threads
+    case Kind::NICE:
+      if (audio.value + 5 < 0) return {Kind::NICE, std::max(audio.value + 5, RenderWorkerPriority::kWorkerNice)};
+      return {};
+    default:
+      return {};
+  }
+}
+
 #ifdef _WIN32
 AudioThreadPriority::AudioThreadPriority() {
   // Multimedia Class Scheduler: the "Pro Audio" task keeps the thread ahead
@@ -85,6 +130,56 @@ AudioThreadPriority::~AudioThreadPriority() {
 
 RenderWorkerPriority::RenderWorkerPriority() { description_ = "render worker: ordinary scheduling (no worker class on this platform)"; }
 #else
+namespace {
+// What the system says this thread has now.
+SchedulingGrant
+currentGrant() {
+  int policy = 0;
+  sched_param param{};
+  if (pthread_getschedparam(pthread_self(), &policy, &param) == 0 && policy == SCHED_FIFO) return {SchedulingGrant::Kind::FIFO, param.sched_priority};
+  errno = 0;
+  int nice = getpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)));
+  if (errno == 0 && nice < 0) return {SchedulingGrant::Kind::NICE, nice};
+  return {};
+}
+
+// Asks for `wanted` (a FIFO request falls back to a raised nice level, as a nice one asks for none above
+// the ordinary) and returns what the system reports back, which is what `how` says.
+SchedulingGrant
+takeGrant(SchedulingGrant wanted, const char * refused_note, std::string & how) {
+  using Kind = SchedulingGrant::Kind;
+  if (wanted.kind == Kind::FIFO) {
+    sched_param param{};
+    int max_priority = sched_get_priority_max(SCHED_FIFO);
+    param.sched_priority = max_priority > 0 ? std::min(max_priority, wanted.value) : 0;
+    if (param.sched_priority > 0 && pthread_setschedparam(pthread_self(), SCHED_FIFO, &param) == 0) {
+      how = describeGrant(currentGrant());
+      return currentGrant();
+    }
+    // No real-time grant: the next best is a higher priority among ordinary threads.
+    wanted = {Kind::NICE, wanted.value >= 70 ? -10 : RenderWorkerPriority::kWorkerNice};
+    errno = 0;
+    if (setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), wanted.value) == 0) {
+      how = describeGrant(currentGrant()) + refused_note;
+      return currentGrant();
+    }
+    how = "ordinary scheduling (SCHED_FIFO and nice refused)";
+    return {};
+  }
+  if (wanted.kind == Kind::NICE) {
+    errno = 0;
+    if (setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), wanted.value) == 0) {
+      how = describeGrant(currentGrant());
+      return currentGrant();
+    }
+    how = "ordinary scheduling (nice refused)";
+    return {};
+  }
+  how = "ordinary scheduling";
+  return {};
+}
+} // namespace
+
 AudioThreadPriority::AudioThreadPriority() {
   std::string how;
   // The heap must not hand memory back to the kernel and ask for it again
@@ -96,22 +191,10 @@ AudioThreadPriority::AudioThreadPriority() {
   mallopt(M_TOP_PAD, 16 * 1024 * 1024);
 #endif
 
-  sched_param param{};
-  int max_priority = sched_get_priority_max(SCHED_FIFO);
-  param.sched_priority = max_priority > 0 ? std::min(max_priority, 70) : 0;
-  if (param.sched_priority > 0 && pthread_setschedparam(pthread_self(), SCHED_FIFO, &param) == 0) {
-    granted_ = true;
-    how = "SCHED_FIFO " + std::to_string(param.sched_priority);
-  } else {
-    // No real-time grant: the next best is a higher priority among ordinary threads.
-    errno = 0;
-    if (setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), -10) == 0) {
-      granted_ = true;
-      how = "nice -10 (SCHED_FIFO refused)";
-    } else {
-      how = "ordinary scheduling (SCHED_FIFO and nice refused; raise RLIMIT_RTPRIO or run under rtkit)";
-    }
-  }
+  grant_ = takeGrant({SchedulingGrant::Kind::FIFO, 70}, " (SCHED_FIFO refused)", how);
+  granted_ = grant_.kind != SchedulingGrant::Kind::ORDINARY;
+  if (!granted_) how += "; raise RLIMIT_RTPRIO or run under rtkit";
+  publishAudioGrant(grant_);
 
   // Locking every page is only safe where the limit cannot later make an
   // allocation fail.
@@ -125,25 +208,16 @@ AudioThreadPriority::AudioThreadPriority() {
   flushDenormalsToZero();
   description_ = "audio thread: " + how + ", " + lock + ", denormals " + (denormalsFlushed() ? "flushed" : "not flushed");
 }
-AudioThreadPriority::~AudioThreadPriority() { }
+AudioThreadPriority::~AudioThreadPriority() {
+  if (granted_) publishAudioGrant({});
+}
 
 RenderWorkerPriority::RenderWorkerPriority() {
+  // Below what the audio thread actually holds: a refused callback leaves the workers ordinary too.
+  const auto audio = audioThreadGrant();
   std::string how;
-  sched_param param{};
-  int max_priority = sched_get_priority_max(SCHED_FIFO);
-  param.sched_priority = max_priority > 0 ? std::min(max_priority, kWorkerRealtimePriority) : 0;
-  if (param.sched_priority > 0 && pthread_setschedparam(pthread_self(), SCHED_FIFO, &param) == 0) {
-    granted_ = true;
-    how = "SCHED_FIFO " + std::to_string(param.sched_priority);
-  } else {
-    errno = 0;
-    if (setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), kWorkerNice) == 0) {
-      granted_ = true;
-      how = "nice " + std::to_string(kWorkerNice) + " (SCHED_FIFO refused)";
-    } else {
-      how = "ordinary scheduling (SCHED_FIFO and nice refused)";
-    }
-  }
-  description_ = "render worker: " + how;
+  grant_ = takeGrant(workerGrantBelow(audio), "", how);
+  granted_ = grant_.kind != SchedulingGrant::Kind::ORDINARY;
+  description_ = "render worker: " + how + " (audio thread: " + describeGrant(audio) + ")";
 }
 #endif

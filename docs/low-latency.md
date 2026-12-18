@@ -82,10 +82,12 @@ device or audio server.
   else with a raised nice value; the log says which. Memory is locked only
   where `RLIMIT_MEMLOCK` is unlimited, and malloc is told not to trim or
   mmap-and-return memory. Denormals are flushed to zero.
-- The render workers (see "Rendering ahead") run under `SCHED_FIFO` too, at a
-  lower priority (60 against the callback's 70), else at nice -5, so a worker
-  never delays the callback on a core they share and a busy desktop does not
-  starve a worker; the log says which, once. They use malloc, not the
+- The render workers (see "Rendering ahead") run below whatever the audio
+  thread was actually granted: `SCHED_FIFO` one step under it (at most 60) when
+  it has FIFO, nice -5 under a FIFO of 1, a few steps nicer than a nice value
+  it got, ordinary scheduling when it got none. So a worker never delays the
+  callback on a core they share and is never above it when the request for 70
+  was refused. The log says what each thread holds, once. They use malloc, not the
   real-time heap: the callback never calls malloc, so they cannot hold it up.
   What crosses between them is safe both ways: a block the callback made and a
   worker frees goes back to the heap's lock-free return stack, and a block a
@@ -101,6 +103,30 @@ device or audio server.
   (`util/RtHeap.h`): free lists over memory mapped and touched ahead by a
   janitor thread. A request it cannot serve (larger than 512 KiB, or a burst
   past what is stocked) falls back to malloc and is counted as a miss.
+- It never waits for a worker. A track-tree rebuild or a new block size is
+  not a reason to wait: a job holds shared ownership of the FIFO, summary,
+  control queue and context it writes to, so dropping them from the song state
+  leaves a job already posted filling objects nobody reads. Clearing a track's
+  voices detaches its state and a background thread (`util/Retire.h`) destroys
+  it once the jobs posted for it have finished; a closed buffer's whole state,
+  with its worker threads, goes the same way.
+- Control work before a due block is bounded. When the device wants a block
+  the event drain stops after a quarter of the period (the rest waits one
+  block, in order; the queue stays raised so the next wait returns at once)
+  and the snapshots wait for the one sent after the block. A buffer's first
+  use builds its state (tracks, send bus, worker threads) on a thread of its
+  own, and the events that need it wait with those behind them.
+- A sample clip whose tempo or pitch differs from the song's is stretched by a
+  thread of its own (`model/SampleVariants.h`). A launch stops what was
+  sounding, as every launch does, and the clip comes in when the audio is
+  ready, as far into it as the time that passed, so it stays on the grid; a
+  stop or a newer launch for the voice replaces a waiting one. Offline renders
+  and tests build it in line.
+- Playback is written without blocking (`audio/PlaybackWriter.h`): the PCM
+  is opened non-blocking, readiness is read through ALSA's own revents decoding
+  and needs a period of room, the frames a device did not take stay for the
+  next call (the song never advances twice for one block), and an underrun or a
+  suspend is recovered a bounded number of times per call, never by sleeping.
 - Events from the UI arrive on a lock-free queue. The open buffers are looked
   up in an immutable directory the UI publishes (`BufferDirectory`), with a
   hazard pointer, not under the Controller's mutex. Posts to the UI go through a
@@ -113,6 +139,14 @@ Still true: a callback allocates (about 530 times per block on the heavy test
 song), served from the pool in constant time; the song's own `Song::Edit`
 publication frees on the UI thread; the first block after a song starts
 builds voices and takes tens of milliseconds (see below).
+
+## Reading an XRUN report
+
+The log line after a playback xrun splits the time between two writes into the
+loop's control work, the wait for the audio thread to run, the render, and the
+hand-over of the block to the device, and names the largest. `SYNTH_AUDIO_STATS`
+also gives `control_max_ms` and `write_max_ms`, and `late_chunks` counts the
+workers' late chunks separately from the xruns.
 
 ## Measuring
 
@@ -259,3 +293,9 @@ measured; the binaural decoders (MagLS, legacy) are not in this table either.
 (The first-stage figure that the bus is a quarter of the cost counted the
 sends' encoding inside the tracks.) These maxima include the VM's scheduler
 stalls.
+
+## What still runs on the audio thread
+
+- A `BATCH_END` applies its whole batch at once: batches are atomic so launches in one land in the same bar, so they are bounded by what the UI sends, not split.
+- The first note on a buffer that has no state yet waits for the state to be built on another thread (tens of ms) instead of stalling every block; blocks keep flowing meanwhile.
+- A new mixer (decoder, filters) is built on another thread and swapped in at a block boundary.

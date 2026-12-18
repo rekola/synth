@@ -78,6 +78,11 @@ class ChannelConfiguration {
   float getGroundAbsorption() const { return ground_absorption_; }
 
   void setEarHeight(float h) { ear_height_ = h; }
+
+  // Sample clips whose tempo or pitch differs from the song's are stretched by a thread of its own, and a
+  // launch waits for the result (a live engine); off, the stretch is made in line (a render, a test).
+  bool asyncSampleVariants() const { return async_sample_variants_; }
+  void setAsyncSampleVariants(bool on) { async_sample_variants_ = on; }
   void setFloorReflectionEnabled(bool e) { floor_reflection_enabled_ = e; }
   void setFloorReflectionStrength(float s) { floor_reflection_strength_ = s; }
   void setGroundAbsorption(float a) { ground_absorption_ = a; }
@@ -89,6 +94,7 @@ class ChannelConfiguration {
   bool floor_reflection_enabled_ = constants::DEFAULT_FLOOR_REFLECTION_ENABLED;
   float floor_reflection_strength_ = constants::DEFAULT_FLOOR_REFLECTION_STRENGTH;
   float ground_absorption_ = constants::DEFAULT_GROUND_ABSORPTION;
+  bool async_sample_variants_ = false;
 };
 
 #endif
