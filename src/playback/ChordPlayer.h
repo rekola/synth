@@ -111,6 +111,7 @@ class ChordPlayer {
     int track_id = -1;
     int first_column = 0;
     bool shifted = false;
+    std::optional<int> root;   // the note the notes are moved from, once one has been hammered
     std::vector<LineKey> keys; // in the order pressed
     std::vector<Slot> slots;
     std::optional<LineKey> back; // where the notes go back to, once the release is known not to be of all the keys
