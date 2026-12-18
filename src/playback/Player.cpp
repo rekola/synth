@@ -939,6 +939,8 @@ bool Player::commitSceneBatch(const std::string & buffer) {
                               ev.getParameter4(), ev.getParameter5() - 1);
     }
     for (const auto & launch : batch_launches_) state->queueLaunch(launch.track_id, launch.target, launch.seq);
+    // PLAY targets this same buffer. Its state is already ready, so it
+    // can start the transport here without entering the deferred queue.
     if (batch_play_) handlePlaybackControlEvent(*batch_play_);
   }
   batch_launches_.clear();
@@ -951,6 +953,7 @@ bool Player::commitSceneBatch(const std::string & buffer) {
 bool Player::dispatchEvent(std::unique_ptr<PlaybackControlEvent> & event) {
   const auto type = event->getType();
   if (type == PlaybackControlEvent::BATCH_BEGIN) {
+    // ClipPlayer::launchScene sends one complete batch at a time. Batches do not nest.
     batch_buffer_ = event->getBufferName();
     return true;
   }

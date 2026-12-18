@@ -233,6 +233,7 @@ class SampleContent {
   float in_point_ = 0.0f, out_point_ = 0.0f;
   short original_tempo_ = 0;
   float original_standard_pitch_ = kNominalStandardPitchHz;
+  // Zero means unset. A buffer needs its capture or source rate before saving.
   int native_sample_rate_ = 0;
 
   // getWaveformPeaks()'s own lazy cache - mutable since a const read can

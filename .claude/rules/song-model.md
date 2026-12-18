@@ -114,12 +114,31 @@ paths:
   `<arrangement>`: one `<clip track id name loop length>` per clip in order;
   an empty filler is a `<clip>` with no `<pattern>` (and `stop="false"` if its
   stop button was removed); a SampleTrack clip holds one `<sample file>` per
-  layer, sidecar `.wav`s named by `sampleSidecarPath()` (`<id>.wav`,
-  `<id>_2.wav`, ...). Authored in-app by `PatternEditor::copyToClip()`.
+  layer. `sampleSidecarPath()` gives a starting filename (`<id>.wav`,
+  `<id>_2.wav`, ...). Saving adds `-save1`, `-save2`, and so on when the
+  path is already in use. The XML `file` attribute is the authoritative
+  reference for each layer and sample background. Authored in-app by
+  `PatternEditor::copyToClip()`.
 - `Command`'s first character is `Z` (global), `Y` (this engine's reserved
   namespace) or the track's chain-position digit — always `0` today, `-`
   accepted as a synonym; the digit is reserved for addressing a parent track,
   so a clip will never need a second track's content.
+
+## Saving songs
+
+- `Song::save()` stages the XML and WAVs beside the song, publishes the
+  WAVs under unused names, then replaces the XML. After that rename,
+  cleanup considers only sidecars in `<stem>.samples/` referenced by the
+  previous XML. Unreferenced files, including WAVs left by an interrupted
+  save, may remain. Audio with a buffer needs a positive native sample rate.
+- Save needs a writable containing directory and accepts regular-file
+  destinations. Replacing the XML creates a new file at that path. Its
+  permission bits are copied, and hard links keep pointing to the old file.
+  Ownership and extended attributes can differ on the new file.
+- The save mutex coordinates saves within one synth process. The staged
+  write handles reported I/O errors, and durability after abrupt shutdown
+  depends on filesystem writeback because the transaction does not sync
+  files and directories to disk.
 
 ## Live View (clip launching)
 
