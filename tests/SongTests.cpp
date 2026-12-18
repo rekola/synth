@@ -1203,8 +1203,9 @@ TEST(sample_clip_trim_points_are_omitted_from_xml_when_left_at_their_default) {
   auto buffer = make_shared<AudioBuffer>(1, 4);
   Clip clip(track.getInternalId());
   clip.getSampleContent().setBuffer(buffer); // in/out left at their 0.0f defaults
+  clip.getSampleContent().setNativeSampleRate(48000);
   song.addClip(move(clip));
-  song.save(scratch_path);
+  CHECK(song.save(scratch_path));
 
   auto saved = readFile(scratch_path);
   CHECK(saved.find("<sample ") != string::npos);
