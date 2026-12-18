@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <thread>
@@ -61,10 +62,13 @@ TEST(rt_heap_a_freed_block_comes_back_to_the_audio_thread) {
   rt_heap::initialize();
   rt_heap::resetStats();
   onRtThread([] {
+    // The address is kept as a number: a pointer is not to be used once freed, and a newer compiler
+    // treats the comparison as it likes.
     void * first = ::operator new(200);
+    const auto first_address = reinterpret_cast<uintptr_t>(first);
     ::operator delete(first);
     void * second = ::operator new(200);
-    CHECK(first == second); // last in, first out on the thread's own list
+    CHECK(first_address == reinterpret_cast<uintptr_t>(second)); // last in, first out on the thread's own list
     ::operator delete(second);
   });
   CHECK(rt_heap::stats().misses == 0);
