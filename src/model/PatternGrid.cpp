@@ -38,7 +38,7 @@ int
 SceneGrid::clipRow(const ClipView & clip, int row) {
   auto length = clip.getLength() > 0 ? clip.getLength() : 1;
   if (row < 0 || (!clip.isLooping() && row >= length)) return -1;
-  return clip.getLeafPattern().getEffectiveRow(row, length);
+  return clipPatternRow(clip.getLeafPattern(), row, length);
 }
 
 PatternView
@@ -103,7 +103,7 @@ ArrangementRegionGrid::clipPattern(int track_id, const Source & source, int row,
   if (clip.hasSample()) return nullptr;
   auto length = clip.getLength() > 0 ? clip.getLength() : 1;
   auto pattern = clip.getLeafPattern();
-  pattern_row = pattern.getEffectiveRow(row - source.start_row, length);
+  pattern_row = clipPatternRow(pattern, row - source.start_row, length);
   return pattern;
 }
 

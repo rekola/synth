@@ -167,6 +167,23 @@ They act on the clip under the cursor.
   them). A track moves only among those in its own group, or at the top
   level. It stays the current track. Escape puts it back.
 
+### Clip length (Live View)
+
+The strip between the clip grid and pattern editor shows the clip under the
+grid cursor or the clip open in the editor, depending on which has focus.
+Click the number next to **Length**, or use **Clip → Set Clip Length…**
+(`M-x set-clip-length`). Enter a row count and press Enter to apply it or
+Escape to cancel. The readout shows the equivalent duration in the scene's
+meter.
+
+Use **Double Clip Length** or **Halve Clip Length** from the Clip menu or
+M-x. In the Desktop keymap, use Ctrl+Up or Ctrl+Down with clip editing in
+focus. Halving rounds odd lengths down to whole rows with a minimum of one.
+Resizing changes the loop period or the end of a one-shot. Later rows and
+sample material are still available when you extend the clip. All instances
+of a clip in the arrangement use its new length. Stop the clip before
+resizing it. Each resize is one song edit you can undo.
+
 ### Outline (Live View)
 
 A heading with rows under it shows a chevron, ▾ when open and ▸ when closed.

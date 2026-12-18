@@ -269,10 +269,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
   // A clip that is sounding is left alone: undoing into it moves its playhead
   // and its content under the player's feet.
   auto sounding = [this](const Song::EditPlace & place) {
-    if (place.clip_index < 0) return false;
-    auto state = getClipPlayer().clipHighlight(place.track_id, place.clip_index);
-    return state == ClipHighlight::PLAYING || state == ClipHighlight::QUEUED || state == ClipHighlight::RECORDING ||
-           state == ClipHighlight::RECORD_QUEUED || state == ClipHighlight::RECORD_STOPPING;
+    return place.clip_index >= 0 && getClipPlayer().clipInUse(place.track_id, place.clip_index);
   };
   commands_.define("undo", [this, follow, sounding]() {
     auto & song = getSong();
