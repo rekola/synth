@@ -25,6 +25,7 @@
 #include "../model/Clip.h"
 
 #include <algorithm>
+#include <future>
 #include <thread>
 #include <cmath>
 #include <fmt/format.h>
@@ -890,6 +891,7 @@ Player::play(AudioAPI & audio) {
   };
   describeDeviceTiming();
 
+  std::future<std::unique_ptr<Mixer>> pending_mixer;
   auto mixer = createMixer(controller_->getChannelConfiguration(), controller_->getMixerType(), controller_->getUseLegacyBinaural(), controller_->getHrtf());
   // No eager SongState construction here (unlike the single-global-state_
   // design this replaced) - every buffer's own live SongState is now
@@ -985,6 +987,14 @@ Player::play(AudioAPI & audio) {
     else if (!capture_needed && capture_was_needed) audio.stopRecording();
 
     auto ready = audio.wait(event_queue.notifier(), capture_needed, 1000);
+    // A new mixer (a decoder, its filters) is built on another thread and swapped in at a block boundary.
+    if (pending_mixer.valid() && pending_mixer.wait_for(std::chrono::seconds(0)) == std::future_status::ready) mixer = pending_mixer.get();
+    if (mixer_changed_ && !pending_mixer.valid()) {
+      mixer_changed_ = false;
+      pending_mixer = std::async(std::launch::async, [config = controller_->getChannelConfiguration(), type = controller_->getMixerType(), legacy = controller_->getUseLegacyBinaural(), hrtf = controller_->getHrtf()] {
+        return createMixer(config, type, legacy, hrtf);
+      });
+    }
     refreshDirectory(); // the UI publishes a buffer's entry before any event for it
     if (ready.woken || !deferred_events_.empty()) {
       // Control work before a block that is due is bounded: what does not fit in the budget waits one block
@@ -997,10 +1007,6 @@ Player::play(AudioAPI & audio) {
         auto event = event_queue.tryPop();
         if (!event) break;
         handleQueuedEvent(std::move(event));
-      }
-      if (mixer_changed_) {
-        mixer = createMixer(controller_->getChannelConfiguration(), controller_->getMixerType(), controller_->getUseLegacyBinaural(), controller_->getHrtf());
-        mixer_changed_ = false;
       }
       // The block about to be written is reported on after it; a snapshot now would only delay it.
       if (!ready.playback) pushSnapshots();

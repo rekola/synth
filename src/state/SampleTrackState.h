@@ -138,7 +138,7 @@ public:
 	      stopVoices(voice_id);
               pending_variants_[variantSlot(voice_id)].active = false;
             }
-	  }
+          }
 	  it = pending.erase(it);
 	}
 	if (it != pending.end() && it->first - i < render_size) render_size = it->first - i;

@@ -200,3 +200,19 @@ TEST(a_variant_built_for_audio_that_has_since_changed_is_not_found_by_the_new_au
   CHECK(launch.content.getStretchedBuffer(120, 0.0) != nullptr);
   CHECK(edited.getStretchedBuffer(120, 0.0) == nullptr);
 }
+
+TEST(a_newer_launch_replaces_a_stretch_that_is_still_being_built) {
+  StretchLaunch launch(true);
+  SampleContent quiet = launch.content;
+  auto silent = make_shared<AudioBuffer>(1, kRate * 4);
+  silent->zero();
+  quiet.setBuffer(silent); // its own audio and cache
+  launch.context.addPendingSampleStart(0, 0, launch.content);
+  launch.loudest(128);
+  launch.context.addPendingSampleStart(0, 0, quiet); // the newer launch, before the first is built
+  launch.loudest(128);
+  sample_variants::drain();
+  float peak = 0;
+  for (int i = 0; i < 4; i++) peak = max(peak, launch.loudest(128));
+  CHECK(peak == 0.0f); // only the newer one starts
+}

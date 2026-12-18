@@ -2561,3 +2561,22 @@ TEST(an_xrun_report_tells_control_work_and_the_device_from_a_late_wakeup) {
   CHECK(stats.describeXrun().find("the device took long") != std::string::npos);
   CHECK(stats.summary().write_max_ms > 20.0);
 }
+
+TEST(blocks_keep_flowing_while_the_mixer_is_replaced) {
+  ChannelConfiguration config(48000, 1);
+  Controller controller(config);
+  NullAudio audio(48000, 2, 128);
+  Player player(controller.getChannelConfiguration(), &controller);
+  std::thread audio_thread([&] { player.play(audio); });
+  auto & queue = controller.getPlaybackEventQueue();
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (audio.blocksPlayed() < 20 && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  const auto before = audio.blocksPlayed();
+  for (int i = 0; i < 10; i++) {
+    queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::MIXER_CHANGED));
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  CHECK(audio.blocksPlayed() >= before + 20);
+  queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::TERMINATE));
+  audio_thread.join();
+}

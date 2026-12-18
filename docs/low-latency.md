@@ -293,3 +293,9 @@ measured; the binaural decoders (MagLS, legacy) are not in this table either.
 (The first-stage figure that the bus is a quarter of the cost counted the
 sends' encoding inside the tracks.) These maxima include the VM's scheduler
 stalls.
+
+## What still runs on the audio thread
+
+- A `BATCH_END` applies its whole batch at once: batches are atomic so launches in one land in the same bar, so they are bounded by what the UI sends, not split.
+- The first note on a buffer that has no state yet waits for the state to be built on another thread (tens of ms) instead of stalling every block; blocks keep flowing meanwhile.
+- A new mixer (decoder, filters) is built on another thread and swapped in at a block boundary.
