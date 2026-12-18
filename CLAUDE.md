@@ -67,8 +67,8 @@ Optional, auto-detected, and cmake says when each isn't used:
   backend (`src/gtk/` in cellui) and `--ui window`. With
   `CELLUI_BUILD_TESTS=ON`, `cellui_gtk_tests` needs a display, so ctest runs
   it under `xvfb-run` (plus `xdotool`) and skips it where neither is there.
-- `SYNTH_ENABLE_VULKAN` (off by default, Linux only) — the Vulkan window, `--ui vulkan`
-  (cellui builds SDL3 for it: X11 and Wayland headers; a Vulkan device at run time).
+- `libsdl3-dev` (`SYNTH_ENABLE_VULKAN`, Linux only, Ubuntu 25.04+; never built from
+  source) — the Vulkan window, `--ui vulkan`; needs a Vulkan device at run time.
 - `libmysofa-dev` (`SYNTH_ENABLE_BINAURAL`) — binaural ambisonic decoding;
   without it the cardioid stereo decoder is used.
 
