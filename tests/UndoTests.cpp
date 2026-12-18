@@ -266,6 +266,30 @@ TEST(undoing_an_edit_to_one_clip_leaves_another_clip_on_the_same_track_untouched
   CHECK(song.lastUndoPlace().row == 3);        // the row in the clip
 }
 
+TEST(undo_and_redo_allow_note_edits_in_a_paused_launched_clip) {
+  ChannelConfiguration config(44100, 1);
+  Controller controller(config);
+  CHECK(controller.openSong(std::string(TESTS_FIXTURES_DIR) + "/center_note.xml"));
+  auto & song = controller.getSong();
+  int track = song.getRootTrackIds().at(0);
+  Clip clip(track);
+  clip.setLength(8);
+  clip.getLeafPattern().setNote(0, 0, Note(60, 100));
+  song.addClip(std::move(clip));
+
+  PlaybackInfo paused;
+  paused.setLiveTracks({{track, LiveTrackInfo{.clip_index = 0}}});
+  controller.setPlaybackInfo(paused);
+  CHECK(controller.getClipPlayer().clipHighlight(track, 0) == ClipHighlight::PAUSED);
+
+  auto pattern = song.getClips(track)[0].getLeafPattern();
+  pattern.setNote(4, 0, Note(64, 100));
+  controller.sendCommand("undo");
+  CHECK(!pattern.getNote(4, 0).hasContent());
+  controller.sendCommand("undo-redo");
+  CHECK(pattern.getNote(4, 0).hasContent());
+}
+
 TEST(undoing_a_clip_edit_asks_the_ui_to_show_that_clip_and_row) {
   ChannelConfiguration config(44100, 1);
   Controller controller(config);

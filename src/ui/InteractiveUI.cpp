@@ -1171,6 +1171,18 @@ InteractiveUI::initializeWidgets() {
   // the same reason - StatusLine's M-x autocomplete needs to reach
   // per-widget command names too, not just Controller's own.
   getController().setCommandCompleter([this](std::string_view prefix) { return commandCompletions(prefix); });
+  controller_connections_.push_back(getController().undo_cell_focused.connect([this](const Song::EditPlace & place) { pattern_editor_->focusCell(place); }));
+  controller_connections_.push_back(getController().undo_clip_focused.connect([this](int track_id, int clip_index, int row) {
+    auto & song = getController().getSong();
+    auto root_ids = pattern_editor_->trackIds(song);
+    auto root = std::find(root_ids.begin(), root_ids.end(), track_id);
+    if (root != root_ids.end()) pattern_editor_->setCursorTrack(static_cast<int>(root - root_ids.begin()));
+    auto playable = song.getPlayableTrackIds();
+    auto column = std::find(playable.begin(), playable.end(), track_id);
+    if (column != playable.end()) clip_grid_->setCursorTrackIndex(static_cast<int>(column - playable.begin()));
+    clip_grid_->setCursorClipIndex(clip_index);
+    pattern_editor_->focusLiveRow(track_id, clip_index, row);
+  }));
   // Keeps the Buffers menu's item list/active-buffer marker in sync with
   // every buffer change, not just the ones the commands_ lambdas above
   // trigger directly - a Buffers-menu click straight on a buffer's own
@@ -2405,18 +2417,6 @@ InteractiveUI::wireLaunchpad(LaunchpadManager & launchpad_manager) {
     auto column = std::find(playable.begin(), playable.end(), track_id);
     if (column != playable.end()) clip_grid_->setCursorTrackIndex(static_cast<int>(column - playable.begin()));
     clip_grid_->setCursorClipIndex(clip_index);
-  }));
-  controller_connections_.push_back(getController().undo_cell_focused.connect([this](const Song::EditPlace & place) { pattern_editor_->focusCell(place); }));
-  controller_connections_.push_back(getController().undo_clip_focused.connect([this](int track_id, int clip_index, int row) {
-    auto & song = getController().getSong();
-    auto root_ids = pattern_editor_->trackIds(song);
-    auto root = std::find(root_ids.begin(), root_ids.end(), track_id);
-    if (root != root_ids.end()) pattern_editor_->setCursorTrack(static_cast<int>(root - root_ids.begin()));
-    auto playable = song.getPlayableTrackIds();
-    auto column = std::find(playable.begin(), playable.end(), track_id);
-    if (column != playable.end()) clip_grid_->setCursorTrackIndex(static_cast<int>(column - playable.begin()));
-    clip_grid_->setCursorClipIndex(clip_index);
-    pattern_editor_->focusLiveRow(track_id, clip_index, row);
   }));
   controller_connections_.push_back(getController().drum_edit_requested.connect([this](int track_id, bool opened) {
     if (opened) {

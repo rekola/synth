@@ -828,8 +828,18 @@ PatternEditor::setCursorTrack(int track_index) {
 
 void
 PatternEditor::focusLiveRow(int track_id, int scene, int row) {
+  int length = 0;
+  if (row < 0) {
+    auto clip = getController().getSong().getClips(track_id)[static_cast<size_t>(scene)];
+    length = std::max(1, clip.getLength());
+    clipLengthChanged(track_id, scene, length);
+  }
   if (!isLiveMode()) return;
   scene_source_->setCursorTrack(track_id);
+  if (row < 0) {
+    auto current = scene_source_->cursor();
+    row = current.block == scene ? std::min(current.row, length - 1) : 0;
+  }
   scene_source_->setTrackPosition(track_id, { scene, row });
 }
 

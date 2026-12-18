@@ -2438,6 +2438,37 @@ TEST(terminal_ui_clip_length_resizes_the_selected_slot_without_losing_content) {
   CHECK(song.getClips(track)[0].getLength() == 16);
 }
 
+TEST(terminal_ui_clip_length_history_clamps_before_the_next_note) {
+  for (bool undo_shortens : {false, true}) {
+    UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+    auto & song = f.controller->getSong();
+    auto tracks = song.getPlayableTrackIds();
+    int track = tracks.front();
+    Clip clip(track);
+    clip.setLength(16);
+    clip.setLooping(false);
+    clip.getLeafPattern().setNote(0, 0, Note(60, 100));
+    placeClipCopy(song, tracks[1], 0, clip); // keep the scene longer than the clip being edited
+    clip.setLength(undo_shortens ? 4 : 12);
+    placeClipCopy(song, track, 0, clip);
+
+    f.otherWindow(); // pattern editor
+    f.execute("toggle-edit-arm");
+    f.type("z"); // select the first clip for editing
+    auto edited = song.getClips(track)[0];
+    edited.setLength(undo_shortens ? 12 : 4);
+    if (!undo_shortens) f.execute("undo");
+    CHECK(edited.getLength() == 12);
+    for (int i = 0; i < 8; ++i) f.press(Key::Down);
+
+    f.execute(undo_shortens ? "undo" : "undo-redo");
+    CHECK(edited.getLength() == 4);
+    f.type("x");
+    CHECK(edited.getLength() == 4);
+    CHECK(edited.getLeafPattern().getNote(3, 0).hasContent());
+  }
+}
+
 TEST(terminal_ui_clip_length_refuses_a_queued_clip) {
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
   putNoteClip(f, 0, 0);
