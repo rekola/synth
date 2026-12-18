@@ -58,7 +58,8 @@ writeMonoSample(const string & path, const AudioBuffer & buffer, int sample_rate
   auto file = openSoundFile(path, SFM_WRITE, &info);
   if (!file) return false;
 
-  sf_writef_float(file, buffer.getChannelData(0), static_cast<sf_count_t>(buffer.numberOfFrames()));
-  sf_close(file);
-  return true;
+  const auto frames = static_cast<sf_count_t>(buffer.numberOfFrames());
+  const auto written = sf_writef_float(file, buffer.getChannelData(0), frames);
+  const int closed = sf_close(file);
+  return written == frames && closed == 0;
 }

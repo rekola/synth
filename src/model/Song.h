@@ -574,7 +574,7 @@ class Song : public SongObject {
 
   // False when the file cannot be read as a song; why goes to `error` if given, else to stderr.
   bool open(const std::string & filename, const InstrumentProvider & provider, std::string * error = nullptr);
-  void save(const std::string & filename) const;
+  bool save(const std::string & filename, std::string * error = nullptr) const;
 
   // The tree parent of every top-level track - see this class's own
   // header comment. Never null. The objects are the compiled form of the

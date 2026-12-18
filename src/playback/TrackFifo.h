@@ -64,6 +64,10 @@ class TrackFifo {
   // Drops everything and starts at `origin`; the first chunk may begin there with no fade-in.
   void flush(int64_t origin);
 
+  // Once the consumer replaces this FIFO, no reader will free its slots.
+  void abandon() { abandoned_.store(true, std::memory_order_release); }
+  bool abandoned() const { return abandoned_.load(std::memory_order_acquire); }
+
   size_t capacity() const { return slots_.size(); }
   size_t queued() const { return static_cast<size_t>(tail_.load(std::memory_order_acquire) - head_.load(std::memory_order_acquire)); }
 
@@ -80,6 +84,7 @@ class TrackFifo {
   bool valid(const Slot & slot) const { return slot.epoch >= cut_epoch_ || slot.start < cut_position_; }
 
   std::vector<Slot> slots_;
+  std::atomic<bool> abandoned_{false};
   std::atomic<uint64_t> head_{0}; // consumer: the first slot still wanted
   std::atomic<uint64_t> tail_{0}; // producer: one past the last published slot
   std::atomic<int64_t> pushed_end_{0};

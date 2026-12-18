@@ -2465,6 +2465,35 @@ TEST(clearing_a_track_retires_its_state_until_the_worker_has_finished_with_it) {
   state.quiesceWorkers();
 }
 
+TEST(a_retired_track_fifo_does_not_block_jobs_behind_its_backlog) {
+  ChannelConfiguration config(48000, 1);
+  Song song;
+  auto id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(song);
+  state.setBuffered(true);
+  state.setRenderAhead(1024);
+  state.setRenderWorkers(1);
+  state.setIsPlaying(true);
+
+  HeldWorker held;
+  held.hold(state, id);
+  state.renderBlock(128, song, *mixer);
+  const auto capacity = state.fifoCapacityForTest(id);
+  CHECK(capacity > 0);
+  for (size_t i = 0; i <= capacity; ++i) state.renderBlock(128, song, *mixer);
+  state.retireTrackState(id);
+
+  std::promise<void> marker;
+  auto reached = marker.get_future();
+  CHECK(state.postToWorkerForTest(id, [&] { marker.set_value(); }));
+  held.release.set_value();
+  CHECK(reached.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
+  state.quiesceWorkers();
+  retire::drain();
+}
+
 TEST(a_state_handed_to_retire_is_destroyed_elsewhere_even_with_a_held_worker) {
   ChannelConfiguration config(48000, 1);
   ThreeTrackSong fixture;
@@ -2510,11 +2539,40 @@ TEST(an_event_for_a_buffer_still_being_built_waits_with_those_behind_it_and_then
   player.queueEventForTest(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_POSITION, buffer, 40));
   CHECK(player.deferredEventsForTest() == 4);
   CHECK(wake.wait(2000)); // raised by the thread that built it
+  int events_left = 2;
+  player.processDeferredForTest([&] { return events_left-- <= 0; });
+  CHECK(player.deferredEventsForTest() == 2);
   player.processDeferredForTest();
   CHECK(player.deferredEventsForTest() == 0);
   auto * state = player.getLiveStateForTest(buffer);
   CHECK(state != nullptr);
   if (state) CHECK(state->getAbsolutePosition() == 40); // the last one won
+}
+
+TEST(scene_launches_are_invisible_until_the_whole_batch_is_ready) {
+  ChannelConfiguration config(48000, 1);
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  const auto buffer = controller.getCurrentSongName();
+  auto & song = controller.getSong();
+  const int left = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  const int right = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  Player player(config, &controller);
+  auto send = [&](PlaybackControlEvent::Type type, int track = 0, int target = 0, int seq = 0) {
+    player.queueEventForTest(make_unique<PlaybackControlEvent>(type, buffer, track, target, seq));
+  };
+  send(PlaybackControlEvent::QUEUE_LAUNCH, left, 1, 1);
+  send(PlaybackControlEvent::BATCH_BEGIN);
+  send(PlaybackControlEvent::QUEUE_LAUNCH, left, 2, 2);
+  const auto * state = player.getLiveStateForTest(buffer);
+  CHECK(state != nullptr);
+  if (!state) return;
+  CHECK(state->getLiveTracks().at(left).queued == 1);
+  send(PlaybackControlEvent::QUEUE_LAUNCH, right, 2, 3);
+  CHECK(!state->getLiveTracks().count(right));
+  send(PlaybackControlEvent::BATCH_END);
+  CHECK(state->getLiveTracks().at(left).queued == 2);
+  CHECK(state->getLiveTracks().at(right).queued == 2);
 }
 
 TEST(blocks_keep_flowing_while_a_buffers_state_is_built_for_its_first_note) {

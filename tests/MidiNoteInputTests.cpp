@@ -5,6 +5,7 @@
 #include "../src/model/ArrangementOps.h"
 #include "../src/model/InstrumentTrack.h"
 #include "../src/model/Pattern.h"
+#include "../src/model/PercussionTrack.h"
 #include "../src/model/Song.h"
 #include "../src/playback/MidiNoteInput.h"
 #include "../src/playback/PlaybackControlEvent.h"
@@ -105,4 +106,32 @@ TEST(midi_note_input_velocity_zero_note_on_releases) {
   CHECK(events.size() == 1);
   CHECK(!events.empty() && events[0].first == PlaybackControlEvent::STOP_NOTE);
   CHECK(!input.hasHeldNotes());
+}
+
+TEST(midi_input_maps_the_full_53_edo_range_and_preserves_drum_keys) {
+  Fixture f;
+  f.controller.getSong().setTuning(Tuning::EDO53);
+  const int drums = f.controller.getSong().addTrack(make_unique<PercussionTrack>()).getInternalId();
+  MidiNoteInput input;
+  MidiNoteInput::Options options;
+  options.write = true;
+
+  auto checkNote = [&](short midi, int track, int expected, int row) {
+    f.controller.getSong().setCurrentTrackId(track);
+    f.drain();
+    CHECK(input.handle(MidiEvent(MidiEvent::NOTE_ON, midi, 100), f.controller, track, options, f.resolver(row)));
+    auto target = f.resolver(row)(track);
+    const auto notes = target.pattern->getNotes(target.effective_row);
+    CHECK(!notes.empty() && notes[0].getValue() == expected);
+    auto event = f.controller.getPlaybackEventQueue().tryPop();
+    auto * control = dynamic_cast<PlaybackControlEvent *>(event.get());
+    CHECK(control && control->getType() == PlaybackControlEvent::PLAY_NOTE && control->getParameter3() == expected);
+    input.handle(MidiEvent(MidiEvent::NOTE_OFF, midi, 0), f.controller, track, {}, f.resolver(row));
+    f.drain();
+  };
+
+  const int a4 = referenceNoteFor(Tuning::EDO53);
+  checkNote(69, f.track_id, a4, 0);
+  checkNote(81, f.track_id, a4 + 53, 1);
+  checkNote(36, drums, 36, 2);
 }

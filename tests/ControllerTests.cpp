@@ -52,6 +52,24 @@ static const LeafTrack & leafNow(Controller & controller, int track_id) {
   return dynamic_cast<const LeafTrack &>(*controller.getSong().getMasterTrack().getChildByInternalId(track_id));
 }
 
+TEST(failed_save_does_not_rename_or_mark_the_song_saved) {
+  namespace fs = std::filesystem;
+  const auto folder = fs::path(TESTS_SCRATCH_DIR) / "failed-song-save-target";
+  fs::create_directory(folder);
+  ChannelConfiguration config(44100, 1);
+  Controller controller(config);
+  const auto path = (folder / "missing" / "song.xml").string();
+  controller.switchToBuffer(path);
+  controller.getSong().setSongNotes("Unsaved work");
+  CHECK(controller.hasAnyUnsavedChanges());
+  CHECK(controller.sendCommand("save-buffer"));
+  CHECK(controller.hasAnyUnsavedChanges());
+  CHECK(!controller.saveSongAs(folder.string()));
+  CHECK(controller.getCurrentSongName() == path);
+  CHECK(controller.hasAnyUnsavedChanges());
+  fs::remove(folder);
+}
+
 TEST(controller_save_song_writes_to_the_opened_path) {
   // save-buffer used to always write "tmp.xml" regardless of which song was
   // open; it must write back to the file that was actually opened.
