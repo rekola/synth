@@ -145,7 +145,7 @@ mergeClipToBackground(Song & song, int track_id, int row, const ChannelConfigura
     auto leaf = clip.getLeafPattern();
     auto background = arrangement.patternFor(track_id);
     for (auto r = active.start_row; r <= reach_end; r++) {
-      auto src_row = leaf.getEffectiveRow(r - active.start_row, length);
+      auto src_row = clipPatternRow(leaf, r - active.start_row, length);
       background.setNotes(r, leaf.getNotes(src_row));
       // Every command column, not just column 0 - a clip's own commands
       // can span more than one the same way its notes can (see
@@ -403,7 +403,7 @@ resolveEditTarget(Song & song, int track_id, int row, const std::string & focuse
     if (!clip.hasSample()) {
       auto pattern = clip.getLeafPattern();
       auto length = clip.getLength() > 0 ? clip.getLength() : 1;
-      return { pattern, pattern.getEffectiveRow(row, length) };
+      return {pattern, clipPatternRow(pattern, row, length)};
     }
   } else {
     auto active = resolveInstanceAt(song, track_id, row);
@@ -412,7 +412,7 @@ resolveEditTarget(Song & song, int track_id, int row, const std::string & focuse
       if (!clip.hasSample()) {
         auto pattern = clip.getLeafPattern();
         auto length = clip.getLength() > 0 ? clip.getLength() : 1;
-        return { pattern, pattern.getEffectiveRow(row - active.start_row, length) };
+        return {pattern, clipPatternRow(pattern, row - active.start_row, length)};
       }
     }
   }
@@ -436,7 +436,7 @@ resolveReadTarget(const Song & song, int track_id, int row, const std::string & 
     if (clip.hasSample()) return { PatternView::empty(), 0, row, true, focused_index, true };
     auto pattern = clip.getLeafPattern();
     auto length = clip.getLength() > 0 ? clip.getLength() : 1;
-    return { pattern, pattern.getEffectiveRow(row, length), row, true, focused_index, true };
+    return {pattern, clipPatternRow(pattern, row, length), row, true, focused_index, true};
   }
   auto active = resolveInstanceAt(song, track_id, row);
   if (active.clip_index >= 0) {
@@ -445,7 +445,7 @@ resolveReadTarget(const Song & song, int track_id, int row, const std::string & 
     if (clip.hasSample()) return { PatternView::empty(), 0, unwrapped_row, true, active.clip_index };
     auto pattern = clip.getLeafPattern();
     auto length = clip.getLength() > 0 ? clip.getLength() : 1;
-    return { pattern, pattern.getEffectiveRow(unwrapped_row, length), unwrapped_row, true, active.clip_index };
+    return {pattern, clipPatternRow(pattern, unwrapped_row, length), unwrapped_row, true, active.clip_index};
   }
   auto found = song.getArrangement().findPattern(track_id);
   if (!found) return { PatternView::empty(), 0, row, false, -1 };

@@ -303,6 +303,7 @@ class Controller {
 
   // After an undo or redo changed a clip: the UI shows that clip's row (the
   // clip grid's cursor and, in Live View, the pattern editor's position).
+  // Row -1 restores a clip length and keeps the editor within the new end.
   cellui::Signal<int, int, int> undo_clip_focused; // track_id, clip_index, row
 
   // The cell an undo or redo changed: the pattern editor puts its cursor there.

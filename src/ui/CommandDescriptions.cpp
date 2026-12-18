@@ -81,6 +81,7 @@ commandDescription(std::string_view name) {
       {"set-song-scale", "Set the song's scale"},
       {"set-song-tuning", "Convert the song to another tuning (12, 19, 31 or 53 notes per octave), each note to its nearest step"},
       {"set-time-signature", "Set the song's time signature"},
+      {"set-clip-length", "Set the clip's length in rows"},
       {"set-launch-quantization", "Set how many rows a queued launch waits for"},
       {"set-signature-change", "Change the time signature from the arrangement cursor's bar"},
       {"set-tempo-change", "Change the tempo from the arrangement cursor's bar"},

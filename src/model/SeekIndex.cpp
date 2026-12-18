@@ -101,7 +101,7 @@ int arrangementTempoAt(const PlaybackContent & content, const SongStructure & st
     if (static_cast<size_t>(active.clip_index) >= clips.size()) continue;
     auto & clip = clips[static_cast<size_t>(active.clip_index)];
     auto & pattern = clip.getLeafPattern();
-    if (int at = tempoInPattern(pattern, pattern.getEffectiveRow(row - active.start_row, clip.getLength() > 0 ? clip.getLength() : 1)); at > 0) bpm = at;
+    if (int at = tempoInPattern(pattern, clipPatternRow(pattern, row - active.start_row, clip.getLength())); at > 0) bpm = at;
   }
   return bpm;
 }
@@ -154,7 +154,7 @@ Index build(const PlaybackContent & content, const SongStructure & structure) {
         if (static_cast<size_t>(active.clip_index) < clips.size()) {
           auto & clip = clips[static_cast<size_t>(active.clip_index)];
           auto & pattern = clip.getLeafPattern();
-          scan(pattern, pattern.getEffectiveRow(row - active.start_row, clip.getLength() > 0 ? clip.getLength() : 1));
+          scan(pattern, clipPatternRow(pattern, row - active.start_row, clip.getLength()));
         }
       }
       // The state after this row: later pairs of the same row overwrite it.

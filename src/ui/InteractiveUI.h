@@ -42,6 +42,7 @@ class TransportButton;
 class PatternEditor;
 class ArrangementGrid;
 class ClipGrid;
+class ClipLengthStrip;
 class OutlineView;
 class MessagesView;
 #include <cellui/Spinner.h>
@@ -150,6 +151,18 @@ class InteractiveUI : public UI {
   std::vector<std::shared_ptr<cellui::Widget>> focusableElements() const;
 
  private:
+  struct ClipLengthTarget {
+    int track_id;
+    int slot;
+  };
+  enum class ClipLengthAction { SET,
+                                DOUBLE,
+                                HALVE };
+  std::optional<ClipLengthTarget> clipLengthTarget() const;
+  void changeClipLength(ClipLengthAction action);
+  bool renderClipLength(bool refresh);
+  std::shared_ptr<ClipLengthStrip> clip_length_strip_;
+
   // The display, its root plane, charts, theme, input dispatcher and key reader are the application's.
   cellui::Application & app_;
   cellui::Backend & backend_;

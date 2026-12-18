@@ -1127,7 +1127,7 @@ int cursorWidthOrBelow(int width) {
 int widerCursorWidth(int width) {
   width = cursorWidthOrBelow(width);
   for (int w : kCursorWidths) {
-    if (w > width) return w;
+    if (w > width && w <= kMaxCursorWidth) return w;
   }
   return width;
 }
@@ -1462,7 +1462,7 @@ Levels chordLevels(const ScaleChords & scale, optional<int> bass, int key_note, 
     return out;
   }
   // Shift adds a register the cursor may not reach.
-  if (shifted && width < kMaxCursorWidth) out.message = width == kTenorWidth ? "The cursor does not reach the Alto" : "The cursor does not reach the Soprano";
+  if (shifted && width < kSopranoWidth) out.message = width == kTenorWidth ? "The cursor does not reach the Alto" : "The cursor does not reach the Soprano";
   auto bass_note = bass ? noteOfValue(scale, *bass, known) : nullopt;
   // The name ends "/ bass" for a bass that is not the chord's own root, whichever way the chord goes.
   auto nameUnder = [&](Completion & chord) {
@@ -1573,7 +1573,8 @@ Hammered hammeredBass(const ScaleChords & scale, int bass, bool shifted, int wid
     if (levels.status == Status::OK) {
       out.ok = true;
       out.name = levels.chord.name;
-      for (size_t i = 0; i < count && i < levels.upper.size(); i++) out.columns[i] = levels.upper[i];
+      // Shift writes the Tenor and its closing note, not the Bass: the first column is left empty.
+      for (size_t i = 1; i < count && i < levels.upper.size(); i++) out.columns[i] = levels.upper[i];
       return out;
     }
   }
