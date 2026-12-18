@@ -2320,14 +2320,14 @@ TEST(a_playback_underrun_is_counted_once_and_the_same_block_goes_on) {
 
 TEST(a_suspended_playback_device_never_blocks_the_writer) {
   FakePcm pcm;
-  pcm.script = {-ESTRPIPE};
+  pcm.script = {-kDeviceSuspended};
   pcm.recover_answer = -EAGAIN;
   PlaybackWriter w;
   auto r = w.submit(ramp(64), pcm);
   CHECK(r.stalled && r.suspends == 1 && r.error == 0);
   CHECK(w.pendingFrames() == 64);
   pcm.recover_answer = 0;
-  pcm.script = {-ESTRPIPE};
+  pcm.script = {-kDeviceSuspended};
   r = w.flush(pcm);
   CHECK(!w.pending());
 }
