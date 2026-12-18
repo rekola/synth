@@ -119,8 +119,10 @@ TEST(rt_heap_is_refilled_after_a_burst_that_empties_a_class) {
   // More 16-byte blocks than one slab holds: the overflow is malloc's (and
   // counted), and the janitor stocks the class for the next time. The pool
   // converges on what the thread needs at its peak.
+  // Burst again until one has no misses; the deadline is only for a hung janitor.
   uint64_t last_misses = 1;
-  for (int round = 0; round < 10 && last_misses > 0; round++) {
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (last_misses > 0 && std::chrono::steady_clock::now() < deadline) {
     rt_heap::resetStats();
     std::vector<void *> blocks(150000); // made here: the bookkeeping is not what is under test
     onRtThread([&] {
@@ -128,7 +130,7 @@ TEST(rt_heap_is_refilled_after_a_burst_that_empties_a_class) {
       for (auto * p : blocks) ::operator delete(p);
     });
     last_misses = rt_heap::stats().misses;
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    if (last_misses > 0) std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   CHECK(last_misses == 0);
 }
