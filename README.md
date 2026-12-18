@@ -9,6 +9,8 @@
 
 A microtonal, multiparadigm music production system that combines a live sequencer with a traditional tracker.
 
+Example song made with synth: [watch on YouTube](https://www.youtube.com/watch?v=DFJpgMArbnA).
+
 ## Features
 
 - Live sequencer with sample and note based clips
