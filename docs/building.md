@@ -21,7 +21,7 @@ decoding), `libpipewire-0.3-dev` (PipeWire device lists) and `libgtk-4-dev` (GTK
 ## Windows
 
 The Windows build has no terminal UI; plain `synth` opens the window UI (a Win32
-window drawn with Direct2D and DirectWrite, written but not yet tried on a real
+window drawn with Direct2D and DirectWrite, built in CI, whose runner has no desktop, so no window has been opened there, and not known to have been used on a real
 desktop). `synth --render out.wav song.xml` renders
 a song and `synth --ui headless` plays one (see [headless.md](headless.md)), with
 WASAPI audio, WinMM MIDI and a Launchpad, none of them tried on real hardware
