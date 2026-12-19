@@ -925,6 +925,7 @@ Controller::setEditPosition(int absolute_row) {
 void
 Controller::receivePlaybackSnapshot(const string & buffer_name, const PlaybackInfo & info) {
   mirrorSceneChange(buffer_name, info);
+  warnAboutAudioFlags(buffer_name, info);
   if (buffer_name != current_song_name_) {
     // Not the buffer currently being looked at/edited - e.g. a buffer
     // still playing in the background while a different one is active
@@ -962,6 +963,21 @@ Controller::receivePlaybackSnapshot(const string & buffer_name, const PlaybackIn
   // LED refresh included - it still just reads the model, unchanged) ever
   // shows a value the engine hasn't actually reached yet.
   syncLiveGlideStateIntoModel(buffer_name, info);
+}
+
+void Controller::warnAboutAudioFlags(const string & buffer_name, const PlaybackInfo & info) {
+  auto song = getSongByName(buffer_name);
+  if (!song) return;
+  auto flags = info.getTrackInfo(song->getMasterTrack().getInternalId()).getFlags();
+  auto & state = flag_warnings_[buffer_name];
+  const bool raised = flags.has(AudioFlag::OutOfRange) && !state.active.has(AudioFlag::OutOfRange);
+  state.active = flags;
+  if (!raised || buffer_name != current_song_name_) return;
+  const auto now = std::chrono::steady_clock::now();
+  if (state.ever_warned && now - state.warned_at < kFlagWarningInterval) return;
+  state.ever_warned = true;
+  state.warned_at = now;
+  log("Warning: a note is outside the range its instrument was sampled over; the nearest sample plays it");
 }
 
 // A launched scene's tempo and running time signature are applied by the
