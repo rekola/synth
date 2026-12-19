@@ -26,7 +26,7 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
   shown). The application asks for a frame only when the display reported
   something, so the audio thread's wakes, about 190 a second, ask for one
   only through `frameDue()`. Tests drive it with `step()` instead
-  (`readInput()`, then a frame). `HeadlessUI` is the one with no screen (headless and dumb: on a `cellui::Application` over `NoScreenBackend`, which handles the shutdown signals, and on dumb the line prompt, whose commands are `Controller::commandCompletions()` through an `Application::CommandSource`). `UI::View` (`ARRANGEMENT`/`LIVE`) is UI state independent
+  (`readInput()`, then a frame). `HeadlessUI` is the one with no screen (headless, dumb and line: on a `cellui::Application` over `NoScreenBackend`, which handles the shutdown signals, and on dumb and line the command prompt (a pipe's lines included), whose commands are `Controller::commandCompletions()` through an `Application::CommandSource`; `hasCommandPrompt()` is what tells them from headless). `UI::View` (`ARRANGEMENT`/`LIVE`) is UI state independent
   of which buffer is active; a buffer is a `Buffer` (`src/Buffer.h`) of a kind: a `SongBuffer`, or the one `MessagesBuffer`
   (`*Messages*`: the history of every `UI::setStatus()` message, `Controller::messageLog()`, 1000 entries).
   `Controller` keeps them all in `buffers_` and one is active (`getActiveBufferName()`/`getActiveBufferKind()`);
@@ -156,10 +156,11 @@ covers a command, a key, a pad and autoplay alike.
   runs the choice after the palette has closed; the application's `message`
   (an unknown name) goes to the status line. Tab completes Emacs-style to the
   longest shared prefix.
-- Key bindings are written as a person reads them (`app_.keymap().bind(
-  cellui::KeymapProfile::TERMINAL, "C-x C-s", "save-buffer")`,
-  `"Ctrl+Shift+S"`; `cellui::KeyStroke::parse()`), a prefix and a key in one
-  string. `KeyStroke::pack()` stays only for what that cannot spell: a raw
+- Key bindings are written as a person reads them and name a `cellui::Command`:
+  `keymap.bind(cellui::Shortcut{.terminal = "C-x C-s", .desktop = "Ctrl+S"}, cellui::Command{"save-buffer"})`
+  binds both profiles in one checked step, `Shortcut{"F10"}` is shared
+  (`cellui::KeyStroke::parse()`), a prefix and a key in one string. A
+  registry's `define()`/`defineWithArgs()` take a `Command` too. `KeyStroke::pack()` stays only for what that cannot spell: a raw
   control byte a terminal sends, and a capital letter with Shift.
 - `cellui::StatusLine`'s M-x detection (the bottom row's message and prompt live
   in cellui, `cellui/StatusLine.h`) is a single check for a Meta-x `Input`:
@@ -448,7 +449,8 @@ covers a command, a key, a pad and autoplay alike.
   (monitor, mute, solo, arm, rename, stop its clips), a populated slot (launch, stop, rename, quantize, arm, cut, copy,
   paste, delete) and an empty one (paste, stop button, arm); the pattern editor the selection (cut, copy, paste,
   transpose; with no selection the cursor first goes to the cell) and, on its heading, the track (monitor, mute, solo,
-  arm, collapse). Each action is a command (`Controller::sendCommand()`) or what a key already does (launch, delete clip), so a menu has no behaviour of its own.
+  arm, collapse). An item that is an application action carries its `cellui::Command` (`ContextMenuItem::named()`): the popup runs it through the application, as the palette does, once it has closed, and shows its binding. Only an item that depends on what the menu was opened on (launch the slot, delete that clip) keeps a local `action`, which `showContextMenu()` runs when the item has no command.
+- **The menu bar**: `TerminalMenu` gives `cellui::MenuBar` each item's `cellui::Command` and nothing else; the bar shows the command's binding from `Application::bindingFor()` (`CommandSource::binding`, so the focused widget's first) and runs it through the application after the menu has closed, the same path as the palette. The Buffers section's items are `switch-to-buffer:<full name>`.
 - **Scrolling and the mouse**: the wheel scrolls the widget under the mouse
   without moving focus, and its view, never its cursor (so never the
   transport); Shift or the sideways wheel scrolls tracks, and the next cursor

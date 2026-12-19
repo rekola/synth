@@ -73,7 +73,7 @@ HeadlessUI::initialize(std::shared_ptr<Controller> & controller) {
   controller_connections_.push_back(controller->status_message.connect([this](const cellui::StyledLine & line) { setStatus(line); }));
   // The end of the program (a shutdown signal, the end of the input) ends the loop.
   controller_connections_.push_back(app_->closed.connect([this] { close_ui_ = true; }));
-  if (app_->kind() != cellui::BackendKind::DUMB) return;
+  if (!hasCommandPrompt()) return;
   // At a line prompt the commands are the Controller's own and this UI's, as M-x reaches them.
   getController().setCommandCompleter([this](std::string_view prefix) {
     syncSceneCommands();
@@ -127,7 +127,7 @@ HeadlessUI::showStatus(const cellui::StyledLine & line) {
 
 void
 HeadlessUI::reply(const std::string & text) {
-  if (app_->kind() == cellui::BackendKind::DUMB) app_->print(text);
+  if (hasCommandPrompt()) app_->print(text);
   else setStatus(text);
 }
 
@@ -137,7 +137,7 @@ HeadlessUI::showInfoDialog(const std::string & title, const std::string & markdo
 }
 
 void HeadlessUI::showChoiceDialog(const std::string & title, std::vector<std::string> labels, int current, std::function<void(int)>) {
-  if (!app_ || app_->kind() != cellui::BackendKind::DUMB) {
+  if (!app_ || !hasCommandPrompt()) {
     setStatus(title + ": choosing needs the terminal UI (see --list-devices)");
     return;
   }
