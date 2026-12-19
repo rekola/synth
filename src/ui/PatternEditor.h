@@ -464,6 +464,9 @@ private:
   // session is never stopped just because a held note key was released.
   bool auto_started_playback_ = false;
 
+  void clearAtCursor(bool whole, bool backward);
+  void shiftAtCursor(bool insert, bool column);
+  void anchorWideCursor(const VisibleTrackInfo & info);
   void changeCursorWidth(int delta);
   // The track the cursor is in: its empty note columns at the right end go
   // when the cursor leaves it.
@@ -628,6 +631,7 @@ private:
     int size = 4;
     int span = 0; // note columns the session rewrites, from `column`
     std::vector<Note> original;
+    std::vector<Note> original_prefix; // preceding registers, saved for multi-row palette cancellation
     std::vector<Note> original_below; // the cursor's other rows, kPaletteSaved each, for a cursor of more rows
     std::vector<chords::Completion> lines;
     std::vector<std::string> spelled; // each line's notes by name

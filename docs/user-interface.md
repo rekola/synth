@@ -25,6 +25,15 @@ works in both. The commands that have one so far:
 | `kill-region` (cut) | Ctrl+X | C-w |
 | `kill-ring-save` (copy) | Ctrl+C | M-w |
 | `yank` (paste) | Ctrl+V | C-y |
+| `clear-cell` (pattern editor) | Delete | Delete |
+| `clear-cursor` | Shift+Delete | M-d |
+| `clear-cell-backward` | Backspace | Backspace |
+| `clear-cursor-backward` | Shift+Backspace | M-Backspace |
+| `kill-row` (cut track row) | Alt+Delete | C-k |
+| `insert-row` | Insert | Insert |
+| `remove-row` | Ctrl+Delete | M-Delete |
+| `insert-column-cell` | Ctrl+Shift+Insert | C-Insert |
+| `remove-column-cell` | Ctrl+Shift+Delete | C-Delete |
 | `rename` (scene, clip or track, in the clip grid) | Ctrl+R | C-c r |
 | `song-settings` | Ctrl+, | C-c s |
 | `add-sample-track` | Ctrl+T | C-c t |
@@ -317,7 +326,7 @@ Each of them shows the new edit step on the status line.
   colour over its columns on a terminal and the border round them in a
   window, reaches down over all its rows; the cell being edited is marked in
   the first row only. Nothing is entered or played in the rows below the
-  first (except a chord, which fills them, and Delete, copy and the commands
+  first (except a chord, which fills them, and Clear Cursor, copy and the commands
   that act on a region): the next entry goes in the row just below the last of
   them.
 - The height is at least 1 and at most one bar at the cursor (16 rows in 4/4).
@@ -328,11 +337,23 @@ Each of them shows the new edit step on the status line.
 - At the end of a clip the cursor is drawn only over the rows that exist.
   The view scrolls to keep the first row in sight, and the whole cursor where
   it fits.
-- **Delete and Backspace** empty everything under the cursor: every row and
-  every column it covers. In a note column those are the notes (with their
-  velocity, delay and fx), in a note's fx column the fx of those notes, in the
-  effect column the commands of those rows. Delete leaves the cursor where
-  it is; Backspace then moves it up by its height.
+- **Delete and Backspace** clear just the current cell, without shifting any
+  other cells. In a note field the note, velocity, delay and fx are removed
+  together; in a note's fx field just the fx is cleared; velocity and delay
+  fields reset to neutral and zero respectively; in the track effect field
+  the command is cleared. Backspace then moves up by one edit step.
+- **Clear Cursor** (Shift+Delete on desktop, M-d in the terminal) clears the
+  fields in the entire cursor rectangle. **Clear Cursor and Step Back**
+  (Shift+Backspace / M-Backspace) also moves up by one edit step. With a mark,
+  the clear commands clear the selection without changing the clipboard.
+- **Cut Row** (Alt+Delete / C-k) copies and clears the current track's row
+  without shifting it. **Insert Row** and **Remove Row** explicitly shift
+  the subsequent rows of the current track; **Insert Column Cell** and
+  **Remove Column Cell** do the same for one complete note column, including
+  its per-note fields, leaving other columns and track commands where they are.
+  A clip's length is unchanged; insertion discards the last cell and removal
+  leaves an empty cell at the end. An unbounded arrangement background can
+  grow when inserting. No ordinary note or chord entry shifts later rows.
 - **Copy** with no selection copies everything under the cursor, all its rows
   and columns (a selection is copied as it is, whatever the cursor's height).
 - **A chord** entered, or chosen in the chord palette, with a cursor of more
@@ -350,14 +371,15 @@ Each of them shows the new edit step on the status line.
 ## Chord entry
 
 The pattern editor's cursor is 1, 4, 7 or 8 note columns wide, and that width is the chord width of every source of notes: pads and MIDI keys play chords of it too, whichever widget has the keyboard and in `--ui dumb` or headless (`set-chord-width` sets it). `widen-cursor`
-extends it to the right and `narrow-cursor` takes columns off its right end;
-the left edge stays. It lies within one track, and keeps its width
+widens it from note column zero and `narrow-cursor` takes columns off its right end.
+A wide cursor is always anchored at note column zero; narrow to one column to
+address another individual note column. It lies within one track, and keeps its width
 as it moves and after an entry, until you change it. The width has nothing to
 do with the mark: neither changes the other. With no mark, the region is the
 cursor, so cut, copy and transpose take all the columns it covers.
 
-**Note columns follow the notes.** Widening the cursor past a track's last
-note column adds one, and so does a chord, a paste or a recording that needs
+**Note columns follow the notes.** Widening beyond a track's existing number
+of note columns adds the necessary columns, and so does a chord, a paste or a recording that needs
 more; a track has at most 16. Narrowing removes none, and a track never loses
 a column while the cursor is in it. The empty columns at the right end of a
 track go when the cursor leaves the track and when the song is saved (an
@@ -400,8 +422,8 @@ The last column of widths 4, 7 and 8 holds only a closing note: the first column
 | chord key | Tenor and its closing note | Alto (or a triad at width 7) and its closing note |
 
 A register the cursor does not cover is not written, and the status line says so ("The cursor does not reach the Alto"):
-the key then writes what fits (a Shift chord key at width 4 writes the Tenor). What a key does not write is left as it
-was, not cleared. The Tenor of a chord key is on the key's note at K − 1 (the fifth above for an upward chord and the
+the key then writes what fits (a Shift chord key at width 4 writes the Tenor). Existing notes are
+replaced according to the register clearing rules below. The Tenor of a chord key is on the key's note at K − 1 (the fifth above for an upward chord and the
 fifth below for a downward one, the key's own kind deciding whatever the bass is). At width 7 the Shift chord is a
 triad, the first of: the key's own run of three (4:5:6 above it, or 1/4:1/5:1/6 below it); a major or minor
 triad the key is the root of; the first triad of the chord library in the usual order. A seventh with no third is not a
@@ -422,7 +444,7 @@ Over C otonal at width 8:
 
 A note the scale lacks is left out and its column stays empty: the other columns do not move up to fill it. Only a bass key writes the Bass, and a chord key alone leaves it empty (no default bass).
 
-**What is already on the row.** A key that writes on a row that has notes keeps only what fits it: a Bass fits an Alto, and any other pair of registers seldom does. So a bass key clears the Tenor of the row's first eight columns and keeps the Alto; a chord key (the Tenor, or with Shift the Alto) clears the other registers and keeps the Bass only with the Alto. Notes written by keys held together, and the notes a recording writes while the transport runs, are left as they are. The clearing and the entry are one undo step. A closing note is the anchor of the next register, so it is written over whatever stands in that column.
+**What is already on the row.** A key that writes on a row that has notes keeps only what fits it: a Bass fits an Alto, and any other pair of registers seldom does. So a bass key clears the Tenor of the row's first eight columns and keeps the Alto; a chord key (the Tenor, or with Shift the Alto) clears the other registers and keeps the Bass only with the Alto. Notes written by keys held together, and the notes a recording writes while the transport runs, are left as they are. The clearing and the entry are one undo step. A closing note is the anchor of the next register, so the Tenor clears the Alto, including its old closing note. With a multi-row cursor, the entire note rectangle is cleared instead, before the arpeggio is written.
 Shift is the key itself held, with no command and no mode. It is read from the key's place, not the character it makes,
 wherever the display says which key that is: in the GTK window (on any layout) and in a terminal that reports keys by the
 kitty protocol, every note key takes it. In a terminal that does not, Shift works on the letter keys only; the digit and
@@ -475,7 +497,7 @@ note and no OFF), so the bass goes on sounding. Of several bass keys held, the l
 transport gives the timing: each key is written on the row the transport is at when it is pressed, the bass
 column left empty on a chord's row so that a bass still held is not cut off. In a terminal that reports no key
 releases the keys are grouped by their timing as before, and each bass key is a row of its own. Backspace,
-Delete and OFF act on the whole cursor, the bass column included. With two tracks selected the split is
+Clear Cursor and OFF act on the whole cursor, the bass column included; Delete clears just the active cell. With two tracks selected the split is
 played only for now; entry writes to the cursor's track by the rule above.
 
 **Completion.** In a song whose scale is otonal, utonal or diamond, a cursor of
