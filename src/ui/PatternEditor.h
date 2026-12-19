@@ -517,6 +517,7 @@ private:
   struct HammerLine {
     int track_id = -1;
     bool shifted = false;
+    std::optional<int> root;     // the note the notes are moved from, once one has been hammered
     RowAddress first_row;        // where the first key wrote
     int rows = 1;                // rows written, the first included
     int last_position = -1;      // the transport's row at the last write

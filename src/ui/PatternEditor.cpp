@@ -5281,6 +5281,10 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
     const auto & aim = result.columns[i];
     aimed.push_back(aim ? std::optional<int>(aim->value) : std::nullopt);
   }
+  // Every note moves as far as the root: what the new chord lacks ends, what the old one lacks starts.
+  const int shift = target.note - line.root.value_or(line.keys.front().note);
+  line.root = target.note;
+  aimed = hammer::retarget(sounding, aimed, shift);
   auto moves = hammer::plan(sounding, aimed);
   const auto code = hammer::rowGlideCode(moves);
 
@@ -5295,8 +5299,13 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
       if (line.slots[i].written < 0) continue;
       if (moves[i].ends()) {
         edit_target.pattern->setNote(edit_target.effective_row, line.slots[i].written, Note::off(constants::NEUTRAL_VELOCITY, delay));
-      } else if (const auto & aim = result.columns[i]) {
-        edit_target.pattern->setNote(edit_target.effective_row, line.slots[i].written, levelNote(song, line.track_id, *aim, delay));
+      } else if (moves[i].to) {
+        for (const auto & aim : result.columns) {
+          if (aim && aim->value == *moves[i].to) {
+            edit_target.pattern->setNote(edit_target.effective_row, line.slots[i].written, levelNote(song, line.track_id, *aim, delay));
+            break;
+          }
+        }
       }
     }
     if (code) {
