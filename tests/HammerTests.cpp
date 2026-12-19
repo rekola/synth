@@ -43,3 +43,28 @@ TEST(a_column_with_a_target_and_nothing_sounding_starts_a_note) {
   // Nothing glides: no command.
   CHECK(!hammer::rowGlideCode(hammer::plan({std::nullopt}, {5})));
 }
+
+TEST(every_note_moves_as_far_as_the_root_and_the_intervals_hold) {
+  // A chord 0 17 31 moved up 5 steps: the new chord has 5 22 36, so all three glide by 5.
+  const std::vector<std::optional<int>> sounding = {0, 17, 31};
+  auto aimed = hammer::retarget(sounding, {5, 22, 36}, 5);
+  CHECK(aimed == (std::vector<std::optional<int>>{5, 22, 36}));
+  auto moves = hammer::plan(sounding, aimed);
+  CHECK(hammer::furthest(moves) == 5);
+}
+
+TEST(a_note_the_new_chord_does_not_need_ends_and_a_missing_one_starts) {
+  // Moved by 5: 0 and 17 are still wanted (5, 22), 31 is not (36 is not in the new chord), and 40 is new.
+  const std::vector<std::optional<int>> sounding = {0, 17, 31, std::nullopt};
+  auto aimed = hammer::retarget(sounding, {5, 22, 40, std::nullopt}, 5);
+  CHECK(aimed[0] == 5 && aimed[1] == 22);
+  CHECK(!aimed[2]);      // ends
+  CHECK(aimed[3] == 40); // starts in the free column
+  auto moves = hammer::plan(sounding, aimed);
+  CHECK(moves[0].glides() && moves[1].glides() && moves[2].ends() && moves[3].starts());
+}
+
+TEST(a_new_note_with_no_free_column_takes_the_one_that_would_end) {
+  auto aimed = hammer::retarget({0, 17}, {5, 30}, 5);
+  CHECK(aimed[0] == 5 && aimed[1] == 30);
+}

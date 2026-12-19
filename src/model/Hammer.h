@@ -36,6 +36,39 @@ struct Move {
   bool starts() const { return !from && to; } // nothing sounds: the note plays as usual
 };
 
+// What each sounding note glides to when the root moves by `shift` scale steps: every note moves as far as the root does, so the
+// intervals between them hold. A note whose moved value is not in `aimed` ends (none). A value of `aimed` no note reaches starts in a
+// column where nothing sounds; with none free it takes one whose note would end, which then glides there.
+inline std::vector<std::optional<int>> retarget(const std::vector<std::optional<int>> & sounding, const std::vector<std::optional<int>> & aimed, int shift) {
+  std::vector<std::optional<int>> out(sounding.size());
+  std::vector<bool> used(aimed.size(), false);
+  for (size_t i = 0; i < sounding.size(); i++) {
+    if (!sounding[i]) continue;
+    const int moved = sounding[i].value_or(0) + shift;
+    for (size_t j = 0; j < aimed.size(); j++) {
+      if (!used[j] && aimed[j] == std::optional<int>(moved)) {
+        out[i] = moved;
+        used[j] = true;
+        break;
+      }
+    }
+  }
+  auto place = [&](size_t j, bool empty_column) {
+    for (size_t i = 0; i < out.size(); i++) {
+      if (out[i] || (sounding[i].has_value() == empty_column)) continue;
+      out[i] = aimed[j];
+      used[j] = true;
+      return true;
+    }
+    return false;
+  };
+  for (size_t j = 0; j < aimed.size(); j++) {
+    if (used[j] || !aimed[j]) continue;
+    if (!place(j, true)) place(j, false);
+  }
+  return out;
+}
+
 // A move for each column of the register the first key wrote, from what sounds now to what the new key gives.
 inline std::vector<Move> plan(const std::vector<std::optional<int>> & sounding, const std::vector<std::optional<int>> & target) {
   std::vector<Move> moves(sounding.size());

@@ -769,8 +769,8 @@ TEST(messages_buffer_shows_the_status_history_and_is_left_with_q) {
   f.ui->step();
   CHECK((f.controller->getActiveBufferKind() == Buffer::Kind::MESSAGES));
   CHECK(f.terminal.info().focus == "messages");
-  // The text is for the display to select and copy.
-  CHECK(f.terminal.nativeSelection());
+  // The buffer selects and copies by itself, so the mouse stays the application's (the menu works).
+  CHECK(!f.terminal.nativeSelection());
   CHECK(f.text().find("First message") != std::string::npos);
   CHECK(f.text().find("with two lines") != std::string::npos);
   CHECK(f.text().find("*Messages*") != std::string::npos);
@@ -787,6 +787,90 @@ TEST(messages_buffer_shows_the_status_history_and_is_left_with_q) {
   CHECK(!f.terminal.nativeSelection());
   CHECK(f.text().find("First message") == std::string::npos);
   CHECK(f.controller->getCurrentSongName() == song);
+}
+
+// Finds the screen row and column where a message's text starts in the buffer (the row that starts with a time).
+static bool messageAt(UIFixture & f, const std::string & text, int & row, int & col) {
+  for (size_t y = 1; y < 40; y++) {
+    auto at = f.line(y).find(text);
+    if (at == std::string::npos || f.line(y).find(':') == std::string::npos || f.line(y).find(':') > at) continue;
+    row = static_cast<int>(y);
+    col = static_cast<int>(at);
+    return true;
+  }
+  return false;
+}
+
+TEST(messages_buffer_selects_all_and_copies_it_to_the_clipboard) {
+  UIFixture f;
+  f.controller->log("alpha message");
+  f.controller->log("beta message");
+  CHECK(f.controller->sendCommand("view-echo-area-messages"));
+  f.ui->step();
+  // Nothing selected: a copy says so and puts nothing on the clipboard.
+  f.meta('w');
+  CHECK(f.terminal.clipboardText().empty());
+  f.ctrl('x');
+  f.press('h');
+  f.meta('w');
+  const std::string copied = f.terminal.clipboardText();
+  CHECK(copied.find("alpha message\n") != std::string::npos);
+  CHECK(copied.find("beta message") != std::string::npos);
+  // The copy ends the selection.
+  f.terminal.setClipboardText("");
+  f.meta('w');
+  CHECK(f.terminal.clipboardText().empty());
+}
+
+TEST(messages_buffer_selects_with_the_mouse_and_the_keyboard) {
+  UIFixture f;
+  f.controller->log("alpha message");
+  f.controller->log("beta message");
+  CHECK(f.controller->sendCommand("view-echo-area-messages"));
+  f.ui->step();
+  int row = 0, col = 0;
+  CHECK(messageAt(f, "alpha message", row, col));
+  // A drag over the first word.
+  f.terminal.pushMouse(row, col, cellui::Key::Button1);
+  f.ui->step();
+  f.terminal.pushMotion(row, col + 5);
+  f.ui->step();
+  f.terminal.pushMouse(row, col + 5, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+  f.ui->step();
+  f.meta('w');
+  CHECK(f.terminal.clipboardText() == "alpha");
+  // A click that goes nowhere selects nothing.
+  f.terminal.setClipboardText("");
+  f.terminal.pushMouse(row, col, cellui::Key::Button1);
+  f.ui->step();
+  f.terminal.pushMouse(row, col, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+  f.ui->step();
+  f.meta('w');
+  CHECK(f.terminal.clipboardText().empty());
+  // Set the mark, move down a row, copy: from the first row shown to the same column below.
+  f.controller->log("gamma");
+  f.ui->step();
+  f.ctrl(' ');
+  f.press(cellui::Key::Down);
+  f.press(cellui::Key::Down);
+  f.meta('w');
+  const std::string rows = f.terminal.clipboardText();
+  CHECK(std::count(rows.begin(), rows.end(), '\n') == 2);
+}
+
+// The mouse is the application's here, so the menu bar answers a click.
+TEST(messages_buffer_leaves_the_menu_working) {
+  UIFixture f;
+  CHECK(f.controller->sendCommand("view-echo-area-messages"));
+  f.ui->step();
+  const std::string before = f.text();
+  auto file = f.line(0).find("File");
+  CHECK(file != std::string::npos);
+  f.terminal.pushMouse(0, static_cast<int>(file) + 1, cellui::Key::Button1);
+  f.ui->step();
+  f.terminal.pushMouse(0, static_cast<int>(file) + 1, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+  f.ui->step();
+  CHECK(f.text() != before);
 }
 
 TEST(messages_buffer_is_a_buffer_to_switch_among) {
