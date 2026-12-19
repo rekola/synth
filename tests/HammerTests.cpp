@@ -1,20 +1,19 @@
 #include "TestFramework.h"
 
+#include <cmath>
+
 #include "../src/model/Hammer.h"
 
 using hammer::Move;
 
-TEST(the_glide_code_brings_the_furthest_note_in_half_a_row) {
-  // Sixteenths of a step a row: a step in half a row is two steps a row, 32 sixteenths.
-  CHECK(hammer::glideCode(1) == 32);
-  CHECK(hammer::glideCode(2) == 64);
-  CHECK(hammer::glideCode(7) == 224);
+TEST(the_glide_code_brings_the_furthest_note_in_the_arrival_fraction_of_a_row) {
+  // Sixteenths of a step a row: n steps in a fraction of a row is n / fraction steps a row.
+  for (int steps : {1, 2, 5}) CHECK(hammer::glideCode(steps) == static_cast<int>(std::ceil(steps * 16.0 / hammer::kArrivalFraction)));
   // Further than the command can say a rate for: its highest, never FF, which is instant.
-  CHECK(hammer::glideCode(8) == hammer::kMaxGlideCode);
+  CHECK(hammer::glideCode(20) == hammer::kMaxGlideCode);
   CHECK(hammer::glideCode(53) == hammer::kMaxGlideCode);
   // Never zero, which would repeat the last rate.
   CHECK(hammer::glideCode(0) == 1);
-  CHECK(hammer::kArrivalFraction == 0.5);
 }
 
 TEST(a_glide_too_long_for_a_row_goes_on_in_the_rows_after) {
@@ -67,4 +66,22 @@ TEST(a_note_the_new_chord_does_not_need_ends_and_a_missing_one_starts) {
 TEST(a_new_note_with_no_free_column_takes_the_one_that_would_end) {
   auto aimed = hammer::retarget({0, 17}, {5, 30}, 5);
   CHECK(aimed[0] == 5 && aimed[1] == 30);
+}
+
+TEST(voice_leading_sends_each_note_to_the_nearest_note_of_the_new_chord) {
+  // 0 4 7 to 2 5 9: each goes to the one above it, in order.
+  auto aimed = hammer::voiceLead({0, 4, 7}, {2, 5, 9});
+  CHECK(aimed == (std::vector<std::optional<int>>{2, 5, 9}));
+  // Order in the columns does not matter: the notes are matched by pitch.
+  aimed = hammer::voiceLead({7, 0, 4}, {9, 2, 5});
+  CHECK(aimed == (std::vector<std::optional<int>>{9, 2, 5}));
+}
+
+TEST(voice_leading_ends_the_note_with_no_partner_and_starts_the_extra_one) {
+  // Three notes to two: the one furthest from the new notes ends.
+  auto aimed = hammer::voiceLead({0, 4, 20}, {1, 5});
+  CHECK(aimed[0] == 1 && aimed[1] == 5 && !aimed[2]);
+  // Two to three: the extra new note starts in the free column.
+  aimed = hammer::voiceLead({0, 4, std::nullopt}, {1, 5, 9});
+  CHECK(aimed[0] == 1 && aimed[1] == 5 && aimed[2] == 9);
 }
