@@ -17,9 +17,10 @@
 // UI backend with no screen: plays the song and keeps the Launchpad working,
 // reporting status as timestamped lines on stderr.
 //
-// It runs on a cellui::Application over the headless or dumb platform: no
-// screen, the shutdown signals and, on dumb, a line prompt on stdin that runs
-// the commands. The application's loop is its loop, on every platform.
+// It runs on a cellui::Application over the headless, dumb or line platform: no
+// screen, the shutdown signals and, on dumb and line, commands read from stdin
+// (a line prompt on a terminal, plain lines from a pipe). The application's loop
+// is its loop, on every platform.
 class HeadlessUI : public UI {
  public:
   explicit HeadlessUI(cellui::Application & app) : app_(&app) {}
@@ -50,6 +51,10 @@ class HeadlessUI : public UI {
   void closeRequested() override { app_->quit(); }
 
 private:
+  // The platforms whose input is command lines: dumb and line (headless takes none).
+  bool hasCommandPrompt() const {
+    return app_->kind() == cellui::BackendKind::DUMB || app_->kind() == cellui::BackendKind::LINE;
+  }
   // The once-per-frame work a visual backend does in renderComponents().
   void tick();
 

@@ -154,23 +154,14 @@ static inline long long now() {
   }
 }
 
-// One declarative source for every section/item, rather than hand-written
-// item arrays plus a separately-maintained desc->command map - adding an
-// item is one line here, not several coordinated edits. `label == nullptr`
-// is a separator (MenuBar draws it as a divider); `binding` is the
-// human-readable keybinding shown right-aligned against the item box's
-// widest label, e.g. "Save    C-x C-s" - an item has no shortcut of its own
-// (one would render as a single bare
-// character with no modifier indication, misleading for anything but a
-// plain unmodified key, which is nearly nothing real this app binds).
-// Section headers keep real single-letter Alt+<mnemonic> shortcuts - a
-// bare Alt+letter has no such ambiguity.
+// One declarative source for every section/item: adding an item is one line.
+// `label == nullptr` is a separator. An item carries only its command; the
+// bar shows the command's effective binding for the active profile and focus,
+// and the command runs as the palette's choice of that name does. Section
+// headers keep real single-letter Alt+<mnemonic> shortcuts.
 struct MenuItemSpec {
   const char * label;    // nullptr = separator
-  const char * binding;  // human-readable keybinding shown next to label; "" = none
-  const char * command;  // name passed to Controller::sendCommand() on activation
-  // Shown instead of `binding` on a display using the desktop keymap; nullptr = the same, "" = none.
-  const char * desktop_binding = nullptr;
+  const char * command;  // run when the item is chosen
 };
 struct MenuSectionSpec {
   const char * name;
@@ -187,104 +178,104 @@ struct MenuSectionSpec {
 static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
   vector<MenuSectionSpec> spec = {
       {"File", 'f', {
-                        {"Open...", "C-x C-f", "find-file", "Ctrl+O"},
-                        {"Save", "C-x C-s", "save-buffer", "Ctrl+S"},
-                        {"Save As...", "C-x C-w", "save-buffer-as", "Ctrl+Shift+S"},
-                        {nullptr, nullptr, nullptr},
-                        {"Quit", "C-x C-c", "save-buffers-kill-terminal", "Ctrl+Q"},
+                        {"Open...", "find-file"},
+                        {"Save", "save-buffer"},
+                        {"Save As...", "save-buffer-as"},
+                        {nullptr, nullptr},
+                        {"Quit", "save-buffers-kill-terminal"},
                     }},
       {"Edit", 'e', {
-                        {"Undo", "C-x u", "undo", "Ctrl+Z"},
-                        {"Redo", "C-M-_", "undo-redo", "Ctrl+Shift+Z"},
-                        {nullptr, nullptr, nullptr},
-                        {"Select All", "C-x h", "mark-whole-buffer", "Ctrl+A"},
-                        {"Set Mark", "C-SPC", "set-mark", "Shift+Arrows"},
-                        {"Cut", "C-w", "kill-region", "Ctrl+X"},
-                        {"Copy", "M-w", "kill-ring-save", "Ctrl+C"},
-                        {"Paste", "C-y", "yank", "Ctrl+V"},
-                        {"Cancel", "C-g", "keyboard-quit", "Esc"},
-                        {nullptr, nullptr, nullptr},
-                        {"Transpose Up", "C-S-Up", "transpose-region-up", "Ctrl+Shift+Up"},
-                        {"Transpose Down", "C-S-Down", "transpose-region-down", "Ctrl+Shift+Down"},
-                        {"Humanize", "", "humanize-region"},
-                        {nullptr, nullptr, nullptr},
-                        {"Apply Just Intonation", "", "apply-just-intonation-region"},
-                        {"Clear Tuning Corrections", "", "clear-tuning-correction-region"},
+                        {"Undo", "undo"},
+                        {"Redo", "undo-redo"},
+                        {nullptr, nullptr},
+                        {"Select All", "mark-whole-buffer"},
+                        {"Set Mark", "set-mark"},
+                        {"Cut", "kill-region"},
+                        {"Copy", "kill-ring-save"},
+                        {"Paste", "yank"},
+                        {"Cancel", "keyboard-quit"},
+                        {nullptr, nullptr},
+                        {"Transpose Up", "transpose-region-up"},
+                        {"Transpose Down", "transpose-region-down"},
+                        {"Humanize", "humanize-region"},
+                        {nullptr, nullptr},
+                        {"Apply Just Intonation", "apply-just-intonation-region"},
+                        {"Clear Tuning Corrections", "clear-tuning-correction-region"},
                     }},
       {"Track", 't', {
-                         {"Add Instrument Track", "C-c T", "add-instrument-track", "Ctrl+Shift+T"},
-                         {"Add Percussion Track", "C-c d", "add-percussion-track", "Ctrl+Shift+D"},
-                         {"Add Sample Track", "C-c t", "add-sample-track", "Ctrl+T"},
-                         {"Add Group Track", "C-c g", "add-group-track", "Ctrl+G"},
-                         {"Rename Track...", "C-c r", "rename-track", "Ctrl+R"},
-                         {"Delete Track", "", "delete-track"},
-                         {nullptr, nullptr, nullptr},
-                         {nullptr, nullptr, nullptr},
-                         {"Toggle Mute", "\\", "toggle-mute"},
-                         {"Toggle Solo", "C-\\", "toggle-solo", "Ctrl+\\"},
-                         {"Cycle Monitor (Auto/In/Off)", "", "cycle-monitor"},
-                         {nullptr, nullptr, nullptr},
-                         {"Add Note Column", "", "add-note-column"},
-                         {"Remove Note Column", "", "remove-note-column"},
+                         {"Add Instrument Track", "add-instrument-track"},
+                         {"Add Percussion Track", "add-percussion-track"},
+                         {"Add Sample Track", "add-sample-track"},
+                         {"Add Group Track", "add-group-track"},
+                         {"Rename Track...", "rename-track"},
+                         {"Delete Track", "delete-track"},
+                         {nullptr, nullptr},
+                         {nullptr, nullptr},
+                         {"Toggle Mute", "toggle-mute"},
+                         {"Toggle Solo", "toggle-solo"},
+                         {"Cycle Monitor (Auto/In/Off)", "cycle-monitor"},
+                         {nullptr, nullptr},
+                         {"Add Note Column", "add-note-column"},
+                         {"Remove Note Column", "remove-note-column"},
                      }},
       // Clip playback and clip content. Launching is quantized to the bar,
       // like a Launchpad Live-View pad.
       {"Clip", 'c', {
-                        {"Launch Clip", "", "launch-clip"},
-                        {"Launch Scene", "", "launch-scene"},
-                        {"Stop Track Clips", "", "stop-track-clips", "Ctrl+Enter"},
-                        {"Stop All Clips", "", "stop-all-clips"},
-                        {"Back to Arrangement", "F10", "back-to-arrangement"},
-                        {"Track Back to Arrangement", "", "track-back-to-arrangement"},
-                        {nullptr, nullptr, nullptr},
-                        {"New Clip from Selection", "", "copy-to-clip"},
-                        {"Merge Clip to Background", "C-x m", "merge-clip-to-background", ""},
-                        {nullptr, nullptr, nullptr},
-                        {"Copy Clip", "M-w", "kill-ring-save", "Ctrl+C"},
-                        {"Cut Clip", "C-w", "kill-region", "Ctrl+X"},
-                        {"Paste Clip", "C-y", "yank", "Ctrl+V"},
-                        {"Insert Scene", "", "insert-scene", "Ctrl+I"},
-                        {"Duplicate", "", "duplicate", "Ctrl+D"},
-                        {"Capture MIDI", "", "capture-midi", "Ctrl+Shift+C"},
-                        {"Quantize Clip", "", "quantize-clip", "Ctrl+U"},
-                        {"Clip Properties...", "", "clip-properties"},
-                        {"Humanize Clip", "", "humanize-clip"},
-                        {"Set Clip Length...", "", "set-clip-length"},
-                        {"Double Clip Length", "", "double-clip-length", "Ctrl+Up"},
-                        {"Halve Clip Length", "", "halve-clip-length", "Ctrl+Down"},
-                        {"Toggle Stop Button", "", "toggle-stop-button", "Ctrl+E"},
-                        {"Rename Clip...", "", "rename-clip"},
+                        {"Launch Clip", "launch-clip"},
+                        {"Launch Scene", "launch-scene"},
+                        {"Stop Track Clips", "stop-track-clips"},
+                        {"Stop All Clips", "stop-all-clips"},
+                        {"Back to Arrangement", "back-to-arrangement"},
+                        {"Track Back to Arrangement", "track-back-to-arrangement"},
+                        {nullptr, nullptr},
+                        {"New Clip from Selection", "copy-to-clip"},
+                        {"Merge Clip to Background", "merge-clip-to-background"},
+                        {nullptr, nullptr},
+                        {"Copy Clip", "kill-ring-save"},
+                        {"Cut Clip", "kill-region"},
+                        {"Paste Clip", "yank"},
+                        {"Insert Scene", "insert-scene"},
+                        {"Duplicate", "duplicate"},
+                        {"Capture MIDI", "capture-midi"},
+                        {"Quantize Clip", "quantize-clip"},
+                        {"Clip Properties...", "clip-properties"},
+                        {"Humanize Clip", "humanize-clip"},
+                        {"Set Clip Length...", "set-clip-length"},
+                        {"Double Clip Length", "double-clip-length"},
+                        {"Halve Clip Length", "halve-clip-length"},
+                        {"Toggle Stop Button", "toggle-stop-button"},
+                        {"Rename Clip...", "rename-clip"},
                     }},
       // Song-wide settings.
       {"Song", 's', {
-                        {"Song Settings...", "", "song-settings"},
-                        {"Toggle Binaural Mixer", "", "toggle-mixer-type"},
-                        {"Toggle Limiter", "", "toggle-limiter"},
-                        {nullptr, nullptr, nullptr},
-                        {"Set Signature Change...", "", "set-signature-change"},
-                        {"Set Tempo Change...", "", "set-tempo-change"},
-                        {"Clear Changes", "", "clear-arrangement-changes"},
-                        {nullptr, nullptr, nullptr},
-                        {"Set Bus Effect A...", "", "set-bus-effect-a"},
-                        {"Set Bus Effect B...", "", "set-bus-effect-b"},
+                        {"Song Settings...", "song-settings"},
+                        {"Toggle Binaural Mixer", "toggle-mixer-type"},
+                        {"Toggle Limiter", "toggle-limiter"},
+                        {nullptr, nullptr},
+                        {"Set Signature Change...", "set-signature-change"},
+                        {"Set Tempo Change...", "set-tempo-change"},
+                        {"Clear Changes", "clear-arrangement-changes"},
+                        {nullptr, nullptr},
+                        {"Set Bus Effect A...", "set-bus-effect-a"},
+                        {"Set Bus Effect B...", "set-bus-effect-b"},
                     }},
       // How the active song is shown (UI::View) - not a buffer of its own.
       {"View", 'v', {
-                        {"Arrangement View", "", "arrangement-view"},
-                        {"Live View", "", "live-view"},
-                        {"Toggle Arrangement/Live", "TAB", "toggle-view"},
-                        {nullptr, nullptr, nullptr},
-                        {"Outline", "", "outline-view"},
-                        {"Toggle Outline", "", "toggle-outline"},
-                        {"Toggle Scopes", "", "toggle-scopes"},
-                        {nullptr, nullptr, nullptr},
-                        {"Fullscreen", "F11", "toggle-fullscreen"},
+                        {"Arrangement View", "arrangement-view"},
+                        {"Live View", "live-view"},
+                        {"Toggle Arrangement/Live", "toggle-view"},
+                        {nullptr, nullptr},
+                        {"Outline", "outline-view"},
+                        {"Toggle Outline", "toggle-outline"},
+                        {"Toggle Scopes", "toggle-scopes"},
+                        {nullptr, nullptr},
+                        {"Fullscreen", "toggle-fullscreen"},
                     }},
       // Machine-wide, not per song - the choice is remembered across runs.
       {"Devices", 'd', {
-                           {"Select Audio Input...", "", "select-capture-device"},
-                           {"Select Audio Output...", "", "select-playback-device"},
-                           {"Select MIDI Input...", "", "select-midi-input"},
+                           {"Select Audio Input...", "select-capture-device"},
+                           {"Select Audio Output...", "select-playback-device"},
+                           {"Select MIDI Input...", "select-midi-input"},
                        }},
   };
 
@@ -295,22 +286,22 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
   // the command name with a prefix stripped), then the real
   // buffer-management commands. "New" has no separate entry here - see
   // select-named-buffer's own comment in UI.cpp for why.
-  buffer_items.push_back({ nullptr, nullptr, nullptr });
-  buffer_items.push_back({ "Kill Buffer", "C-x k", "kill-buffer", "" });
-  buffer_items.push_back({ "Next Buffer", "C-x Right", "next-buffer", "" });
-  buffer_items.push_back({ "Previous Buffer", "C-x Left", "previous-buffer", "" });
-  buffer_items.push_back({ "Select Named Buffer...", "C-x b", "select-named-buffer", "" });
+  buffer_items.push_back({nullptr, nullptr});
+  buffer_items.push_back({"Kill Buffer", "kill-buffer"});
+  buffer_items.push_back({"Next Buffer", "next-buffer"});
+  buffer_items.push_back({"Previous Buffer", "previous-buffer"});
+  buffer_items.push_back({"Select Named Buffer...", "select-named-buffer"});
   spec.push_back({ "Buffers", 'b', std::move(buffer_items) });
   spec.push_back({ "Help", 'h', {
-      { "About", "", "about" },
+      {"About", "about"},
     } });
 
   return spec;
 }
 
 // The menu bar: menuSpec()'s sections on a MenuBar in a plane of its own
-// over the whole screen. A menu item has only display text, so this maps an
-// activated item to its command.
+// over the whole screen. An item's command runs through the application, as
+// the palette's does, once the menu has closed.
 class TerminalMenu : public cellui::UIMenu {
  public:
   TerminalMenu(cellui::Plane & parent, vector<string> buffer_names, vector<string> buffer_display_names, string active_buffer_name)
@@ -341,24 +332,12 @@ class TerminalMenu : public cellui::UIMenu {
     rebuild();
   }
 
-  bool mouseUp(int screen_y, int screen_x) override { return took(bar_.mouseUp(screen_y, screen_x)); }
-  bool keyDown(const cellui::KeyDown & e) override { return took(bar_.keyDown(e)); }
-  bool wheel(bool up) override { return took(bar_.wheel(up)); }
+  bool mouseUp(int screen_y, int screen_x) override { return bar_.mouseUp(screen_y, screen_x); }
+  bool keyDown(const cellui::KeyDown & e) override { return bar_.keyDown(e); }
+  bool wheel(bool up) override { return bar_.wheel(up); }
 
-  // Notes what an event the bar took activated.
-  bool took(bool taken) {
-    if (!taken) return false;
-    if (auto activated = bar_.takeActivated()) {
-      activated_command_ = commands_[static_cast<size_t>(activated->first)][static_cast<size_t>(activated->second)];
-    }
-    return true;
-  }
-
-  std::string takeActivatedCommand() override {
-    string c = std::move(activated_command_);
-    activated_command_.clear();
-    return c;
-  }
+  // Every item has a command, which the bar runs itself: nothing is left to report.
+  std::string takeActivatedCommand() override { return {}; }
 
   // Also follows the screen's width, which a resize changes.
   void raiseToTop() override {
@@ -386,34 +365,25 @@ private:
     }
     vector<MenuItemSpec> buffer_items;
     for (size_t i = 0; i < buffer_names_.size(); i++) {
-      buffer_items.push_back({ display_labels[i].c_str(), "", commands[i].c_str() });
+      buffer_items.push_back({display_labels[i].c_str(), commands[i].c_str()});
     }
-    auto spec = menuSpec(std::move(buffer_items));
 
-    // An item's binding is shown against the panel's right edge (MenuBar::Item::shortcut).
     vector<cellui::MenuBar::Section> sections;
-    commands_.clear();
-    bool desktop = parent_.keymapProfile() == cellui::KeymapProfile::DESKTOP;
-    for (auto & section : spec) {
+    for (auto & section : menuSpec(std::move(buffer_items))) {
       cellui::MenuBar::Section out;
       out.name = section.name;
       out.mnemonic = static_cast<unsigned char>(section.mnemonic);
-      vector<string> section_commands;
       for (auto & item : section.items) {
         cellui::MenuBar::Item entry;
         if (!item.label) {
           entry.separator = true;
-          section_commands.emplace_back();
         } else {
           entry.label = item.label;
-          const char * binding = desktop && item.desktop_binding ? item.desktop_binding : item.binding;
-          if (binding) entry.shortcut = binding;
-          section_commands.emplace_back(item.command ? item.command : "");
+          entry.command = cellui::Command{item.command};
         }
         out.items.push_back(std::move(entry));
       }
       sections.push_back(std::move(out));
-      commands_.push_back(std::move(section_commands));
     }
     bar_.setSections(std::move(sections));
     cols_ = parent_.getDim().second;
@@ -427,8 +397,6 @@ private:
   vector<string> buffer_names_;
   vector<string> buffer_display_names_;
   string active_buffer_name_;
-  vector<vector<string>> commands_;  // by section, then item
-  string activated_command_;
 };
 
 InteractiveUI::InteractiveUI(cellui::Application & app)
@@ -453,6 +421,8 @@ InteractiveUI::InteractiveUI(cellui::Application & app)
     } else if (dispatcher_.dragging()) {
       dispatcher_.offer(escape);
       force_next_render_ = true;
+    } else if (menu_ && menu_->isOpen()) {
+      offerInput(escape);  // an open menu closes on it
     } else if (active && active->wantsBareEscape()) {
       escape_taker_ = active;
       offerInput(escape);
@@ -526,8 +496,8 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   // prompt) and ahead of the focused widget, which offers them the key.
   app_.setKeymapOrder(cellui::Application::KeymapOrder::PROGRAM);
   // M-x and its desktop shortcut cancel a widget's half-typed edit first.
-  app_.commands().define("command-palette", [this] { showCommandPalette(); });
-  commands_.define("toggle-fullscreen", [this]() {
+  app_.commands().define(cellui::Command{"command-palette"}, [this] { showCommandPalette(); });
+  commands_.define(cellui::Command{"toggle-fullscreen"}, [this]() {
     if (!backend_.setFullscreen(!backend_.fullscreen())) setStatus("Fullscreen needs the window (--ui window)");
   });
   display_connections_.push_back(app_.message.connect([this](const std::string & text) { setStatus(text); }));
@@ -840,7 +810,7 @@ InteractiveUI::initializeWidgets() {
       return Handled::yes;
     }
     bool open = menu_->isOpen();
-    return yes((e.button == 1 && offerMenuCommand(menu_->mouseUp(e.row, e.col))) || open);
+    return yes((e.button == 1 && menu_->mouseUp(e.row, e.col)) || open);
   },
                                                  cellui::Phase::capture));
   key_connections_.push_back(on<cellui::Wheel>([this, yes](const cellui::Wheel & e, cellui::EventContext &) {
@@ -850,7 +820,7 @@ InteractiveUI::initializeWidgets() {
       return Handled::yes;
     }
     bool open = menu_->isOpen();
-    return yes((e.dy != 0 && offerMenuCommand(menu_->wheel(e.dy > 0))) || open);
+    return yes((e.dy != 0 && menu_->wheel(e.dy > 0)) || open);
   },
                                                cellui::Phase::capture));
   // A fresh left press makes the widget under it the active one, and ends
@@ -877,7 +847,7 @@ InteractiveUI::initializeWidgets() {
   // buttons call the exact same Controller methods octave-up/-down do.
 
   // How fast the link to the display is taken to be: measured, or pinned to a class.
-  commands_.define("set-link-class", [this]() {
+  commands_.define(cellui::Command{"set-link-class"}, [this]() {
     static const cellui::LinkClass kClasses[] = {cellui::LinkClass::FULL, cellui::LinkClass::HZ_30, cellui::LinkClass::HZ_15,
                                                  cellui::LinkClass::HZ_5, cellui::LinkClass::HZ_1};
     auto status = backend_.linkStatus();
@@ -898,7 +868,7 @@ InteractiveUI::initializeWidgets() {
   // A time signature or tempo change in the arrangement, at the bar under
   // the arrangement grid's cursor (Arrangement view). Prefilled with what is
   // in force there; clear-arrangement-changes removes both at that bar.
-  commands_.define("set-signature-change", [this]() {
+  commands_.define(cellui::Command{"set-signature-change"}, [this]() {
     if (getView() != View::ARRANGEMENT) {
       setStatus("Time signature changes are set in Arrangement view");
       return;
@@ -914,7 +884,7 @@ InteractiveUI::initializeWidgets() {
       edited.setSignatureChange(row, *signature);
       setStatus("Time signature " + signature->toString() + " from bar " + std::to_string(edited.getArrangementBars().barIndex(row) + 1)); }, song.getArrangementBars().gridAt(row).signature.toString());
   });
-  commands_.define("set-tempo-change", [this]() {
+  commands_.define(cellui::Command{"set-tempo-change"}, [this]() {
     if (getView() != View::ARRANGEMENT) {
       setStatus("Tempo changes are set in Arrangement view");
       return;
@@ -934,7 +904,7 @@ InteractiveUI::initializeWidgets() {
       edited.setTempoChange(row, bpm);
       setStatus("Tempo " + std::to_string(bpm) + " from bar " + std::to_string(edited.getArrangementBars().barIndex(row) + 1)); }, std::to_string(song.getArrangementTempoAt(row)));
   });
-  commands_.define("clear-arrangement-changes", [this]() {
+  commands_.define(cellui::Command{"clear-arrangement-changes"}, [this]() {
     if (getView() != View::ARRANGEMENT) {
       setStatus("Changes are cleared in Arrangement view");
       return;
@@ -955,14 +925,14 @@ InteractiveUI::initializeWidgets() {
   // level (a bound key runs *this* registry's command, not PatternEditor's -
   // unlike the M-x path, which does go through that fallback chain).
   // Rename is the focused widget's (the pattern editor when that has none).
-  commands_.define("rename", [this]() {
+  commands_.define(cellui::Command{"rename"}, [this]() {
     auto el = active_element_.lock();
     if (!(el && el->executeCommand("rename"))) pattern_editor_->executeCommand("rename");
   });
-  commands_.define("exchange-point-and-mark", [this]() { pattern_editor_->executeCommand("exchange-point-and-mark"); });
+  commands_.define(cellui::Command{"exchange-point-and-mark"}, [this]() { pattern_editor_->executeCommand("exchange-point-and-mark"); });
   // Same reasoning: the C-x prefix is only recognized here, but the whole
   // song is selected in the pattern editor.
-  commands_.define("mark-whole-buffer", [this]() {
+  commands_.define(cellui::Command{"mark-whole-buffer"}, [this]() {
     if (messagesShown()) messages_view_->selectAll();
     else pattern_editor_->executeCommand("mark-whole-buffer");
   });
@@ -974,22 +944,22 @@ InteractiveUI::initializeWidgets() {
 
   // other-window (C-x o): cycles focus through the current view's
   // focusable widgets (focusableElements()).
-  commands_.define("other-window", [this]() {
+  commands_.define(cellui::Command{"other-window"}, [this]() {
     auto elements = focusableElements();
     auto it = std::find(elements.begin(), elements.end(), active_element_.lock());
     if (it != elements.end()) ++it;
     active_element_ = it == elements.end() ? elements.front() : *it;
   });
 
-  commands_.define("clip-properties", [this]() { showClipProperties(); });
-  commands_.define("rename-clip", [this]() { showClipProperties(); });
-  commands_.define("set-clip-length", [this]() { showClipProperties(true); });
-  commands_.define("double-clip-length", [this]() { scaleClipLength(true); });
-  commands_.define("halve-clip-length", [this]() { scaleClipLength(false); });
-  commands_.define("humanize-clip", [this]() {
+  commands_.define(cellui::Command{"clip-properties"}, [this]() { showClipProperties(); });
+  commands_.define(cellui::Command{"rename-clip"}, [this]() { showClipProperties(); });
+  commands_.define(cellui::Command{"set-clip-length"}, [this]() { showClipProperties(true); });
+  commands_.define(cellui::Command{"double-clip-length"}, [this]() { scaleClipLength(true); });
+  commands_.define(cellui::Command{"halve-clip-length"}, [this]() { scaleClipLength(false); });
+  commands_.define(cellui::Command{"humanize-clip"}, [this]() {
     if (auto target = selectedClip()) runClipAction(*target, ClipAction::HUMANIZE);
   });
-  commands_.define("duplicate", [this]() {
+  commands_.define(cellui::Command{"duplicate"}, [this]() {
     if (auto target = selectedClip()) runClipAction(*target, ClipAction::DUPLICATE);
   });
 
@@ -997,30 +967,30 @@ InteractiveUI::initializeWidgets() {
   // track's clip in its scene), or every track's clip in that scene -
   // quantized to the bar, exactly like a Launchpad Live-View pad or
   // scene button.
-  commands_.define("launch-clip", [this]() {
+  commands_.define(cellui::Command{"launch-clip"}, [this]() {
     if (auto target = selectedClip()) return runClipAction(*target, ClipAction::LAUNCH);
     if (!pattern_editor_->isLiveMode()) return;
     auto track_id = getController().getSong().getCurrentTrackId();
     getController().getClipPlayer().triggerClip(track_id, pattern_editor_->getLiveScene(track_id));
   });
-  commands_.define("launch-scene", [this]() {
+  commands_.define(cellui::Command{"launch-scene"}, [this]() {
     if (!pattern_editor_->isLiveMode()) return;
     auto & song = getController().getSong();
     getController().getClipPlayer().launchScene(pattern_editor_->getLiveScene(song.getCurrentTrackId()), song.getPlayableTrackIds());
   });
-  commands_.define("stop-all-clips", [this]() {
+  commands_.define(cellui::Command{"stop-all-clips"}, [this]() {
     getController().getClipPlayer().stopAllTracks();
   });
   // Arrangement view's top band (ArrangementGrid, charts), and
   // Live View's spectrum/heatmap under the outline panel.
-  commands_.define("toggle-scopes", [this]() {
+  commands_.define(cellui::Command{"toggle-scopes"}, [this]() {
     scopes_visible_ = !scopes_visible_;
     viewChanged();
   });
   // Live View with the outline panel shown and focused - defined here,
   // not with the other view commands in UI.cpp, since it focuses a
   // concrete widget.
-  commands_.define("outline-view", [this]() {
+  commands_.define(cellui::Command{"outline-view"}, [this]() {
     setOutlineVisible(true);
     setView(View::LIVE);
     active_element_ = outline_view_;
@@ -1036,86 +1006,76 @@ InteractiveUI::initializeWidgets() {
   // prefix-sequence machinery this needs. No Ctrl-N/"New" binding any
   // more - see select-named-buffer's own comment above for why there's no
   // separate "New" command left to bind.
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x C-c", "save-buffers-kill-terminal");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x C-s", "save-buffer");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x C-f", "find-file");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x C-w", "save-buffer-as");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x C-x", "exchange-point-and-mark");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x h", "mark-whole-buffer");
+  auto & keymap = app_.keymap();
+  using cellui::Command;
+  using cellui::Shortcut;
+  keymap.bind(Shortcut{.terminal = "C-x C-c", .desktop = "Ctrl+Q"}, Command{"save-buffers-kill-terminal"});
+  keymap.bind(Shortcut{.terminal = "C-x C-s", .desktop = "Ctrl+S"}, Command{"save-buffer"});
+  keymap.bind(Shortcut{.terminal = "C-x C-f", .desktop = "Ctrl+O"}, Command{"find-file"});
+  keymap.bind(Shortcut{.terminal = "C-x C-w", .desktop = "Ctrl+Shift+S"}, Command{"save-buffer-as"});
+  keymap.bind(Shortcut{.terminal = "C-x C-x"}, Command{"exchange-point-and-mark"});
+  keymap.bind(Shortcut{.terminal = "C-x h", .desktop = "Ctrl+A"}, Command{"mark-whole-buffer"});
   // The buffer commands' own real Emacs bindings, unlike every C-x C-<letter>
   // above, hold Ctrl for the C-x prefix only, not the second key: kill-buffer
   // is C-x k (plain k), next-buffer/previous-buffer are C-x <right>/C-x
   // <left>, and select-named-buffer (switch-to-buffer) is C-x b.
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x k", "kill-buffer");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x Right", "next-buffer");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x Left", "previous-buffer");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x b", "select-named-buffer");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-h e", "view-echo-area-messages");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x o", "other-window");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x m", "merge-clip-to-background");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x r", "toggle-record-arm");
+  keymap.bind(Shortcut{.terminal = "C-x k"}, Command{"kill-buffer"});
+  keymap.bind(Shortcut{.terminal = "C-x Right"}, Command{"next-buffer"});
+  keymap.bind(Shortcut{.terminal = "C-x Left"}, Command{"previous-buffer"});
+  keymap.bind(Shortcut{.terminal = "C-x b"}, Command{"select-named-buffer"});
+  keymap.bind(Shortcut{.terminal = "C-h e"}, Command{"view-echo-area-messages"});
+  keymap.bind(Shortcut{.terminal = "C-x o"}, Command{"other-window"});
+  keymap.bind(Shortcut{.terminal = "C-x m"}, Command{"merge-clip-to-background"});
+  keymap.bind(Shortcut{.terminal = "C-x r"}, Command{"toggle-record-arm"});
   // Emacs's own undo bindings: C-x u, plus C-_ and C-/ (a terminal sends the
   // same byte for both). undo-redo (Emacs 28) is on C-M-_.
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x u", "undo");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-_", "undo");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-/", "undo");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-M-_", "undo-redo");
+  keymap.bind(Shortcut{.terminal = "C-x u", .desktop = "Ctrl+Z"}, Command{"undo"});
+  keymap.bind(Shortcut{.terminal = "C-_"}, Command{"undo"});
+  keymap.bind(Shortcut{.terminal = "C-/"}, Command{"undo"});
+  keymap.bind(Shortcut{.terminal = "C-M-_", .desktop = "Ctrl+Shift+Z"}, Command{"undo-redo"});
   // What terminals actually send for them: the single control byte 0x1f
   // (older builds reported it as key 31, no modifiers; with Alt in front for
   // the redo; the parser now decodes it as Ctrl+_), and in the Kitty protocol Ctrl+Shift+- for C-_.
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack(31, false, false, false, false), "undo");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack(31, false, true, false, false), "undo-redo");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-S--", "undo");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-M-S--", "undo-redo");
-  // The desktop ones.
-  // File commands, with the C-x prefix Emacs-only (Ctrl+X is cut here).
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+S", "save-buffer");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Shift+S", "save-buffer-as");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+O", "find-file");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Q", "save-buffers-kill-terminal");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Z", "undo");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Shift+Z", "undo-redo");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Y", "undo-redo");
-  app_.keymap().bind("SPC", "toggle-playing");
-  app_.keymap().bind("[", "octave-down");
-  app_.keymap().bind("]", "octave-up");
-  app_.keymap().bind("TAB", "toggle-view");
+  keymap.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack(31, false, false, false, false), Command{"undo"});
+  keymap.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack(31, false, true, false, false), Command{"undo-redo"});
+  keymap.bind(Shortcut{.terminal = "C-S--"}, Command{"undo"});
+  keymap.bind(Shortcut{.terminal = "C-M-S--"}, Command{"undo-redo"});
+  // File commands above have the C-x prefix Emacs-only (Ctrl+X is cut here).
+  keymap.bind(Shortcut{.desktop = "Ctrl+Y"}, Command{"undo-redo"});
+  keymap.bind(Shortcut{"SPC"}, Command{"toggle-playing"});
+  keymap.bind(Shortcut{"["}, Command{"octave-down"});
+  keymap.bind(Shortcut{"]"}, Command{"octave-up"});
+  keymap.bind(Shortcut{"TAB"}, Command{"toggle-view"});
   // Track creation works from every widget, the same as its Track menu
   // entries. The desktop shortcuts are the usual DAW ones (an audio track is a
   // sample track, a MIDI track an instrument track; Ctrl+Shift+D "Drum" has
   // no such counterpart). The terminal keymap uses the same letters after C-c,
   // the shortcut Emacs leaves to the application; Shift is the capital letter.
   auto ctrl_c = cellui::KeyStroke::pack('c', true, false, false, false);
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+T", "add-sample-track");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Shift+T", "add-instrument-track");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+G", "add-group-track");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Shift+D", "add-percussion-track");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-c r", "rename");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-c s", "song-settings");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+,", "song-settings");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-c t", "add-sample-track");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-c T", "add-instrument-track");
-  app_.keymap().bindPrefixed(cellui::KeymapProfile::TERMINAL, ctrl_c, cellui::KeyStroke::pack('T', false, false, true, false), "add-instrument-track");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-c g", "add-group-track");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-c d", "add-percussion-track");
+  keymap.bind(Shortcut{.terminal = "C-c t", .desktop = "Ctrl+T"}, Command{"add-sample-track"});
+  keymap.bind(Shortcut{.terminal = "C-c T", .desktop = "Ctrl+Shift+T"}, Command{"add-instrument-track"});
+  keymap.bind(Shortcut{.terminal = "C-c g", .desktop = "Ctrl+G"}, Command{"add-group-track"});
+  keymap.bind(Shortcut{.terminal = "C-c d", .desktop = "Ctrl+Shift+D"}, Command{"add-percussion-track"});
+  keymap.bind(Shortcut{.terminal = "C-c r"}, Command{"rename"});
+  keymap.bind(Shortcut{.terminal = "C-c s", .desktop = "Ctrl+,"}, Command{"song-settings"});
+  keymap.bindPrefixed(cellui::KeymapProfile::TERMINAL, ctrl_c, cellui::KeyStroke::pack('T', false, false, true, false), Command{"add-instrument-track"});
   // The Ableton shortcuts (docs/user-interface.md): function keys on both keymaps,
   // the rest on the desktop one only, where the terminal keymap has no obvious
   // counterpart. Duplicate and Capture MIDI are reserved, not built yet.
-  app_.keymap().bind("F9", "toggle-record-arm");
-  app_.keymap().bind("F11", "toggle-fullscreen");
-  app_.keymap().bind("F10", "back-to-arrangement");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+A", "mark-whole-buffer");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+D", "duplicate");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+I", "insert-scene");
+  keymap.bind(Shortcut{"F9"}, Command{"toggle-record-arm"});
+  keymap.bind(Shortcut{"F11"}, Command{"toggle-fullscreen"});
+  keymap.bind(Shortcut{"F10"}, Command{"back-to-arrangement"});
+  keymap.bind(Shortcut{.desktop = "Ctrl+D"}, Command{"duplicate"});
+  keymap.bind(Shortcut{.desktop = "Ctrl+I"}, Command{"insert-scene"});
   // The clip grid binds the same shortcut to quantize-clip; everywhere else it
   // quantizes the region.
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+U", "quantize-region");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Shift+C", "capture-midi");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Up", "double-clip-length");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Down", "halve-clip-length");
+  keymap.bind(Shortcut{.desktop = "Ctrl+U"}, Command{"quantize-region"});
+  keymap.bind(Shortcut{.desktop = "Ctrl+Shift+C"}, Command{"capture-midi"});
+  keymap.bind(Shortcut{.desktop = "Ctrl+Up"}, Command{"double-clip-length"});
+  keymap.bind(Shortcut{.desktop = "Ctrl+Down"}, Command{"halve-clip-length"});
 
   // A name is run from this class's registry or the application's own (command-palette, redraw-screen).
-  assert(app_.keymap().allBoundIn({&commands_, &app_.commands()}));
+  assert(keymap.allBoundIn({&commands_, &app_.commands()}));
 
   // Lets StatusLine's M-x path (Controller::sendCommand, which only reaches
   // Controller/Song-level state) also invoke commands owned by this class or
@@ -1610,27 +1570,13 @@ bool InteractiveUI::offerKeyLayers(const cellui::KeyDown & e) {
   bool clip_workspace = getView() == View::LIVE && !messagesShown() &&
                         (active == clip_grid_ || active == pattern_editor_);
   if (!reader_active && (!resize_shortcut || clip_workspace) && app_.offerKey(e)) return true;
-  if (offerMenuCommand(menu_->keyDown(e))) return true;
+  if (menu_->keyDown(e)) return true;
   return status_line_->keyDown(e);
 }
 
 bool InteractiveUI::offerKeyLayersUp(const cellui::KeyUp & e) {
   if (octave_control_->isEditing() && octave_control_->keyUp()) return true;
   return status_line_->keyUp(e);
-}
-
-// The menu tracks an item's display text, not any notion of a command:
-// TerminalMenu::offerInput() maps activation (a click on an item, or Enter
-// while one is highlighted) to a command name itself, and it is run here.
-// Through Controller::sendCommand() - not executeCommand() directly - so the
-// Controller-level commands (toggle-mixer-type, ...) are tried first and a
-// stale name is reported as M-x reports it.
-bool InteractiveUI::offerMenuCommand(bool taken) {
-  if (!taken) return false;
-  if (auto cmd = menu_->takeActivatedCommand(); !cmd.empty()) {
-    if (!getController().sendCommand(cmd)) setStatus("Invalid command");
-  }
-  return true;
 }
 
 // A left press makes the widget under it the active one, falling back to the
@@ -1804,8 +1750,10 @@ void InteractiveUI::showContextMenu(const OpenContextMenu & request) {
   std::vector<cellui::PopupMenu::Item> items;
   int widest = 0;
   for (auto & item : request.items) {
-    items.push_back({item.label, item.separator, item.enabled});
-    widest = std::max(widest, static_cast<int>(item.label.size()));
+    items.push_back({item.label, item.separator, item.enabled, item.command});
+    // The menu sets an item's binding after its label, three cells apart.
+    auto binding = item.separator ? std::string{} : app_.bindingFor(item.command);
+    widest = std::max(widest, static_cast<int>(item.label.size()) + (binding.empty() ? 0 : 3 + static_cast<int>(binding.size())));
   }
   if (items.empty()) return;
   int chosen;
@@ -1819,8 +1767,10 @@ void InteractiveUI::showContextMenu(const OpenContextMenu & request) {
   }
   force_next_render_ = true;
   backend_.requestFrame();
-  // Once the menu is gone: the action may open a prompt or report on the status line.
-  if (chosen >= 0 && chosen < static_cast<int>(request.items.size()) && request.items[static_cast<size_t>(chosen)].action) request.items[static_cast<size_t>(chosen)].action();
+  // A named item has run as the menu closed; a local action runs now that it is gone, and may open a prompt or report on the status line.
+  if (chosen < 0 || chosen >= static_cast<int>(request.items.size())) return;
+  auto & chosen_item = request.items[static_cast<size_t>(chosen)];
+  if (chosen_item.command.empty() && chosen_item.action) chosen_item.action();
 }
 
 // How the active widgets bind `command` on this display, the focused one first.

@@ -130,7 +130,7 @@ UI::syncSceneCommands() {
   int count = ScenePatternSource::sceneCount(song);
   for (int scene = scene_command_count_; scene < count; scene++) {
     // The scene is the row, whichever song is active when the command runs.
-    commands_.define("launch-scene-" + std::to_string(scene + 1), [this, scene]() {
+    commands_.define(cellui::Command{"launch-scene-" + std::to_string(scene + 1)}, [this, scene]() {
       auto & controller = getController();
       controller.getClipPlayer().launchScene(scene, controller.getSong().getPlayableTrackIds());
       setStatus("Scene " + std::to_string(scene + 1) + " queued");
@@ -499,8 +499,8 @@ UI::initializeCommands() {
   // concrete widget, stays defined in that backend instead (e.g.
   // InteractiveUI::initializeWidgets()).
   // Every song-wide setting on one page; the commands below set each alone.
-  commands_.define("song-settings", [this]() { showSongSettings(); });
-  commands_.define("about", [this]() { showInfoDialog(kAboutTitle, kAboutMarkdown); });
+  commands_.define(cellui::Command{"song-settings"}, [this]() { showSongSettings(); });
+  commands_.define(cellui::Command{"about"}, [this]() { showInfoDialog(kAboutTitle, kAboutMarkdown); });
 
   // The device pickers list what is available right now (read fresh each
   // time, so a device plugged in a moment ago shows) with the one in use
@@ -527,19 +527,19 @@ UI::initializeCommands() {
     return what + (pipeWireAvailable() ? " (PipeWire)" : " (ALSA sound cards)");
 #endif
   };
-  commands_.defineWithArgs("select-capture-device", "", [this, chooseDevice, deviceDialogTitle](const std::string & typed) {
+  commands_.defineWithArgs(cellui::Command{"select-capture-device"}, "", [this, chooseDevice, deviceDialogTitle](const std::string & typed) {
     std::vector<Device> devices;
     for (auto & device : listCaptureDevices()) devices.push_back({device.label, device.name});
     chooseDevice(deviceDialogTitle("Audio input"), std::move(devices), getController().getDeviceSettings().capture,
                  [this](const Device & device) { selectCaptureDevice(device.second, device.first); }, typed);
   });
-  commands_.defineWithArgs("select-playback-device", "", [this, chooseDevice, deviceDialogTitle](const std::string & typed) {
+  commands_.defineWithArgs(cellui::Command{"select-playback-device"}, "", [this, chooseDevice, deviceDialogTitle](const std::string & typed) {
     std::vector<Device> devices;
     for (auto & device : listPlaybackDevices()) devices.push_back({device.label, device.name});
     chooseDevice(deviceDialogTitle("Audio output"), std::move(devices), getController().getDeviceSettings().playback,
                  [this](const Device & device) { selectPlaybackDevice(device.second, device.first); }, typed);
   });
-  commands_.defineWithArgs("select-midi-input", "", [this, chooseDevice](const std::string & typed) {
+  commands_.defineWithArgs(cellui::Command{"select-midi-input"}, "", [this, chooseDevice](const std::string & typed) {
     std::vector<Device> sources;
     sources.push_back({"None", ""});
     for (auto & source : listMidiSources()) sources.push_back({source.label, source.spec});
@@ -549,7 +549,7 @@ UI::initializeCommands() {
   // The song's scale: which degrees the step view steps through, and the
   // ratios of a just scale's notes, so the notes that carry a tuning
   // correction are retuned for it in the same edit.
-  commands_.defineWithArgs("set-song-scale", "", [this](const std::string & typed) {
+  commands_.defineWithArgs(cellui::Command{"set-song-scale"}, "", [this](const std::string & typed) {
     std::vector<std::pair<std::string, Scale>> choices;
     int current = -1;
     auto tuning = getController().getSong().getTuning();
@@ -580,7 +580,7 @@ UI::initializeCommands() {
     }
     reply(songsettings::apply(song, values));
   };
-  commands_.defineWithArgs("set-song-key", "", [this, setKey](const std::string & typed) {
+  commands_.defineWithArgs(cellui::Command{"set-song-key"}, "", [this, setKey](const std::string & typed) {
     if (!typed.empty()) setKey(typed);
     else {
       auto & song = getController().getSong();
@@ -589,7 +589,7 @@ UI::initializeCommands() {
   });
   // Converts the song by pitch: notes move to the nearest step of the new
   // tuning, and tuned notes keep what is left as their correction.
-  commands_.defineWithArgs("set-song-tuning", "", [this](const std::string & typed) {
+  commands_.defineWithArgs(cellui::Command{"set-song-tuning"}, "", [this](const std::string & typed) {
     std::vector<std::pair<std::string, Tuning>> choices;
     int current = -1;
     for (auto tuning : kPitchedTunings) {
@@ -605,7 +605,7 @@ UI::initializeCommands() {
       reply(status); }, true, typed);
   });
   // The colours: the modern look in dark or light, or the terminal's own 16 or 8.
-  commands_.defineWithArgs("select-theme", "", [this](const std::string & typed) {
+  commands_.defineWithArgs(cellui::Command{"select-theme"}, "", [this](const std::string & typed) {
     static const char * const kNames[] = {"dark", "light", "ansi16", "ansi8"};
     std::vector<std::pair<std::string, std::string>> choices;
     int current = -1;
@@ -616,39 +616,39 @@ UI::initializeCommands() {
     choose<std::string>("Theme", std::move(choices), current, [this](const std::string & name) {
       if (setTheme(name)) reply("Theme " + name); }, true, typed);
   });
-  commands_.define("view-echo-area-messages", [this]() { getController().switchToBuffer(MessagesBuffer::kName); });
-  commands_.define("next-buffer", [this]() {
+  commands_.define(cellui::Command{"view-echo-area-messages"}, [this]() { getController().switchToBuffer(MessagesBuffer::kName); });
+  commands_.define(cellui::Command{"next-buffer"}, [this]() {
     getController().cycleBuffer(true);
   });
-  commands_.define("previous-buffer", [this]() {
+  commands_.define(cellui::Command{"previous-buffer"}, [this]() {
     getController().cycleBuffer(false);
   });
   // How the active song is shown - see UI::View. The live-sequencer
   // convention of one key flipping between the two is toggle-view; the
   // outline panel only exists in Live View, so showing it switches
   // there.
-  commands_.define("arrangement-view", [this]() { setView(View::ARRANGEMENT); });
-  commands_.define("live-view", [this]() { setView(View::LIVE); });
-  commands_.define("cycle-monitor", [this]() { getController().cycleTrackMonitor(getController().getSong().getCurrentTrackId()); });
-  commands_.define("toggle-view", [this]() { setView(view_ == View::LIVE ? View::ARRANGEMENT : View::LIVE); });
-  commands_.define("toggle-outline", [this]() {
+  commands_.define(cellui::Command{"arrangement-view"}, [this]() { setView(View::ARRANGEMENT); });
+  commands_.define(cellui::Command{"live-view"}, [this]() { setView(View::LIVE); });
+  commands_.define(cellui::Command{"cycle-monitor"}, [this]() { getController().cycleTrackMonitor(getController().getSong().getCurrentTrackId()); });
+  commands_.define(cellui::Command{"toggle-view"}, [this]() { setView(view_ == View::LIVE ? View::ARRANGEMENT : View::LIVE); });
+  commands_.define(cellui::Command{"toggle-outline"}, [this]() {
     bool show = !(outline_visible_ && view_ == View::LIVE);
     setOutlineVisible(show);
     if (show) setView(View::LIVE);
   });
   // The transport commands change it and say nothing: noteTransport() reports what the engine then does.
-  commands_.define("toggle-playing", [this]() { getController().togglePlaying(); });
+  commands_.define(cellui::Command{"toggle-playing"}, [this]() { getController().togglePlaying(); });
   // The transport by name, for a prompt or a script: neither toggles, so saying one twice is harmless.
   // Pausing keeps launched clips and the position; play carries on from there.
-  commands_.define("play", [this]() {
+  commands_.define(cellui::Command{"play"}, [this]() {
     if (!getController().getPlaybackInfo().isPlaying()) getController().togglePlaying();
   });
-  commands_.define("pause", [this]() {
+  commands_.define(cellui::Command{"pause"}, [this]() {
     if (getController().getPlaybackInfo().isPlaying()) getController().togglePlaying();
   });
   // Commands whose input is a line of text. Given it as the argument (a line prompt types it after the name) a command
   // acts on it; given none, it asks (ask(): the interactive UI shows a prompt). One command, in every UI.
-  commands_.defineWithArgs("find-file", "", [this](const std::string & filename) {
+  commands_.defineWithArgs(cellui::Command{"find-file"}, "", [this](const std::string & filename) {
     if (!filename.empty()) {
       findFile(filename);
       return;
@@ -664,7 +664,7 @@ UI::initializeCommands() {
     if (filename.empty()) return;
     if (getController().saveSongAs(filename)) reply("Saved " + filename);
   };
-  commands_.defineWithArgs("save-buffer-as", "", [this, saveAs](const std::string & filename) {
+  commands_.defineWithArgs(cellui::Command{"save-buffer-as"}, "", [this, saveAs](const std::string & filename) {
     if (!filename.empty()) saveAs(filename);
     else ask({"save-buffer-as", "a file name", "Save as: ", getController().getCurrentSongName(), false, {}, saveAs});
   });
@@ -674,7 +674,7 @@ UI::initializeCommands() {
     auto target = name.empty() ? getController().getDefaultSwitchTarget() : name;
     if (!target.empty()) getController().switchToBuffer(target);
   };
-  commands_.defineWithArgs("select-named-buffer", "", [this, switchTo](const std::string & name) {
+  commands_.defineWithArgs(cellui::Command{"select-named-buffer"}, "", [this, switchTo](const std::string & name) {
     if (!name.empty()) {
       switchTo(name);
       return;
@@ -693,7 +693,7 @@ UI::initializeCommands() {
   });
   // Where the answer to a question is only a confirmation, the argument is that answer: "kill-buffer yes".
   auto yes = [](const std::string & answer) { return answer == "y" || answer == "Y" || answer == "yes" || answer == "Yes"; };
-  commands_.defineWithArgs("kill-buffer", "", [this, yes](const std::string & confirmation) {
+  commands_.defineWithArgs(cellui::Command{"kill-buffer"}, "", [this, yes](const std::string & confirmation) {
     auto kill = [this]() {
       auto name = getController().getActiveBufferName();
       reply(getController().killActiveBuffer() ? "Killed " + name : "Can't kill the only open buffer");
@@ -707,7 +707,7 @@ UI::initializeCommands() {
            if (yes(answer)) kill();
          }});
   });
-  commands_.defineWithArgs("save-buffers-kill-terminal", "", [this, yes](const std::string & confirmation) {
+  commands_.defineWithArgs(cellui::Command{"save-buffers-kill-terminal"}, "", [this, yes](const std::string & confirmation) {
     if (!getController().hasAnyUnsavedChanges() || yes(confirmation)) {
       requestClose();
       return;
@@ -731,7 +731,7 @@ UI::initializeCommands() {
     song.setTimeSignature(*signature);
     reply("Time signature " + signature->toString());
   };
-  commands_.defineWithArgs("set-time-signature", "", [this, setSignature](const std::string & typed) {
+  commands_.defineWithArgs(cellui::Command{"set-time-signature"}, "", [this, setSignature](const std::string & typed) {
     if (!typed.empty()) setSignature(typed);
     else ask({"set-time-signature", "a time signature (n/d)", "Time signature (n/d): ", getController().getSong().getTimeSignature().toString(), false, {}, setSignature});
   });
@@ -749,7 +749,7 @@ UI::initializeCommands() {
     song.setLaunchQuantization(rows);
     reply(rows == 0 ? std::string("Launch quantization: next bar") : "Launch quantization: " + std::to_string(rows) + " rows");
   };
-  commands_.defineWithArgs("set-launch-quantization", "", [this, setQuantization](const std::string & typed) {
+  commands_.defineWithArgs(cellui::Command{"set-launch-quantization"}, "", [this, setQuantization](const std::string & typed) {
     if (!typed.empty()) setQuantization(typed);
     else ask({"set-launch-quantization", "a number of rows (0 = bar)", "Launch quantization (rows, 0 = bar): ", std::to_string(getController().getSong().getLaunchQuantization()), false, {}, setQuantization});
   });
@@ -766,13 +766,13 @@ UI::initializeCommands() {
     // Only the widths of the stack exist: another is the next one down.
     reply("Chord width: " + std::to_string(getController().chordPlayer().width()));
   };
-  commands_.defineWithArgs("set-chord-width", "", [this, setChordWidth](const std::string & typed) {
+  commands_.defineWithArgs(cellui::Command{"set-chord-width"}, "", [this, setChordWidth](const std::string & typed) {
     if (!typed.empty())
       setChordWidth(typed);
     else
       ask({"set-chord-width", "a number of columns (1-" + std::to_string(ChordPlayer::kMaxWidth) + ")", "Chord width (columns, 1 = none): ", std::to_string(getController().chordPlayer().width()), false, {}, setChordWidth});
   });
-  commands_.define("toggle-hammer-voice-leading", "", [this]() {
+  commands_.define(cellui::Command{"toggle-hammer-voice-leading"}, "", [this]() {
     auto & player = getController().chordPlayer();
     player.setVoiceLeading(!player.voiceLeading());
     reply(player.voiceLeading() ? "Hammer: each voice slides to the nearest note of the new chord" : "Hammer: every note slides as far as the root");
@@ -809,22 +809,22 @@ UI::initializeCommands() {
   }
   // The transport's position as the info line shows it, "bar.beat.sixteenth" (each from 1). Live View's tracks each
   // have a position of their own; this is the transport's.
-  commands_.define("position?", [this]() {
+  commands_.define(cellui::Command{"position?"}, [this]() {
     auto & controller = getController();
     reply(controller.getSong().formatPosition(controller.getPlaybackInfo().getAbsolutePosition()));
   });
   // Tracks Live View took over follow the arrangement again from the
   // next bar - every one, or just the current track.
-  commands_.define("back-to-arrangement", [this]() { getController().getClipPlayer().returnAllToArrangement(); });
-  commands_.define("track-back-to-arrangement", [this]() {
+  commands_.define(cellui::Command{"back-to-arrangement"}, [this]() { getController().getClipPlayer().returnAllToArrangement(); });
+  commands_.define(cellui::Command{"track-back-to-arrangement"}, [this]() {
     getController().getClipPlayer().returnToArrangement(getController().getSong().getCurrentTrackId());
   });
   // Global, not any one widget's own - both computer-keyboard note entry
   // and every connected Launchpad's own octave read
   // Controller::getGlobalOctave(), so these two should work regardless of
   // which widget currently has focus.
-  commands_.define("octave-up", [this]() { getController().octaveUp(); });
-  commands_.define("octave-down", [this]() { getController().octaveDown(); });
+  commands_.define(cellui::Command{"octave-up"}, [this]() { getController().octaveUp(); });
+  commands_.define(cellui::Command{"octave-down"}, [this]() { getController().octaveDown(); });
   // Two tracks selected play together: the lower one the root keys, the other the chord keys.
   auto addTrackToSelection = [this](int direction) {
     auto & controller = getController();
@@ -838,31 +838,31 @@ UI::initializeCommands() {
     auto split = controller.getKeySplit();
     setStatus(split.active() ? "Two tracks selected: roots on the lower, chords on the other" : "Selection: " + std::to_string(controller.getSelectedTrackIds().size()) + " track(s); a split takes two");
   };
-  commands_.define("add-next-track-to-selection", [addTrackToSelection]() { addTrackToSelection(1); });
-  commands_.define("add-previous-track-to-selection", [addTrackToSelection]() { addTrackToSelection(-1); });
+  commands_.define(cellui::Command{"add-next-track-to-selection"}, [addTrackToSelection]() { addTrackToSelection(1); });
+  commands_.define(cellui::Command{"add-previous-track-to-selection"}, [addTrackToSelection]() { addTrackToSelection(-1); });
   // Two Launchpads grouped: one plays the roots (an octave offset of its own, the root keys'), the other the chords.
-  commands_.define("group-launchpads", [this]() {
+  commands_.define(cellui::Command{"group-launchpads"}, [this]() {
     if (!launchpad_manager_) return setStatus("No Launchpad");
     setStatus(launchpad_manager_->groupDevices() ? "Launchpads grouped: roots on the first, chords on the second" : "Grouping takes two connected Launchpads");
   });
-  commands_.define("ungroup-launchpads", [this]() {
+  commands_.define(cellui::Command{"ungroup-launchpads"}, [this]() {
     if (launchpad_manager_) launchpad_manager_->ungroupDevices();
     setStatus("Launchpads follow the cursor each");
   });
-  commands_.define("swap-launchpad-roles", [this]() {
+  commands_.define(cellui::Command{"swap-launchpad-roles"}, [this]() {
     setStatus(launchpad_manager_ && launchpad_manager_->swapRoles() ? "Root and chord Launchpads exchanged" : "The Launchpads are not grouped");
   });
-  commands_.define("clear-track-selection", [this]() { getController().clearSplitTracks(); });
-  commands_.define("save-buffer", [this]() {
+  commands_.define(cellui::Command{"clear-track-selection"}, [this]() { getController().clearSplitTracks(); });
+  commands_.define(cellui::Command{"save-buffer"}, [this]() {
     getController().sendCommand("save-buffer");
   });
   // Controller-level command (Controller.cpp's own definition) - targets
   // Song::getCurrentTrackId(), not any one widget's own cursor, so it
   // works regardless of which UI widget currently has focus.
-  commands_.define("merge-clip-to-background", [this]() { getController().sendCommand("merge-clip-to-background"); });
-  commands_.define("toggle-record-arm", [this]() { getController().sendCommand("toggle-record-arm"); });
-  commands_.define("undo", [this]() { getController().sendCommand("undo"); });
-  commands_.define("undo-redo", [this]() { getController().sendCommand("undo-redo"); });
+  commands_.define(cellui::Command{"merge-clip-to-background"}, [this]() { getController().sendCommand("merge-clip-to-background"); });
+  commands_.define(cellui::Command{"toggle-record-arm"}, [this]() { getController().sendCommand("toggle-record-arm"); });
+  commands_.define(cellui::Command{"undo"}, [this]() { getController().sendCommand("undo"); });
+  commands_.define(cellui::Command{"undo-redo"}, [this]() { getController().sendCommand("undo-redo"); });
 
   // Clip menu entries not built yet - say so rather than failing as an
   // unknown command.
@@ -880,16 +880,16 @@ UI::initializeCommands() {
     auto & song = getController().getSong();
     song.addTrack(std::move(track), song.getCurrentTrackId());
   };
-  commands_.define("add-instrument-track", [add_track]() { add_track(std::make_unique<InstrumentTrack>(0)); });
+  commands_.define(cellui::Command{"add-instrument-track"}, [add_track]() { add_track(std::make_unique<InstrumentTrack>(0)); });
   // Creating a SampleTrack and starting a take into one are separate
   // actions ("toggle-record-arm" is the latter).
-  commands_.define("add-sample-track", [add_track]() { add_track(std::make_unique<SampleTrack>()); });
-  commands_.define("add-percussion-track", [add_track]() { add_track(std::make_unique<PercussionTrack>()); });
+  commands_.define(cellui::Command{"add-sample-track"}, [add_track]() { add_track(std::make_unique<SampleTrack>()); });
+  commands_.define(cellui::Command{"add-percussion-track"}, [add_track]() { add_track(std::make_unique<PercussionTrack>()); });
   // A plain container track with no audio of its own.
-  commands_.define("add-group-track", [add_track]() { add_track(std::make_unique<Group>()); });
+  commands_.define(cellui::Command{"add-group-track"}, [add_track]() { add_track(std::make_unique<Group>()); });
 
   // The last playable track stays (Song::removeTrack() refuses it).
-  commands_.define("delete-track", [this]() {
+  commands_.define(cellui::Command{"delete-track"}, [this]() {
     auto & controller = getController();
     auto & song = controller.getSong();
     auto track_id = controller.consumePendingCommandTrack(song.getCurrentTrackId());

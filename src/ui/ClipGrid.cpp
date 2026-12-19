@@ -130,12 +130,12 @@ ClipGrid::ClipGrid(cellui::Plane & parent) : UIElement(parent) {
   // tied to any particular row), same as the 'l' loop toggle stays a
   // manual keyDown() branch below rather than a command - there's
   // nothing else in this app either binding is likely to collide with.
-  commands_.define("rename", [this]() { startRename(); });
-  commands_.define("rename-track", [this]() {
+  commands_.define(cellui::Command{"rename"}, [this]() { startRename(); });
+  commands_.define(cellui::Command{"rename-track"}, [this]() {
     const Song & song = getController().getSong();
     startTrackRename(song, song.getPlayableTrackIds());
   });
-  commands_.define("toggle-mute", [this]() {
+  commands_.define(cellui::Command{"toggle-mute"}, [this]() {
     auto & song = getController().getSong();
     auto track_ids = song.getPlayableTrackIds();
     if (cursor_track_index_ < 0 || cursor_track_index_ >= static_cast<int>(track_ids.size())) return;
@@ -143,13 +143,13 @@ ClipGrid::ClipGrid(cellui::Plane & parent) : UIElement(parent) {
     bool now_muted = getController().toggleTrackMuted(track_id);
     getController().log(now_muted ? "Muted" : "Unmuted");
   });
-  commands_.define("cycle-monitor", [this]() {
+  commands_.define(cellui::Command{"cycle-monitor"}, [this]() {
     auto & song = getController().getSong();
     auto track_ids = song.getPlayableTrackIds();
     if (cursor_track_index_ < 0 || cursor_track_index_ >= static_cast<int>(track_ids.size())) return;
     getController().cycleTrackMonitor(track_ids[static_cast<size_t>(cursor_track_index_)]);
   });
-  commands_.define("toggle-solo", [this]() {
+  commands_.define(cellui::Command{"toggle-solo"}, [this]() {
     auto & song = getController().getSong();
     auto track_ids = song.getPlayableTrackIds();
     if (cursor_track_index_ < 0 || cursor_track_index_ >= static_cast<int>(track_ids.size())) return;
@@ -160,11 +160,11 @@ ClipGrid::ClipGrid(cellui::Plane & parent) : UIElement(parent) {
   // 'm'/'s' are this view's own shortcuts; backslash/Ctrl-backslash match
   // PatternEditor's own toggle-mute/toggle-solo bindings, so either works
   // regardless of which of the two views is currently focused.
-  keymap_.bind(cellui::KeyStroke::pack('m', false, false, false, false), "toggle-mute");
-  keymap_.bind(cellui::KeyStroke::pack('s', false, false, false, false), "toggle-solo");
-  keymap_.bind(cellui::KeyStroke::pack('i', false, false, false, false), "cycle-monitor");
-  keymap_.bind(cellui::KeyStroke::pack('\\', false, false, false, false), "toggle-mute");
-  keymap_.bind(cellui::KeyStroke::pack('\\', true, false, false, false), "toggle-solo");
+  keymap_.bind(cellui::KeyStroke::pack('m', false, false, false, false), cellui::Command{"toggle-mute"});
+  keymap_.bind(cellui::KeyStroke::pack('s', false, false, false, false), cellui::Command{"toggle-solo"});
+  keymap_.bind(cellui::KeyStroke::pack('i', false, false, false, false), cellui::Command{"cycle-monitor"});
+  keymap_.bind(cellui::KeyStroke::pack('\\', false, false, false, false), cellui::Command{"toggle-mute"});
+  keymap_.bind(cellui::KeyStroke::pack('\\', true, false, false, false), cellui::Command{"toggle-solo"});
 
   // The slot under the cursor, when it's a clip row on a real track.
   auto cursor_slot = [this]() -> std::optional<std::pair<int, int>> {
@@ -187,7 +187,7 @@ ClipGrid::ClipGrid(cellui::Plane & parent) : UIElement(parent) {
     return true;
   };
   // Copies the clip under the cursor into the clipboard.
-  commands_.define("kill-ring-save", [this, copy_clip]() {
+  commands_.define(cellui::Command{"kill-ring-save"}, [this, copy_clip]() {
     getController().log(copy_clip() ? "Copied clip" : "No clip to copy");
   });
   // Cuts the clip under the cursor into the clipboard and removes it from
@@ -195,7 +195,7 @@ ClipGrid::ClipGrid(cellui::Plane & parent) : UIElement(parent) {
   // which isn't clip content and never reaches the clipboard. Del,
   // Backspace and Ctrl-K are bound too - the same keys this app treats as
   // "remove what's at the cursor" elsewhere.
-  commands_.define("kill-region", [this, cursor_slot, copy_clip]() {
+  commands_.define(cellui::Command{"kill-region"}, [this, cursor_slot, copy_clip]() {
     auto slot = cursor_slot();
     if (!slot) return;
     copy_clip();
@@ -204,7 +204,7 @@ ClipGrid::ClipGrid(cellui::Plane & parent) : UIElement(parent) {
   // Pastes the clipboard's clip into the slot under the cursor as an
   // independent copy, overwriting what is there. Copying a clip and
   // yanking it onto the slot below is how a clip is duplicated.
-  commands_.define("yank", [this, cursor_slot]() {
+  commands_.define(cellui::Command{"yank"}, [this, cursor_slot]() {
     auto slot = cursor_slot();
     if (!slot) return;
     if (!clip_clipboard_) {
@@ -224,7 +224,7 @@ ClipGrid::ClipGrid(cellui::Plane & parent) : UIElement(parent) {
     placeClipCopy(song, slot->first, slot->second, std::move(clip));
   });
   // Snaps the notes of the clip under the cursor to the nearest row.
-  commands_.define("quantize-clip", [this]() {
+  commands_.define(cellui::Command{"quantize-clip"}, [this]() {
     if (rowKindFor(cursor_row_) != RowKind::CLIP) return;
     auto & song = getController().getSong();
     auto track_ids = song.getPlayableTrackIds();
@@ -233,14 +233,14 @@ ClipGrid::ClipGrid(cellui::Plane & parent) : UIElement(parent) {
     getController().log(done ? "Quantised clip" : "Quantise: nothing to quantise there");
   });
   // Stops the cursor track's clips on the next bar, leaving the other tracks.
-  commands_.define("stop-track-clips", [this]() {
+  commands_.define(cellui::Command{"stop-track-clips"}, [this]() {
     auto track_ids = getController().getSong().getPlayableTrackIds();
     if (cursor_track_index_ < 0 || cursor_track_index_ >= static_cast<int>(track_ids.size())) return;
     getController().getClipPlayer().stopTrack(track_ids[static_cast<size_t>(cursor_track_index_)]);
   });
   // Adds or removes the stop button of the empty slot under the cursor -
   // a no-op on a slot with a clip, same as kill-region on an empty one.
-  commands_.define("toggle-stop-button", [this]() {
+  commands_.define(cellui::Command{"toggle-stop-button"}, [this]() {
     if (rowKindFor(cursor_row_) != RowKind::CLIP) return;
     auto & song = getController().getSong();
     auto track_ids = song.getPlayableTrackIds();
@@ -258,23 +258,23 @@ ClipGrid::ClipGrid(cellui::Plane & parent) : UIElement(parent) {
   // (Backspace/Del clearing note content, Ctrl-K placing a stop instance,
   // both in PatternEditor; ArrangementGrid's own Backspace doing the
   // same) - rather than a dedicated modifier shortcut of its own.
-  keymap_.bind(cellui::KeyStroke::pack(Key::Delete, false, false, false, false), "kill-region");
-  keymap_.bind(cellui::KeyStroke::pack(Key::Backspace, false, false, false, false), "kill-region");
-  keymap_.bind(cellui::KeyStroke::pack('k', true, false, false, false), "kill-region");
+  keymap_.bind(cellui::KeyStroke::pack(Key::Delete, false, false, false, false), cellui::Command{"kill-region"});
+  keymap_.bind(cellui::KeyStroke::pack(Key::Backspace, false, false, false, false), cellui::Command{"kill-region"});
+  keymap_.bind(cellui::KeyStroke::pack('k', true, false, false, false), cellui::Command{"kill-region"});
   // Cut, copy and paste: the terminal keymap's shortcuts, the usual
   // desktop ones elsewhere.
-  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('w', true, false, false, false), "kill-region");
-  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('w', false, true, false, false), "kill-ring-save");
-  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('y', true, false, false, false), "yank");
-  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('x', true, false, false, false), "kill-region");
-  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('c', true, false, false, false), "kill-ring-save");
-  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('v', true, false, false, false), "yank");
+  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('w', true, false, false, false), cellui::Command{"kill-region"});
+  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('w', false, true, false, false), cellui::Command{"kill-ring-save"});
+  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('y', true, false, false, false), cellui::Command{"yank"});
+  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('x', true, false, false, false), cellui::Command{"kill-region"});
+  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('c', true, false, false, false), cellui::Command{"kill-ring-save"});
+  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('v', true, false, false, false), cellui::Command{"yank"});
   // The terminal shortcut is InteractiveUI's: its C-c prefix is global, so a widget's
   // own C-c sequence would never be reached.
-  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('r', true, false, false, false), "rename");
-  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('u', true, false, false, false), "quantize-clip");
-  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('e', true, false, false, false), "toggle-stop-button");
-  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack(Key::Enter, true, false, false, false), "stop-track-clips");
+  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('r', true, false, false, false), cellui::Command{"rename"});
+  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('u', true, false, false, false), cellui::Command{"quantize-clip"});
+  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('e', true, false, false, false), cellui::Command{"toggle-stop-button"});
+  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack(Key::Enter, true, false, false, false), cellui::Command{"stop-track-clips"});
   assertCommandBindingsValid();
 }
 
@@ -892,37 +892,36 @@ bool ClipGrid::openContextMenu(const cellui::MouseDown & e) {
   auto track_id = track_ids[static_cast<size_t>(target.column)];
   getController().getSong().setCurrentTrackId(track_id);
 
-  auto command = [this](const char * name) { return [this, name = std::string(name)] { getController().sendCommand(name); }; };
   OpenContextMenu menu;
   menu.row = e.row;
   menu.col = e.col;
   using Item = ContextMenuItem;
   if (header) {
-    menu.items = {{"Monitor", command("cycle-monitor")}, {"Mute", command("toggle-mute")}, {"Solo", command("toggle-solo")}, {"Arm for Recording", command("toggle-record-arm")},
-                  Item::line(), {"Rename Track...", command("rename-track")}, {"Stop Track Clips", command("stop-track-clips")}};
+    menu.items = {Item::named("Monitor", "cycle-monitor"), Item::named("Mute", "toggle-mute"), Item::named("Solo", "toggle-solo"), Item::named("Arm for Recording", "toggle-record-arm"),
+                  Item::line(), Item::named("Rename Track...", "rename-track"), Item::named("Stop Track Clips", "stop-track-clips")};
   } else {
     auto clip_index = physicalFor(target.logical_row);
     auto clips = song.getClips(track_id);
     bool populated = clip_index >= 0 && clip_index < static_cast<int>(clips.size()) && !clips[static_cast<size_t>(clip_index)].isEmpty();
     if (populated) {
       menu.items = {{"Launch", [this] { activateCell(getController().getSong(), getController().getSong().getPlayableTrackIds()); }},
-                    {"Stop Track Clips", command("stop-track-clips")},
+                    Item::named("Stop Track Clips", "stop-track-clips"),
                     Item::line(),
-                    {"Clip Properties...", command("clip-properties")},
-                    {"Double Clip Length", command("double-clip-length")},
-                    {"Halve Clip Length", command("halve-clip-length")},
-                    {"Rename Clip...", command("rename")},
-                    {"Quantize Clip", command("quantize-clip")},
-                    {"Humanize Clip", command("humanize-clip")},
-                    {"Duplicate to Next Empty Slot", command("duplicate")},
-                    {"Arm for Recording", command("toggle-record-arm")},
+                    Item::named("Clip Properties...", "clip-properties"),
+                    Item::named("Double Clip Length", "double-clip-length"),
+                    Item::named("Halve Clip Length", "halve-clip-length"),
+                    Item::named("Rename Clip...", "rename"),
+                    Item::named("Quantize Clip", "quantize-clip"),
+                    Item::named("Humanize Clip", "humanize-clip"),
+                    Item::named("Duplicate to Next Empty Slot", "duplicate"),
+                    Item::named("Arm for Recording", "toggle-record-arm"),
                     Item::line(),
-                    {"Cut", command("kill-region")},
-                    {"Copy", command("kill-ring-save")},
-                    {"Paste", command("yank")},
+                    Item::named("Cut", "kill-region"),
+                    Item::named("Copy", "kill-ring-save"),
+                    Item::named("Paste", "yank"),
                     {"Delete Clip", [this, track_id, clip_index] { getController().getClipPlayer().deleteClip(track_id, clip_index); }}};
     } else {
-      menu.items = {{"Paste", command("yank")}, {"Toggle Stop Button", command("toggle-stop-button")}, {"Arm for Recording", command("toggle-record-arm")}};
+      menu.items = {Item::named("Paste", "yank"), Item::named("Toggle Stop Button", "toggle-stop-button"), Item::named("Arm for Recording", "toggle-record-arm")};
     }
   }
   postToRoot(std::move(menu));

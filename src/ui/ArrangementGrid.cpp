@@ -52,8 +52,8 @@ ArrangementGrid::ArrangementGrid(cellui::Plane & parent) : UIElement(parent) {
   // even though this widget's own cursor is meant to stay local and
   // passive. Defining (even empty) commands here absorbs the dispatch
   // instead.
-  commands_.define("move-row-up", []() {});
-  commands_.define("move-row-down", []() {});
+  commands_.define(cellui::Command{"move-row-up"}, []() {});
+  commands_.define(cellui::Command{"move-row-down"}, []() {});
 
   assertCommandBindingsValid();
 

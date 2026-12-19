@@ -247,7 +247,6 @@ class InteractiveUI : public UI {
   bool offerModalKeyUp(const cellui::KeyUp & e);
   bool offerKeyLayers(const cellui::KeyDown & e);
   bool offerKeyLayersUp(const cellui::KeyUp & e);
-  bool offerMenuCommand(bool taken);
   void activateAt(int row, int col);
   std::string bindingFor(const std::string & command) const;
   void raiseOverlays();
