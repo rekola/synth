@@ -369,6 +369,8 @@ class TerminalMenu : public cellui::UIMenu {
   }
 
   bool isOpen() const override { return bar_.isOpen(); }
+  bool animating() const override { return bar_.animating(); }
+  void tick() override { bar_.tick(); }
 
 private:
   // Every buffer item's label is its display name (Controller::
@@ -1586,6 +1588,11 @@ InteractiveUI::renderComponents(bool refresh) {
   if (drawPendingScopes()) render = true;
   // A dialog moving (a list scrolling) redraws itself each frame.
   if (auto modal = activeModal(); modal && modal->animating()) render = true;
+  // A menu section opening or closing moves along with each frame.
+  if (menu_ && menu_->animating()) {
+    menu_->tick();
+    render = true;
+  }
   auto active = active_element_.lock();
   auto & song = getController().getSong();
   // The shared/global track selection - Song's own, not any one widget's
@@ -2486,7 +2493,7 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   // backend for one (requestFrame()), which calls frameHandler below when it
   // is time (the window's frame clock, the terminal link's pace), and the
   // requests made before then are one frame.
-  auto animating = [&]() { return (clip_grid_ && getView() == View::LIVE && clip_grid_->scrolling()) || (arrangement_grid_ && arrangement_grid_->animating()) || (outline_view_ && outline_view_->animating()) || (activeModal() && activeModal()->animating()) || octave_control_->animating(); };
+  auto animating = [&]() { return (clip_grid_ && getView() == View::LIVE && clip_grid_->scrolling()) || (arrangement_grid_ && arrangement_grid_->animating()) || (outline_view_ && outline_view_->animating()) || (activeModal() && activeModal()->animating()) || (menu_ && menu_->animating()) || octave_control_->animating(); };
   auto last_frame = std::chrono::steady_clock::now();
   bool render_pending = false; // a redraw asked for, drawn by the next frame
   // Between events that ask for nothing, frames come this seldom: the widgets

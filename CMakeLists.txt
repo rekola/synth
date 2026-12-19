@@ -274,7 +274,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG 7cc30b084720417adc668d3a200e39073ad068dd)
+  GIT_TAG f20744b08ad1a0e08b3f4dd9196852fd746efbed)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
