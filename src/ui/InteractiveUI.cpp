@@ -170,7 +170,8 @@ struct MenuItemSpec {
   const char * label;    // nullptr = separator
   const char * binding;  // human-readable keybinding shown next to label; "" = none
   const char * command;  // name passed to Controller::sendCommand() on activation
-  const char * desktop_binding = nullptr; // shown instead of `binding` on a display using the desktop keymap
+  // Shown instead of `binding` on a display using the desktop keymap; nullptr = the same, "" = none.
+  const char * desktop_binding = nullptr;
 };
 struct MenuSectionSpec {
   const char * name;
@@ -187,41 +188,41 @@ struct MenuSectionSpec {
 static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
   vector<MenuSectionSpec> spec = {
       {"File", 'f', {
-                        {"Open...", "C-x C-f", "find-file", "C-o"},
-                        {"Save", "C-x C-s", "save-buffer", "C-s"},
-                        {"Save As...", "C-x C-w", "save-buffer-as", "C-S-S"},
+                        {"Open...", "C-x C-f", "find-file", "Ctrl+O"},
+                        {"Save", "C-x C-s", "save-buffer", "Ctrl+S"},
+                        {"Save As...", "C-x C-w", "save-buffer-as", "Ctrl+Shift+S"},
                         {nullptr, nullptr, nullptr},
-                        {"Quit", "C-x C-c", "save-buffers-kill-terminal", "C-q"},
+                        {"Quit", "C-x C-c", "save-buffers-kill-terminal", "Ctrl+Q"},
                     }},
       {"Edit", 'e', {
-                        {"Undo", "C-x u", "undo", "C-z"},
-                        {"Redo", "C-M-_", "undo-redo", "C-S-Z"},
+                        {"Undo", "C-x u", "undo", "Ctrl+Z"},
+                        {"Redo", "C-M-_", "undo-redo", "Ctrl+Shift+Z"},
                         {nullptr, nullptr, nullptr},
-                        {"Select All", "C-x h", "mark-whole-buffer", "C-a"},
-                        {"Set Mark", "C-SPC", "set-mark", "S-Arrows"},
-                        {"Kill Region", "C-w", "kill-region", "C-x"},
-                        {"Copy", "M-w", "kill-ring-save", "C-c"},
-                        {"Yank", "C-y", "yank", "C-v"},
-                        {"Cancel", "C-g", "keyboard-quit"},
+                        {"Select All", "C-x h", "mark-whole-buffer", "Ctrl+A"},
+                        {"Set Mark", "C-SPC", "set-mark", "Shift+Arrows"},
+                        {"Cut", "C-w", "kill-region", "Ctrl+X"},
+                        {"Copy", "M-w", "kill-ring-save", "Ctrl+C"},
+                        {"Paste", "C-y", "yank", "Ctrl+V"},
+                        {"Cancel", "C-g", "keyboard-quit", "Esc"},
                         {nullptr, nullptr, nullptr},
-                        {"Transpose Up", "C-S-Up", "transpose-region-up"},
-                        {"Transpose Down", "C-S-Down", "transpose-region-down"},
+                        {"Transpose Up", "C-S-Up", "transpose-region-up", "Ctrl+Shift+Up"},
+                        {"Transpose Down", "C-S-Down", "transpose-region-down", "Ctrl+Shift+Down"},
                         {"Humanize", "", "humanize-region"},
                         {nullptr, nullptr, nullptr},
                         {"Apply Just Intonation", "", "apply-just-intonation-region"},
                         {"Clear Tuning Corrections", "", "clear-tuning-correction-region"},
                     }},
       {"Track", 't', {
-                         {"Add Instrument Track", "C-c T", "add-instrument-track", "C-S-T"},
-                         {"Add Percussion Track", "C-c d", "add-percussion-track", "C-S-D"},
-                         {"Add Sample Track", "C-c t", "add-sample-track", "C-t"},
-                         {"Add Group Track", "C-c g", "add-group-track", "C-g"},
-                         {"Rename Track...", "C-c r", "rename-track", "C-r"},
+                         {"Add Instrument Track", "C-c T", "add-instrument-track", "Ctrl+Shift+T"},
+                         {"Add Percussion Track", "C-c d", "add-percussion-track", "Ctrl+Shift+D"},
+                         {"Add Sample Track", "C-c t", "add-sample-track", "Ctrl+T"},
+                         {"Add Group Track", "C-c g", "add-group-track", "Ctrl+G"},
+                         {"Rename Track...", "C-c r", "rename-track", "Ctrl+R"},
                          {"Delete Track", "", "delete-track"},
                          {nullptr, nullptr, nullptr},
                          {nullptr, nullptr, nullptr},
                          {"Toggle Mute", "\\", "toggle-mute"},
-                         {"Toggle Solo", "C-\\", "toggle-solo"},
+                         {"Toggle Solo", "C-\\", "toggle-solo", "Ctrl+\\"},
                          {"Cycle Monitor (Auto/In/Off)", "", "cycle-monitor"},
                          {nullptr, nullptr, nullptr},
                          {"Add Note Column", "", "add-note-column"},
@@ -232,25 +233,25 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
       {"Clip", 'c', {
                         {"Launch Clip", "", "launch-clip"},
                         {"Launch Scene", "", "launch-scene"},
-                        {"Stop Track Clips", "", "stop-track-clips", "C-Enter"},
+                        {"Stop Track Clips", "", "stop-track-clips", "Ctrl+Enter"},
                         {"Stop All Clips", "", "stop-all-clips"},
                         {"Back to Arrangement", "F10", "back-to-arrangement"},
                         {"Track Back to Arrangement", "", "track-back-to-arrangement"},
                         {nullptr, nullptr, nullptr},
                         {"New Clip from Selection", "", "copy-to-clip"},
-                        {"Merge Clip to Background", "C-x m", "merge-clip-to-background"},
+                        {"Merge Clip to Background", "C-x m", "merge-clip-to-background", ""},
                         {nullptr, nullptr, nullptr},
-                        {"Copy Clip", "M-w", "kill-ring-save", "C-c"},
-                        {"Kill Clip", "C-w", "kill-region", "C-x"},
-                        {"Yank Clip", "C-y", "yank", "C-v"},
-                        {"Insert Scene", "", "insert-scene", "C-i"},
-                        {"Duplicate", "", "duplicate", "C-d"},
-                        {"Capture MIDI", "", "capture-midi", "C-S-C"},
-                        {"Quantize Clip", "", "quantize-clip", "C-u"},
+                        {"Copy Clip", "M-w", "kill-ring-save", "Ctrl+C"},
+                        {"Cut Clip", "C-w", "kill-region", "Ctrl+X"},
+                        {"Paste Clip", "C-y", "yank", "Ctrl+V"},
+                        {"Insert Scene", "", "insert-scene", "Ctrl+I"},
+                        {"Duplicate", "", "duplicate", "Ctrl+D"},
+                        {"Capture MIDI", "", "capture-midi", "Ctrl+Shift+C"},
+                        {"Quantize Clip", "", "quantize-clip", "Ctrl+U"},
                         {"Set Clip Length...", "", "set-clip-length"},
-                        {"Double Clip Length", "", "double-clip-length", "C-Up"},
-                        {"Halve Clip Length", "", "halve-clip-length", "C-Down"},
-                        {"Toggle Stop Button", "", "toggle-stop-button", "C-e"},
+                        {"Double Clip Length", "", "double-clip-length", "Ctrl+Up"},
+                        {"Halve Clip Length", "", "halve-clip-length", "Ctrl+Down"},
+                        {"Toggle Stop Button", "", "toggle-stop-button", "Ctrl+E"},
                         {"Rename Clip...", "", "rename-clip"},
                     }},
       // Song-wide settings.
@@ -294,10 +295,10 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
   // buffer-management commands. "New" has no separate entry here - see
   // select-named-buffer's own comment in UI.cpp for why.
   buffer_items.push_back({ nullptr, nullptr, nullptr });
-  buffer_items.push_back({ "Kill Buffer", "C-x k", "kill-buffer" });
-  buffer_items.push_back({ "Next Buffer", "C-x Right", "next-buffer" });
-  buffer_items.push_back({ "Previous Buffer", "C-x Left", "previous-buffer" });
-  buffer_items.push_back({ "Select Named Buffer...", "C-x b", "select-named-buffer" });
+  buffer_items.push_back({ "Kill Buffer", "C-x k", "kill-buffer", "" });
+  buffer_items.push_back({ "Next Buffer", "C-x Right", "next-buffer", "" });
+  buffer_items.push_back({ "Previous Buffer", "C-x Left", "previous-buffer", "" });
+  buffer_items.push_back({ "Select Named Buffer...", "C-x b", "select-named-buffer", "" });
   spec.push_back({ "Buffers", 'b', std::move(buffer_items) });
   spec.push_back({ "Help", 'h', {
       { "About", "", "about" },
@@ -388,35 +389,27 @@ private:
     }
     auto spec = menuSpec(std::move(buffer_items));
 
-    // An item's binding is shown right-aligned after the section's widest
-    // label.
+    // An item's binding is shown against the panel's right edge (MenuBar::Item::shortcut).
     vector<cellui::MenuBar::Section> sections;
     commands_.clear();
     bool desktop = parent_.keymapProfile() == cellui::KeymapProfile::DESKTOP;
     for (auto & section : spec) {
-      size_t label_width = 0;
-      for (auto & item : section.items) {
-	if (item.label) label_width = std::max(label_width, static_cast<size_t>(Utf8::displayWidth(item.label)));
-      }
       cellui::MenuBar::Section out;
       out.name = section.name;
       out.mnemonic = static_cast<unsigned char>(section.mnemonic);
       vector<string> section_commands;
       for (auto & item : section.items) {
-	cellui::MenuBar::Item entry;
-	if (!item.label) {
-	  entry.separator = true;
-	  section_commands.emplace_back();
-	} else {
-	  entry.label = item.label;
+        cellui::MenuBar::Item entry;
+        if (!item.label) {
+          entry.separator = true;
+          section_commands.emplace_back();
+        } else {
+          entry.label = item.label;
           const char * binding = desktop && item.desktop_binding ? item.desktop_binding : item.binding;
-          if (binding && binding[0]) {
-            entry.label.append(label_width + 2 - static_cast<size_t>(Utf8::displayWidth(item.label)), ' ');
-            entry.label += binding;
-          }
+          if (binding) entry.shortcut = binding;
           section_commands.emplace_back(item.command ? item.command : "");
-	}
-	out.items.push_back(std::move(entry));
+        }
+        out.items.push_back(std::move(entry));
       }
       sections.push_back(std::move(out));
       commands_.push_back(std::move(section_commands));
