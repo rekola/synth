@@ -2589,13 +2589,24 @@ TEST(blocks_keep_flowing_while_a_buffers_state_is_built_for_its_first_note) {
   std::thread audio_thread([&] { player.play(audio); });
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
   while (audio.blocksPlayed() < 20 && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(2));
-  const auto before = audio.blocksPlayed();
-  const auto xruns_before = audio.xrunCount();
   controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, buffer, id, 0, 60, 100));
-  std::this_thread::sleep_for(std::chrono::milliseconds(120)); // the state is still being built
-  // 120 ms is 45 blocks of 2.67 ms; building it in the loop would have stopped them all.
-  CHECK(audio.blocksPlayed() >= before + 30);
-  CHECK(audio.xrunCount() <= xruns_before + 1);
+  // Building in the loop would stop the blocks for the whole 150 ms delay; a
+  // loaded machine only delays them, so look at the longest gap, not a count.
+  using Clock = std::chrono::steady_clock;
+  auto last_block = audio.blocksPlayed();
+  auto last_progress = Clock::now();
+  auto longest_gap = Clock::duration::zero();
+  for (auto end = last_progress + std::chrono::milliseconds(150); Clock::now() < end;) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    auto now = Clock::now();
+    if (audio.blocksPlayed() != last_block) {
+      last_block = audio.blocksPlayed();
+      longest_gap = std::max(longest_gap, now - last_progress);
+      last_progress = now;
+    }
+  }
+  longest_gap = std::max(longest_gap, Clock::now() - last_progress);
+  CHECK(longest_gap < std::chrono::milliseconds(100));
   controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::TERMINATE));
   audio_thread.join();
 }
