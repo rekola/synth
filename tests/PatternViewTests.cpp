@@ -157,3 +157,28 @@ TEST(pattern_view_keeps_its_nodes_sorted_by_row_then_column) {
   CHECK(rows.begin()->first == 2 && rows.rbegin()->first == 9);
   CHECK(p.view.getNotes(2).size() == 2 && p.view.getNotes(2)[0].getValue() == 3);
 }
+
+TEST(pattern_view_shifts_only_one_note_column_within_the_pattern) {
+  Pair p;
+  p.view.setNote(0, 0, Note(10));
+  p.view.setNote(1, 1, Note(20, 33, 17));
+  Note fx;
+  fx.setFx("G04");
+  p.view.setNote(2, 1, fx);
+  p.view.setNote(3, 1, Note(30));
+  p.view.setNote(2, 0, Note(40));
+  p.view.setCommand(2, Command("-G04"));
+  p.view.shiftNoteColumn(1, 4, 1, true);
+  CHECK(!p.view.getNote(1, 1).hasContent());
+  CHECK(p.view.getNote(2, 1).getValue() == 20);
+  CHECK(p.view.getNote(2, 1).getVelocity() == 33);
+  CHECK(p.view.getNote(2, 1).getDelay() == 17);
+  CHECK(p.view.getNote(3, 1).hasFx());
+  CHECK(p.view.getNote(2, 0).getValue() == 40);
+  CHECK(p.view.getCommand(2).isDefined());
+  p.view.shiftNoteColumn(1, 4, 1, false);
+  CHECK(p.view.getNote(1, 1).getValue() == 20);
+  CHECK(p.view.getNote(2, 1).hasFx());
+  CHECK(!p.view.getNote(3, 1).hasContent());
+  CHECK(p.view.getNote(0, 0).getValue() == 10);
+}

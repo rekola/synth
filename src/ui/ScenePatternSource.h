@@ -68,7 +68,7 @@ class ScenePatternSource : public PatternSource {
 
   std::optional<int> locatorRow(RowAddress) const override { return std::nullopt; }
 
-  void insertRow(int track_id, RowAddress address) override;
+  void shiftRows(int track_id, RowAddress address, bool insert, std::optional<int> column) override;
   bool hasInstance(int, RowAddress) const override { return false; }
   bool stopInstance(int, RowAddress) override { return false; }
   const SampleContent * sampleBackground(int, int) const override { return nullptr; }

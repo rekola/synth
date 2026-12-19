@@ -223,6 +223,23 @@ PatternView::deleteRow(int row, int num_rows) {
   }
 }
 
+void
+PatternView::shiftNoteColumn(int row, int num_rows, int column, bool insert) {
+  if (row < 0 || row >= num_rows || column < 0) return;
+  std::vector<std::pair<int, Note>> notes;
+  for (auto i = lowerBound(kNotesSlot, row, 0); i < ids(kNotesSlot).size(); i++) {
+    auto child = ids(kNotesSlot)[i];
+    int at = rowOf(child);
+    if (at >= num_rows) break;
+    if (columnOf(child) == column) notes.emplace_back(at, noteOf(child));
+  }
+  for (auto & [at, note] : notes) deleteNote(at, column);
+  for (auto & [at, note] : notes) {
+    int to = at + (insert ? 1 : -1);
+    if (to >= row && to < num_rows) setNote(to, column, note);
+  }
+}
+
 Note
 PatternView::getNote(int row, int note_column) const {
   auto node = findAt(kNotesSlot, row, note_column);

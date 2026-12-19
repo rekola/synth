@@ -60,6 +60,7 @@ class PatternView {
   void deleteNotesWithValue(int value);
   void insertRow(int row, int num_rows);
   void deleteRow(int row, int num_rows);
+  void shiftNoteColumn(int row, int num_rows, int column, bool insert);
 
   Note getNote(int row, int note_column) const;
   std::vector<Note> getNotes(int row) const;
