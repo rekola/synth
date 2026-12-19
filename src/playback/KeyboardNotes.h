@@ -116,9 +116,9 @@ inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale)
     // lie between them, each near its own pitch: D♭↓ on 2, the tritone (otonal F♯↑, utonal G♭↓)
     // on 5 between F and G, B on 8, and by the octave D𝄪' (otonal) or G♯ (utonal) on 0 and F𝄪'
     // (otonal) or F𝄫' (utonal) on +. The layouts run in parallel: each key holds an otonal note
-    // or the utonal note nearest to it in pitch, and neither is the other reversed. C, F, G and
-    // D♭↓ are the same notes in both scales; D𝄫, B and B♯ are names that stand for a different
-    // ratio in each.
+    // or the utonal note nearest to it in pitch, and neither is the other reversed. C, F and G
+    // are the same ratios in both scales; D𝄫, D♭↓, B and B♯ are the same names and 53-EDO keys
+    // that stand for a different ratio in each (D♭↓ is 15/14 otonal, 16/15 utonal).
     const bool otonal = scale == Scale::OTONAL;
     switch (key) {
       case 'q':

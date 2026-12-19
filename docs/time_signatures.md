@@ -2,19 +2,26 @@
 
 ## 1. Rows, beats and bars
 
-A row is a sixteenth note. A time signature n/d is stored as its numerator
-and denominator and gives whole rows:
+In synth a row is a sixteenth note. A time signature n/d is stored as its
+numerator and denominator and gives whole rows:
 
 - rows per bar = n x 16 / d
 - rows per beat = 16 / d, or 3 x 16 / d in a compound meter
 
-A compound meter is one whose numerator is a multiple of 3 above 3 over an
-eighth or a sixteenth (6/8, 9/8, 12/8, 6/16, ...): its beat is a dotted note
-of three units, as usually counted. 3/8 and the meters over a quarter or
-longer (6/4 included) count their units.
+The synth treats a meter as compound when its numerator is a multiple of 3
+above 3 and its denominator is 8 or 16 (6/8, 9/8, 12/8, 6/16, ...): its beat
+is then a dotted note of three units, as usually counted. Every other meter
+counts its units, one beat for each: 3/8 and the meters over a quarter or
+longer. This is the rule the synth applies, not a claim about how every such
+meter is felt: 6/4, for one, is often felt as two beats of a dotted half, but
+the synth counts six quarter-note units (4 rows each, 24 rows a bar) and
+sounds the metronome on each; only meters over an eighth or a sixteenth
+are grouped in threes.
 
 The denominator is therefore 1, 2, 4, 8 or 16, and the numerator at most 32.
 Anything else (`2/3`, `100/4`) is refused wherever a signature is typed.
+
+The table is what the synth does with each signature:
 
 | Signature | Rows per bar | Rows per beat |
 |---|---|---|
@@ -27,11 +34,17 @@ Anything else (`2/3`, `100/4`) is refused wherever a signature is typed.
 | 7/8 | 14 | 2 |
 | 9/8 | 18 | 6 |
 | 12/8 | 24 | 6 |
+| 6/4 | 24 | 4 |
 
 3/4 and 6/8 are both 12 rows and differ in how they group them: three beats
 of 4 rows in 3/4, two of 6 in 6/8. The metronome and the beat accents follow
-the beat. A beat is always a plain division of the bar; there is no grouping
-such as 3+2 or 2+2+3.
+the beat: the metronome clicks on every beat, the first beat of the bar
+accented, and the pattern editor marks the bar start and each beat start. A
+beat is always a plain division of the bar into equal beats, which is the
+synth's whole accent model; a grouping such as 3+2 in 5/4 or 2+2+3 in 7/8 is
+outside it. 7/8 is seven beats of two rows with no mark where the groups
+change, so the grouping is not shown or clicked and has to be written into
+the notes themselves (their velocities, say).
 
 ## 2. The song's time signature
 
