@@ -348,20 +348,12 @@ static inline std::vector<std::size_t> scaleGamutIndices(Scale scale) {
 }
 
 // Each scale's own degrees, relative to C, in Note::stringToKey()'s own
-// note-name syntax, resolved against the song's actual tuning/key there
-// (Song::getScaleDegreesWindow()) rather than decoded into semitone numbers
-// here, so the same degree list is correct under every supported tuning
-// (12/19/31/53-EDO) instead of needing one hardcoded interval set per
-// tuning. Empty for Scale::NONE: Song::getScaleDegreesWindow() reads that as
-// "use the plain chromatic scale" and does not call this at all.
-//
-// A gamut scale's names are its gamut's spellings (major and minor have their
-// own, the same as the duodene's), chosen to mean those ratios
-// in both 31 and 53-EDO, except the Babylonian modes, whose E, A and B♭ carry
-// 53-EDO arrows that 31-EDO ignores and so land on the wrong step there; 12 and 19-EDO take the nearest step (in 12-EDO E𝄫
-// sounds identical to D, so two degrees can share a key). 31-EDO has one step
-// for each pair of notes a syntonic comma apart and ignores the arrow; 53-EDO
-// has a step for each.
+// note-name syntax. Empty for Scale::NONE. Song::getScaleDegreesWindow()
+// resolves a maqām's names in the song's tuning; a scale with a gamut it takes
+// from the ratios instead, since a name read in a tuning that ignores the arrow
+// can land on another step (utonal A♭↑ is A♭'s step in 31-EDO, and the
+// Babylonian modes' E, A and B♭ carry arrows). The names are what note entry
+// and the docs spell those degrees with.
 static inline std::vector<std::string_view> scaleDegreeNames(Scale scale) {
   switch (scale) {
   case Scale::MAJOR: return { "C", "D", "E", "F", "G", "A", "B" };

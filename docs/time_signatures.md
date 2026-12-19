@@ -15,8 +15,7 @@ counts its units, one beat for each: 3/8 and the meters over a quarter or
 longer. This is the rule the synth applies, not a claim about how every such
 meter is felt: 6/4, for one, is often felt as two beats of a dotted half, but
 the synth counts six quarter-note units (4 rows each, 24 rows a bar) and
-sounds the metronome on each; only meters over an eighth or a sixteenth
-are grouped in threes.
+sounds the metronome on each.
 
 The denominator is therefore 1, 2, 4, 8 or 16, and the numerator at most 32.
 Anything else (`2/3`, `100/4`) is refused wherever a signature is typed.

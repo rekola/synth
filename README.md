@@ -133,15 +133,13 @@ The application draws on several traditions.
   has one fixed ratio to the tonic, and every interval of a chord is, by
   definition, a ratio of the gamut. Partch's own
   otonalities and utonalities are chords, not scales; the scales, the
-  extension and their chords are the author's own. That is the ratio
-  definition; the pitch that sounds is the tuning's step plus a stored
-  correction, rounded to the nearest 1/16 cent where it fits and otherwise to
-  the nearest cent, so a note is within 1/32 cent of its ratio, or half a cent
-  where only the whole-cent correction fits. Without it, 53-EDO is within 10
-  cents up to 15 notes. In 31-EDO the ratio lookup works for every note of
-  both 18-note scales (their 18 ratios fall on 18 distinct nearest steps: utonal
-  A♭↑ is step 22, plain A♭ step 21); what does not carry over is the arrow in
-  typed note names and the Launchpad's lattice layout, which is 53-EDO only.
+  extension and their chords are the author's own. A note sounds at its
+  ratio to within the rounding of its tuning correction
+  ([Just intonation](docs/user-interface.md#just-intonation)); without the
+  correction, 53-EDO is within 10 cents up to 15 notes. In 31-EDO each
+  18-note scale's ratios fall on 18 distinct steps (utonal A♭↑ is step 22,
+  A♭ step 21); what does not carry over is the arrow in typed note names and
+  the Launchpad's lattice layout, which is 53-EDO only.
   [extended-diamond.md](docs/extended-diamond.md) has
   the steps, their chords and the gamut.
   A third scale holds both at once: **diamond**, the 13 notes of the 7-limit
@@ -162,14 +160,12 @@ an interval p:q the lower note's p-th partial meets the upper note's q-th, so
 string's partial *n* is about 866·B·n² cents above n times its unstretched
 fundamental (Fletcher, 1964; B is 10⁻⁴ to 10⁻³, larger in the bass and
 treble), and a repitched sample keeps its stretch. If both notes have the
-same B, the two partials miss each other by about 866·B·(p² − q²) cents,
-whether or not the fundamentals were aligned (the stretch of the fundamental
-is in both and cancels). At B = 4·10⁻⁴ that is 11 cents for 7:4 and 33 cents
-for 12:7: these are mismatches between partials, not errors in the notes'
-fundamentals. How much they are heard depends on the register, since B varies
-along the compass and two notes far apart have different values, and on how
-strong the partials in question are in the notes: high partials are often
-weak, so the beating may be faint. Melodies are unaffected, as beating needs
+same B, the two partials miss each other by about 866·B·(p² − q²) cents
+when the sounding fundamentals are tuned to p:q: the fundamental's own
+stretch, 866·B cents, is in both notes and cancels, so tuning the sounding or
+the unstretched fundamentals to the ratio gives the same mismatch. At
+B = 4·10⁻⁴ that is 11 cents for 7:4 and 33 cents for 12:7, fainter where
+those high partials are weak. Melodies are unaffected, as beating needs
 simultaneous notes.
 
 The FM electric pianos (`piano.electric.*`, [docs/fm.md](docs/fm.md)) keep their
