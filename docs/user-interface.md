@@ -410,9 +410,6 @@ writes the Bass and a chord pad or MIDI chord key writes the Alto.
 
 **The closing note.** The Tenor's closing note goes in the first Alto column. It is the anchor of the next register up, for an upward and a downward chord alike: the key's note at K (after a triad, the same note the Alto's would be, at K + 1 after the Alto). The Bass has none. A closing note adds nothing to a name.
 
-A closing note is written only if the register it is borrowed for is not used: it is used if the same entry writes it, or
-it already holds a note on that row. It never replaces a note of that register. If a key of the same entry then writes the
-register (a Shift chord key pressed while a Shift bass key is held), the register's own notes replace the closing note.
 Over C otonal at width 8:
 
 | Keys | Bass | Tenor | Alto |
@@ -425,6 +422,7 @@ Over C otonal at width 8:
 
 A note the scale lacks is left out and its column stays empty: the other columns do not move up to fill it. Only a bass key writes the Bass, and a chord key alone leaves it empty (no default bass).
 
+**What is already on the row.** A key that writes on a row that has notes keeps only what fits it: a Bass fits an Alto, and any other pair of registers seldom does. So a bass key clears the Tenor of the row's first eight columns and keeps the Alto; a chord key (the Tenor, or with Shift the Alto) clears the other registers and keeps the Bass only with the Alto. Notes written by keys held together, and the notes a recording writes while the transport runs, are left as they are. The clearing and the entry are one undo step. A closing note is the anchor of the next register, so it is written over whatever stands in that column.
 Shift is the key itself held, with no command and no mode. It is read from the key's place, not the character it makes,
 wherever the display says which key that is: in the GTK window (on any layout) and in a terminal that reports keys by the
 kitty protocol, every note key takes it. In a terminal that does not, Shift works on the letter keys only; the digit and
