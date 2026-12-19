@@ -39,6 +39,9 @@ class ChordPlayer {
   // Tenor) and a chord key the Tenor and the closing note (four), a triad, the Alto (and the closing note), or with Shift the Soprano (see chords::chordLevels()); Shift adds the Tenor and its closing note to a bass key, and the Soprano to a chord key. Only the
   // widths of chords::kCursorWidths exist: another is the next one down.
   int width() const { return width_; }
+  // How a hammer moves a chord: each voice to the nearest note of the new chord (on), or every note as far as the root (off).
+  bool voiceLeading() const { return voice_leading_; }
+  void setVoiceLeading(bool on) { voice_leading_ = on; }
   void setWidth(int width);
   // Sounds a note after `seconds` with the velocity, in a column the caller keeps; cancelLater() forgets one not yet sounded.
   void playLater(int track_id, int column, int note, int velocity, double seconds);
@@ -170,6 +173,7 @@ class ChordPlayer {
   std::string preview_instrument_;
   std::optional<Said> said_;
   int width_ = 1;
+  bool voice_leading_ = true;
   int next_order_ = 0;
   std::map<int, Held> held_; // by key, for those whose release is reported
   Body body_;

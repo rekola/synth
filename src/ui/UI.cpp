@@ -772,6 +772,11 @@ UI::initializeCommands() {
     else
       ask({"set-chord-width", "a number of columns (1-" + std::to_string(ChordPlayer::kMaxWidth) + ")", "Chord width (columns, 1 = none): ", std::to_string(getController().chordPlayer().width()), false, {}, setChordWidth});
   });
+  commands_.define("toggle-hammer-voice-leading", "", [this]() {
+    auto & player = getController().chordPlayer();
+    player.setVoiceLeading(!player.voiceLeading());
+    reply(player.voiceLeading() ? "Hammer: each voice slides to the nearest note of the new chord" : "Hammer: every note slides as far as the root");
+  });
   // The two bus effect slots: a name from the fixed registry (none, reverb, delay, ...), which findBusEffectDescriptor()
   // checks. Controller::setBusEffectKind() updates the song and the live state alike.
   auto setBusEffect = [this](int slot, const char * label, const std::string & typed) {
