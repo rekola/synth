@@ -619,31 +619,27 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
     menu_->applyStyles(styles_);
   }
 
-  chart_ = std::make_shared<cellui::LineChart>(getPlane(), charts_);
-  volume_meter_ = std::make_shared<ChannelMeter>(getPlane(), charts_);
-  meter_slot_ = cellui::ImageSlot(getPlane(), 0, 0, kScopeHeight, static_cast<int>(ChannelMeter::kMaxChannels / 2), app_.frameRequester());
+  // Each scope is a panel: a title bar and the scope under it on one plane, so they move, resize and hide together.
+  spectrum_panel_ = std::make_shared<ScopePanel>(getPlane(), "Spectrum");
+  heatmap_panel_ = std::make_shared<ScopePanel>(getPlane(), "DirAC");
+  level_panel_ = std::make_shared<ScopePanel>(getPlane(), "Level");
+  chart_ = std::make_shared<cellui::LineChart>(spectrum_panel_->contentPlane(), charts_);
+  spectrum_panel_->fit(*chart_);
+  volume_meter_ = std::make_shared<ChannelMeter>(level_panel_->contentPlane(), charts_);
+  level_panel_->fit(*volume_meter_);
+  meter_slot_ = cellui::ImageSlot(level_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, static_cast<int>(ChannelMeter::kMaxChannels / 2), app_.frameRequester());
   // A dialog's blurred backdrop over the picture would be remade for every new one: the picture stays while it is up.
   meter_slot_.setPauseUnderBackdrop(true);
   meter_sink_ = std::make_shared<MeterSlotSink>(meter_slot_.writer());
-  spectrum_slot_ = cellui::ImageSlot(getPlane(), 0, 0, kScopeHeight, 1, app_.frameRequester());
+  spectrum_slot_ = cellui::ImageSlot(spectrum_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   spectrum_slot_.setPauseUnderBackdrop(true);
   spectrum_sink_ = std::make_shared<SpectrumSlotSink>(spectrum_slot_.writer());
-  heatmap_slot_ = cellui::ImageSlot(getPlane(), 0, 0, kScopeHeight, 1, app_.frameRequester());
+  heatmap_slot_ = cellui::ImageSlot(heatmap_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   heatmap_slot_.setPauseUnderBackdrop(true);
   heatmap_sink_ = std::make_shared<HeatmapSlotSink>(heatmap_slot_.writer());
-  heatmap_ = charts_.heatmap(getPlane(), DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
-
-  // The scopes' title bars: labels of their own, so a resize redraws them.
-  auto make_title = [this](const char * text) {
-    auto title = std::make_shared<cellui::Label>(getPlane());
-    title->setColors(&cellui::StyleProvider::window_accent_fg_color, &cellui::StyleProvider::heading_bg_color);
-    title->setText(std::string(" ") + text);
-    title->setVisible(false);
-    return title;
-  };
-  spectrum_title_ = make_title("Spectrum");
-  heatmap_title_ = make_title("DirAC");
-  level_title_ = make_title("Level");
+  heatmap_ = charts_.heatmap(heatmap_panel_->contentPlane(), DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
+  heatmap_panel_->fit(*heatmap_);
+  for (auto * panel : {spectrum_panel_.get(), heatmap_panel_.get(), level_panel_.get()}) panel->setVisible(false);
 
   // The heatmap's axis extremes, written over the grid: elevation at the top
   // and bottom edges, azimuth at the left and right edges.
@@ -1402,12 +1398,6 @@ InteractiveUI::commandCompletions(std::string_view prefix) const {
   return result;
 }
 
-void InteractiveUI::placeScopeTitle(cellui::Label & title, bool shown, int row, int col, int width) {
-  title.setVisible(shown);
-  if (!shown) return;
-  title.resize(1, std::max(0, width)).move(row, col);
-}
-
 void
 InteractiveUI::layout() {
   auto [ rows, cols ] = getDim();
@@ -1431,7 +1421,6 @@ InteractiveUI::layout() {
   bool show_scopes = getView() == View::ARRANGEMENT && scopes_visible_ && !messages;
   int scope_row = 1;
   arrangement_grid_->setShown(show_scopes);
-  volume_meter_->setVisible(show_scopes);
 
   constexpr int kOutlineWidth = 30;
   // Live View: the outline panel runs the full workspace height, with
@@ -1462,14 +1451,19 @@ InteractiveUI::layout() {
 
   // Each scope has a title bar over it, as in Live View, and its height there.
   int band_chart_row = scope_row + 1;
+  // A panel is its title and its scope on one plane: placed, sized and shown as a whole.
+  const int panel_rows = ScopePanel::kContentRow + kScopeHeight;
+  chart_->setVisible(true);  // (a slot hides it below)
+  heatmap_->setVisible(true);
   if (getView() == View::ARRANGEMENT) {
-    chart_->setVisible(show_scopes);
-    heatmap_->setVisible(show_scopes);
-    chart_->resize(kScopeHeight, kSpectrumWidth).move(band_chart_row, column_x);
-    heatmap_->resize(kScopeHeight, kHeatmapWidth).move(band_chart_row, heatmap_x);
+    spectrum_panel_->setVisible(show_scopes);
+    heatmap_panel_->setVisible(show_scopes);
+    spectrum_panel_->resize(panel_rows, kSpectrumWidth).move(scope_row, column_x);
+    heatmap_panel_->resize(panel_rows, kHeatmapWidth).move(scope_row, heatmap_x);
   }
-  volume_meter_->resize(kScopeHeight, kMeterWidth).move(band_chart_row, meter_x);
-  meter_row_ = band_chart_row, meter_col_ = meter_x, meter_rows_ = kScopeHeight, meter_cols_ = kMeterWidth;
+  level_panel_->setVisible(show_scopes);
+  level_panel_->resize(panel_rows, kMeterWidth).move(scope_row, meter_x);
+  meter_row_ = ScopePanel::kContentRow, meter_col_ = 0, meter_rows_ = kScopeHeight, meter_cols_ = kMeterWidth;
   meter_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);
   updateMeterSlot();
   updateSpectrumSlot();
@@ -1488,9 +1482,6 @@ InteractiveUI::layout() {
     putstr(row, heatmap_x - 1, divider_glyph);
     putstr(row, meter_x - 1, divider_glyph);
   }
-  placeScopeTitle(*spectrum_title_, show_scopes, scope_row, column_x, kSpectrumWidth);
-  placeScopeTitle(*heatmap_title_, show_scopes, scope_row, heatmap_x, kHeatmapWidth);
-  placeScopeTitle(*level_title_, show_scopes, scope_row, meter_x, kMeterWidth);
   // The workspace below the scope row. A widget the current view doesn't
   // show gets the same rect as a visible one instead of being shrunk to
   // nothing, and moveToTop() raises the visible ones above it.
@@ -1519,26 +1510,19 @@ InteractiveUI::layout() {
         putstr(workspace_row + row, outline_cols - 1, divider_glyph);
       }
     }
-    chart_->setVisible(live_scopes);
-    heatmap_->setVisible(live_scopes);
-    if (!live_scopes) {
-      placeScopeTitle(*spectrum_title_, false, 0, 0, 0);
-      placeScopeTitle(*heatmap_title_, false, 0, 0, 0);
-      placeScopeTitle(*level_title_, false, 0, 0, 0);
-    }
+    spectrum_panel_->setVisible(live_scopes);
+    heatmap_panel_->setVisible(live_scopes);
     if (live_scopes) {
       int scope_x_width = outline_cols - 1;
       int chart_row = workspace_row + outline_rows + 1;
       int heatmap_row = chart_row + kScopeHeight + 1;
       // A title bar above each scope, like the outline's heading.
-      placeScopeTitle(*spectrum_title_, true, chart_row - 1, 0, scope_x_width);
-      placeScopeTitle(*heatmap_title_, true, heatmap_row - 1, 0, scope_x_width);
-      chart_->resize(kScopeHeight, scope_x_width).move(chart_row, 0);
-      heatmap_->resize(kScopeHeight, scope_x_width).move(heatmap_row, 0);
+      spectrum_panel_->resize(panel_rows, scope_x_width).move(chart_row - 1, 0);
+      heatmap_panel_->resize(panel_rows, scope_x_width).move(heatmap_row - 1, 0);
     } else {
       // Hidden above; the size is only kept sensible for when they return.
-      chart_->resize(kScopeHeight, std::max(1, cols / 2));
-      heatmap_->resize(kScopeHeight, kHeatmapWidth);
+      spectrum_panel_->resize(panel_rows, std::max(1, cols / 2));
+      heatmap_panel_->resize(panel_rows, kHeatmapWidth);
     }
     int detail_rows = workspace_rows >= 5 ? 1 : 0;
     clip_length_strip_->cancel();
