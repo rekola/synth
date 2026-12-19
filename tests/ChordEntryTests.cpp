@@ -2220,6 +2220,33 @@ TEST(shift_with_a_bass_key_writes_the_tenor_and_its_closing_note_at_every_width)
   CHECK(entered(f, {'Z'}) == (V{C - kBassOffset})); // one column: Shift changes nothing
 }
 
+// A second chord entered on a row that has one replaces its closing note too, not leaves the old one.
+TEST(a_second_chord_on_the_same_row_replaces_the_closing_note) {
+  {
+    ChordFixture f;
+    f.widen(3);
+    CHECK(entered(f, {'q'}) == (V{-1, -1, -1, C, E, G, Asu, 53 + C}));
+    f.press(cellui::Key::Up);
+    CHECK(entered(f, {'w'}, 0) == (V{-1, -1, -1, 12, 29, 43, 55, 65}));
+  }
+  {
+    ChordFixture f;
+    f.widen(1);
+    CHECK(entered(f, {'Z'}) == (V{-1, C - 53, G - 53, C}));
+    f.press(cellui::Key::Up);
+    CHECK(entered(f, {'V'}, 0) == (V{-1, F - 53, C, F}));
+  }
+}
+
+// A note in a column of the Alto next to the closing note's makes it a chord there, which a closing note does not replace.
+TEST(a_closing_note_is_not_written_over_the_first_note_of_an_alto) {
+  ChordFixture f;
+  f.widen(1);
+  putNote(f, 0, 3, 7);
+  putNote(f, 0, 5, 9);
+  CHECK(entered(f, {'Z'}) == (V{-1, C - 53, G - 53, 7, -1, 9}));
+}
+
 TEST(a_chord_key_writes_its_register_and_the_closing_note_at_every_width) {
   const std::vector<std::pair<int, V>> cases = {
       {1, {-1, C - 53, G - 53, C}},                           // four: the Tenor on the key's own note and the closing note

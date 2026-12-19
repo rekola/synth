@@ -281,7 +281,7 @@ struct Levels {
   std::size_t to = 0;         // ... up to here (the others are left as they are)
   int first = 0;              // the column of upper[0], counted from the Bass column
   // The closing note: the column of `upper` that holds it, or -1. It is written only where the register it is borrowed from
-  // (the columns `closing_from` up to `closing_to`, counted from the Bass column) holds no note.
+  // (the columns after `closing_from` up to `closing_to`, counted from the Bass column: a note alone in the first column is an earlier closing note and is replaced) holds no note.
   int closing = -1;
   int closing_from = 0;
   int closing_to = 0;

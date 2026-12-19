@@ -4831,7 +4831,7 @@ void PatternEditor::writeBassMid(ActiveKeyboardNote * held, int track_id, RowAdd
   }
   std::vector<chords::Column> columns(levels.upper.begin() + 1, levels.upper.end());
   std::vector<chords::Spread> spreads(levels.spread.size() > 1 ? levels.spread.begin() + 1 : levels.spread.end(), levels.spread.end());
-  if (levels.closing >= 0 && !registerEmpty(track_id, row, bass_column + levels.closing_from, bass_column + levels.closing_to, {})) columns.pop_back();
+  if (levels.closing >= 0 && !registerEmpty(track_id, row, bass_column + levels.closing_from + 1, bass_column + levels.closing_to, {})) columns.pop_back();
   writeStack(track_id, row, bass_column + 1, columns, spreads, delay, velocity, held);
 }
 
@@ -5015,7 +5015,7 @@ void PatternEditor::applyChordCompletion(bool released) {
         if (bass->mid_values[i] >= 0) own.push_back(bass->mid_columns[i]);
       }
     }
-    if (!registerEmpty(s.track_id, s.row, s.bass_column + levels.closing_from, s.bass_column + levels.closing_to, own)) to--;
+    if (!registerEmpty(s.track_id, s.row, s.bass_column + levels.closing_from + 1, s.bass_column + levels.closing_to, own)) to--;
   }
   const std::vector<chords::Column> upper(levels.upper.begin() + static_cast<std::ptrdiff_t>(levels.from), levels.upper.begin() + static_cast<std::ptrdiff_t>(to));
   if (levels.status == chords::Status::OK) {
