@@ -550,14 +550,16 @@ int retuneSong(Song & song) {
   return summary.notes;
 }
 
-void humanizeSong(Song & song, SongScope scope, const HumanizeAmount & amount, NoiseGenerator & rng) {
-  forEachSongPattern(song, scope, [&](int, PatternView pattern) {
-    forEachNoteRow(pattern, [&](vector<Note> & notes) {
-      if (notes.empty()) return false;
-      for (auto & note : notes) humanizeNote(note, amount, rng);
-      return true;
-    });
+void humanizePattern(PatternView pattern, const HumanizeAmount & amount, NoiseGenerator & rng) {
+  forEachNoteRow(pattern, [&](vector<Note> & notes) {
+    if (notes.empty()) return false;
+    for (auto & note : notes) humanizeNote(note, amount, rng);
+    return true;
   });
+}
+
+void humanizeSong(Song & song, SongScope scope, const HumanizeAmount & amount, NoiseGenerator & rng) {
+  forEachSongPattern(song, scope, [&](int, PatternView pattern) { humanizePattern(pattern, amount, rng); });
 }
 
 void

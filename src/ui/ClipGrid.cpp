@@ -478,8 +478,10 @@ ClipGrid::hitTest(int screen_y, int screen_x, int num_tracks) const {
     return hit;
   }
   auto physical = rowAtCell(y - 1);
-  if (physical < clip_rows) hit.logical_row = physical + 1;
-  else if (physical >= clip_rows + kSendsTop && physical <= clip_rows + kSendsBottom) {
+  if (physical < clip_rows) {
+    hit.logical_row = physical + 1;
+    hit.launch = cell % (kColWidth + 1) < 3; // marker, launch glyph and its trailing space
+  } else if (physical >= clip_rows + kSendsTop && physical <= clip_rows + kSendsBottom) {
     // Anywhere in the group picks a dial: the left half is A's, the rest B's.
     hit.logical_row = clip_rows + 1;
     hit.send = cell % (kColWidth + 1) < kDialX + kDialStride ? 0 : 1;
@@ -651,7 +653,14 @@ bool ClipGrid::handleMouse(int row, int col, float fy, bool shift, bool release)
 
   // The dials' groups only take the cursor; the dials open their own editors.
   auto kind = rowKindFor(cursor_row_);
-  if (kind != RowKind::SENDS && kind != RowKind::MAIN) activateCell(song, track_ids);
+  if (kind == RowKind::CLIP && cursor_track_index_ < num_tracks && !target.launch) {
+    auto track_id = track_ids[static_cast<size_t>(cursor_track_index_)];
+    int slot = physicalFor(cursor_row_);
+    auto clip = song.getClips(track_id)[static_cast<size_t>(slot)];
+    if (select_callback_ && clip && !clip.isEmpty()) select_callback_(track_id, slot);
+  } else if (kind != RowKind::SENDS && kind != RowKind::MAIN) {
+    activateCell(song, track_ids);
+  }
   return true;
 }
 
@@ -898,8 +907,13 @@ bool ClipGrid::openContextMenu(const cellui::MouseDown & e) {
       menu.items = {{"Launch", [this] { activateCell(getController().getSong(), getController().getSong().getPlayableTrackIds()); }},
                     Item::named("Stop Track Clips", "stop-track-clips"),
                     Item::line(),
+                    Item::named("Clip Properties...", "clip-properties"),
+                    Item::named("Double Clip Length", "double-clip-length"),
+                    Item::named("Halve Clip Length", "halve-clip-length"),
                     Item::named("Rename Clip...", "rename"),
                     Item::named("Quantize Clip", "quantize-clip"),
+                    Item::named("Humanize Clip", "humanize-clip"),
+                    Item::named("Duplicate to Next Empty Slot", "duplicate"),
                     Item::named("Arm for Recording", "toggle-record-arm"),
                     Item::line(),
                     Item::named("Cut", "kill-region"),

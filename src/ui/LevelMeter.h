@@ -45,7 +45,7 @@ class StepHold {
 class Ballistics {
  public:
   static constexpr float kIntegrationSeconds = 0.08f;
-  static constexpr float kReleaseDbPerSecond = 60.0f;
+  static constexpr float kReleaseDbPerSecond = 120.0f;
   static constexpr float kSilenceDb = -100.0f;
 
   Ballistics() = default;
@@ -67,22 +67,27 @@ class Ballistics {
   float shown_db_ = kSilenceDb;
 };
 
-// A peak marker: follows a rising level at once, holds still for a moment,
-// then falls back much more slowly than the level itself. Works on a
-// meter's 0..1 fraction, so it doesn't depend on the meter's size.
+// A peak marker: follows a rising level at once, holds still for a moment, then
+// falls like a dropped weight: the speed starts at nothing and grows, so it
+// leaves the held level gently and is never slower than a bar for long. It
+// lands on the bar and then follows it. Works on a meter's 0..1 fraction, so it
+// doesn't depend on the meter's size.
 class PeakHold {
  public:
   static constexpr float kHoldSeconds = 0.3f;
-  static constexpr float kFallFractionPerSecond = 1.5f;
+  static constexpr float kFallAcceleration = 6.0f; // fractions per second squared
 
   float update(float fraction, float dt_seconds) {
     if (fraction >= held_) {
       held_ = fraction;
       hold_left_ = kHoldSeconds;
+      speed_ = 0.0f;
     } else if (hold_left_ > 0.0f) {
       hold_left_ -= dt_seconds;
     } else {
-      held_ = std::max(fraction, held_ - kFallFractionPerSecond * dt_seconds);
+      speed_ += kFallAcceleration * dt_seconds;
+      held_ = std::max(fraction, held_ - speed_ * dt_seconds);
+      if (held_ <= fraction) speed_ = 0.0f;
     }
     return held_;
   }
@@ -90,6 +95,7 @@ class PeakHold {
  private:
   float held_ = 0.0f;
   float hold_left_ = 0.0f;
+  float speed_ = 0.0f;
 };
 
 // A clip lamp: the audio says whether a block clipped, which is gone by the next one, so the lamp

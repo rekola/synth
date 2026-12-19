@@ -23,7 +23,6 @@
 #include "MessagesView.h"
 #include "NoteText.h"
 #include <cellui/Spinner.h>
-#include <cellui/InlineEditor.h>
 #include "../dsp/DiracAnalyzer.h"
 #include "../audio/AudioAPI.h"
 #include "../launchpad/LaunchpadIO.h"
@@ -239,6 +238,8 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
                         {"Duplicate", "duplicate"},
                         {"Capture MIDI", "capture-midi"},
                         {"Quantize Clip", "quantize-clip"},
+                        {"Clip Properties...", "clip-properties"},
+                        {"Humanize Clip", "humanize-clip"},
                         {"Set Clip Length...", "set-clip-length"},
                         {"Double Clip Length", "double-clip-length"},
                         {"Halve Clip Length", "halve-clip-length"},
@@ -398,65 +399,6 @@ private:
   string active_buffer_name_;
 };
 
-class ClipLengthStrip : public UIElement {
- public:
-  explicit ClipLengthStrip(cellui::Plane & parent) : UIElement(parent) {}
-
-  bool render(const StyleProvider & styles, bool refresh, const std::string & identity,
-              const std::string & duration, int length) {
-    auto cols = getDim().second;
-    std::string label = identity.empty() ? "" : Utf8::truncateToWidth(identity, std::max(0, cols - 25));
-    if (!label.empty()) label += "  ";
-    field_col_ = length > 0 ? Utf8::displayWidth(label) + 8 : -1;
-    auto digits = std::to_string(length);
-    if (editor_.isOpen()) digits = Utf8::padToWidth(digits, kDigits);
-    auto text = length > 0 ? label + fmt::format("Length [{}] rows ({})", digits, duration) : "";
-    bool editor_redraw = editor_.consumeRedrawRequest();
-    if (!refresh && !editor_redraw && text == last_text_) return false;
-    last_text_ = std::move(text);
-    setFgColor(styles.info_line_fg_color);
-    setBgColor(styles.info_line_bg_color);
-    putstr(0, 0, Utf8::padToWidth(Utf8::truncateToWidth(last_text_, cols), cols));
-    editor_.paintBackdrop();
-    return true;
-  }
-
-  void setShown(bool shown) {
-    shown_ = shown;
-    setVisible(shown);
-  }
-  bool isShown() const { return shown_; }
-
-  bool hitsField(int col) const {
-    return field_col_ >= 0 && col >= field_col_ - 1 &&
-           col <= field_col_ + kDigits && col < getDim().second;
-  }
-
-  bool edit(int length, std::function<void(std::string)> commit) {
-    int width = getDim().second - field_col_;
-    if (!isShown() || field_col_ < 0 || width < kDigits) return false;
-    cellui::InlineEditor::Field field;
-    field.col = field_col_;
-    field.width = kDigits;
-    field.initial_text = std::to_string(length);
-    field.replace_on_type = true;
-    field.text_color = synthStyles().info_line_fg_color;
-    field.backdrop = synthStyles().info_line_bg_color;
-    return editor_.open(field, std::move(commit));
-  }
-
-  bool isEditing() const { return editor_.isOpen(); }
-  bool key(const cellui::KeyDown & e) { return editor_.key(e); }
-  void cancel() { editor_.cancel(); }
-
- private:
-  static constexpr int kDigits = 5; // Song::kMaxArrangementRows
-  bool shown_ = false;
-  int field_col_ = -1;
-  std::string last_text_;
-  cellui::InlineEditor editor_{getPlane()};
-};
-
 InteractiveUI::InteractiveUI(cellui::Application & app)
     : app_(app),
       backend_(app.backend()),
@@ -481,8 +423,6 @@ InteractiveUI::InteractiveUI(cellui::Application & app)
       force_next_render_ = true;
     } else if (menu_ && menu_->isOpen()) {
       offerInput(escape);  // an open menu closes on it
-    } else if (clip_length_strip_ && clip_length_strip_->isEditing()) {
-      offerInput(escape);
     } else if (active && active->wantsBareEscape()) {
       escape_taker_ = active;
       offerInput(escape);
@@ -766,7 +706,21 @@ InteractiveUI::initializeWidgets() {
   arrangement_grid_ = make_shared<ArrangementGrid>(getPlane());
   clip_grid_ = make_shared<ClipGrid>(getPlane());
   clip_grid_->setCharts(&charts_);
-  clip_length_strip_ = make_shared<ClipLengthStrip>(getPlane());
+  // ClipGrid's own Enter key - acts exactly like a Launchpad Live
+  // view pad press on the same cell (ClipPlayer::triggerClip(), same as
+  // handleLivePadEvent() itself resolves to).
+  clip_grid_->setTriggerCallback([this](int track_id, int clip_index) {
+    getController().getClipPlayer().triggerClip(track_id, clip_index);
+  });
+  clip_grid_->setSceneCallback([this](int clip_index) {
+    getController().getClipPlayer().launchScene(clip_index, getController().getSong().getPlayableTrackIds());
+  });
+  clip_grid_->setStopAllCallback([this]() { getController().getClipPlayer().stopAllTracks(); });
+  clip_grid_->setSelectCallback([this](int track_id, int slot) {
+    if (!getController().getClipPlayer().playheads().contains(track_id)) {
+      pattern_editor_->focusLiveRow(track_id, slot, 0);
+    }
+  });
   outline_view_ = make_shared<OutlineView>(getPlane());
   outline_view_->setChooser([this](const std::string & title, std::vector<std::pair<std::string, int>> entries, int current, std::function<void(const int &)> on_choose) {
     choose<int>(title, std::move(entries), current, std::move(on_choose));
@@ -793,7 +747,6 @@ InteractiveUI::initializeWidgets() {
   status_line_->setBeforeShowPromptCallback([this]() {
     pattern_editor_->cancelReaderEdit();
     clip_grid_->cancelReaderEdit();
-    clip_length_strip_->cancel();
   });
   // The info bar's own colors - this widget sits inline in that bar (see
   // layout()), and must blend into it.
@@ -803,7 +756,7 @@ InteractiveUI::initializeWidgets() {
   // events posted to the root reach them.
   for (cellui::Widget * widget : std::initializer_list<cellui::Widget *>{pattern_editor_.get(), arrangement_grid_.get(), clip_grid_.get(),
                                                                          outline_view_.get(), messages_view_.get(), info_line_.get(), status_line_.get(),
-                                                                         octave_control_.get(), clip_length_strip_.get()}) {
+                                                                         octave_control_.get()}) {
     widget->attach(*this);
   }
 
@@ -833,18 +786,7 @@ InteractiveUI::initializeWidgets() {
       outline_view_->mouseDown(e.row, e.col);
       return Handled::yes;
     }
-    if (menu_->isOpen()) return Handled::yes;
-    if (dispatcher_.hitTest(e.row, e.col) == clip_length_strip_.get()) {
-      if (e.button == 1) {
-        int col = clip_length_strip_->screenPosition().second;
-        if (clip_length_strip_->hitsField(e.col - col) && !clip_length_strip_->isEditing()) {
-          changeClipLength(ClipLengthAction::SET);
-        }
-      }
-      return Handled::yes;
-    }
-    clip_length_strip_->cancel();
-    return Handled::no;
+    return yes(menu_->isOpen());
   },
                                                    cellui::Phase::capture));
   key_connections_.push_back(on<cellui::MouseMove>([this, yes](const cellui::MouseMove & e, cellui::EventContext &) {
@@ -1001,15 +943,24 @@ InteractiveUI::initializeWidgets() {
     active_element_ = it == elements.end() ? elements.front() : *it;
   });
 
-  commands_.define(cellui::Command{"set-clip-length"}, [this]() { changeClipLength(ClipLengthAction::SET); });
-  commands_.define(cellui::Command{"double-clip-length"}, [this]() { changeClipLength(ClipLengthAction::DOUBLE); });
-  commands_.define(cellui::Command{"halve-clip-length"}, [this]() { changeClipLength(ClipLengthAction::HALVE); });
+  commands_.define(cellui::Command{"clip-properties"}, [this]() { showClipProperties(); });
+  commands_.define(cellui::Command{"rename-clip"}, [this]() { showClipProperties(); });
+  commands_.define(cellui::Command{"set-clip-length"}, [this]() { showClipProperties(true); });
+  commands_.define(cellui::Command{"double-clip-length"}, [this]() { scaleClipLength(true); });
+  commands_.define(cellui::Command{"halve-clip-length"}, [this]() { scaleClipLength(false); });
+  commands_.define(cellui::Command{"humanize-clip"}, [this]() {
+    if (auto target = selectedClip()) runClipAction(*target, ClipAction::HUMANIZE);
+  });
+  commands_.define(cellui::Command{"duplicate"}, [this]() {
+    if (auto target = selectedClip()) runClipAction(*target, ClipAction::DUPLICATE);
+  });
 
   // Live View: launch the pattern editor's current clip (the current
   // track's clip in its scene), or every track's clip in that scene -
   // quantized to the bar, exactly like a Launchpad Live-View pad or
   // scene button.
   commands_.define(cellui::Command{"launch-clip"}, [this]() {
+    if (auto target = selectedClip()) return runClipAction(*target, ClipAction::LAUNCH);
     if (!pattern_editor_->isLiveMode()) return;
     auto track_id = getController().getSong().getCurrentTrackId();
     getController().getClipPlayer().triggerClip(track_id, pattern_editor_->getLiveScene(track_id));
@@ -1160,7 +1111,6 @@ InteractiveUI::initializeWidgets() {
     // PatternEditor::handleBufferChanged()'s own comment. The view (UI::
     // View) is untouched: a buffer switch changes which song is shown, not
     // how.
-    clip_length_strip_->cancel();
     pattern_editor_->handleBufferChanged();
     syncShownBuffer();
   }));
@@ -1220,110 +1170,6 @@ InteractiveUI::executeCommand(std::string_view name) {
     if (pattern_editor_->executeCommand(name)) return true;
   }
   return UIElement::executeCommand(name);
-}
-
-std::optional<InteractiveUI::ClipLengthTarget>
-InteractiveUI::clipLengthTarget() const {
-  if (getView() != View::LIVE || messagesShown()) return std::nullopt;
-  const auto & song = getController().getSong();
-  const auto active = active_element_.lock();
-  if (active == clip_grid_) {
-    auto tracks = song.getPlayableTrackIds();
-    int column = clip_grid_->getCursorTrackIndex();
-    if (column < 0 || column >= static_cast<int>(tracks.size())) return std::nullopt;
-    int slot = clip_grid_->getCursorClipIndex();
-    if (slot < 0) return std::nullopt;
-    return ClipLengthTarget{tracks[static_cast<size_t>(column)], slot};
-  }
-  if (active == pattern_editor_) {
-    int track_id = song.getCurrentTrackId();
-    if (auto scene = pattern_editor_->selectedLiveScene(track_id)) return ClipLengthTarget{track_id, *scene};
-  }
-  return std::nullopt;
-}
-
-void InteractiveUI::changeClipLength(ClipLengthAction action) {
-  auto target = clipLengthTarget();
-  auto song = getController().getCurrentSong();
-  if (!target || !song) return setStatus("Select a clip in Live View");
-  auto clip = song->getClips(target->track_id)[static_cast<size_t>(target->slot)];
-  if (!clip || clip.isEmpty()) return setStatus("Select a populated clip");
-  if (getController().getClipPlayer().clipInUse(target->track_id, target->slot)) {
-    return setStatus("Stop the clip before changing its length");
-  }
-
-  auto apply = [this, buffer = std::weak_ptr<Song>(song), track_id = target->track_id,
-                node = clip.node(), id = std::string(clip.getId())](int length) {
-    if (length < 1 || length > Song::kMaxArrangementRows) {
-      return setStatus(fmt::format("Clip length must be 1–{} rows", Song::kMaxArrangementRows));
-    }
-    auto edit_song = buffer.lock();
-    if (!edit_song || edit_song != getController().getCurrentSong()) return;
-    auto clips = edit_song->getClips(track_id);
-    for (size_t slot = 0; slot < clips.size(); ++slot) {
-      auto current = clips[slot];
-      if (current.node() != node || current.getId() != id || current.isEmpty()) continue;
-      if (getController().getClipPlayer().clipInUse(track_id, static_cast<int>(slot))) {
-        return setStatus("Stop the clip before changing its length");
-      }
-      if (length == std::max(1, current.getLength())) return;
-      {
-        Song::Edit edit(*edit_song, "change clip length");
-        current.setLength(length);
-      }
-      pattern_editor_->clipLengthChanged(track_id, static_cast<int>(slot), length);
-      return setStatus(fmt::format("Clip length: {} rows", length));
-    }
-    setStatus("The selected clip has changed");
-  };
-
-  int length = std::max(1, clip.getLength());
-  if (action == ClipLengthAction::DOUBLE) {
-    if (length > Song::kMaxArrangementRows / 2) return setStatus("Doubling would exceed the maximum clip length");
-    return apply(length * 2);
-  }
-  if (action == ClipLengthAction::HALVE) return apply(std::max(1, length / 2));
-  auto commit = [this, apply](std::string value) {
-    int rows = 0;
-    const auto * end = value.data() + value.size();
-    auto result = std::from_chars(value.data(), end, rows);
-    if (result.ec != std::errc{} || result.ptr != end) {
-      return setStatus(fmt::format("Enter a whole number from 1 to {}", Song::kMaxArrangementRows));
-    }
-    apply(rows);
-  };
-  pattern_editor_->cancelReaderEdit();
-  clip_grid_->cancelReaderEdit();
-  if (!clip_length_strip_->edit(length, commit)) {
-    ask({"set-clip-length", "a number of rows", "Clip length (rows): ", std::to_string(length), false, {}, std::move(commit)});
-  }
-}
-
-bool InteractiveUI::renderClipLength(bool refresh) {
-  auto target = clipLengthTarget();
-  const auto & song = getController().getSong();
-  auto clip = target ? song.getClips(target->track_id)[static_cast<size_t>(target->slot)] : ClipView{};
-  if (!clip || clip.isEmpty()) return clip_length_strip_->render(styles_, refresh, "", "", 0);
-  int length = std::max(1, clip.getLength());
-  auto track = song.getMasterTrack().getChildByInternalId(target->track_id);
-  auto name = clip.getName().empty() ? std::to_string(target->slot + 1) : clip.getName();
-  auto track_name = track ? track->getDisplayName() : "";
-  if (track_name.empty()) {
-    auto tracks = song.getPlayableTrackIds();
-    auto index = std::find(tracks.begin(), tracks.end(), target->track_id) - tracks.begin();
-    track_name = fmt::format("T{}", index);
-  }
-  auto identity = fmt::format("{} · {}{}", track_name, name, clip.isLooping() ? " ↻" : "");
-  int bar = std::max(1, song.getSceneBarRows(target->slot));
-  int beat = std::max(1, song.getSceneBeatRows(target->slot));
-  std::string duration;
-  auto append = [&duration](int count, const char * unit) {
-    if (count > 0) duration += fmt::format("{}{} {}{}", duration.empty() ? "" : " ", count, unit, count == 1 ? "" : "s");
-  };
-  append(length / bar, "bar");
-  append(length % bar / beat, "beat");
-  append(length % bar % beat, "row");
-  return clip_length_strip_->render(styles_, refresh, identity, duration, length);
 }
 
 void InteractiveUI::ask(Question question) {
@@ -1479,13 +1325,7 @@ InteractiveUI::layout() {
       chart_->resize(kScopeHeight, std::max(1, cols / 2));
       heatmap_->resize(kScopeHeight, kHeatmapWidth);
     }
-    int detail_rows = workspace_rows >= 5 ? 1 : 0;
-    clip_length_strip_->cancel();
-    clip_length_strip_->setShown(detail_rows > 0 && !messages);
-    clip_length_strip_->resize(1, right_cols).move(workspace_row + strip_rows, outline_cols);
-    clip_length_strip_->moveToTop();
-    pattern_editor_->resize(workspace_rows - strip_rows - detail_rows, right_cols)
-        .move(workspace_row + strip_rows + detail_rows, outline_cols);
+    pattern_editor_->resize(workspace_rows - strip_rows, right_cols).move(workspace_row + strip_rows, outline_cols);
     if (outline_cols > 0) outline_view_->moveToTop();
     clip_grid_->moveToTop();
     pattern_editor_->moveToTop();
@@ -1493,8 +1333,6 @@ InteractiveUI::layout() {
     // Hidden, not only covered: whatever the pattern editor leaves blank
     // for a moment (or a picture its meters left) must not show it.
     clip_grid_->setShown(false);
-    clip_length_strip_->cancel();
-    clip_length_strip_->setShown(false);
     outline_view_->setVisible(false);
     clip_grid_->resize(workspace_rows, cols).move(workspace_row, 0);
     outline_view_->resize(workspace_rows, cols).move(workspace_row, 0);
@@ -1596,7 +1434,6 @@ InteractiveUI::renderComponents(bool refresh) {
     });
     clip_grid_->setTrackClipSource([this](int track_id) { return pattern_editor_->getLiveScene(track_id); });
     if (clip_grid_->render(styles_, refresh, active == clip_grid_)) { render = true; statCount("render:clip_grid_"); }
-    if (clip_length_strip_->isShown() && renderClipLength(refresh)) render = true;
     if (isOutlineVisible()) if (outline_view_->render(styles_, refresh, active == outline_view_)) { render = true; statCount("render:outline_view_"); }
   }
   if (!messages && pattern_editor_->render(styles_, refresh, active == pattern_editor_)) { render = true; statCount("render:pattern_editor_"); }
@@ -1746,7 +1583,6 @@ bool InteractiveUI::offerModalKeyUp(const cellui::KeyUp & e) {
 // What sees a key before the focused widget: the octave editor, the commands
 // bound on the active widget and the app, the menu, the status line.
 bool InteractiveUI::offerKeyLayers(const cellui::KeyDown & e) {
-  if (clip_length_strip_->key(e)) return true;
   if (octave_control_->isEditing() && octave_control_->key(e)) return true;
   // A command (undo, save, ...) must see a half-typed velocity or delay.
   if (e.mods.ctrl || e.mods.alt) pattern_editor_->commitPendingValue();
@@ -1971,7 +1807,6 @@ void InteractiveUI::showCommandPalette() {
   // Opening it aborts a widget's own half-typed edit, like any prompt.
   pattern_editor_->cancelReaderEdit();
   clip_grid_->cancelReaderEdit();
-  clip_length_strip_->cancel();
   app_.openCommandPalette();
   force_next_render_ = true;
 }
@@ -2331,16 +2166,6 @@ InteractiveUI::wireLaunchpad(LaunchpadManager & launchpad_manager) {
     if (press && (activeModal() || app_.commandPaletteOpen() || status_line_->isReaderActive())) return false;
     return pattern_editor_->padNoteInput(note_value, velocity, press, pad_id, ratio, root);
   });
-  // ClipGrid's own Enter key - acts exactly like a Launchpad Live
-  // view pad press on the same cell (ClipPlayer::triggerClip(), same as
-  // handleLivePadEvent() itself resolves to).
-  clip_grid_->setTriggerCallback([this](int track_id, int clip_index) {
-    getController().getClipPlayer().triggerClip(track_id, clip_index);
-  });
-  clip_grid_->setSceneCallback([this](int clip_index) {
-    getController().getClipPlayer().launchScene(clip_index, getController().getSong().getPlayableTrackIds());
-  });
-  clip_grid_->setStopAllCallback([this]() { getController().getClipPlayer().stopAllTracks(); });
   // A launch that writes into the arrangement starts the transport the
   // way a Launchpad recording does, so disarming stops it again.
   getController().getClipPlayer().setAssignPlaybackStarter([this]() { launchpad_manager_->startAssignPlayback(getController()); });

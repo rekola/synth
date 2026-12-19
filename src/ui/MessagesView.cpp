@@ -273,8 +273,8 @@ bool MessagesView::render(const StyleProvider & styles, bool refresh, bool focus
   // The selection: its cells again in the highlight.
   if (hasSelection()) {
     auto [from, to] = bounds();
-    setFgColor(styles.highlight_fg_color);
-    setBgColor(styles.highlight_unfocused_bg_color);
+    setFgColor(focused ? styles.highlight_fg_color : styles.window_fg_color);
+    setBgColor(focused ? styles.highlight_bg_color : styles.highlight_unfocused_bg_color);
     for (int row = std::max(from.row, first_); row <= std::min(to.row, first_ + rows - 1); row++) {
       const int start = row == from.row ? from.col : 0;
       const int end = row == to.row ? to.col : (1 << 20);
