@@ -297,6 +297,37 @@ TEST(terminal_ui_outline_rhythm_target_picker) {
   CHECK(target_line() != before);
 }
 
+// A note key with Shift, as the window reports it (the shifted character and the key without Shift), sounds the
+// library instrument like the plain key does.
+TEST(terminal_ui_library_instrument_previews_a_shifted_number_key) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  f.controller->getSong().setScale(Scale::OTONAL); // the number row has notes
+  for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();
+  CHECK(f.terminal.info().focus == "outline-view");
+  auto previews = [&] {
+    int count = 0;
+    auto & queue = f.controller->getPlaybackEventQueue();
+    while (queue.hasEvents()) {
+      auto event = queue.pop();
+      if (event && event->getType() == PlaybackControlEvent::PREVIEW_NOTE) count++;
+    }
+    return count;
+  };
+  // Down to a Library > Instruments row: the first one a plain note key previews.
+  bool on_library_row = false;
+  for (int i = 0; i < 800 && !on_library_row; i++) {
+    f.press(Key::Down);
+    f.press(Key::Right); // opens a heading
+    previews();
+    f.press('q');
+    on_library_row = previews() > 0;
+  }
+  CHECK(on_library_row);
+  f.terminal.push(cellui::BackendEvent::makeInput(cellui::keyInput('@', cellui::kModShift).withBaseId('2')));
+  f.ui->step();
+  CHECK(previews() > 0);
+}
+
 // The palette takes the pointer: a click on a listed command runs it, a click
 // outside closes it, and the wheel scrolls the list.
 TEST(terminal_ui_command_palette_click_chooses_a_row_and_outside_cancels) {
