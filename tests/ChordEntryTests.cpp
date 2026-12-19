@@ -1365,6 +1365,9 @@ TEST(the_chord_palette_with_a_cursor_of_several_rows_writes_an_arpeggio_and_canc
   CHECK(trimmedRow(f, 1) == (V{-1, -1, -1, -1, E}));
   CHECK(trimmedRow(f, 2) == (V{-1, -1, -1, -1, -1, G, 53 + C})); // the closing note joins the last row
   for (int i = 0; i < 3; i++) f.press(cellui::Key::Up); // back to the first row of the entry
+  putNote(f, 1, 0, 9); // stale bass in a later row of the rectangle
+  putNote(f, 1, 6, 12); // stale note in an otherwise unused closing-note cell
+  f.ui->step();
   f.meta('/');
   CHECK(f.shows("Chord: 3 notes"));
   f.press(cellui::Key::Down); // the next chord, C narrow major
@@ -1373,7 +1376,7 @@ TEST(the_chord_palette_with_a_cursor_of_several_rows_writes_an_arpeggio_and_canc
   CHECK(trimmedRow(f, 2) == (V{-1, -1, -1, -1, -1, F, 53 + C})); // the closing note stays
   f.ctrl('g');
   CHECK(trimmedRow(f, 0) == (V{-1, -1, -1, C}));
-  CHECK(trimmedRow(f, 1) == (V{-1, -1, -1, -1, E}));
+  CHECK(trimmedRow(f, 1) == (V{9, -1, -1, -1, E, -1, 12}));
   CHECK(trimmedRow(f, 2) == (V{-1, -1, -1, -1, -1, G, 53 + C}));
 }
 

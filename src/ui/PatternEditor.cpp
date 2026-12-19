@@ -5813,10 +5813,30 @@ void PatternEditor::writePaletteChord() {
       written = static_cast<int>(notes.size());
       palette.span = std::max(palette.span, written);
     }
-    if (!palette.original_prefix.empty()) {
+    if (cursorRows(palette.row) > 1 && cursorWidth() > 1) {
+      // The arpeggio replaces the entire rectangle, not only the columns
+      // used by the selected chord. A triad's closing note is not a palette
+      // member; write it explicitly if the original triad had one.
+      const int rows = cursorRows(palette.row);
+      if (cursorWidth() == chords::kTriadWidth && palette.column == chords::kAltoFirst &&
+          count == chords::kTriadColumns && written == count) {
+        const int d = std::min(count, rows - 1);
+        const size_t index = static_cast<size_t>(d - 1) * kPaletteSaved + count;
+        if (index < palette.original_below.size()) {
+          const auto & closing = palette.original_below[index];
+          auto track = song.getMasterTrack().getChildByInternalId(palette.track_id);
+          int octave = track ? edoStepsFor(song.getTuningForTrack(*track)) : 0;
+          if (closing.isNoteOn() && octave > 0 && !palette.given.empty() &&
+              closing.getValue() == palette.given.front() + octave) {
+            notes.push_back(closing);
+            palette.span = std::max(palette.span, count + 1);
+            written++;
+          }
+        }
+      }
       auto grid = source_->editGrid(palette.row, false);
-      clearPatternBlockNotes(*grid, palette.row.row, palette.row.row + cursorRows(palette.row) - 1,
-                             palette.track_id, 0, palette.column - 1);
+      clearPatternBlockNotes(*grid, palette.row.row, palette.row.row + rows - 1,
+                             palette.track_id, 0, cursorWidth() - 1);
     }
     writeChordCells(palette.track_id, palette.row, palette.column, palette.span, notes);
     count = written;
@@ -5870,8 +5890,8 @@ void PatternEditor::closeChordPalette(bool accept) {
     if (!palette.original_prefix.empty()) {
       for (size_t i = 0; i < palette.original_prefix.size(); i++) {
         int d = static_cast<int>(i) / palette.column;
-        auto target = source_->edit(palette.track_id, RowAddress{palette.row.block, palette.row.row + d});
-        target.pattern->setNote(target.effective_row, static_cast<int>(i) % palette.column, palette.original_prefix[i]);
+        auto prefix = source_->edit(palette.track_id, RowAddress{palette.row.block, palette.row.row + d});
+        prefix.pattern->setNote(prefix.effective_row, static_cast<int>(i) % palette.column, palette.original_prefix[i]);
       }
     }
     row_edited = true;
