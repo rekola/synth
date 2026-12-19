@@ -1403,6 +1403,15 @@ InteractiveUI::layout() {
   auto [ rows, cols ] = getDim();
   outline_view_->setScreenSize(rows, cols);
 
+  // The title bars and dividers below are drawn once on this plane. A resize
+  // keeps the old cells and adds unpainted ones, so wipe it first: what a
+  // previous layout drew elsewhere must not stay, and the new area needs its
+  // background.
+  setFgColor(styles_.window_fg_color);
+  setBgColor(styles_.window_bg_color);
+  fill();
+  clearLastRow();
+
   // Arrangement view shows the scope row unless toggle-scopes hid it
   // (Live View's own scopes sit in its left column, below). A hidden
   // row's widgets move below the screen rather than shrinking away (see
