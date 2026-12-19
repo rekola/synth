@@ -666,11 +666,10 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
 void InteractiveUI::raiseOverlays() {
   menu_->raiseToTop();
   // An info dialog takes no clicks: the terminal selects its text instead
-  // (the blurred screen behind it has none to select). So does the messages
-  // buffer, which is text to copy and has no pointer gesture of its own.
+  // (the blurred screen behind it has none to select). The messages buffer
+  // selects and copies by itself, so the menu and the mouse stay ours there.
   auto modal = activeModal();
-  const bool messages = !modal && !app_.commandPaletteOpen() && messagesShown() && active_element_.lock() == messages_view_;
-  backend_.setNativeSelection((modal && modal->wantsNativeSelection()) || messages);
+  backend_.setNativeSelection(modal && modal->wantsNativeSelection());
 }
 
 void
@@ -820,6 +819,7 @@ InteractiveUI::initializeWidgets() {
   arrangement_grid_->setCommitCallback([this](int track_id, int row) { commitOverviewCell(track_id, row); });
   messages_view_ = make_shared<MessagesView>(getPlane());
   messages_view_->setVisible(false);
+  messages_view_->setCopyHandler([this](const std::string & text) { backend_.setClipboardText(text); });
   info_line_ = make_shared<InfoLine>(getPlane());
   transport_button_ = make_shared<TransportButton>(getPlane());
   status_line_ = make_shared<cellui::StatusLine>(getPlane());
@@ -1019,7 +1019,10 @@ InteractiveUI::initializeWidgets() {
   commands_.define("exchange-point-and-mark", [this]() { pattern_editor_->executeCommand("exchange-point-and-mark"); });
   // Same reasoning: the C-x prefix is only recognized here, but the whole
   // song is selected in the pattern editor.
-  commands_.define("mark-whole-buffer", [this]() { pattern_editor_->executeCommand("mark-whole-buffer"); });
+  commands_.define("mark-whole-buffer", [this]() {
+    if (messagesShown()) messages_view_->selectAll();
+    else pattern_editor_->executeCommand("mark-whole-buffer");
+  });
   // merge-clip-to-background/toggle-record-arm are UI's own now (plain
   // Controller::sendCommand() forwarding, same shape save-buffer's own
   // C-x-reachable wrapper uses) - both target Song::getCurrentTrackId(),

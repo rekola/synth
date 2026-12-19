@@ -36,7 +36,7 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
   `syncShownBuffer()`): for a song the song's widgets, for the messages `MessagesView`, the song's widgets
   being hidden and left alone (their state is kept). Kill puts a buffer that is not closable
   away (back to the current song). `view-echo-area-messages` (C-h e) shows the messages, `q` or
-  `kill-buffer` puts them away. A UI backend implements `showStatus()`, never `setStatus()`, which records first.
+  `kill-buffer` puts them away. `MessagesView` selects and copies by itself (a drag, the mark and movement keys, `mark-whole-buffer`; `kill-ring-save` copies through `Backend::setClipboardText()`), so the mouse stays the application's and the menu works there. A UI backend implements `showStatus()`, never `setStatus()`, which records first.
   A message is a `cellui::StyledLine` (`setStatus(StyledLine)`, `Controller::log(StyledLine)`; a string is one
   plain span), kept as such in the log and drawn span by span by `MessagesView` and, where it has styling, in
   cells by `StatusLine`; headless prints its text. A message that names notes is `Controller::logNotes()`,
