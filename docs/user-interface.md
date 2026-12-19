@@ -818,6 +818,9 @@ otonal ones on the `q` row, the five utonal ones on the number row, each on the
 digit between the keys of its two neighbours in pitch. Read along the rows the
 keys run `q 2 w 3 e r t 6 y 7 u 8 i` and rise in pitch; `o` is the tonic of the
 next octave. No other key gives a note (Caps Lock, the backtick or `§` (the key left of `1`) is note-off).
+In the GTK window on X11 Caps Lock does not stay on while the pattern editor or the outline has the keyboard
+(the window turns the lock off after each press, so the LED may flicker). Under Wayland and in a terminal the
+lock still toggles, and the terminal sends no Caps Lock key at all: use the backtick or `§` there.
 
 | Key | `q` | `2` | `w` | `3` | `e` | `r` | `t` | `6` | `y` | `7` | `u` | `8` | `i` | `o` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

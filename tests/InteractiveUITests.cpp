@@ -932,3 +932,24 @@ TEST(a_styled_message_reaches_the_status_line_in_its_colour_and_the_log_as_text)
   auto & cell = f.terminal.frame().at(last, static_cast<int>(at) + 4);
   CHECK(cell.fg && cell.fg->getRed() > cell.fg->getGreen() + 100);
 }
+
+// Caps Lock is the note-off key of the pattern editor, so the display is told to leave its lock off after a press.
+TEST(caps_lock_in_the_pattern_editor_has_the_display_release_the_lock) {
+  UIFixture f("", UI::View::ARRANGEMENT);
+  // Through the application's own loop turn, as run() reads keys (step() reads them itself).
+  auto turn = [&](int key) {
+    f.terminal.pushKey(key);
+    f.app->step();
+  };
+  if (f.terminal.info().focus != "pattern-editor") f.otherWindow();
+  CHECK(f.terminal.info().focus == "pattern-editor");
+  turn('x');
+  CHECK(f.terminal.capsLockReleases() == 0);
+  turn(cellui::Key::CapsLock);
+  CHECK(f.terminal.capsLockReleases() == 1);
+  // Another widget leaves the lock to the display.
+  f.otherWindow();
+  CHECK(f.terminal.info().focus != "pattern-editor");
+  turn(cellui::Key::CapsLock);
+  CHECK(f.terminal.capsLockReleases() == 1);
+}
