@@ -866,7 +866,7 @@ UI::initializeCommands() {
 
   // Clip menu entries not built yet - say so rather than failing as an
   // unknown command.
-  for (auto name : {"rename-clip", "duplicate", "capture-midi", "quantize-region", "insert-scene"}) {
+  for (auto name : {"rename-clip", "capture-midi", "quantize-region", "insert-scene"}) {
     commands_.define(name, [this, name]() { setStatus(std::string(name) + ": not implemented yet"); });
   }
 

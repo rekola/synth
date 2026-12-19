@@ -2428,7 +2428,6 @@ TEST(terminal_ui_clip_length_resizes_the_selected_slot_without_losing_content) {
   f.ui->step();
 
   CHECK(f.terminal.info().focus == "clip-grid");
-  CHECK(f.text().find("Length [13] rows (1 bar 1 row)") != std::string::npos);
   f.press(Key::Down, kModCtrl);
   CHECK(song.getClips(track)[0].getLength() == 6);
   CHECK(song.getClips(track)[1].getLength() == 13);
@@ -2442,31 +2441,95 @@ TEST(terminal_ui_clip_length_resizes_the_selected_slot_without_losing_content) {
   f.press(Key::Up, kModCtrl);
   CHECK(song.getClips(track)[0].getLength() == 12);
 
-  // The field's actual screen coordinates, through the same hit test as the terminal.
-  auto lines = f.lines();
-  auto strip = std::find_if(lines.begin(), lines.end(), [](const auto & line) {
-    return line.find("Length [12]") != std::string::npos;
-  });
-  CHECK(strip != lines.end());
-  int y = static_cast<int>(strip - lines.begin());
-  int x = cellui::utf8::displayWidth(strip->substr(0, strip->find("[12]"))) + 1;
-  f.terminal.pushMouse(y, x, Key::Button1);
-  f.terminal.pushMouse(y, x, Key::Button1, 0, cellui::Input::Kind::RELEASE);
-  f.ui->step();
-  f.type("16");
-  f.press(Key::Enter);
+  auto edit_length = [&](const char * value, int finish) {
+    f.inModal([&] {
+      f.ui->step();
+      CHECK(f.text().find("Length (rows)") != std::string::npos);
+      CHECK(f.text().find("1 bar") != std::string::npos);
+      f.press(Key::Home);
+      f.ctrl('k');
+      f.type(value);
+      f.press(finish);
+    });
+    execute("set-clip-length");
+  };
+  edit_length("16", Key::Enter);
   CHECK(song.getClips(track)[0].getLength() == 16);
   CHECK(f.terminal.info().focus == "clip-grid");
   CHECK(resolveInstanceAt(song, track, second + 12).clip_index == 0);
 
-  execute("set-clip-length");
-  f.type("0");
-  f.press(Key::Enter);
+  edit_length("0", Key::Enter);
   CHECK(song.getClips(track)[0].getLength() == 16);
-  execute("set-clip-length");
-  f.type("24");
-  f.press(Key::Escape);
+  edit_length("24", Key::Escape);
   CHECK(song.getClips(track)[0].getLength() == 16);
+}
+
+TEST(terminal_ui_clip_properties_can_edit_the_selected_clip_without_launching) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, dragDisplay());
+  putNoteClip(f, 0, 0);
+  putNoteClip(f, 0, 1);
+  auto & song = f.controller->getSong();
+  const int track = song.getPlayableTrackIds().front();
+  auto clip = song.getClips(track)[1];
+  auto original_name = std::string(clip.getName());
+  auto original_loop = clip.isLooping();
+  auto click = [&](int x) {
+    f.terminal.pushMouse(slotY(1), x, Key::Button1);
+    f.terminal.pushMouse(slotY(1), x, Key::Button1, 0, cellui::Input::Kind::RELEASE);
+    f.ui->step();
+  };
+  click(slotX(0) + 2); // clip body
+  CHECK(!f.controller->getClipPlayer().clipInUse(track, 1));
+  f.inModal([&] {
+    f.ui->step();
+    CHECK(f.text().find("Scene 2") != std::string::npos);
+    f.press(Key::Home);
+    f.ctrl('k');
+    f.type("Variation");
+    f.press(Key::Tab);
+    f.press(Key::Tab);
+    f.press(' ');
+    f.press(Key::Enter);
+  });
+  f.execute("clip-properties");
+  CHECK(clip.getName() == "Variation");
+  CHECK(clip.isLooping() != original_loop);
+  f.execute("undo");
+  CHECK(clip.getName() == original_name);
+  CHECK(clip.isLooping() == original_loop);
+
+  click(slotX(0) - 2); // launch glyph
+  CHECK(f.controller->getClipPlayer().clipInUse(track, 1));
+}
+
+TEST(terminal_ui_clip_properties_runs_the_chosen_clip_action) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, dragDisplay());
+  putNoteClip(f, 0, 0);
+  auto & song = f.controller->getSong();
+  auto clip = song.getClips(song.getPlayableTrackIds().front())[0];
+  clip.setLength(8);
+  auto pattern = clip.getLeafPattern();
+  Note delayed(60, 100);
+  delayed.setDelay(192);
+  pattern.setNote(0, 0, delayed);
+  f.inModal([&] {
+    f.ui->step();
+    CHECK(f.text().find("Clip Properties") != std::string::npos);
+    f.press(Key::Escape);
+  });
+  f.terminal.pushMouse(slotY(0), slotX(0), Key::Button3);
+  f.ui->step();
+
+  f.inModal([&] {
+    for (int i = 0; i < 4; ++i) f.press(Key::Tab);
+    f.press('q');
+    f.press(Key::Enter);
+  });
+  f.execute("clip-properties");
+  CHECK(pattern.getNote(1, 0).isNoteOn());
+  CHECK(pattern.getNote(1, 0).getDelay() == 0);
+  f.execute("undo");
+  CHECK(pattern.getNote(0, 0).getDelay() == 192);
 }
 
 TEST(terminal_ui_clip_length_history_clamps_before_the_next_note) {
@@ -2520,7 +2583,18 @@ TEST(terminal_ui_clip_length_extends_a_legacy_sample_clip_without_replacing_audi
   auto clip = song.getClips(track)[0];
   auto samples = clip.getSampleContent().getBuffer();
   CHECK(clip.getLength() == 0);
-  CHECK(f.text().find("Length [1]") != std::string::npos);
+  f.inModal([&] {
+    f.ui->step();
+    CHECK(f.text().find("Source tempo") != std::string::npos);
+    CHECK(f.text().find("1 row") != std::string::npos);
+    for (int i = 0; i < 5; ++i) f.press(Key::Tab);
+    f.press(Key::Home);
+    f.ctrl('k');
+    f.type("100");
+    f.press(Key::Enter);
+  });
+  f.execute("clip-properties");
+  CHECK(clip.sampleLayer(0).getOriginalTempo() == 100);
   f.execute("double-clip-length");
   CHECK(clip.getLength() == 2);
   CHECK(clip.getSampleContent().getBuffer() == samples);
