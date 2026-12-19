@@ -11,7 +11,7 @@ paths:
 # macOS port
 
 Builds with Apple clang (Xcode command line tools) and Homebrew: `brew install
-cmake ninja pkg-config fmt libsndfile sound-touch libunistring`. Not GCC:
+cmake ninja pkg-config fmt libsndfile sound-touch utf8proc`. Not GCC:
 canvas' Quartz 2D backend includes Apple's framework headers (blocks syntax),
 and Homebrew's `fmt`/`sound-touch` are built against libc++, which GCC's
 libstdc++ cannot link. Clang does not search `/opt/homebrew`, so set

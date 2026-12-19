@@ -29,7 +29,7 @@ jobs:
             libfmt-dev \
             libsndfile1-dev \
             libasound2-dev \
-            libunistring-dev \
+            libutf8proc-dev \
             libsoundtouch-dev \
             libcairo2-dev \
             libgtk-4-dev \

@@ -19,7 +19,7 @@ paths:
 
 - Builds with MSYS2 UCRT64 (MinGW-w64 GCC — the DSP code needs GCC vector
   extensions), packages `mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,fmt,libsndfile,
-  soundtouch,libunistring,python}`. User-facing instructions: `docs/building.md`.
+  soundtouch,python}`. User-facing instructions: `docs/building.md`.
 - cellui's terminal backend is POSIX only, so on Windows `InteractiveUI` runs
   on the Win32 window (`--ui window`, what `auto` picks; see
   cellui's CLAUDE.md). The loop waits on handles (`WaitSet::handles()`,
