@@ -47,6 +47,10 @@ jobs:
       - name: Headless smoke test
         run: python tools/smoke_headless.py ./build/synth.exe songs/demo3.xml 8
 
+      # The dumb prompt reads stdin on a thread of its own on Windows.
+      - name: Dumb prompt smoke test
+        run: python tools/smoke_dumb.py ./build/synth.exe songs/demo3.xml
+
       - name: Render songs
         run: |
           mkdir -p rendered

@@ -30,10 +30,13 @@ paths:
   renders songs, with `--ui headless` for the smoke test
   (`tools/smoke_headless.py`). The job builds and runs natively on a
   `windows-2022` runner (MSYS2 MinGW, not cross-compiled), so `synth_tests`,
-  `synth.exe --ui headless` (stopped with Ctrl-Break) and `--render` really run
-  there. Not run: the UI tests (`InteractiveUITests` etc. are `NOT WIN32`),
-  `--ui window` and `--ui dumb`, and audio and MIDI on any device (the smoke
-  test uses `--null-audio`). cellui's own Windows CI is in its CLAUDE.md. The
+  `synth.exe --ui headless` (stopped with Ctrl-Break), `--ui dumb` on pipes
+  (`tools/smoke_dumb.py`, which exercises the stdin-reader thread) and
+  `--render` really run there. `synth_tests` includes the UI tests
+  (`InteractiveUITests` etc., on cellui's test display); one, the picture
+  backdrop, is skipped on Windows because it fails there, cause not found.
+  Not run: `--ui window` and audio and MIDI on any device (the smoke tests use
+  `--null-audio`). cellui's own Windows CI is in its CLAUDE.md. The
   installer (Inno Setup) is built by `release-windows.yml` from `tools/windows/`
   and, on tags and on PRs touching it, installed and run headless.
 - `--ui headless` and `--ui dumb` run on cellui's no-screen backend (`HeadlessUI` has no loop of its own): Ctrl-C and
