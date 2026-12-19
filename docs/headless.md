@@ -63,7 +63,7 @@ run cleanly. `--daemon` is not supported (Windows has no daemons). `--ui dumb` a
 `--list-devices` and the `--playback-device`/`--capture-device`/`--midi-input`
 options, or write the choice to `%APPDATA%\synth\devices.conf` (the format
 is in `docs/devices.md`). Audio and MIDI have not been tried on real hardware (CI compiles them and plays with `--null-audio`).
-The Windows CI job runs `--ui headless` for real, stopped with Ctrl-Break, so the console handler and the loop are exercised; `--ui dumb`'s line-reading thread is compiled there but never run; a Launchpad is not recognised on Windows until its port names are known.
+The Windows CI job runs `--ui headless` for real, stopped with Ctrl-Break, so the console handler and the loop are exercised; `--ui dumb` is run there too, on pipes, so the line-reading thread is exercised (`tools/smoke_dumb.py`); a Launchpad is not recognised on Windows until its port names are known.
 
 ## Limitations
 

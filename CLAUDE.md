@@ -96,8 +96,7 @@ the rules files above.
   (`--log-file`/`--pid-file`, cellui's `daemonize()`) detaches. `--ui dumb` adds a
   line prompt on stdin that runs the commands M-x lists. Windows runs
   the same (cellui's no-screen backend has a Windows side: Windows CI runs
-  `--ui headless`, but nothing starts the dumb prompt's stdin thread there;
-  no `--daemon`).
+  `--ui headless` and a `--ui dumb` smoke test on pipes; no `--daemon`).
   `docs/headless.md`; `tools/e2e/verify_headless.py`, `verify_dumb.py`.
 - `--render` needs no terminal or audio device: renders offline (plus the
   release tail until silence, capped at 10 s) and exits — use it to verify
