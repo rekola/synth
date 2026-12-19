@@ -1795,6 +1795,13 @@ TEST(scopes_pause_independently_on_hover_and_when_hover_is_disabled) {
   f.ui->step();
   CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
   CHECK(f.text().find("DirAC - Paused") == std::string::npos);
+  f.terminal.push(cellui::BackendEvent::makePointerLeave());
+  f.ui->step();
+  CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
+  CHECK(f.text().find("DirAC - Paused") != std::string::npos);
+  f.terminal.pushMotion(3, 80);
+  f.ui->step();
+  CHECK(f.text().find("DirAC - Paused") == std::string::npos);
   f.ui->setLinkPin(cellui::LinkClass::HZ_5);
   f.ui->step();
   f.terminal.pushMotion(3, 43);
@@ -1802,6 +1809,9 @@ TEST(scopes_pause_independently_on_hover_and_when_hover_is_disabled) {
   CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
   CHECK(f.text().find("DirAC - Paused") != std::string::npos);
   f.ui->setLinkPin(cellui::LinkClass::FULL);
+  f.ui->step();
+  CHECK(f.text().find("Paused") == std::string::npos);
+  f.terminal.push(cellui::BackendEvent::makePointerLeave());
   f.ui->step();
   CHECK(f.text().find("Paused") == std::string::npos);
 }
@@ -2265,6 +2275,12 @@ TEST(picture_scope_writers_obey_hover_and_the_meter_falls_back_to_cells) {
   consumeFrame(f);
   spectrum.fft(flatSpectrum(-50.0f), 50.0f);
   heatmap.grid(hotCell(100, 50.0f), kNoDiffuse);
+  CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
+  f.terminal.push(cellui::BackendEvent::makePointerLeave());
+  f.ui->step();
+  consumeFrame(f);
+  spectrum.fft(flatSpectrum(-30.0f), 50.0f);
+  heatmap.grid(hotCell(100, 100.0f), kNoDiffuse);
   CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
   f.ui->setLinkPin(cellui::LinkClass::HZ_1);
   f.ui->step();

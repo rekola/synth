@@ -518,6 +518,10 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
     if (!focused) pointer_position_.reset();
     force_next_render_ = true;
   }));
+  display_connections_.push_back(app_.pointer_left.connect([this] {
+    pointer_position_.reset();
+    updateScopeActivity();
+  }));
   display_connections_.push_back(app_.closed.connect([this] { close_ui_ = true; }));
 
   setFgColor(styles_.window_fg_color);
