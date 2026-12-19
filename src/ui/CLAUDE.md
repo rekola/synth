@@ -68,13 +68,16 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
 
 ## Link profile
 
-`PerformanceProfile.h`: `profileFor(LinkClass)` is what the app draws by link class. `InteractiveUI::applyProfile()` runs when the backend's link handler fires (and once at start, for a pinned
-class). It sets: a cap on autonomous redraws (`frameDue()`: a frame an input or an edit asked for is never held
-back, one only the audio blocks want waits for the class's gap); reduced motion from 15 Hz down, added to the
-user's own setting; whether the scopes and the channel meter run (their speed is the frame cap's; switched off, they keep
-their picture for `kScopeHold` (2 s) and are then cleared); `Backend::setPointerDetail()` (hover and pointer shapes, which cost a
-terminal's link bytes); and `PatternEditor::setPageScroll()`. Not yet by class: Live View's per-column lines, the
-arrangement grid, the backdrop.
+`InteractiveUI::applyProfile()` uses the application's cellui rendering budget.
+Explicit updates and input are independent of the autonomous refresh interval.
+Audio results and picture-slot requests coalesce before that interval elapses.
+Full capacity shows both scopes live; at 30 Hz only the hovered scope runs;
+with hover disabled both show a muted Paused title. Meters stay active at every
+rate. At 15 Hz and below they use cell bars, the latest RMS and the highest
+reading between frames (the one-cell track meter uses the peak as its bar).
+Track clip lamps retain clipping reported between frames. Page scrolling is
+used at 5 Hz and below; the reduced-motion preference is combined with the
+budget.
 
 ## Where commands live
 

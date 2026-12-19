@@ -38,6 +38,7 @@ class StatusLine;
 #include <cellui/LineChart.h>
 #include <cellui/HeatmapChart.h>
 #include "ChannelMeter.h"
+#include "TrackMeterIntervals.h"
 class InfoLine;
 class TransportButton;
 class PatternEditor;
@@ -65,7 +66,7 @@ class InteractiveUI : public UI {
   Theme::Hints themeHints() const override;
   void setReducedMotion(bool reduced) override;
   // The app's choices for a link class (see PerformanceProfile.h).
-  void applyProfile(cellui::LinkClass cls);
+  void applyProfile();
   // Uses this keymap instead of the one the display declares (the --keymap
   // option). Takes effect in initialize().
   void setKeymapProfile(cellui::KeymapProfile profile) { app_.setKeymapProfile(profile); }
@@ -181,6 +182,11 @@ class InteractiveUI : public UI {
   cellui::Backend & backend_;
   // A handler of something another thread posted wants the screen redrawn.
   bool redraw_requested_ = false;
+  // Audio/visualization changes are coalesced until the autonomous frame is due.
+  bool audio_redraw_requested_ = false;
+  bool budget_loop_running_ = false;
+  void requestAutonomousFrame();
+  cellui::FrameRequests scope_frame_requests_;
   cellui::BufferPlane & root_plane_;
 
   std::shared_ptr<cellui::UIMenu> menu_;
@@ -198,6 +204,9 @@ class InteractiveUI : public UI {
   std::shared_ptr<cellui::HeatmapChart> heatmap_;
   // The scopes in the versions this terminal shows.
   const cellui::Charts & charts_;
+  std::unique_ptr<cellui::Charts> cell_meters_;
+  TrackMeterIntervals track_meter_intervals_;
+  std::string meter_buffer_;
   std::shared_ptr<cellui::StatusLine> status_line_;
 
   StyleProvider & styles_;
@@ -253,20 +262,22 @@ class InteractiveUI : public UI {
   // Arrangement view's scope row (toggle-scopes); Live View never
   // shows it - see layout().
   PerformanceProfile profile_;
-  // When the scopes (and the meter) were switched off by the link, and whether they have been cleared since.
-  std::chrono::steady_clock::time_point scopes_off_since_, meter_off_since_;
-  bool scopes_cleared_ = false, meter_cleared_ = false;
+  std::optional<std::pair<int, int>> pointer_position_;
+  bool spectrum_live_ = false, heatmap_live_ = false;
+  void updateScopeActivity(bool layout_changed = false);
+  void clearSpectrum();
+  void clearHeatmap();
   bool user_reduced_motion_ = false;
   bool scopes_visible_ = true;
   // The meter is shown by its slot (the display has pictures), so result events leave it alone.
-  bool meterOnSlot() const { return meter_slot_.open() && meter_slot_.geometry().cell_width > 0; }
+  bool meterOnSlot() const { return meter_slot_.open() && meter_slot_.allowed() && meter_slot_.geometry().cell_width > 0; }
   // What the slot and its drawer may do now: from the view, the link's profile and the hold after it went off.
   void updateMeterSlot();
   // The same for the spectrum, whose slot lies over its chart's rectangle in either view.
-  bool spectrumOnSlot() const { return spectrum_slot_.open() && spectrum_slot_.geometry().cell_width > 0; }
+  bool spectrumOnSlot() const { return spectrum_slot_.open() && spectrum_slot_.allowed() && spectrum_slot_.geometry().cell_width > 0; }
   void updateSpectrumSlot();
   // The same for the heatmap.
-  bool heatmapOnSlot() const { return heatmap_slot_.open() && heatmap_slot_.geometry().cell_width > 0; }
+  bool heatmapOnSlot() const { return heatmap_slot_.open() && heatmap_slot_.allowed() && heatmap_slot_.geometry().cell_width > 0; }
   void updateHeatmapSlot();
   // Whether the spectrum/heatmap are on screen, as of the last layout().
   bool scopes_on_screen_ = true;

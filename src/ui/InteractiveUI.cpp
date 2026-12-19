@@ -402,8 +402,10 @@ private:
 InteractiveUI::InteractiveUI(cellui::Application & app)
     : app_(app),
       backend_(app.backend()),
+      scope_frame_requests_(backend_.eventLoop(), [this] { requestAutonomousFrame(); }),
       root_plane_(app.root()),
       charts_(app.charts()),
+      cell_meters_(cellui::cellCharts(app.display().sextants, app.display().octants)),
       styles_(static_cast<StyleProvider &>(app.styles())),
       dispatcher_((app.setRootWidget(*this), app.input())),
       key_reader_(app.keyReader()) {
@@ -455,11 +457,11 @@ InteractiveUI::~InteractiveUI() {
 void
 InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   // A change of the link's class shows in the info line, so a frame is wanted.
-  backend_.setLinkHandler([this](const cellui::LinkStatus & status) {
-    applyProfile(status.cls);
+  backend_.setLinkHandler([this](const cellui::LinkStatus &) {
+    applyProfile();
     backend_.requestFrame();
   });
-  applyProfile(backend_.linkStatus().cls);
+  applyProfile();
   // The root plane is the application's; this widget draws on a plane of its own over all of it.
   root_plane_.setAppContext(controller);
   setPlane(root_plane_.createChild());
@@ -510,10 +512,12 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
     force_next_render_ = true;
     if (meter_rows_ > 0) meter_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);  // the cell's size in pixels may differ
     updateMeterSlot();
-    updateSpectrumSlot();
-    updateHeatmapSlot();
+    updateScopeActivity(true);
   }));
-  display_connections_.push_back(app_.focus_changed.connect([this](bool) { force_next_render_ = true; }));
+  display_connections_.push_back(app_.focus_changed.connect([this](bool focused) {
+    if (!focused) pointer_position_.reset();
+    force_next_render_ = true;
+  }));
   display_connections_.push_back(app_.closed.connect([this] { close_ui_ = true; }));
 
   setFgColor(styles_.window_fg_color);
@@ -537,14 +541,14 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   spectrum_panel_->fit(*chart_);
   volume_meter_ = std::make_shared<ChannelMeter>(level_panel_->contentPlane(), charts_);
   level_panel_->fit(*volume_meter_);
-  meter_slot_ = cellui::ImageSlot(level_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, static_cast<int>(ChannelMeter::kMaxChannels / 2), app_.frameRequester());
+  meter_slot_ = cellui::ImageSlot(level_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, static_cast<int>(ChannelMeter::kMaxChannels / 2), scope_frame_requests_.requester());
   // A dialog's blurred backdrop over the picture would be remade for every new one: the picture stays while it is up.
   meter_slot_.setPauseUnderBackdrop(true);
   meter_sink_ = std::make_shared<MeterSlotSink>(meter_slot_.writer());
-  spectrum_slot_ = cellui::ImageSlot(spectrum_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
+  spectrum_slot_ = cellui::ImageSlot(spectrum_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, scope_frame_requests_.requester());
   spectrum_slot_.setPauseUnderBackdrop(true);
   spectrum_sink_ = std::make_shared<SpectrumSlotSink>(spectrum_slot_.writer());
-  heatmap_slot_ = cellui::ImageSlot(heatmap_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
+  heatmap_slot_ = cellui::ImageSlot(heatmap_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, scope_frame_requests_.requester());
   heatmap_slot_.setPauseUnderBackdrop(true);
   heatmap_sink_ = std::make_shared<HeatmapSlotSink>(heatmap_slot_.writer());
   heatmap_ = charts_.heatmap(heatmap_panel_->contentPlane(), DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
@@ -597,6 +601,7 @@ InteractiveUI::step() {
   readInput();
   renderComponents();
   render();
+  audio_redraw_requested_ = false;
 }
 
 std::string
@@ -647,29 +652,46 @@ InteractiveUI::applyTheme(const Theme & theme) {
 
 void InteractiveUI::setReducedMotion(bool reduced) {
   user_reduced_motion_ = reduced;
-  const bool changed = styles_.reduced_motion != (user_reduced_motion_ || profile_.reduced_motion);
-  styles_.reduced_motion = user_reduced_motion_ || profile_.reduced_motion;
+  const bool changed = styles_.reduced_motion != (user_reduced_motion_ || profile_.budget.reduced_motion);
+  styles_.reduced_motion = user_reduced_motion_ || profile_.budget.reduced_motion;
   if (changed) app_.stylesChanged();
   force_next_render_ = true;
 }
 
 // What the link allows: the user's choice of reduced motion stays on whatever the link.
-void InteractiveUI::applyProfile(cellui::LinkClass cls) {
-  auto previous = profile_;
-  profile_ = profileFor(cls);
-  auto now = std::chrono::steady_clock::now();
-  if (previous.scopes && !profile_.scopes) scopes_off_since_ = now, scopes_cleared_ = false;
-  if (previous.meter && !profile_.meter) meter_off_since_ = now, meter_cleared_ = false;
-  updateMeterSlot();
-  updateSpectrumSlot();
-  updateHeatmapSlot();
-  backend_.setPointerDetail(profile_.hover, profile_.pointer_shapes);
-  if (pattern_editor_) pattern_editor_->setPageScroll(profile_.page_scroll);
+void InteractiveUI::requestAutonomousFrame() {
+  audio_redraw_requested_ = true;
+  if (!budget_loop_running_) backend_.requestFrame();
+}
+
+void InteractiveUI::applyProfile() {
+  bool was_cell = profile_.cell_meters;
+  profile_ = profileFor(app_.renderingBudget());
+  if (was_cell != profile_.cell_meters) {
+    last_loudness_.clear();
+    meter_pending_ = false;
+  }
+  if (!profile_.budget.hover) pointer_position_.reset();
+  backend_.setPointerDetail(profile_.budget.hover, profile_.budget.pointer_shapes);
+  if (pattern_editor_) {
+    pattern_editor_->setPageScroll(profile_.page_scroll);
+    pattern_editor_->setMeterBudget(profile_.cell_meters ? cell_meters_.get() : nullptr,
+        &track_meter_intervals_);
+  }
+  if (clip_grid_) clip_grid_->setMeterBudget(profile_.cell_meters ? cell_meters_.get() : nullptr,
+        &track_meter_intervals_);
   if (arrangement_grid_) arrangement_grid_->setPageScroll(profile_.page_scroll);
-  bool reduced = user_reduced_motion_ || profile_.reduced_motion;
-  if (reduced == styles_.reduced_motion) return;
-  styles_.reduced_motion = reduced;
-  app_.stylesChanged();
+  if (volume_meter_) {
+    volume_meter_->setMeterBudget(profile_.cell_meters ? cell_meters_.get() : nullptr);
+    if (was_cell != profile_.cell_meters) volume_meter_->clear(last_meter_label_);
+  }
+  updateMeterSlot();
+  if (chart_ && heatmap_) updateScopeActivity(true);
+  bool reduced = user_reduced_motion_ || profile_.budget.reduced_motion;
+  if (reduced != styles_.reduced_motion) {
+    styles_.reduced_motion = reduced;
+    app_.stylesChanged();
+  }
   force_next_render_ = true;
 }
 
@@ -1262,8 +1284,6 @@ InteractiveUI::layout() {
   meter_row_ = ScopePanel::kContentRow, meter_col_ = 0, meter_rows_ = kScopeHeight, meter_cols_ = kMeterWidth;
   meter_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);
   updateMeterSlot();
-  updateSpectrumSlot();
-  updateHeatmapSlot();
 
   // The columns between the grid and the scopes, and between the scopes, are
   // left uncovered: this plane holds only the window background.
@@ -1335,6 +1355,7 @@ InteractiveUI::layout() {
   octave_control_->resize(1, octave_width).move(rows - 2, std::max(0, cols - octave_width));
   status_line_->resize(1, cols - 1).move(rows - 1, 0);
   clearLastRow();
+  updateScopeActivity(true);
 }
 
 bool
@@ -1346,6 +1367,7 @@ InteractiveUI::renderComponents(bool refresh) {
   // actually requested it.
   const bool messages = messagesShown();
   if (!messages && getView() == View::LIVE && syncLiveView()) force_next_render_ = true;
+  updateScopeActivity(refresh || force_next_render_);
   refresh = refresh || force_next_render_;
   force_next_render_ = false;
   bool render = false;
@@ -1356,6 +1378,11 @@ InteractiveUI::renderComponents(bool refresh) {
     render = true;
   }
   if (drawPendingScopes()) render = true;
+  if (meter_buffer_ != getController().getCurrentSongName()) {
+    track_meter_intervals_.clear();
+    meter_buffer_ = getController().getCurrentSongName();
+  }
+  track_meter_intervals_.present();
   // A dialog moving (a list scrolling) redraws itself each frame.
   if (auto modal = activeModal(); modal && modal->animating()) render = true;
   auto active = active_element_.lock();
@@ -1640,6 +1667,8 @@ void InteractiveUI::handleResize() {
 bool
 InteractiveUI::offerInput(const cellui::Input & input) {
   bool handled = false;
+  if (profile_.budget.hover && input.getId() == Key::Motion)
+    pointer_position_ = std::pair{input.getY(), input.getX()};
   cellui::Modifiers mods{input.hasShift(), input.hasCtrl(), input.hasAlt(), input.hasMeta()};
   bool plain_key = input.getId() != Key::Resize && !(mods.ctrl && input.getId() == 'l');
 
@@ -1812,6 +1841,11 @@ void InteractiveUI::handlePlaybackEvent(const PlaybackEvent & ev) {
   // different one is active) already landed in its own map slot above,
   // with nothing on screen that depends on it right now.
   if (ev.getBufferName() != getController().getCurrentSongName()) return;
+  if (meter_buffer_ != ev.getBufferName()) {
+    track_meter_intervals_.clear();
+    meter_buffer_ = ev.getBufferName();
+  }
+  track_meter_intervals_.feed(ev.getInfo());
 
   // Must run right after receivePlaybackSnapshot() above, before any other event
   // (a pad press, a keystroke) that might read the just-updated row and
@@ -1851,8 +1885,7 @@ void InteractiveUI::handlePlaybackEvent(const PlaybackEvent & ev) {
   }
   if (signature != last_playback_signature_) {
     last_playback_signature_ = signature;
-    redraw_requested_ = true;
-    backend_.requestFrame();
+    requestAutonomousFrame();
   }
 }
 
@@ -1882,44 +1915,91 @@ InteractiveUI::blankScopes() {
 
 void InteractiveUI::updateMeterSlot() {
   if (!meter_sink_ || !meter_slot_.open()) return;
-  // Shown where Arrangement view shows its scope row; a meter the link switched off keeps its picture for the
-  // hold and is then cleared, as the cell meter is.
   const bool shown = getView() == View::ARRANGEMENT && scopes_visible_ && scopes_on_screen_;
-  const bool allow = shown && (profile_.meter || !meter_cleared_);
+  const bool allow = shown && !profile_.cell_meters;
   if (allow && !meter_slot_.allowed()) meter_sink_->reset();
-  meter_sink_->setLive(profile_.meter);
-  meter_slot_.setAllowed(allow);
+  meter_sink_->setLive(allow);
+  if (meter_slot_.allowed() != allow) meter_slot_.setAllowed(allow);
+}
+
+void InteractiveUI::clearSpectrum() {
+  chart_->clear();
+  spectrum_slot_.clear();
+  spectrum_sink_->reset();
+  last_fft_.clear();
+  fft_pending_ = false;
+  spectrum_blank_ = true;
+}
+
+void InteractiveUI::clearHeatmap() {
+  heatmap_->setGrid(std::vector<float>(DiracAnalyzer::kGridSize, 0.0f), std::vector<float>(DiracAnalyzer::kGridSize, 0.0f));
+  heatmap_->commit();
+  heatmap_slot_.clear();
+  heatmap_sink_->reset();
+  last_brightness_.clear();
+  last_saturation_.clear();
+  grid_pending_ = false;
+  dirac_running_max_ = 0.0f;
+  dirac_blank_ = true;
+}
+
+void InteractiveUI::updateScopeActivity(bool layout_changed) {
+  if (!chart_ || !heatmap_ || !spectrum_sink_ || !heatmap_sink_) return;
+  // A menu/dialog owns the pointer. A scope cannot become live through it.
+  if (profile_.scopes == ScopeMode::HOVER && (anyModalOpen() || activeModal() || app_.commandPaletteOpen() || (menu_ && menu_->isOpen())))
+    pointer_position_.reset();
+  auto hovered = [&](const cellui::Widget & widget) {
+    if (!pointer_position_) return false;
+    auto [y, x] = *pointer_position_;
+    auto [row, col] = widget.screenPosition();
+    auto [rows, cols] = widget.getDim();
+    return y >= row && y < row + rows && x >= col && x < col + cols;
+  };
+  bool spectrum = scopes_on_screen_ && scopeRuns(profile_.scopes, hovered(*spectrum_panel_));
+  bool heatmap = scopes_on_screen_ && scopeRuns(profile_.scopes, hovered(*heatmap_panel_));
+  bool changed = spectrum != spectrum_live_ || heatmap != heatmap_live_;
+  if (!changed && !layout_changed) return;
+  if (spectrum != spectrum_live_) {
+    spectrum_sink_->setLive(false);
+    spectrum_slot_.setAllowed(false);
+    clearSpectrum();
+  }
+  if (heatmap != heatmap_live_) {
+    heatmap_sink_->setLive(false);
+    heatmap_slot_.setAllowed(false);
+    clearHeatmap();
+  }
+  spectrum_live_ = spectrum;
+  heatmap_live_ = heatmap;
+  updateSpectrumSlot();
+  updateHeatmapSlot();
+  spectrum_panel_->setPaused(!spectrum_live_);
+  heatmap_panel_->setPaused(!heatmap_live_);
+  if (changed) force_next_render_ = true;
 }
 
 void InteractiveUI::updateHeatmapSlot() {
-  if (!heatmap_sink_ || !heatmap_slot_.open()) return;
-  const bool allow = scopes_on_screen_ && (profile_.scopes || !scopes_cleared_);
-  if (allow) {
+  if (!heatmap_sink_) return;
+  if (scopes_on_screen_) {
     auto [row, col] = heatmap_->getPosition();
     auto [rows, cols] = heatmap_->getDim();
     heatmap_slot_.setRect(row, col, rows, cols);
   }
-  if (allow && !heatmap_slot_.allowed()) heatmap_sink_->reset();
-  heatmap_sink_->setLive(profile_.scopes);
-  heatmap_slot_.setAllowed(allow);
-  if (heatmapOnSlot()) heatmap_->setVisible(false);
+  heatmap_sink_->setLive(heatmap_live_);
+  if (heatmap_slot_.allowed() != heatmap_live_) heatmap_slot_.setAllowed(heatmap_live_);
+  heatmap_->setVisible(heatmap_live_ && !heatmapOnSlot());
 }
 
 void InteractiveUI::updateSpectrumSlot() {
-  if (!spectrum_sink_ || !spectrum_slot_.open()) return;
-  // Over the chart's own place, in whichever view shows it; a spectrum the link switched off keeps its picture for
-  // the hold and is then cleared, as the cell chart is.
-  const bool allow = scopes_on_screen_ && (profile_.scopes || !scopes_cleared_);
-  if (allow) {
+  if (!spectrum_sink_) return;
+  if (scopes_on_screen_) {
     auto [row, col] = chart_->getPosition();
     auto [rows, cols] = chart_->getDim();
     spectrum_slot_.setRect(row, col, rows, cols);
   }
-  if (allow && !spectrum_slot_.allowed()) spectrum_sink_->reset();
-  spectrum_sink_->setLive(profile_.scopes);
-  spectrum_slot_.setAllowed(allow);
-  // The picture is the spectrum's: the cell chart under it stays out of the way.
-  if (spectrumOnSlot()) chart_->setVisible(false);
+  spectrum_sink_->setLive(spectrum_live_);
+  if (spectrum_slot_.allowed() != spectrum_live_) spectrum_slot_.setAllowed(spectrum_live_);
+  chart_->setVisible(spectrum_live_ && !spectrumOnSlot());
 }
 
 bool InteractiveUI::drawPendingScopes() {
@@ -1964,43 +2044,14 @@ void InteractiveUI::handleVisualizationResultEvent(const VisualizationResultEven
     // AuxA/AuxB last - see VisualizationThread.cpp) rather than the final
     // decoded L/R output.
     // A reading equal to the last still has to go in while the bars fall.
-    auto now = std::chrono::steady_clock::now();
-    // Switched off by the link, they keep their picture a moment and then go blank.
-    if (!profile_.scopes && !scopes_cleared_ && holdExpired(now - scopes_off_since_)) {
-      scopes_cleared_ = true;
-      chart_->clear();
-      heatmap_->setGrid(std::vector<float>(DiracAnalyzer::kGridSize, 0.0f), std::vector<float>(DiracAnalyzer::kGridSize, 0.0f));
-      heatmap_->commit();
-      spectrum_slot_.clear();
-      spectrum_sink_->reset();
-      heatmap_slot_.clear();
-      heatmap_sink_->reset();
-      updateSpectrumSlot();
-      updateHeatmapSlot();
-      last_fft_.clear();
-      last_brightness_.clear();
-      last_saturation_.clear();
-      fft_pending_ = grid_pending_ = false;
-      dirac_running_max_ = 0.0f;
-      spectrum_blank_ = dirac_blank_ = true;
-      changed = true;
-    }
-    if (!profile_.meter && !meter_cleared_ && holdExpired(now - meter_off_since_)) {
-      meter_cleared_ = true;
-      volume_meter_->clear(last_meter_label_);
-      last_loudness_.clear();
-      meter_pending_ = false;
-      updateMeterSlot();
-      changed = true;
-    }
-    if (profile_.meter && getView() == View::ARRANGEMENT && !meterOnSlot() && (ev.getChannelLoudness() != last_loudness_ || !volume_meter_->atRest())) {
+    if (getView() == View::ARRANGEMENT && !meterOnSlot() && (ev.getChannelLoudness() != last_loudness_ || !volume_meter_->atRest())) {
       last_loudness_ = ev.getChannelLoudness();
       volume_meter_->feed(ev.getChannelLoudness());
       meter_pending_ = true;
       changed = true;
     }
 
-    if (profile_.scopes && !spectrumOnSlot() && !ev.getFFT().empty() && ev.getFFT() != last_fft_) {
+    if (spectrum_live_ && !spectrumOnSlot() && !ev.getFFT().empty() && ev.getFFT() != last_fft_) {
       last_fft_ = ev.getFFT();
       // Everything under the curve's range draws as an empty curve: painted once, then left alone.
       bool silent = *std::max_element(last_fft_.begin(), last_fft_.end()) < -spectrum_curve::kRangeDb;
@@ -2013,7 +2064,7 @@ void InteractiveUI::handleVisualizationResultEvent(const VisualizationResultEven
       spectrum_blank_ = silent;
     }
 
-    if (profile_.scopes && !heatmapOnSlot() && ev.hasDiracGrid()) {
+    if (heatmap_live_ && !heatmapOnSlot() && ev.hasDiracGrid()) {
       // displayed[cell] = the grid's own
       // directional energy plus the per-band diffuse haze, spread
       // uniformly across every cell (one shared scalar summed from all 8
@@ -2102,10 +2153,7 @@ void InteractiveUI::handleVisualizationResultEvent(const VisualizationResultEven
     }
   }
 
-  if (changed) {
-    redraw_requested_ = true;
-    backend_.requestFrame();
-  }
+  if (changed) requestAutonomousFrame();
 }
 
 void InteractiveUI::handleMidiEvent(const MidiEvent & ev) {
@@ -2232,7 +2280,7 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   midi.addTo(waits, midi_group);
   launchpad_io.addTo(waits, launchpad_group);
 
-  applyProfile(backend_.linkStatus().cls); // a class pinned before the widgets existed
+  applyProfile(); // a class pinned before the widgets existed
   renderComponents(true);
 
   string waiting_stderr;
@@ -2322,10 +2370,11 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
 
   // When the display lets a frame start: draws what changed, and shows the
   // frame only when something did.
+  budget_loop_running_ = true;
   app_.setFrameHook([&]() {
     last_frame = std::chrono::steady_clock::now();
-    if (redraw_requested_) render_pending = true;
-    redraw_requested_ = false;
+    if (redraw_requested_ || audio_redraw_requested_) render_pending = true;
+    redraw_requested_ = audio_redraw_requested_ = false;
     auto t2 = std::chrono::steady_clock::now();
     bool components = renderComponents();
     if (stats_path) g_ui_stats["us:renderComponents"] += static_cast<int>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t2).count());
@@ -2391,8 +2440,8 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     }
     count(woken ? "wake" : "timeout");
 
-    if (woken) {
-      render_pending |= input_arrived_;
+    if (woken || audio_redraw_requested_) {
+      render_pending |= input_arrived_ || audio_redraw_requested_;
       // A wake nothing asked a redraw of (the audio blocks, ~190 a second)
       // looks for news at most this often.
       auto now = std::chrono::steady_clock::now();
@@ -2409,4 +2458,5 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   app_.setFrameHook(nullptr);
   app_.setBeforeTurn(nullptr);
   app_.setAfterTurn(nullptr);
+  budget_loop_running_ = false;
 }

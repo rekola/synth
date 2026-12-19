@@ -416,25 +416,98 @@ TEST(a_change_of_link_class_asks_for_a_frame) {
   CHECK(frames == 1);
 }
 
-TEST(profile_caps_autonomous_redraws_by_link_class_and_stills_motion_on_slow_ones) {
+TEST(profile_uses_the_toolkit_budget_and_prioritizes_interaction_and_meters) {
   using cellui::LinkClass;
-  CHECK(profileFor(LinkClass::FULL).autonomous_fps == 60 && !profileFor(LinkClass::FULL).reduced_motion);
-  CHECK(profileFor(LinkClass::HZ_30).autonomous_fps == 30 && !profileFor(LinkClass::HZ_30).reduced_motion);
-  CHECK(profileFor(LinkClass::HZ_15).autonomous_fps == 15 && profileFor(LinkClass::HZ_15).reduced_motion);
-  CHECK(profileFor(LinkClass::HZ_5).autonomous_fps == 5 && profileFor(LinkClass::HZ_1).autonomous_fps == 1);
+  auto full = profileFor(cellui::renderingBudgetFor(LinkClass::FULL, true));
+  auto p30 = profileFor(cellui::renderingBudgetFor(LinkClass::HZ_30, true));
+  auto p15 = profileFor(cellui::renderingBudgetFor(LinkClass::HZ_15, true));
+  auto p5 = profileFor(cellui::renderingBudgetFor(LinkClass::HZ_5, true));
+  auto p1 = profileFor(cellui::renderingBudgetFor(LinkClass::HZ_1, true));
+  CHECK(full.scopes == ScopeMode::CONTINUOUS && !full.cell_meters);
+  CHECK(p30.scopes == ScopeMode::HOVER && !p30.cell_meters);
+  CHECK(p15.scopes == ScopeMode::PAUSED && p15.cell_meters);
+  CHECK(p5.scopes == ScopeMode::PAUSED && p5.cell_meters);
+  CHECK(p1.scopes == ScopeMode::PAUSED && p1.cell_meters);
+  CHECK(!p15.page_scroll && p5.page_scroll && p1.page_scroll);
+  CHECK(scopeRuns(full.scopes, false));
+  CHECK(!scopeRuns(p30.scopes, false) && scopeRuns(p30.scopes, true));
+  CHECK(!scopeRuns(p1.scopes, true));
 }
 
-TEST(profile_thins_scopes_hover_and_scrolling_as_the_link_gets_slower) {
-  using cellui::LinkClass;
-  auto p30 = profileFor(LinkClass::HZ_30), p15 = profileFor(LinkClass::HZ_15), p5 = profileFor(LinkClass::HZ_5), p1 = profileFor(LinkClass::HZ_1);
-  CHECK(profileFor(LinkClass::FULL).scopes && p30.scopes && p15.scopes && !p5.scopes && !p1.scopes);
-  CHECK(p15.meter && p5.meter && !p1.meter);
-  CHECK(p30.hover && !p15.hover && !p5.hover);
-  CHECK(p15.pointer_shapes && !p5.pointer_shapes);
-  CHECK(!p15.page_scroll && p5.page_scroll && p1.page_scroll);
-  using namespace std::chrono;
-  // A scope switched off keeps its picture for 2 s and is then cleared.
-  CHECK(!holdExpired(milliseconds(1900)) && holdExpired(milliseconds(2000)));
+TEST(interval_meter_preserves_the_highest_reading_and_clipping_between_frames) {
+  level_meter::IntervalMeter meter;
+  meter.feed(0.01f);
+  meter.feed(1.0f, true);
+  meter.feed(0.0f);
+  auto reading = meter.take();
+  CHECK(reading.level == 0.0f && reading.peak == 1.0f && reading.clipped);
+  reading = meter.take();
+  CHECK(reading.level == 0.0f && reading.peak == 0.0f && !reading.clipped);
+  CHECK(meter.atRest());
+}
+
+TEST(channel_meter_direct_readings_keep_transients_until_presented) {
+  ChannelLevels levels;
+  levels.setDirect(true);
+  auto now = std::chrono::steady_clock::now();
+  levels.feed({0.8f, 0.1f}, now);
+  levels.feed({0.0f, 0.2f}, now);
+  levels.present();
+  auto readings = levels.readings(2);
+  CHECK(readings[0].fraction == 0.0f);
+  CHECK(readings[0].peak == level_meter::fraction(0.8f));
+  CHECK(readings[1].fraction == level_meter::fraction(0.2f));
+  CHECK(readings[1].peak == readings[1].fraction);
+  levels.present();
+  CHECK(levels.readings(1)[0].peak == 0.0f);
+}
+
+TEST(paused_scope_panel_stays_readable_when_resized_and_meter_shows_a_retained_peak) {
+  cellui::StyleProvider styles;
+  cellui::CellBuffer cells(10, 40);
+  cellui::BufferPlane root(cells, styles);
+  ScopePanel panel(root, "Spectrum");
+  auto charts = cellui::cellCharts();
+  ChannelMeter meter(panel.contentPlane(), *charts);
+  panel.fit(meter);
+  panel.resize(6, 36).move(1, 0);
+  panel.setPaused(true);
+  root.refresh();
+  CHECK(cells.toPlainText().find("Spectrum - Paused") != std::string::npos);
+  panel.resize(6, 10);
+  root.refresh();
+  CHECK(cells.toPlainText().find("Paused") != std::string::npos);
+  panel.resize(6, 36);
+  panel.setPaused(false);
+  meter.setMeterBudget(charts.get());
+  meter.clear("MA");
+  root.refresh();
+  auto before = cells;
+  meter.feed({1.0f, 0.0f});
+  meter.feed({0.0f, 0.0f});
+  meter.show("MA");
+  root.refresh();
+  CHECK(cells.toPlainText().find("Paused") == std::string::npos);
+  bool changed = false;
+  for (int row = 2; row < 7; row++)
+    for (int col = 0; col < 9; col++)
+      changed |= !(cells.at(row, col) == before.at(row, col));
+  CHECK(changed);
+}
+
+TEST(track_meter_intervals_preserve_a_clip_and_peak_across_snapshots_for_both_views) {
+  TrackMeterIntervals intervals;
+  PlaybackInfo info;
+  info.setTrackInfo({{7, TrackInfo(true, true, 1.0f)}, {8, TrackInfo(true, false, 0.1f)}});
+  intervals.feed(info);
+  info.setTrackInfo({{7, TrackInfo(false, false, 0.0f)}, {8, TrackInfo(true, false, 0.2f)}});
+  intervals.feed(info);
+  intervals.present();
+  CHECK(intervals.reading(7).clipped && intervals.reading(7).peak == 1.0f);
+  CHECK(intervals.reading(7).level == 0.0f);
+  CHECK(intervals.reading(8).level == level_meter::fraction(0.2f));
+  intervals.present();
+  CHECK(!intervals.reading(7).clipped && intervals.reading(7).peak == 0.0f);
 }
 
 TEST(a_slow_link_stops_reporting_hover_and_pointer_shapes_to_the_terminal) {
@@ -456,14 +529,14 @@ TEST(a_slow_link_stops_reporting_hover_and_pointer_shapes_to_the_terminal) {
 TEST(frame_due_holds_back_only_what_nobody_asked_for) {
   using namespace std::chrono;
   auto idle = milliseconds(100);
-  PerformanceProfile five = profileFor(cellui::LinkClass::HZ_5);
+  PerformanceProfile five = profileFor(cellui::renderingBudgetFor(cellui::LinkClass::HZ_5, true));
   // A key's frame is never held back.
   CHECK(frameDue(milliseconds(1), true, false, five, idle));
   // Audio-driven news waits for the class's gap (200 ms at 5 a second).
   CHECK(!frameDue(milliseconds(150), false, true, five, idle));
   CHECK(frameDue(milliseconds(201), false, true, five, idle));
   // Where nothing wants a frame, the idle gap holds even at full speed.
-  PerformanceProfile full = profileFor(cellui::LinkClass::FULL);
+  PerformanceProfile full = profileFor(cellui::renderingBudgetFor(cellui::LinkClass::FULL, true));
   CHECK(!frameDue(milliseconds(50), false, false, full, idle));
   CHECK(frameDue(milliseconds(101), false, false, full, idle));
   CHECK(frameDue(milliseconds(17), false, true, full, idle));
