@@ -588,6 +588,9 @@ private:
   // Song::Edit, and sounds it with `held`.
   void writeBassMid(ActiveKeyboardNote * held, int track_id, RowAddress row, int bass_column, int bass_value, std::optional<std::size_t> ratio, int delay, int velocity);
   bool registerEmpty(int track_id, RowAddress row, int from, int to, const std::vector<int> & own);
+  // A key's register (0 Bass, 1 Tenor, 2 Alto) written on a row: the notes of the other registers (the first eight columns) go unless they fit it
+  // (a Bass fits an Alto) or belong to the same entry (`own`, absolute columns).
+  void clearUnfitting(int track_id, RowAddress row, int first_column, int writes, const std::vector<int> & own);
   void logBassName(int track_id, int bass_value, std::optional<std::size_t> ratio);
   void writeStack(int track_id, RowAddress row, int first_column, const std::vector<chords::Column> & columns, const std::vector<chords::Spread> & spreads, int delay, int velocity, ActiveKeyboardNote * held);
 

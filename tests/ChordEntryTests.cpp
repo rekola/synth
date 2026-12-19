@@ -2189,7 +2189,7 @@ TEST(shift_moves_each_key_up_a_register) {
 }
 
 // The Tenor's closing note is in the first Alto column, and not over an Alto that is there.
-TEST(a_closing_note_never_replaces_a_note_of_the_register_it_is_borrowed_from) {
+TEST(a_closing_note_goes_in_the_first_alto_column_over_what_was_there) {
   {
     ChordFixture f;
     f.widen(3);
@@ -2197,7 +2197,7 @@ TEST(a_closing_note_never_replaces_a_note_of_the_register_it_is_borrowed_from) {
     CHECK(entered(f, {'V'}) == (V{-1, F - 53, C, F}));
   }
   {
-    // A row whose Alto holds a chord keeps it: no closing note, the Alto as it is.
+    // A row whose Alto holds a chord loses it to a Tenor: the two seldom fit.
     ChordFixture f;
     f.widen(3);
     CHECK(entered(f, {'q'}) == (V{-1, -1, -1, C, E, G, Asu, 53 + C}));
@@ -2205,7 +2205,7 @@ TEST(a_closing_note_never_replaces_a_note_of_the_register_it_is_borrowed_from) {
     f.downShift('z');
     f.wait();
     f.upShift('z');
-    CHECK(trimmed(f.row(0)) == (V{-1, C - 53, G - 53, C, E, G, Asu, 53 + C}));
+    CHECK(trimmed(f.row(0)) == (V{-1, C - 53, G - 53, C}));
   }
 }
 
@@ -2238,13 +2238,33 @@ TEST(a_second_chord_on_the_same_row_replaces_the_closing_note) {
   }
 }
 
-// A note in a column of the Alto next to the closing note's makes it a chord there, which a closing note does not replace.
-TEST(a_closing_note_is_not_written_over_the_first_note_of_an_alto) {
-  ChordFixture f;
-  f.widen(1);
-  putNote(f, 0, 3, 7);
-  putNote(f, 0, 5, 9);
-  CHECK(entered(f, {'Z'}) == (V{-1, C - 53, G - 53, 7, -1, 9}));
+// A key's register fits what is on its row only where a Bass meets an Alto; the other notes of the cursor go.
+TEST(notes_that_do_not_fit_a_new_bass_or_chord_are_cleared) {
+  {
+    // A Bass keeps the Alto and clears the Tenor.
+    ChordFixture f;
+    f.widen(3);
+    f.chord_keys_shifted = true;
+    CHECK(entered(f, {'Z', 'q'}) == (V{-1, C - 53, G - 53, C, E, G, Asu, 53 + C}));
+    f.press(cellui::Key::Up);
+    CHECK(entered(f, {'z'}, 0) == (V{C - kBassOffset, -1, -1, C, E, G, Asu, 53 + C}));
+  }
+  {
+    // An Alto keeps the Bass and clears the Tenor.
+    ChordFixture f;
+    f.widen(3);
+    CHECK(entered(f, {'z', 'q'}, 0) == (V{C - kBassOffset, -1, -1, C, E, G, Asu, 53 + C}));
+    f.press(cellui::Key::Up);
+    f.chord_keys_shifted = false;
+    CHECK(entered(f, {'w'}, 0) == (V{-1, 12 - 53, 43 - 53, 12}));
+  }
+  {
+    // The whole Alto goes with the Tenor, also the columns the cursor does not reach.
+    ChordFixture f;
+    f.widen(1);
+    putNote(f, 0, 5, 9);
+    CHECK(entered(f, {'Z'}) == (V{-1, C - 53, G - 53, C}));
+  }
 }
 
 TEST(a_chord_key_writes_its_register_and_the_closing_note_at_every_width) {
