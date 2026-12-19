@@ -492,10 +492,10 @@ void ChordPlayer::hammerTo(Line & line, bool bass, const LineKey & target) {
       aimed.push_back(aim ? std::optional<int>(aim->value) : std::nullopt);
     }
   }
-  // Every note moves as far as the root: what the new chord lacks ends, what the old one lacks starts.
+  // Voice leading sends each note to the nearest of the new chord; otherwise every note moves as far as the root.
   const int shift = target.note - line.root.value_or(line.keys.front().note);
   line.root = target.note;
-  aimed = hammer::retarget(sounding, aimed, shift);
+  aimed = voice_leading_ ? hammer::voiceLead(sounding, aimed) : hammer::retarget(sounding, aimed, shift);
   auto moves = hammer::plan(sounding, aimed);
   const int code = hammer::rowGlideCode(moves).value_or(1);
   for (size_t i = 0; i < moves.size(); i++) {

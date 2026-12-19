@@ -117,6 +117,7 @@ commandDescription(std::string_view name) {
       {"position?", "Say the transport position as bar.beat.sixteenth"},
       {"undo", "Undo the last change"},
       {"undo-redo", "Redo the last undone change"},
+      {"toggle-hammer-voice-leading", "Switch how a hammer-on moves a chord between each voice sliding to the nearest note of the new chord (voice leading) and every note sliding as far as the root (parallel)"},
       {"set-chord-width", "Set how many note columns played notes are completed to a chord of: 1, 4, 7, 8 or 9 (another takes the next down; 1 plays them as played)"},
       {"widen-cursor", "Make the cursor the next width up (1, 4, 7, 8, 11 note columns), for entering chords"},
       {"yank", "Paste the clipboard at the cursor"},
