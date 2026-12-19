@@ -54,8 +54,13 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-CI builds this on Apple Silicon. The scopes are drawn with canvas' Quartz 2D
-backend, so Cairo is not needed.
+CI builds this natively on Apple Silicon and runs `synth_tests` (the engine,
+song model and offline renders, with canvas' Quartz 2D drawing the scopes, so
+Cairo is not needed) and the two source-scan tests, then renders `demo3` and
+`welcome` and checks the WAVs' sizes. Not built or run on macOS: `InteractiveUI`
+and its tests, `HeadlessUI`, the Launchpad code, the e2e scripts, and cellui's
+own tests (they run in cellui's macOS job, where its unit suite, pacing and
+dumb-platform tests run natively).
 
 ## Windows installer
 
