@@ -184,15 +184,12 @@ as most pitched instruments' nearly are, the partials two notes share coincide
 and do not beat. Every EDO approximates these ratios (only its octaves are
 exact), so a song's notes stay on its EDO grid and each one carries a
 small tuning correction, a fraction of a cent to a few tens of cents, that nudges it toward the pure ratio; see
-user-interface.md. The correction is stored rounded (see tuning correction),
-so the pitch that sounds is within 1/32 cent of the ratio where the fine
-correction fits, and within half a cent where only the whole-cent one does.
+user-interface.md. The correction is stored rounded (see tuning correction).
 
 The application gives every key one fixed ratio to the key of the song, taken
 from the gamut of the song's scale. That works in any EDO, 12 included, and
 every interval between any two notes is then a whole-number ratio by
-definition. What it cannot promise is that every chord comes out pure, nor
-that a played pitch equals its ratio to more than the correction's rounding. In a major scale, the D
+definition. What it cannot promise is that every chord comes out pure. In a major scale, the D
 that suits a G major chord is a little too high for a D minor chord, and one
 fixed D has to be a compromise: in C major D-A is 40/27, a comma flat of the
 fifth. No tuning of a fixed set of notes avoids a comma somewhere.
@@ -257,7 +254,7 @@ unknown.
 
 **Maqāmāt**
 The scales of the quartertone gamut: 24-EDO pitch collections based on
-selected maqāmāt of the Arabic tradition, not the maqāmāt themselves. Equal
+selected maqāmāt of the Arabic tradition. Equal
 quarter-tone tuning (24 equal steps to the octave) was debated at the Cairo
 Congress of Arab Music in 1932, and is a convenient approximation here, not a
 description of how the music is performed.
@@ -276,7 +273,9 @@ frets of the lute. Accidentals: half-flat 𝄳 and half-sharp 𝄲
 B𝄳, given on C), Bayātī, Ḥijāz, Nahāwand, Kurd, ʿAjam, Ṣabā and Sīkāh. They
 are written on C for convenience, whatever the tonic of the maqām in
 practice. See Johnny Farraj and Sami Abu Shumays, *Inside Arabic Music*
-(Oxford University Press, 2019), or MaqamWorld (maqamworld.com).
+(Oxford University Press, 2019), Scott L. Marcus, "The Interface between
+Theory and Practice: Intonation in Arab Music", *Asian Music* 24 (1993), or
+MaqamWorld (maqamworld.com).
 
 **Narrow major and narrow minor**
 Two triads that divide the perfect fourth the way major and minor

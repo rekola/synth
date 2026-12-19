@@ -28,8 +28,6 @@ Three things set these scales apart from major and minor:
 1. **Chords use only the gamut's intervals.** Every interval between two
    notes of a chord is itself a ratio of the gamut, so by definition a chord
    never contains an interval that is merely close to a ratio of the gamut.
-   That is the chord's ratio definition; what sounds is that ratio tuned to
-   the nearest 1/16 cent where the correction fits (see Tuning).
 2. **Every note has a seventh chord.** From 7 notes on, each degree belongs
    to a harmonic seventh, 4:5:6:7, or its subharmonic form, 1/4:1/5:1/6:1/7.
 3. **Nothing drifts.** Every note has one fixed ratio to the tonic. D enters
@@ -43,10 +41,10 @@ notes are the just major scale, 7/4 is the augmented sixth A♯↑, 7/6 the
 augmented second D♯, 8/7 the diminished third E𝄫 and 12/7 the diminished
 seventh B𝄫. The arrows and the double accidental of 7 steps (35:32) are
 conventions of this project, not Johnston's signs. An arrow raises or lowers
-a note by one step of 53-EDO, and a ratio is spelled by the key nearest it: 7/4 is A♯↑ and not A♯, because the
-tempered A♯↑ lies 5 cents from it and the tempered A♯ 18. D𝄫, D♭↓, B and
-B♯ each name two ratios, one per scale. Degrees are named by letter,
-with the note's accidental attached. Chords are written lowest note first; a
+a note by one step of 53-EDO, and a ratio is spelled by the key nearest it:
+7/4 is A♯↑ and not A♯, because the tempered A♯↑ lies 5 cents from it and the
+tempered A♯ 18. D𝄫, D♭↓, B and B♯ each name two ratios, one per scale.
+Degrees are named by letter, with the note's accidental attached. Chords are written lowest note first; a
 proportion in fractions is the same chord as the whole numbers beside it.
 
 ## The steps
@@ -420,39 +418,24 @@ the 7-limit tonality diamond, are the two cores and the tritones.
 in it. Four keys carry two ratios, one of each scale (keys 2, 5, 48 and 51);
 the song's scale decides which.
 
-**Ratio and sounding pitch.** A chord's ratio definition is exact: the
-intervals are the gamut's whole-number ratios. What sounds is the tuning's
-step moved by a stored correction, and a correction is rounded: to the
-nearest 1/16 cent where it fits (up to 15 15/16 cents), otherwise to the
-nearest cent (up to 255), and a correction needing more is not written and
-leaves the note tempered ([user-interface.md](user-interface.md#just-intonation)).
-So a note is within 1/32 cent of its ratio where the fine correction fits,
-within half a cent where only the coarse one does, and a key with no gamut
-note stays tempered. After `apply-just-intonation-region` this is the
-pitch of a typed or recorded note. A note played live is given the same rounded
-correction, so the same bound applies to the correction it receives; how
-exactly an instrument then renders that pitch is not specified here, and a
-sampled instrument's partials need not be whole multiples of it (README,
-Pianos and Just Intervals). A note
-borrowed from the other scale is tuned the same way. Without correction
-53-EDO is within 5 cents of every ratio of the core, 10 cents at 15 notes
-and 11 cents at 18.
+A typed, recorded or live note sounds at its ratio to within the rounding of
+its tuning correction ([user-interface.md](user-interface.md#just-intonation)),
+a note borrowed from the other scale too. Without correction 53-EDO is within
+5 cents of every ratio of the core, 10 cents at 15 notes and 11 cents at 18.
 
 **31-EDO.** The ratio-based lookup works for all 18 notes of either scale:
 their 18 ratios fall on 18 distinct nearest steps, so each note has a key of
 its own there, within 6 cents of its ratio for the core and about 11 beyond.
 Utonal A♭↑ (80/49) has step 22, while plain A♭ (8/5) has step 21. The
 ratio-keyed parts follow: the correction a key gets, the note keyboard
-(`q`, number row), and chord availability, which counts a chord when every
-note it needs has its own step (borrowed notes aside, above). What 31-EDO does
-not have is the 53-EDO arrow, so the limitations that remain are about names
-and layouts:
+(`q`, number row), the scale's degrees (the Launchpad's step view) and chord
+availability, which counts a chord when every note it needs has its own step.
+What 31-EDO does not have is the 53-EDO arrow, so the limitations that remain
+are about names and layouts:
 
-- A typed or spelled name ignores `↑` and `↓`, so utonal `A♭↑` is step 21,
-  the same as `A♭`; step 22 is typed as `G𝄪`, which in an otonal song is
-  49/30 and in a utonal song plays 80/49. The scale's list of degree names
-  (used by the Launchpad's step view) is built from spellings, so in utonal
-  it names step 21 twice and has no name for step 22.
+- A typed name ignores `↑` and `↓`, so utonal `A♭↑` is step 21, the same as
+  `A♭`; step 22 is typed as `G𝄪`, which in an otonal song is 49/30 and in a
+  utonal song plays 80/49.
 - The Launchpad's lattice layout of the gamut is 53-EDO only; other tunings
   have the whole-tone/semitone keyboard ([launchpad.md](launchpad.md)).
 

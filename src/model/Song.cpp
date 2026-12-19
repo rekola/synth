@@ -1804,9 +1804,15 @@ Song::getScaleDegreesWindow(int start_index, int count, bool major_if_none) cons
   // text omits one) - only its pitch class matters here.
   auto tonic = key_note_number >= 0 ? ((key_note_number % edo_steps) + edo_steps) % edo_steps : 0;
 
-  auto degree_names = scaleDegreeNames(scale == Scale::NONE && major_if_none ? Scale::MAJOR : scale);
+  const Scale degree_scale = scale == Scale::NONE && major_if_none ? Scale::MAJOR : scale;
+  auto degree_names = scaleDegreeNames(degree_scale);
   vector<int> offsets_from_tonic;
-  if (degree_names.empty()) {
+  if (auto just = justScale(degree_scale)) {
+    // A scale with a gamut: each degree is its ratio's nearest step, the key the
+    // tuner gives that ratio. A spelling read in a tuning that ignores the arrow
+    // can miss it (utonal A♭↑ is A♭'s step in 31-EDO, not its own).
+    for (auto i : scaleGamutIndices(degree_scale)) offsets_from_tonic.push_back(just->gamut[i].ratio.steps(edo_steps));
+  } else if (degree_names.empty()) {
     // No scale chosen (or Scale::NONE resolved nothing) - the plain
     // chromatic scale instead, one degree per semitone/edo-step, cycling
     // every edo_steps the same way a named scale's own degree list cycles
@@ -1822,9 +1828,8 @@ Song::getScaleDegreesWindow(int start_index, int count, bool major_if_none) cons
     auto c_value = Note::stringToKey(tuning, "C");
     for (auto & name : degree_names) offsets_from_tonic.push_back(Note::stringToKey(tuning, name) - c_value);
   }
-  // In a coarse tuning the spellings of otonal and utonal can land out of order, so the degrees
-  // are put in order. A key two notes share is one degree of the diamond scale.
-  if (scale == Scale::OTONAL || scale == Scale::UTONAL || scale == Scale::DIAMOND) std::sort(offsets_from_tonic.begin(), offsets_from_tonic.end());
+  // The gamut's degrees come by ascending ratio, so their steps are in order. A key two
+  // notes share is one degree of the diamond scale.
   if (scale == Scale::DIAMOND) offsets_from_tonic.erase(std::unique(offsets_from_tonic.begin(), offsets_from_tonic.end()), offsets_from_tonic.end());
   auto n = static_cast<int>(offsets_from_tonic.size());
   if (n <= 0) return {};
