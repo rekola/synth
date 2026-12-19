@@ -56,6 +56,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
       arrangement_source_(std::make_unique<ArrangementPatternSource>(getController())),
       scene_source_(std::make_unique<ScenePatternSource>(getController())) {
   source_ = arrangement_source_.get();
+  setCapsLockKey(true); // note-off
   auto handled = [](bool taken) { return taken ? cellui::Handled::yes : cellui::Handled::no; };
   connections_.push_back(on<cellui::KeyDown>([this, handled](const cellui::KeyDown & e, cellui::EventContext &) { return handled(keyDown(e)); }));
   connections_.push_back(on<cellui::KeyUp>([this, handled](const cellui::KeyUp & e, cellui::EventContext &) { return handled(keyUp(e)); }));

@@ -100,6 +100,7 @@ class OutlineView : public UIElement {
   void setChooser(Chooser choose) { choose_ = std::move(choose); }
 
   OutlineView(cellui::Plane & parent) : UIElement(parent), tree_(getPlane()) {
+    setCapsLockKey(true); // note-off in the preview
     tree_.setBottomInset(kButtonBarRows);
     tree_.setClosedByDefault({kCollapsedByDefault});
     connections_.push_back(tree_.activated.connect([this](int) { runDetailsAction(DetailsAction::ADD_TO_SONG); }));
