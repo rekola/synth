@@ -40,7 +40,6 @@ jobs:
             mingw-w64-ucrt-x86_64-fmt
             mingw-w64-ucrt-x86_64-libsndfile
             mingw-w64-ucrt-x86_64-soundtouch
-            mingw-w64-ucrt-x86_64-libunistring
             git
 
       - name: Version

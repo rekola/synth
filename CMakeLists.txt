@@ -218,7 +218,7 @@ endif()
 target_include_directories(synth_engine PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 
 # Cell UI (github.com/rekola/cellui): the UI library, which also owns the
-# libunistring dependency (grapheme-aware text width). Fetched at a pinned
+# utf8proc dependency (grapheme-aware text width). Fetched at a pinned
 # commit (bump it when cellui changes); to work on both at once, configure
 # with -DFETCHCONTENT_SOURCE_DIR_CELLUI=/path/to/cellui. Built with these
 # same flags.
@@ -274,7 +274,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG 7cc30b084720417adc668d3a200e39073ad068dd)
+  GIT_TAG 976419ec8d61858de9fcfa56adeda4820c30e5ac)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
@@ -286,7 +286,7 @@ target_link_libraries(synth_engine PUBLIC cellui)
 # effect of a tempo-only correction is a correctness defect, not a
 # quality shortfall - see TimeStretcher.h's own comment), so there is no
 # degraded mode to fall back to. Same find_library/find_path shape as
-# libunistring above, for consistency, even though libsoundtouch-dev also
+# the other libraries here, even though libsoundtouch-dev also
 # ships a pkg-config file.
 find_library(SOUNDTOUCH_LIBRARY SoundTouch)
 find_path(SOUNDTOUCH_INCLUDE_DIR soundtouch/SoundTouch.h)

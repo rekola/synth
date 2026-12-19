@@ -46,7 +46,7 @@ cmake --build build -j
 ```
 
 Produces `build/synth`. Dependencies (Ubuntu): `libfmt-dev libsndfile1-dev
-libasound2-dev libunistring-dev libsoundtouch-dev libcairo2-dev` plus CMake,
+libasound2-dev libutf8proc-dev libsoundtouch-dev libcairo2-dev` plus CMake,
 pkg-config, git and a C++20 compiler. No terminal library: cellui writes
 escape sequences itself. `libsoundtouch-dev` is not optional (pitch-preserving
 time-stretch of sample clips; a resample fallback would shift pitch, a

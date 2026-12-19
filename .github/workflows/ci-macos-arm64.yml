@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install dependencies
-        run: brew install cmake ninja pkg-config fmt libsndfile sound-touch libunistring
+        run: brew install cmake ninja pkg-config fmt libsndfile sound-touch utf8proc
 
       - name: Configure
         run: |
