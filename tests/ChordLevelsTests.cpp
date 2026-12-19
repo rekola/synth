@@ -201,7 +201,7 @@ TEST(shift_on_a_bass_key_adds_the_tenor_and_its_closing_note) {
 TEST(shift_on_a_chord_key_finds_a_larger_chord) {
   Keys o(Scale::OTONAL);
   auto plain = o.levels("C", std::nullopt, 11);
-  CHECK(plain.status == Status::OK && plain.closing == 4 && plain.to == 5 && plain.closing_from == kSopranoFirst && plain.closing_to == kSopranoFirst + kSopranoColumns);
+  CHECK(plain.status == Status::OK && plain.closing == 4 && plain.to == 5 && plain.closing_from == kSopranoFirst && plain.closing_to == kSopranoFirst + 1);
   CHECK(spelled(plain.upper[4]) == "C5");
   // The Soprano: its anchor (kept), the note the larger chord adds, and its closing note in the column of its own.
   auto up = o.levels("C", std::nullopt, 11, true);

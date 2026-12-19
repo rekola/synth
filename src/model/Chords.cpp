@@ -1542,7 +1542,7 @@ Levels chordLevels(const ScaleChords & scale, optional<int> bass, int key_note, 
   // The Alto's closing note: the Soprano's anchor, in the first Soprano column where the Soprano is not used.
   out.closing = kAltoColumns;
   out.closing_from = kSopranoFirst;
-  out.closing_to = kSopranoFirst + kSopranoColumns;
+  out.closing_to = kSopranoFirst + 1;
   out.upper[kAltoColumns] = Placed{key_note + scale.edo(), *key_ratio};
   if (width == kAltoWidth) {
     out.to = out.upper.size();
