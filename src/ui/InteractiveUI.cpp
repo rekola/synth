@@ -1403,14 +1403,6 @@ InteractiveUI::layout() {
   auto [ rows, cols ] = getDim();
   outline_view_->setScreenSize(rows, cols);
 
-  // The dividers below are drawn once on this plane. A resize keeps the old
-  // cells and adds unpainted ones, so wipe it first: what a previous layout
-  // drew elsewhere must not stay, and the new area needs its background.
-  setFgColor(styles_.window_fg_color);
-  setBgColor(styles_.window_bg_color);
-  fill();
-  clearLastRow();
-
   // Arrangement view shows the scope row unless toggle-scopes hid it
   // (Live View's own scopes sit in its left column, below). A hidden
   // row's widgets move below the screen rather than shrinking away (see
@@ -1449,8 +1441,6 @@ InteractiveUI::layout() {
   int matrix_width = std::max(1, matrix_divider_x);
   arrangement_grid_->resize(scope_rows, matrix_width).move(scope_row, 0);
 
-  // Each scope has a title bar over it, as in Live View, and its height there.
-  int band_chart_row = scope_row + 1;
   // A panel is its title and its scope on one plane: placed, sized and shown as a whole.
   const int panel_rows = ScopePanel::kContentRow + kScopeHeight;
   chart_->setVisible(true);  // (a slot hides it below)
@@ -1469,19 +1459,8 @@ InteractiveUI::layout() {
   updateSpectrumSlot();
   updateHeatmapSlot();
 
-  // Single-column dividers between the grid and the scopes and between the
-  // heatmap and the meter, and the scopes' dividers - drawn once here
-  // rather than per-frame, since these cells fall outside every scope's own
-  // resized rectangle, so nothing else ever repaints over them. (When hidden,
-  // the workspace below covers these rows instead.)
-  setFgColor(styles_.window_border_color);
-  setBgColor(styles_.window_bg_color);
-  const char * divider_glyph = " ";
-  for (int row = 0; show_scopes && row < scope_rows; row++) putstr(scope_row + row, matrix_divider_x, divider_glyph);
-  for (int row = scope_row; show_scopes && row <= band_chart_row + kScopeHeight - 1; row++) {
-    putstr(row, heatmap_x - 1, divider_glyph);
-    putstr(row, meter_x - 1, divider_glyph);
-  }
+  // The columns between the grid and the scopes, and between the scopes, are
+  // left uncovered: this plane holds only the window background.
   // The workspace below the scope row. A widget the current view doesn't
   // show gets the same rect as a visible one instead of being shrunk to
   // nothing, and moveToTop() raises the visible ones above it.
@@ -1500,16 +1479,6 @@ InteractiveUI::layout() {
     outline_view_->setVisible(true);
     clip_grid_->resize(strip_rows, right_cols).move(workspace_row, outline_cols);
     outline_view_->resize(outline_rows, outline_cols > 0 ? outline_cols - 1 : cols).move(workspace_row, 0);
-    if (outline_cols > 0) {
-      // The column's last cell is a divider, drawn here on the plane
-      // underneath (static, like the scope row's dividers); its top cell
-      // carries the header row's backdrop across to the clip grid's.
-      setFgColor(styles_.window_border_color);
-      for (int row = 0; row < workspace_rows; row++) {
-        setBgColor(styles_.window_bg_color);
-        putstr(workspace_row + row, outline_cols - 1, divider_glyph);
-      }
-    }
     spectrum_panel_->setVisible(live_scopes);
     heatmap_panel_->setVisible(live_scopes);
     if (live_scopes) {
@@ -1868,6 +1837,12 @@ void InteractiveUI::handleResize() {
   // The screen and the root plane already have the new size; the terminal
   // reflowed, so the next frame redraws everything.
   refresh();
+  // The plane kept its old cells and the new ones are blank: it holds nothing
+  // but the window background (every widget has a plane of its own), so paint that.
+  setFgColor(styles_.window_fg_color);
+  setBgColor(styles_.window_bg_color);
+  fill();
+  clearLastRow();
   layout();
   if (auto modal = activeModal()) modal->relayout();
   // Deferred, not a direct renderComponents(true) call - see
