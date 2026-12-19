@@ -633,6 +633,18 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   heatmap_sink_ = std::make_shared<HeatmapSlotSink>(heatmap_slot_.writer());
   heatmap_ = charts_.heatmap(getPlane(), DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
 
+  // The scopes' title bars: labels of their own, so a resize redraws them.
+  auto make_title = [this](const char * text) {
+    auto title = std::make_shared<cellui::Label>(getPlane());
+    title->setColors(&cellui::StyleProvider::window_accent_fg_color, &cellui::StyleProvider::heading_bg_color);
+    title->setText(std::string(" ") + text);
+    title->setVisible(false);
+    return title;
+  };
+  spectrum_title_ = make_title("Spectrum");
+  heatmap_title_ = make_title("DirAC");
+  level_title_ = make_title("Level");
+
   // The heatmap's axis extremes, written over the grid: elevation at the top
   // and bottom edges, azimuth at the left and right edges.
   heatmap_->setLabels({
@@ -1390,12 +1402,10 @@ InteractiveUI::commandCompletions(std::string_view prefix) const {
   return result;
 }
 
-void InteractiveUI::drawScopeTitle(int row, int col, int width, const std::string & text) {
-  const auto & bg = styles_.heading_bg_color;
-  setFgColor(styles_.window_accent_fg_color);
-  setBgColor(bg);
-  putstr(row, col, std::string(static_cast<size_t>(width), ' '));
-  putstr(row, col + 1, text);
+void InteractiveUI::placeScopeTitle(cellui::Label & title, bool shown, int row, int col, int width) {
+  title.setVisible(shown);
+  if (!shown) return;
+  title.resize(1, std::max(0, width)).move(row, col);
 }
 
 void
@@ -1403,10 +1413,9 @@ InteractiveUI::layout() {
   auto [ rows, cols ] = getDim();
   outline_view_->setScreenSize(rows, cols);
 
-  // The title bars and dividers below are drawn once on this plane. A resize
-  // keeps the old cells and adds unpainted ones, so wipe it first: what a
-  // previous layout drew elsewhere must not stay, and the new area needs its
-  // background.
+  // The dividers below are drawn once on this plane. A resize keeps the old
+  // cells and adds unpainted ones, so wipe it first: what a previous layout
+  // drew elsewhere must not stay, and the new area needs its background.
   setFgColor(styles_.window_fg_color);
   setBgColor(styles_.window_bg_color);
   fill();
@@ -1467,7 +1476,7 @@ InteractiveUI::layout() {
   updateHeatmapSlot();
 
   // Single-column dividers between the grid and the scopes and between the
-  // heatmap and the meter, and the scopes' title bars - drawn once here
+  // heatmap and the meter, and the scopes' dividers - drawn once here
   // rather than per-frame, since these cells fall outside every scope's own
   // resized rectangle, so nothing else ever repaints over them. (When hidden,
   // the workspace below covers these rows instead.)
@@ -1479,11 +1488,9 @@ InteractiveUI::layout() {
     putstr(row, heatmap_x - 1, divider_glyph);
     putstr(row, meter_x - 1, divider_glyph);
   }
-  if (show_scopes) {
-    drawScopeTitle(scope_row, column_x, kSpectrumWidth, "Spectrum");
-    drawScopeTitle(scope_row, heatmap_x, kHeatmapWidth, "DirAC");
-    drawScopeTitle(scope_row, meter_x, kMeterWidth, "Level");
-  }
+  placeScopeTitle(*spectrum_title_, show_scopes, scope_row, column_x, kSpectrumWidth);
+  placeScopeTitle(*heatmap_title_, show_scopes, scope_row, heatmap_x, kHeatmapWidth);
+  placeScopeTitle(*level_title_, show_scopes, scope_row, meter_x, kMeterWidth);
   // The workspace below the scope row. A widget the current view doesn't
   // show gets the same rect as a visible one instead of being shrunk to
   // nothing, and moveToTop() raises the visible ones above it.
@@ -1514,13 +1521,18 @@ InteractiveUI::layout() {
     }
     chart_->setVisible(live_scopes);
     heatmap_->setVisible(live_scopes);
+    if (!live_scopes) {
+      placeScopeTitle(*spectrum_title_, false, 0, 0, 0);
+      placeScopeTitle(*heatmap_title_, false, 0, 0, 0);
+      placeScopeTitle(*level_title_, false, 0, 0, 0);
+    }
     if (live_scopes) {
       int scope_x_width = outline_cols - 1;
       int chart_row = workspace_row + outline_rows + 1;
       int heatmap_row = chart_row + kScopeHeight + 1;
       // A title bar above each scope, like the outline's heading.
-      drawScopeTitle(chart_row - 1, 0, scope_x_width, "Spectrum");
-      drawScopeTitle(heatmap_row - 1, 0, scope_x_width, "DirAC");
+      placeScopeTitle(*spectrum_title_, true, chart_row - 1, 0, scope_x_width);
+      placeScopeTitle(*heatmap_title_, true, heatmap_row - 1, 0, scope_x_width);
       chart_->resize(kScopeHeight, scope_x_width).move(chart_row, 0);
       heatmap_->resize(kScopeHeight, scope_x_width).move(heatmap_row, 0);
     } else {

@@ -34,6 +34,7 @@ class StatusLine;
 }
 
 #include <cellui/UIMenu.h>
+#include <cellui/Label.h>
 #include <cellui/LineChart.h>
 #include <cellui/HeatmapChart.h>
 #include "ChannelMeter.h"
@@ -285,11 +286,10 @@ class InteractiveUI : public UI {
   // (20 * 1.5, rounded up to the nearest odd width) in Arrangement view.
   static constexpr int kScopeHeight = 5;
   static constexpr int kHeatmapWidth = 31;
-  // A scope's title bar, the same in both views: `width` cells from (row, col)
-  // on the panel colour (apart from the menu bar's), the text one cell in; with
-  // `ends_in_divider` (lines between the columns on) it ends in a half block
-  // over the divider column to its right.
-  void drawScopeTitle(int row, int col, int width, const std::string & text);
+  // A scope's title bar, the same in both views: a `cellui::Label` on a plane of its own, moved to
+  // (row, col) over `width` cells, or hidden.
+  static void placeScopeTitle(cellui::Label & title, bool shown, int row, int col, int width);
+  std::shared_ptr<cellui::Label> spectrum_title_, heatmap_title_, level_title_;
   // The global octave stepper - see Spinner.h and Controller::
   // getGlobalOctave(). Lives inline in the info bar's own row (see
   // layout()), always-on and click-activatable like pattern_editor_.
