@@ -138,7 +138,7 @@ public:
     // value (the advanceSendRamps()/advanceAzimuthRamp() calls above), so
     // it's current even if some future subclass never gets around to
     // overwriting this with its own call.
-    setTrackInfo(TrackInfo( is_active, data.isClipping(), -1.0f, sends_.main, sends_.a, sends_.b, position_.azimuth, true ));
+    setTrackInfo(TrackInfo( is_active, data.isClipping(), -1.0f, sends_.main, sends_.a, sends_.b, position_.azimuth, true ).withFlags(data.flags()));
 
     return data;
   }

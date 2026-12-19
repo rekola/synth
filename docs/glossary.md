@@ -5,6 +5,9 @@ Terms with a specific meaning in this project.
 **Messages buffer**
 The buffer (`*Messages*`) that keeps the history of what the status line has said. It is the one buffer that is not a song.
 
+**Out of range (audio flag)**
+A note whose key (or velocity) lies outside every sample region of its SoundFont instrument, as a tuba asked for alto notes. It is never silenced: the nearest sample plays it, pitched from there, and the audio carries `AudioFlag::OutOfRange` through the voices, tracks, effects and the track FIFOs to the master, which reports it in its `TrackInfo`; the status line warns once for each time it is raised, so changing a track's instrument later changes the warning too.
+
 **Bass octave**
 The octave the bass keys (the root keys: the bottom and home rows of the otonal and utonal layouts, a root Launchpad) sound in: always two below the keyboard's, where a chord's fundamental lies.
 
