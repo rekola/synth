@@ -73,6 +73,7 @@ class PlaybackInfo {
     auto it = effect_info_.find(track_id);
     return it != effect_info_.end() ? it->second : empty_effect_info_;
   }
+  const std::unordered_map<int, TrackInfo> & trackInfos() const { return effect_info_; }
   void setTrackInfo(std::unordered_map<int, TrackInfo> info) { effect_info_ = std::move(info); }
 
   const std::vector<ActiveVoiceInfo> & getActiveVoices(int track_id) const {

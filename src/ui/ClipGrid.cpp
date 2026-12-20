@@ -1172,19 +1172,29 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   // could show redraws.
   auto & playback_info = getController().getPlaybackInfo();
   auto now = std::chrono::steady_clock::now();
-  auto meter_dt = std::min(std::chrono::duration<float>(now - last_meter_update_).count(), 0.25f);
+  auto elapsed = std::chrono::duration<float>(now - last_meter_update_).count();
+  auto meter_dt = std::min(elapsed, 0.25f);
   last_meter_update_ = now;
   std::vector<int> meter_steps;
   // As many steps as the meter has to draw them in: a picture's pixels, or eighths of a cell.
   int cell_h = 0, cell_w = 0;
-  int meter_levels = kMeterRows * (getPlane().cellPixelSize(cell_h, cell_w) && cell_h > 0 ? cell_h : level_meter::kGlyphStepsPerRow);
+  int meter_levels = kMeterRows * (!cell_meter_charts_ && getPlane().cellPixelSize(cell_h, cell_w) && cell_h > 0 ? cell_h : level_meter::kGlyphStepsPerRow);
   for (auto vc = 0; vc < drawn_cols && first_col_ + vc <= num_tracks; vc++) {
     auto track_id = columnTrackId(first_col_ + vc);
     auto & track_info = playback_info.getTrackInfo(track_id);
     auto & meter = meters_[track_id];
-    meter.fraction = level_meter::fraction(meter.ballistics.update(track_info.getMeterValue(), meter_dt));
-    meter.peak_fraction = meter.peak_hold.update(meter.fraction, meter_dt);
-    meter.clip_lamp.update(track_info.isClipping(), meter_dt);
+    bool sampled = meter_intervals_ && meter_intervals_->hasReading(track_id);
+    auto reading = sampled ? meter_intervals_->reading(track_id) : level_meter::IntervalReading{
+        level_meter::fraction(track_info.getMeterValue()), level_meter::fraction(track_info.getMeterValue()), track_info.isClipping()};
+    if (cell_meter_charts_) {
+      meter.fraction = reading.level;
+      meter.peak_fraction = reading.peak;
+      meter.clip_lamp.update(reading.clipped, elapsed);
+    } else {
+      meter.fraction = level_meter::fraction(meter.ballistics.update(track_info.getMeterValue(), meter_dt));
+      meter.peak_fraction = meter.peak_hold.update(meter.fraction, meter_dt);
+      meter.clip_lamp.update(reading.clipped, meter_dt);
+    }
     auto steps = meter.level_steps.update(meter.fraction, meter_levels);
     meter_steps.push_back(meter.clip_lamp.lit() ? -1 - steps : steps);
     meter_steps.push_back(meter.peak_steps.update(meter.peak_fraction, meter_levels));
@@ -1542,7 +1552,7 @@ ClipGrid::renderMeter(const StyleProvider & styles, int x, int rows, int track_i
   cellui::SparklineLook look{styles.grid_bg_color, std::nullopt};
   // Inside the body plane.
   static const auto fallback = cellui::cellCharts();
-  (charts_ ? charts_ : fallback.get())->drawSparkline(body(), top, x + kColWidth - 1, kMeterRows, reading, look, 0, rows, static_cast<uint64_t>(track_id) + 2);
+  (cell_meter_charts_ ? cell_meter_charts_ : charts_ ? charts_ : fallback.get())->drawSparkline(body(), top, x + kColWidth - 1, kMeterRows, reading, look, 0, rows, static_cast<uint64_t>(track_id) + 2);
   // The clip lamp, in the meter's own column in the Sends group's last row: the B dial ends before it, so the
   // cell is free, and the meter's bar starts below the divider that follows.
   meter.clip_lamp.draw(body(), clipRowCount() + kSendsBottom - first_row_, x + kColWidth - ClipLamp::kCols, styles.grid_bg_color, rows);

@@ -20,6 +20,12 @@ class ChannelMeter : public cellui::Widget {
 
   ChannelMeter(cellui::Plane & parent, const cellui::Charts & charts) : Widget(parent), charts_(charts) {}
 
+  // A cell renderer selects direct measurements instead of animated ballistics.
+  void setMeterBudget(const cellui::Charts * cells) {
+    cell_charts_ = cells;
+    levels_.setDirect(cells != nullptr);
+  }
+
   // A fresh reading, one linear RMS per channel (missing ones are silent),
   // and the legend for it. Redraws.
   void setLevels(const std::vector<float> & rms, const std::string & label);
@@ -42,5 +48,6 @@ class ChannelMeter : public cellui::Widget {
 
  private:
   const cellui::Charts & charts_;
+  const cellui::Charts * cell_charts_ = nullptr;
   ChannelLevels levels_;
 };

@@ -17,11 +17,13 @@ void ChannelMeter::show(const std::string & label) {
   if (rows <= 0 || cols <= 0) return;
   auto & styles = getPlane().getStyles();
   setBgColor(styles.window_bg_color);
+  erase();
   fill();
 
   // The bars take every row; the legend is the chart's own, over the bottom one.
   cellui::SparklineLook look{styles.window_bg_color, std::nullopt, label};
   // One sparkline, two bars to a cell, as many as fit.
+  levels_.present();
   auto readings = levels_.readings(static_cast<size_t>(2 * cols));
-  charts_.drawSparkline(getPlane(), 0, 0, rows, readings, look, 0, rows, 1);
+  (cell_charts_ ? *cell_charts_ : charts_).drawSparkline(getPlane(), 0, 0, rows, readings, look, 0, rows, 1);
 }

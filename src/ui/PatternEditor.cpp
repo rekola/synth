@@ -1781,19 +1781,25 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
 // a cell, or a pixel): a sustained note's ripple of a fraction of that asks for no redraw.
 bool PatternEditor::updateMeters(const PlaybackInfo & info, const std::vector<int> & track_ids) {
   int cell_h = 0, cell_w = 0;
-  int levels = getPlane().cellPixelSize(cell_h, cell_w) && cell_h > 0 ? cell_h : level_meter::kGlyphStepsPerRow;
+  int levels = !cell_meter_charts_ && getPlane().cellPixelSize(cell_h, cell_w) && cell_h > 0 ? cell_h : level_meter::kGlyphStepsPerRow;
   bool changed = false;
   auto now = std::chrono::steady_clock::now();
   for (auto track_id : track_ids) {
     auto & smoothing = meter_smoothing_[track_id];
-    auto dt = std::min(std::chrono::duration<float>(now - smoothing.last_update).count(), 0.25f);
+    auto elapsed = std::chrono::duration<float>(now - smoothing.last_update).count();
+    auto dt = std::min(elapsed, 0.25f);
     smoothing.last_update = now;
-    auto fraction = level_meter::fraction(smoothing.ballistics.update(info.getTrackInfo(track_id).getMeterValue(), dt));
+    const auto & track = info.getTrackInfo(track_id);
+    bool sampled = meter_intervals_ && meter_intervals_->hasReading(track_id);
+    float latest = level_meter::fraction(track.getMeterValue());
+    auto reading = sampled ? meter_intervals_->reading(track_id) : level_meter::IntervalReading{latest, latest, track.isClipping()};
+    // The tiny one-cell meter has no separate peak marker.
+    auto fraction = cell_meter_charts_ ? reading.peak : level_meter::fraction(smoothing.ballistics.update(info.getTrackInfo(track_id).getMeterValue(), dt));
     smoothing.fraction = fraction;
     auto steps = smoothing.held.update(fraction, levels);
     if (steps != smoothing.steps) changed = true;
     smoothing.steps = steps;
-    bool lit = smoothing.clip_hold.update(info.getTrackInfo(track_id).isClipping(), dt);
+    bool lit = smoothing.clip_hold.update(reading.clipped, cell_meter_charts_ ? elapsed : dt);
     if (lit != smoothing.clip_lit) changed = true;
     smoothing.clip_lit = lit;
   }
@@ -3338,7 +3344,7 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
       cellui::SparklineReading reading{fraction, 0.0f};
       cellui::SparklineLook look{background, styles.level_active_color};
       static const auto fallback = cellui::cellCharts();
-      (charts_ ? charts_ : fallback.get())->drawSparkline(getPlane(), row, col, 1, reading, look, row, row + 1, static_cast<uint64_t>(track_id) + 2);
+      (cell_meter_charts_ ? cell_meter_charts_ : charts_ ? charts_ : fallback.get())->drawSparkline(getPlane(), row, col, 1, reading, look, row, row + 1, static_cast<uint64_t>(track_id) + 2);
     };
 
     // Whether the left-edge marker (below) has been drawn yet for this

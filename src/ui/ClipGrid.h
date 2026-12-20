@@ -5,6 +5,7 @@
 #include <cellui/InlineEditor.h>
 #include "ClipLamp.h"
 #include "LevelMeter.h"
+#include "TrackMeterIntervals.h"
 #include "TrackDrag.h"
 
 #include <cellui/Dial.h>
@@ -87,6 +88,13 @@ class ClipGrid : public UIElement {
   // The backend's scopes, which draw the sparklines; unset, they are drawn
   // in cells.
   void setCharts(const cellui::Charts * scopes) { charts_ = scopes; }
+  void setMeterBudget(const cellui::Charts * cells, const TrackMeterIntervals * intervals = nullptr) {
+    if (cell_meter_charts_ != cells) {
+      meters_.clear(); current_meter_steps_.clear();
+    }
+    cell_meter_charts_ = cells;
+    meter_intervals_ = intervals;
+  }
 
   // A clip slot's transport/recording state (LaunchpadManager::
   // clipHighlight()), shown on its row the way a Launchpad pad shows it.
@@ -270,6 +278,8 @@ class ClipGrid : public UIElement {
   };
   std::unordered_map<int, MeterDisplay> meters_;
   const cellui::Charts * charts_ = nullptr;
+  const cellui::Charts * cell_meter_charts_ = nullptr;
+  const TrackMeterIntervals * meter_intervals_ = nullptr;
   std::chrono::steady_clock::time_point last_meter_update_;
 
   // The rows below the header are a plane of their own, so that only they

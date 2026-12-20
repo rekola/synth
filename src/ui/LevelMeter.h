@@ -37,6 +37,40 @@ class StepHold {
   int held_ = 0;
 };
 
+// Accumulate every measurement between two presentations. The bar is the
+// most recent RMS; the marker and clip lamp retain short transients.
+struct IntervalReading {
+  float level = 0.0f;
+  float peak = 0.0f;
+  bool clipped = false;
+};
+
+class IntervalMeter {
+ public:
+  void feed(float rms, bool clipping = false) {
+    // Maxima can be accumulated in linear units; convert only for a frame.
+    level_ = std::max(0.0f, rms);
+    peak_ = std::max(peak_, level_);
+    clipped_ |= clipping;
+  }
+
+  IntervalReading take() {
+    IntervalReading reading{fraction(level_), fraction(std::max(level_, peak_)), clipped_};
+    peak_ = 0.0f;
+    clipped_ = false;
+    return reading;
+  }
+
+  bool atRest() const {
+    static const float floor = std::pow(10.0f, kFloorDb / 20.0f);
+    return level_ <= floor && peak_ <= floor && !clipped_;
+  }
+
+ private:
+  float level_ = 0.0f, peak_ = 0.0f;
+  bool clipped_ = false;
+};
+
 // A displayed level's rise and fall, so a low note doesn't make the bar
 // jump between the peaks and zero crossings of successive short blocks.
 // Fed the linear RMS of each block; the smoothing is done on power (never

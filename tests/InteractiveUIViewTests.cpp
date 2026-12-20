@@ -22,6 +22,7 @@
 #include "../src/launchpad/LaunchpadIO.h"
 #include "../src/midi/MidiInput.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -1776,6 +1777,36 @@ VisualizationResultEvent scopeResult(float level, int jitter) {
 
 } // namespace
 
+TEST(scopes_pause_independently_on_hover_and_when_hover_is_disabled) {
+  UIFixture f("", UI::View::ARRANGEMENT);
+  f.ui->setLinkPin(cellui::LinkClass::HZ_30);
+  f.ui->step();
+  CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
+  CHECK(f.text().find("DirAC - Paused") != std::string::npos);
+  // Arrangement scope band on the 120-column test display.
+  f.terminal.pushMotion(3, 43);
+  f.ui->step();
+  CHECK(f.text().find("Spectrum - Paused") == std::string::npos);
+  CHECK(f.text().find("DirAC - Paused") != std::string::npos);
+  auto empty = f.text();
+  f.ui->handleVisualizationResultEvent(scopeResult(1.0f, 0));
+  f.ui->step();
+  CHECK(f.text() != empty);
+  f.terminal.pushMotion(3, 80);
+  f.ui->step();
+  CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
+  CHECK(f.text().find("DirAC - Paused") == std::string::npos);
+  f.ui->setLinkPin(cellui::LinkClass::HZ_5);
+  f.ui->step();
+  f.terminal.pushMotion(3, 43);
+  f.ui->step();
+  CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
+  CHECK(f.text().find("DirAC - Paused") != std::string::npos);
+  f.ui->setLinkPin(cellui::LinkClass::FULL);
+  f.ui->step();
+  CHECK(f.text().find("Paused") == std::string::npos);
+}
+
 // Once the sound has died to nothing the scopes paint their empty state once and then ask for no frames,
 // whatever the analysers' remnants wobble by; a sound returning draws again.
 TEST(scopes_that_have_gone_silent_paint_once_and_then_ask_for_no_frames) {
@@ -1793,7 +1824,11 @@ TEST(scopes_that_have_gone_silent_paint_once_and_then_ask_for_no_frames) {
   // From here on, what asks for a frame is counted.
   size_t asked = 0;
   f.terminal.setFrameHandler([&](int64_t) { asked++; });
-  f.terminal.eventLoop().iterate(false); // what was asked for before is let go
+  // Drain both stages: the picture-slot requester is consumed on a turn
+  // after the backend's frame gate has already run.
+  f.terminal.eventLoop().iterate(false);
+  f.terminal.eventLoop().iterate(false);
+  CHECK(!f.terminal.nextDeadline());
   asked = 0;
   for (int i = 0; i < 100; i++) {
     f.ui->handleVisualizationResultEvent(scopeResult(1e-7f * static_cast<float>(1 + i % 5), i));
@@ -1864,30 +1899,42 @@ TEST(the_channel_meter_slot_shows_nothing_in_live_view_and_after_a_cleared_hold)
   display.cell_px_height = 16;
   display.cell_px_width = 8;
   UIFixture f("", UI::View::ARRANGEMENT, display);
-  auto sink = f.ui->meterSink();
-  auto pictures = [&] {
-    size_t n = 0;
-    for (auto & p : f.terminal.images()) if (!p.image->stretched()) n++;
-    return n;
+  auto & sink = static_cast<MeterSlotSink &>(*f.ui->meterSink());
+  // Identify the picture published by the meter slot, not static chart
+  // or dial images that may be recreated when the layout changes.
+  std::vector<uint64_t> before;
+  for (const auto & p : f.terminal.images()) before.push_back(p.key);
+  sink.levels({0.5f, 0.25f}, "MA");
+  f.ui->step();
+  std::vector<uint64_t> added;
+  const int meter_col = f.terminal.cols() - static_cast<int>(ChannelLevels::kMaxChannels / 2);
+  for (const auto & p : f.terminal.images()) {
+    if (!p.image->stretched() && p.row == 2 && p.col == meter_col &&
+        std::find(before.begin(), before.end(), p.key) == before.end())
+      added.push_back(p.key);
+  }
+  CHECK(added.size() == 1);
+  if (added.size() != 1) return;
+  const auto meter_key = added.front();
+  auto shows_meter = [&] {
+    return std::any_of(f.terminal.images().begin(), f.terminal.images().end(),
+                       [&](const auto & p) { return p.key == meter_key; });
   };
-  size_t before = pictures();
-  sink->levels({0.5f, 0.25f}, "MA");
+  CHECK(shows_meter());
+  const auto drawn = sink.drawn();
+  f.press(Key::Tab);  // Live View: the meter is not on screen.
   f.ui->step();
-  CHECK(pictures() == before + 1);
-  f.press(Key::Tab);  // Live View: the meter is not on screen, so its picture is gone (the dials are pictures too)
+  CHECK(!shows_meter());
+  sink.levels({0.5f, 0.25f}, "MA");  // a writer that was late: refused, not kept
   f.ui->step();
-  size_t in_live = pictures();
-  sink->levels({0.5f, 0.25f}, "MA");  // a writer that was late: refused, not kept
-  f.ui->step();
-  CHECK(pictures() == in_live);
+  CHECK(!shows_meter() && sink.drawn() == drawn);
   f.press(Key::Tab);  // and back: nothing shows until the next publish
   f.ui->step();
-  CHECK(pictures() == before);
-  // The next block's levels draw it (the writer's own rate limit holds back the first, a frame's time after the last).
+  CHECK(!shows_meter());
   std::this_thread::sleep_for(std::chrono::milliseconds(40));
-  sink->levels({0.5f, 0.25f}, "MA");
+  sink.levels({0.5f, 0.25f}, "MA");
   f.ui->step();
-  CHECK(pictures() == before + 1);
+  CHECK(shows_meter() && sink.drawn() == drawn + 1);
 }
 
 // A dialog's blurred backdrop over the meter pauses it: its picture stays, and the visualization thread draws no more
@@ -2213,6 +2260,52 @@ std::array<float, DiracAnalyzer::kGridSize> hotCell(size_t cell, float level) {
 const std::array<float, DiracAnalyzer::kNumBands> kNoDiffuse{};
 
 } // namespace
+
+TEST(picture_scope_writers_obey_hover_and_the_meter_falls_back_to_cells) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
+  auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
+  auto & meter = static_cast<MeterSlotSink &>(*f.ui->meterSink());
+  f.ui->setLinkPin(cellui::LinkClass::HZ_30);
+  f.ui->step();
+  spectrum.fft(flatSpectrum(-10.0f), 50.0f);
+  heatmap.grid(hotCell(100, 50.0f), kNoDiffuse);
+  CHECK(spectrum.drawn() == 0 && heatmap.drawn() == 0);
+  f.terminal.pushMotion(3, 43);
+  f.ui->step();
+  consumeFrame(f);
+  spectrum.fft(flatSpectrum(-10.0f), 50.0f);
+  heatmap.grid(hotCell(100, 50.0f), kNoDiffuse);
+  CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 0);
+  f.terminal.pushMotion(3, 80);
+  f.ui->step();
+  consumeFrame(f);
+  spectrum.fft(flatSpectrum(-50.0f), 50.0f);
+  heatmap.grid(hotCell(100, 50.0f), kNoDiffuse);
+  CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
+  f.ui->setLinkPin(cellui::LinkClass::HZ_1);
+  f.ui->step();
+  auto meter_before = meter.drawn();
+  VisualizationResultEvent ev;
+  ev.setMeterLabel("MA");
+  ev.setChannelLoudness({0.0f, 0.0f});
+  f.ui->handleVisualizationResultEvent(ev);
+  f.ui->step();
+  auto blank = f.terminal.frame();
+  meter.levels({1.0f, 0.0f}, "MA");
+  ev.setChannelLoudness({1.0f, 0.0f});
+  f.ui->handleVisualizationResultEvent(ev);
+  ev.setChannelLoudness({0.0f, 0.0f});
+  f.ui->handleVisualizationResultEvent(ev);
+  f.ui->step();
+  CHECK(meter.drawn() == meter_before);
+  // A peak accumulated between frames must change a meter cell even after recent silence.
+  bool changed = false;
+  for (int row = 2; row < 7; row++)
+    for (int col = 111; col < 120; col++)
+      changed |= !(f.terminal.frame().at(row, col) == blank.at(row, col));
+  CHECK(changed);
+}
 
 TEST(the_heatmap_is_drawn_by_the_visualization_thread_and_shown_without_a_result_event) {
   UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
@@ -3103,7 +3196,9 @@ TEST(the_real_loop_shows_at_most_15_frames_a_second_for_three_writers_fed_flat_o
   UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
   f.modal_turns.disconnect();
   f.terminal.eventLoop().setBefore(nullptr);
-  f.terminal.setLinkPin(cellui::LinkClass::HZ_15);
+  // Test presentation pacing at full picture quality, independently of
+  // the quality policy that pauses scope writers on a constrained link.
+  f.terminal.setLinkPin(cellui::LinkClass::FULL);
   f.terminal.setMinFrameInterval(std::chrono::microseconds(1000000 / 15));
   auto & meter = static_cast<MeterSlotSink &>(*f.ui->meterSink());
   auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());

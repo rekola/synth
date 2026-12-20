@@ -24,8 +24,27 @@ class ChannelLevels {
     for (size_t i = 0; i < kMaxChannels; i++) {
       auto & channel = channels_[i];
       float level = i < rms.size() ? rms[i] : 0.0f;
+      if (direct_) {
+        channel.interval.feed(level);
+        continue;
+      }
       channel.reading.fraction = level_meter::fraction(channel.ballistics.update(level, dt));
       channel.reading.peak = channel.peak_hold.update(channel.reading.fraction, dt);
+    }
+  }
+
+  void setDirect(bool direct) {
+    if (direct_ != direct) {
+      direct_ = direct;
+      clear();
+    }
+  }
+
+  void present() {
+    if (!direct_) return;
+    for (auto & channel : channels_) {
+      auto reading = channel.interval.take();
+      channel.reading = {reading.level, reading.peak};
     }
   }
 
@@ -34,7 +53,7 @@ class ChannelLevels {
 
   // True when every bar and peak marker has fallen to nothing.
   bool atRest() const {
-    return std::all_of(channels_.begin(), channels_.end(), [](const Channel & c) { return c.reading.fraction == 0.0f && c.reading.peak == 0.0f; });
+    return std::all_of(channels_.begin(), channels_.end(), [](const Channel & c) { return c.reading.fraction == 0.0f && c.reading.peak == 0.0f && c.interval.atRest(); });
   }
 
   // The first `count` channels' bars.
@@ -48,8 +67,10 @@ class ChannelLevels {
   struct Channel {
     level_meter::Ballistics ballistics{kReleaseDbPerSecond};
     level_meter::PeakHold peak_hold;
+    level_meter::IntervalMeter interval;
     cellui::SparklineReading reading;
   };
   std::array<Channel, kMaxChannels> channels_;
+  bool direct_ = false;
   std::chrono::steady_clock::time_point last_update_;
 };
