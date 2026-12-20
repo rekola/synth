@@ -518,7 +518,7 @@ TEST(terminal_ui_live_view_layout_and_the_clip_grid_cursor) {
   f.otherWindow();  // the outline panel
   f.press(Key::Down);
   f.press(Key::Down);  // a Song > Instruments row
-  for (const char * button : { "[Del] Delete", "[a] Stop", "[?] Info" }) CHECK(f.text().find(button) != std::string::npos);
+  for (const char * button : { "[Delete] Delete", "[`] Stop", "[?] Info" }) CHECK(f.text().find(button) != std::string::npos);
 
   f.type("?");
   CHECK(f.text().find("Details") != std::string::npos && f.text().find("Play note keys to preview") != std::string::npos);
@@ -3367,3 +3367,18 @@ TEST(the_real_loop_obeys_graphical_divisor_for_three_writers_fed_flat_out) {
   CHECK(readings.load() > 10 * shown);
 }
 #endif
+
+// The outline's keys are commands of its own, reachable by name while it has the focus, and they describe themselves.
+TEST(terminal_ui_outline_commands_are_listed_with_descriptions_and_bound) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();
+  CHECK(f.terminal.info().focus == "outline-view");
+  auto names = f.controller->commandCompletions("outline-");
+  for (auto name : {"outline-info", "outline-delete-row", "outline-preview-rhythm", "outline-choose-target-track", "outline-stop-preview"}) {
+    CHECK(std::find(names.begin(), names.end(), name) != names.end());
+    CHECK(!commandDescription(name).empty());
+  }
+  // The button bar names the key from the keymap.
+  for (int i = 0; i < 400 && f.text().find("Preview") == std::string::npos; i++) f.press(Key::Down);
+  CHECK(f.text().find("Preview") != std::string::npos);
+}

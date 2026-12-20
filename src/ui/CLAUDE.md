@@ -116,8 +116,7 @@ their constructor and call `dispatchCommand()` early in their key handler,
 anything unbound falling through to manual handling. `Controller::sendCommand()`
 (what the palette calls) falls back to `UI::executeCommand()` — the active
 element's registry, then UI's — for names it doesn't know, so M-x reaches both
-Controller-level and per-widget commands. Not migrated: `StatusLine`,
-`OutlineView`. Every command needs a line in `ui/CommandDescriptions.cpp`
+Controller-level and per-widget commands. Not migrated: `StatusLine`. Every command needs a line in `ui/CommandDescriptions.cpp`
 (a test fails otherwise).
 A command whose input is a line of text (`find-file`, `save-buffer-as`, `select-named-buffer`, `set-time-signature`,
 `set-launch-quantization`, `set-bus-effect-a/b`, and `kill-buffer`/`save-buffers-kill-terminal` whose input is
@@ -391,9 +390,9 @@ covers a command, a key, a pad and autoplay alike.
 - **Live View**: `ClipGrid` (per-track clip slots, Sends, Direction) with
   `OutlineView` as a narrow panel on its left (`toggle-outline`; a button
   bar in three fixed rows under its tree; details in a `?` popup) above
-  `PatternEditor`; no scope row. The outline's tree is cellui's `TreeView`
-  (rows, chevrons, collapse by path, cursor, scrolling); `OutlineView` builds its
-  rows from the song and the library, passes it the keys and the pointer, and
+  `PatternEditor`; no scope row. The outline's tree is cellui's `Tree`
+  (rows, chevrons, collapse by path, cursor, scrolling), non-focusable because `OutlineView` holds the focus: it
+  builds its rows from the song and the library, passes the tree the keys and the wheel (the tree takes its own pointer; its navigation is `tree-*` commands in the tree's own keymap), has its own `outline-*` commands (info, delete-row, preview-rhythm, choose-target-track, stop-preview; the note keys stay by hand after them), and
   draws the heading above it, the button bar under it and the popup over it (Library > Instruments
   starts closed). The clip grid and pattern editor share the
   current track; the clip grid marks the clip the editor is on with a pencil
