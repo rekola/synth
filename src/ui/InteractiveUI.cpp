@@ -523,7 +523,10 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   // What a colour looks like depends on the display; a cursor shows only while the window has the focus.
   display_connections_.push_back(app_.display_changed.connect([this] {
     force_next_render_ = true;
-    if (meter_rows_ > 0) meter_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);  // the cell's size in pixels may differ
+    if (meter_rows_ > 0) {
+      meter_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);  // the cell's size in pixels may differ
+      meter_cell_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);
+    }
     updateMeterSlot();
     updateScopeActivity(true);
   }));
@@ -561,7 +564,8 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   meter_slot_ = cellui::ImageSlot(level_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, static_cast<int>(ChannelMeter::kMaxChannels / 2), app_.frameRequester());
   // A dialog's blurred backdrop over the picture would be remade for every new one: the picture stays while it is up.
   meter_slot_.setPauseUnderBackdrop(true);
-  meter_sink_ = std::make_shared<MeterSlotSink>(meter_slot_.writer());
+  meter_cell_slot_ = cellui::CellSlot(level_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, static_cast<int>(ChannelMeter::kMaxChannels / 2), app_.frameRequester());
+  meter_sink_ = std::make_shared<MeterSlotSink>(meter_slot_.writer(), meter_cell_slot_.writer(), app_.display().sextants, app_.display().octants);
   spectrum_slot_ = cellui::ImageSlot(spectrum_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   spectrum_slot_.setPauseUnderBackdrop(true);
   spectrum_sink_ = std::make_shared<SpectrumSlotSink>(spectrum_slot_.writer());
@@ -1318,6 +1322,7 @@ InteractiveUI::layout() {
   level_panel_->resize(panel_rows, kMeterWidth).move(scope_row, meter_x);
   meter_row_ = ScopePanel::kContentRow, meter_col_ = 0, meter_rows_ = kScopeHeight, meter_cols_ = kMeterWidth;
   meter_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);
+  meter_cell_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);
   updateMeterSlot();
 
   // The columns between the grid and the scopes, and between the scopes, are
@@ -1947,6 +1952,7 @@ InteractiveUI::blankScopes() {
   heatmap_->commit();
   volume_meter_->clear(last_meter_label_);
   meter_slot_.clear();
+  meter_cell_slot_.clear();
   meter_sink_->reset();
   spectrum_slot_.clear();
   spectrum_sink_->reset();
@@ -1964,19 +1970,25 @@ InteractiveUI::blankScopes() {
 void InteractiveUI::updateMeterSlot() {
   if (!meter_sink_ || !meter_slot_.open()) return;
   const bool shown = getView() == View::ARRANGEMENT && scopes_visible_ && scopes_on_screen_;
-  const bool allow = shown && !profile_.cell_meters;
+  // The picture slot where the display has pictures and the quality allows them, else the cell slot.
+  const bool pictures = meter_slot_.geometry().cell_width > 0 && !profile_.cell_meters;
+  const bool allow = shown && pictures;
+  const bool allow_cells = shown && !pictures && meter_cell_slot_.open();
   if (!allow) {
-    meter_sink_->setLive(false);
     // Effective visibility can already be false because the parent is hidden.
     // Disallow the slot itself to discard its picture.
     meter_slot_.setAllowed(false);
-  } else {
-    if (!meter_slot_.allowed()) {
-      meter_sink_->reset();
-      meter_slot_.setAllowed(true);
-    }
-    meter_sink_->setLive(true);
+  } else if (!meter_slot_.allowed()) {
+    meter_sink_->reset();
+    meter_slot_.setAllowed(true);
   }
+  if (!allow_cells) {
+    meter_cell_slot_.setAllowed(false);
+  } else if (!meter_cell_slot_.allowed()) {
+    meter_sink_->reset();
+    meter_cell_slot_.setAllowed(true);
+  }
+  meter_sink_->setLive(allow || allow_cells);
 }
 
 void InteractiveUI::clearSpectrum() {
