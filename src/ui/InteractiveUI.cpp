@@ -2387,8 +2387,7 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   auto controlInterval = [&]() {
     // The chord players have 6 ms arpeggio steps. An active musical
     // timer needs a tighter bound than ordinary control bookkeeping.
-    return getController().chordPlayer().active() || pattern_editor_->timedControlActive()
-      ? std::chrono::milliseconds(5) : kControlInterval;
+    return musicalTimersActive() ? std::chrono::milliseconds(5) : kControlInterval;
   };
   constexpr auto kIdleProbeInterval = std::chrono::milliseconds(100);
 
@@ -2550,4 +2549,8 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   app_.setBeforeTurn(nullptr);
   app_.setAfterTurn(nullptr);
   frame_loop_running_ = false;
+}
+
+bool InteractiveUI::musicalTimersActive() const {
+  return getController().chordPlayer().active() || pattern_editor_->timedControlActive();
 }
