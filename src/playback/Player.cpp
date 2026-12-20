@@ -244,7 +244,8 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
       std::shared_ptr<Track> instrument = provider.tryGetByLiteralName(ev.getBufferName());
       if (!instrument) instrument = provider.resolvePath(ev.getBufferName());
       auto * song = songNamed(activeBufferName());
-      if (instrument && song) startPreviewNote(instrument.get(), song->readContent()->scalars.tuning, ev.getParameter1(), ev.getParameter2());
+      const Tuning tuning = isKitPath(ev.getBufferName()) ? Tuning::PERCUSSION : song ? song->readContent()->scalars.tuning : Tuning::EDO31;
+      if (instrument && song) startPreviewNote(instrument.get(), tuning, ev.getParameter1(), ev.getParameter2());
     }
     return;
 

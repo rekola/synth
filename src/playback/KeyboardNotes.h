@@ -18,39 +18,39 @@
 inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale) {
   if (tuning == Tuning::PERCUSSION) {
     // The 4x4 drum rack of the Launchpad: General MIDI notes 36-51, left to
-    // right and then bottom to top, on the four key rows x.., s.., w.., 2.. (not Caps Lock, the note-off key)
+    // right and then bottom to top, on the four key rows z.., a.., q.., 1..
     switch (key) {
-      case 'x':
+      case 'z':
         return "BD"; // 36 Bass Drum
-      case 'c':
+      case 'x':
         return "RS"; // 37 Side Stick
-      case 'v':
+      case 'c':
         return "SD"; // 38 Acoustic Snare
-      case 'b':
+      case 'v':
         return "CP"; // 39 Hand Clap
-      case 's':
+      case 'a':
         return "SD2"; // 40 Electric Snare
-      case 'd':
+      case 's':
         return "TFL"; // 41 Low Floor Tom
-      case 'f':
+      case 'd':
         return "CH"; // 42 Closed Hi-hat
-      case 'g':
+      case 'f':
         return "TFH"; // 43 High Floor Tom
-      case 'w':
+      case 'q':
         return "PH"; // 44 Pedal Hi-hat
-      case 'e':
+      case 'w':
         return "LT"; // 45 Low Tom
-      case 'r':
+      case 'e':
         return "OH"; // 46 Open Hi-hat
-      case 't':
+      case 'r':
         return "MT"; // 47 Low-Mid Tom
-      case '2':
+      case '1':
         return "MT2"; // 48 Hi-Mid Tom
-      case '3':
+      case '2':
         return "CR"; // 49 Crash Cymbal 1
-      case '4':
+      case '3':
         return "HT"; // 50 High Tom
-      case '5':
+      case '4':
         return "RD"; // 51 Ride Cymbal 1
     }
   } else if (isBabylonianMode(scale) || scale == Scale::RAST) {

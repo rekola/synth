@@ -2230,9 +2230,9 @@ Controller::finishSampleCapture() {
 }
 
 void
-Controller::prewarmInstrumentForPreview(const Track * instrument, int note_value) const {
+Controller::prewarmInstrumentForPreview(const Track * instrument, int note_value, std::optional<Tuning> tuning_override) const {
   if (!instrument) return;
   auto song = getCurrentSong();
-  Tuning tuning = song ? song->getTuning() : Tuning::EDO31;
+  Tuning tuning = tuning_override ? *tuning_override : song ? song->getTuning() : Tuning::EDO31;
   prewarmInstrumentTree(*instrument, channel_config, tuning, note_value);
 }

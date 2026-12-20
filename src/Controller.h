@@ -1338,7 +1338,7 @@ class Controller {
   // taxonomy-wide sweep never reaches them) - both gaps this closes for
   // whichever one instrument is about to actually sound. A no-op for an
   // instrument with no PadSynth node (nothing to build) or a null pointer.
-  void prewarmInstrumentForPreview(const Track * instrument, int note_value) const;
+  void prewarmInstrumentForPreview(const Track * instrument, int note_value, std::optional<Tuning> tuning = std::nullopt) const;
 
  private:
   // Running state of one held note's pressure, per (track id, note column).
