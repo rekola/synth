@@ -915,13 +915,14 @@ Player::renderPreview(int frames) {
     else it = preview_voices_.erase(it); // release tail (if any) has fully finished
   }
 
-  bool has_main = false, has_aux_a = false, has_aux_b = false;
+  bool has_main = false;
+  AudioFlags metadata;
   for (auto & s : rendered) {
     has_main = has_main || s.hasChannel(Channel::Main);
-    has_aux_a = has_aux_a || s.hasChannel(Channel::AuxA);
-    has_aux_b = has_aux_b || s.hasChannel(Channel::AuxB);
+    metadata |= s.metadata();
   }
-  AudioBuffer data(has_main ? channel_config_.numberOfChannels() : 0, has_aux_a, has_aux_b, frames);
+  metadata.set(AudioFlag::Solo, false);
+  AudioBuffer data(has_main ? channel_config_.numberOfChannels() : 0, metadata, frames);
   data.zero();
   for (auto & s : rendered) data.mixNamed(s);
   return data;
