@@ -131,9 +131,9 @@ TEST(a_held_key_chord_sounds_every_note_on_a_column_of_its_own) {
   CHECK(stopped == static_cast<int>(sounding));
 }
 
-// A library instrument is auditioned through the chord player on no track: at a wide cursor a held chord key sounds
-// several notes, each in a column of its own, and its release ends exactly those.
-TEST(a_library_preview_chord_key_sounds_the_alto_on_columns_of_its_own) {
+// A library instrument is auditioned through the chord player on no track, whatever the cursor's width: a held chord key
+// sounds its Tenor, with Shift its Alto, each note in a column of its own, and the release ends exactly those.
+TEST(a_library_preview_chord_key_sounds_the_tenor_or_with_shift_the_alto_whatever_the_cursor) {
   ChannelConfiguration config{44100, 1};
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
@@ -155,27 +155,37 @@ TEST(a_library_preview_chord_key_sounds_the_alto_on_columns_of_its_own) {
       if (event->getType() == PlaybackControlEvent::PREVIEW_COLUMN_STOP) stopped++;
     }
   };
+  // Holds a chord key, checks what sounds, releases it and checks that exactly those end; returns how many sounded.
+  auto hold = [&](bool shifted) {
+    columns.clear();
+    stopped = 0;
+    player.press(4, ChordPlayer::kPreviewTrack, 0, 5 * 53, std::nullopt, true, false, -1, shifted);
+    for (int i = 0; i < 4; i++) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      player.tick();
+    }
+    drain();
+    const auto sounding = columns.size();
+    std::sort(columns.begin(), columns.end());
+    CHECK(std::adjacent_find(columns.begin(), columns.end()) == columns.end()); // no column shared
+    CHECK(stopped == 0);
+    player.release(4);
+    drain();
+    CHECK(stopped == static_cast<int>(sounding));
+    return sounding;
+  };
 
-  // At a width of one a key sounds as played, nothing is completed.
   player.setWidth(1);
-  CHECK(!player.completes(ChordPlayer::kPreviewTrack));
-
-  player.setWidth(chords::kAltoWidth);
-  CHECK(player.completes(ChordPlayer::kPreviewTrack));
-  player.press(4, ChordPlayer::kPreviewTrack, 0, 5 * 53, std::nullopt, true);
-  for (int i = 0; i < 4; i++) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    player.tick();
+  CHECK(player.completes(ChordPlayer::kPreviewTrack)); // no cursor to wait for
+  const auto tenor = hold(false);
+  const auto alto = hold(true);
+  CHECK(tenor >= 2);
+  CHECK(alto > tenor);
+  for (int width : {chords::kTenorWidth, chords::kMaxCursorWidth}) {
+    player.setWidth(width);
+    CHECK(hold(false) == tenor);
+    CHECK(hold(true) == alto);
   }
-  drain();
-  CHECK(columns.size() >= 2);
-  const auto sounding = columns.size();
-  std::sort(columns.begin(), columns.end());
-  CHECK(std::adjacent_find(columns.begin(), columns.end()) == columns.end()); // no column shared
-  CHECK(stopped == 0);
-  player.release(4);
-  drain();
-  CHECK(stopped == static_cast<int>(sounding));
 }
 
 // Two grouped devices play the two selected tracks: the root device the lower one, alone and in the root octave.
