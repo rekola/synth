@@ -101,7 +101,6 @@ class OutlineView : public UIElement {
 
   OutlineView(cellui::Plane & parent) : UIElement(parent), tree_(getPlane()) {
     setCapsLockKey(true); // note-off in the preview
-    tree_.setBottomInset(kButtonBarRows);
     tree_.setClosedByDefault({kCollapsedByDefault});
     connections_.push_back(tree_.activated.connect([this](int) { runDetailsAction(DetailsAction::ADD_TO_SONG); }));
     connections_.push_back(on<cellui::KeyDown>([this](const cellui::KeyDown & e, cellui::EventContext &) { return keyDown(e) ? cellui::Handled::yes : cellui::Handled::no; }));
@@ -269,6 +268,7 @@ class OutlineView : public UIElement {
   std::unique_ptr<cellui::Plane> overlay_;
   // The cursor row the last draw showed.
   int current_cursor_row_ = -1;
+  int tree_area_rows_ = -1;
   bool click_pending_ = false; // a click pressed here, not yet released
   ClickTarget pressed_;        // what that click is holding down (data_row: a shown row of the tree)
   // The physical key id currently sounding a Library-instrument preview
