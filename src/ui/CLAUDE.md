@@ -391,9 +391,9 @@ covers a command, a key, a pad and autoplay alike.
 - **Live View**: `ClipGrid` (per-track clip slots, Sends, Direction) with
   `OutlineView` as a narrow panel on its left (`toggle-outline`; a button
   bar in three fixed rows under its tree; details in a `?` popup) above
-  `PatternEditor`; no scope row. The outline's tree is cellui's `TreeView`
-  (rows, chevrons, collapse by path, cursor, scrolling); `OutlineView` builds its
-  rows from the song and the library, passes it the keys and the pointer, and
+  `PatternEditor`; no scope row. The outline's tree is cellui's `Tree`
+  (rows, chevrons, collapse by path, cursor, scrolling), non-focusable because `OutlineView` holds the focus: it
+  builds its rows from the song and the library, passes the tree the keys and the wheel (the tree takes its own pointer), and
   draws the heading above it, the button bar under it and the popup over it (Library > Instruments
   starts closed). The clip grid and pattern editor share the
   current track; the clip grid marks the clip the editor is on with a pencil
