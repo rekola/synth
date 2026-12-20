@@ -59,6 +59,7 @@ public:
     bool has_main = data.hasChannel(Channel::Main);
     AudioBuffer wide(has_main ? 2 : 0, data.hasChannel(Channel::AuxA), data.hasChannel(Channel::AuxB), data.numberOfFrames());
     wide.zero();
+    wide.addFlags(data.flags());
     if (has_main) {
       auto src = data.getChannelData(0);
       auto c0 = wide.getChannelData(0), c1 = wide.getChannelData(1);
@@ -94,6 +95,7 @@ public:
     AudioBuffer out(has_main ? channel_config.numberOfChannels() : 0,
 		    data.hasChannel(Channel::AuxA), data.hasChannel(Channel::AuxB), data.numberOfFrames());
     out.zero();
+    out.addFlags(data.flags());
     if (has_main) {
       encodeDecorrelatedPairAsSpreadPoint(out, data.getChannelData(0), data.getChannelData(1), data.numberOfFrames(),
 					   position, 15.0f, tap_encoders_[0], tap_encoders_[1]);

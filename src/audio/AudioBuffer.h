@@ -3,6 +3,7 @@
 
 #include "../ambisonic/ChannelConfiguration.h"
 #include "../dsp/Vec8.h"
+#include "AudioFlags.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -84,12 +85,12 @@ class AudioBuffer final {
     data_ = allocate(channels_, stride_);
   }
   AudioBuffer(const AudioBuffer & other) noexcept
-    : channels_(other.channels_), frames_(other.frames_), stride_(other.stride_), is_solo_(other.is_solo_), bpm_(other.bpm_), has_aux_a_(other.has_aux_a_), has_aux_b_(other.has_aux_b_) {
+    : channels_(other.channels_), frames_(other.frames_), stride_(other.stride_), is_solo_(other.is_solo_), bpm_(other.bpm_), has_aux_a_(other.has_aux_a_), has_aux_b_(other.has_aux_b_), flags_(other.flags_) {
     data_ = allocate(channels_, stride_);
     if (data_ && other.data_) memcpy(data_, other.data_, allocationBytes(channels_, stride_));
   }
   AudioBuffer(AudioBuffer && other) noexcept
-    : channels_(other.channels_), frames_(other.frames_), stride_(other.stride_), data_(std::exchange(other.data_, nullptr)), is_solo_(other.is_solo_), bpm_(other.bpm_), has_aux_a_(other.has_aux_a_), has_aux_b_(other.has_aux_b_) {
+    : channels_(other.channels_), frames_(other.frames_), stride_(other.stride_), data_(std::exchange(other.data_, nullptr)), is_solo_(other.is_solo_), bpm_(other.bpm_), has_aux_a_(other.has_aux_a_), has_aux_b_(other.has_aux_b_), flags_(other.flags_) {
   }
   ~AudioBuffer() {
     alignedFree(data_);
@@ -103,6 +104,7 @@ class AudioBuffer final {
       bpm_ = other.bpm_;
       has_aux_a_ = other.has_aux_a_;
       has_aux_b_ = other.has_aux_b_;
+      flags_ = other.flags_;
 
       auto new_data = allocate(channels_, stride_);
       if (new_data && other.data_) memcpy(new_data, other.data_, allocationBytes(channels_, stride_));
@@ -123,6 +125,7 @@ class AudioBuffer final {
       bpm_ = other.bpm_;
       has_aux_a_ = other.has_aux_a_;
       has_aux_b_ = other.has_aux_b_;
+      flags_ = other.flags_;
 
       data_ = std::exchange(other.data_, nullptr);
     }
@@ -168,9 +171,11 @@ class AudioBuffer final {
 
   void zero() {
     if (data_) memset(data_, 0, allocationBytes(channels_, stride_));
+    flags_ = {};
   }
 
   void clear() {
+    flags_ = {};
     alignedFree(data_);
     data_ = 0;
     frames_ = 0;
@@ -202,6 +207,7 @@ class AudioBuffer final {
   }
 
   void assign(const AudioBuffer & other, int position) {
+    flags_ |= other.flags_;
     if (other.empty() || position >= numberOfFrames()) return;
     assert(channels_ == other.channels_);
     assert(position >= 0);
@@ -230,6 +236,7 @@ class AudioBuffer final {
   // (already zeroed by the caller, e.g. before assembling chunks that
   // don't all carry the same aux channels - see InstrumentTrackState::render).
   void assignNamed(const AudioBuffer & other, int position) {
+    flags_ |= other.flags_;
     if (other.empty() || position >= numberOfFrames()) return;
     assert(position >= 0);
 
@@ -256,6 +263,7 @@ class AudioBuffer final {
   }
 
   void mix(const AudioBuffer & other) {
+    flags_ |= other.flags_;
     if (other.empty()) return;
     if (!bpm_) bpm_ = other.bpm_;
 
@@ -295,6 +303,7 @@ class AudioBuffer final {
   // rather than asserting, unlike a genuine regular-channel mismatch
   // (still an assert(0), same as mix()).
   void mixNamed(const AudioBuffer & other) {
+    flags_ |= other.flags_;
     if (other.empty()) return;
     if (!bpm_) bpm_ = other.bpm_;
 
@@ -372,6 +381,9 @@ class AudioBuffer final {
   bool isSolo() const { return is_solo_; }
   void setSolo(bool s) { is_solo_ = s; }
 
+  AudioFlags flags() const { return flags_; }
+  void addFlags(AudioFlags flags) { flags_ |= flags; }
+
   void setBpm(float bpm) { bpm_ = bpm; }
   float getBpm() const { return bpm_; }
 
@@ -423,6 +435,7 @@ private:
   bool is_solo_ = false;
   float bpm_ = 0.0f;
   bool has_aux_a_ = false, has_aux_b_ = false;
+  AudioFlags flags_;
 };
 
 #endif

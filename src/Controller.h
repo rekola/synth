@@ -31,6 +31,7 @@
 #include "playback/BufferDirectory.h"
 #include "playback/UIForwarder.h"
 #include <atomic>
+#include <chrono>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -703,6 +704,12 @@ class Controller {
   // The tempo and running time signature the audio thread reports after a
   // scene launch, copied into that buffer's song once per change.
   void mirrorSceneChange(const std::string & buffer_name, const PlaybackInfo & info);
+  // Says on the status line what the master's audio flags report (a note outside the range its
+  // instrument has samples for), once for each time one is raised, and not again within
+  // kFlagWarningInterval. The flags come with the audio itself, so this is how the warning
+  // reaches a song whatever instrument its tracks have been given since the note was written.
+  void warnAboutAudioFlags(const std::string & buffer_name, const PlaybackInfo & info);
+  static constexpr std::chrono::seconds kFlagWarningInterval{10};
 
   ChannelConfiguration getChannelConfiguration() const { return channel_config; }
 
@@ -1479,6 +1486,14 @@ class Controller {
   // every *other* open buffer's own saved copy. save/loadActiveBufferState()
   // are the one place that swap between a live scalar and its map slot.
   std::map<std::string, PlaybackInfo> playback_infos_;
+  // What the master's audio flags said in the last snapshot of each buffer, and when each was last
+  // warned of (warnAboutAudioFlags()).
+  struct FlagWarning {
+    AudioFlags active;
+    std::chrono::steady_clock::time_point warned_at;
+    bool ever_warned = false;
+  };
+  std::map<std::string, FlagWarning> flag_warnings_;
   std::map<std::string, int> recording_track_ids_;
   std::map<std::string, int> local_position_edit_seqs_;
   std::map<std::string, std::string> focused_clip_ids_;
