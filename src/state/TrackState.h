@@ -144,19 +144,22 @@ protected:
   // every several blocks, so it would see few of them: a clip is remembered until a snapshot has reported it.
   void setTrackInfo(TrackInfo track_info) {
     clipped_since_snapshot_ = clipped_since_snapshot_ || track_info.isClipping();
+    flags_since_snapshot_ |= track_info.getFlags();
     track_info_ = std::move(track_info);
   }
 
   // What a snapshot reports: the latest reading, clipping if any block clipped since the last snapshot.
   TrackInfo snapshotTrackInfo() const {
-    TrackInfo info = track_info_.withClipping(clipped_since_snapshot_);
+    TrackInfo info = track_info_.withClipping(clipped_since_snapshot_).withFlags(flags_since_snapshot_);
     clipped_since_snapshot_ = false;
+    flags_since_snapshot_ = {};
     return info;
   }
 
 private:
   TrackInfo track_info_;
   mutable bool clipped_since_snapshot_ = false;
+  mutable AudioFlags flags_since_snapshot_;
 };
 
 #endif

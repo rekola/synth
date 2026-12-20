@@ -8,7 +8,7 @@ cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
 
-Produces `build/synth`. On Ubuntu the dependencies are `libfmt-dev libsndfile1-dev libasound2-dev libunistring-dev
+Produces `build/synth`. On Ubuntu the dependencies are `libfmt-dev libsndfile1-dev libasound2-dev libutf8proc-dev
 libsoundtouch-dev libcairo2-dev`, plus CMake, pkg-config, git and a C++20
 compiler. The UI toolkit [cellui](https://github.com/rekola/cellui) and, through it,
 the 2D drawing library [canvas](https://github.com/rekola/canvas) are fetched at
@@ -31,7 +31,7 @@ yet. The toolchain is MSYS2 UCRT64
 (MinGW-w64 GCC); in an MSYS2 UCRT64 shell:
 
 ```sh
-pacman -S git mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,fmt,libsndfile,soundtouch,libunistring,python}
+pacman -S git mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,fmt,libsndfile,soundtouch,python}
 cmake -G Ninja -B build
 cmake --build build
 ctest --test-dir build --output-on-failure
@@ -47,15 +47,20 @@ program does not build. The toolchain is Apple clang (Xcode command line
 tools) with Homebrew's libraries, not GCC:
 
 ```sh
-brew install cmake ninja pkg-config fmt libsndfile sound-touch libunistring
+brew install cmake ninja pkg-config fmt libsndfile sound-touch utf8proc
 export CPATH=/opt/homebrew/include LIBRARY_PATH=/opt/homebrew/lib
 cmake -G Ninja -B build -DSYNTH_BUILD_INTERACTIVE=OFF
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-CI builds this on Apple Silicon. The scopes are drawn with canvas' Quartz 2D
-backend, so Cairo is not needed.
+CI builds this natively on Apple Silicon and runs `synth_tests` (the engine,
+song model and offline renders, with canvas' Quartz 2D drawing the scopes, so
+Cairo is not needed) and the two source-scan tests, then renders `demo3` and
+`welcome` and checks the WAVs' sizes. Not built or run on macOS: `InteractiveUI`
+and its tests, `HeadlessUI`, the Launchpad code, the e2e scripts, and cellui's
+own tests (they run in cellui's macOS job, where its unit suite, pacing and
+dumb-platform tests run natively).
 
 ## Windows installer
 

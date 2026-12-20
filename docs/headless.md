@@ -21,6 +21,7 @@ Launchpad LEDs cleared) with exit status 0.
 | Option | Meaning |
 |---|---|
 | `--ui headless` | No terminal UI; status lines on stderr. |
+| `--ui dumb` / `--ui line` | A command prompt on stdin and stdout; see [Dumb mode](#dumb-mode) and [Line mode](#line-mode). |
 | `--autoplay` | Start the transport once running (any UI). |
 | `--null-audio` | No sound device: blocks are discarded at the pace of the clock. For machines without audio hardware and for tests. |
 | `--daemon` | `--ui headless`, detached from the terminal. |
@@ -54,6 +55,10 @@ width, else 72); status lines still go to stderr. The end of input, Ctrl-C and
 SIGTERM quit. The song and the Launchpad keep running while it waits for a line.
 `find-file FILE` opens a song in a new buffer (or switches to it if it is open already); a name with no file starts a new one, as in Emacs, and a save writes it. `play` and `pause` start and pause the transport (saying one twice is harmless), and `launch-scene-1`, `launch-scene-2`, ... launch each scene at the next bar, in any view. Commands that need a screen or a prompt of their own do not work yet.
 
+## Line mode
+
+`synth --ui line` (POSIX) is dumb mode's prompt for a terminal that can be addressed: the line is edited where it stands (cursor keys, Meta keys, paste, a history on Up/Down), Tab completes a command name and a second Tab lists the choices, Ctrl-G clears the line, and Ctrl-D on an empty line quits. There is no full-screen interface and no alternate screen. The commands, their arguments and their replies are the same as in dumb mode; only `--ui line` asks for it (`auto` never picks it), and where the terminal cannot be addressed it is dumb mode.
+
 ## Windows
 
 Windows builds have no terminal UI, so `--ui headless` is how to run the program
@@ -63,7 +68,7 @@ run cleanly. `--daemon` is not supported (Windows has no daemons). `--ui dumb` a
 `--list-devices` and the `--playback-device`/`--capture-device`/`--midi-input`
 options, or write the choice to `%APPDATA%\synth\devices.conf` (the format
 is in `docs/devices.md`). Audio and MIDI have not been tried on real hardware (CI compiles them and plays with `--null-audio`).
-The Windows CI job runs `--ui headless` for real, stopped with Ctrl-Break, so the console handler and the loop are exercised; `--ui dumb`'s line-reading thread is compiled there but never run; a Launchpad is not recognised on Windows until its port names are known.
+The Windows CI job runs `--ui headless` for real, stopped with Ctrl-Break, so the console handler and the loop are exercised; `--ui dumb` is run there too, on pipes, so the line-reading thread is exercised (`tools/smoke_dumb.py`); a Launchpad is not recognised on Windows until its port names are known.
 
 ## Limitations
 
@@ -79,3 +84,4 @@ job uses it.
 
 `tools/e2e/verify_headless.py` runs headless mode against `build/synth`
 using ALSA's `null` PCM, so it needs no sound card.
+`tools/e2e/verify_dumb.py` and `tools/e2e/verify_line.py` do the same for the dumb prompt (pipes and a pty) and the line prompt (a pty).

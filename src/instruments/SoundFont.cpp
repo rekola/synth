@@ -155,7 +155,9 @@ static inline float tsf_cents2Hertz(float cents) { return 8.176f * powf(2.0f, ce
 //   (set_preset_number and set_bank_preset return 0 if preset does not exist, otherwise 1)
 
 #include <algorithm>
+#include <climits>
 #include <cstring>
+#include <utility>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -1067,6 +1069,10 @@ class SoundFontVoice : public InstrumentVoice {
   float getChannelPressure() const override { return sf2_channel_pressure_; }
 
   AudioBuffer render(int numSamples) override;
+
+  // This voice plays a region whose key or velocity range does not hold its
+  // note (the nearest one is used): its audio carries AudioFlag::OutOfRange.
+  void setOutOfRange() { out_of_range_ = true; }
   
   void killNote() override {
     ampenv_.nextSegment(EnvelopeState::DONE);
@@ -1274,6 +1280,7 @@ private:
   // width does) - reusing the voice's own already distance-attenuated
   // dry_ as input, so no separate distance-attenuation handling is needed
   // here, only the width narrowing.
+  bool out_of_range_ = false;
   unique_ptr<ChorusEngine> chorus_engine_;
   float chorus_send_ = 0.0f;
   array<AmbisonicVoiceEncoder, 2> chorus_tap_encoders_;
@@ -1288,6 +1295,7 @@ private:
   AudioBuffer
   encodeWithChorus(int totalSamples) {
     auto data = encodePosition(dry_.data(), totalSamples);
+    if (out_of_range_) data.addFlags(AudioFlag::OutOfRange);
     if (!chorus_engine_) return data;
 
     if (chorus_scratch_.numberOfFrames() != totalSamples) chorus_scratch_ = AudioBuffer(2, totalSamples);
@@ -1888,13 +1896,26 @@ public:
       int midiKey = (tuning == Tuning::PERCUSSION) ? note_value : int(round(log2(frequency / kNominalStandardPitchHz) * 12 + 69));
       auto midiVelocity = static_cast<short>(velocity::floatTo7(velocity));
 
-      // Play all matching regions.
+      // Play all matching regions. A note no region holds is not left silent
+      // (that would limit what the song can use): the regions nearest to it
+      // play, pitched from their own samples, and the voices say so with
+      // AudioFlag::OutOfRange so the warning travels with the audio.
 
       auto & regions = f->presets_[preset_].regions;
+      auto matching = [&](const auto & region) { return midiKey >= region.lokey && midiKey <= region.hikey && midiVelocity >= region.lovel && midiVelocity <= region.hivel; };
+      bool out_of_range = !std::any_of(regions.begin(), regions.end(), matching);
+      // Nearest by key first, then by velocity; regions that tie (a stereo
+      // pair, layers) all play.
+      auto distance = [](int value, int lo, int hi) { return value < lo ? lo - value : value > hi ? value - hi : 0; };
+      auto distanceTo = [&](const auto & region) { return std::pair<int, int>(distance(midiKey, region.lokey, region.hikey), distance(midiVelocity, region.lovel, region.hivel)); };
+      std::pair<int, int> nearest(INT_MAX, INT_MAX);
+      if (out_of_range) {
+        for (auto & region : regions) nearest = std::min(nearest, distanceTo(region));
+      }
 
       for (size_t region_idx = 0; region_idx < regions.size(); region_idx++) {
 	auto & region = regions[region_idx];
-	if (midiKey < region.lokey || midiKey > region.hikey || midiVelocity < region.lovel || midiVelocity > region.hivel) continue;
+	if (out_of_range ? distanceTo(region) != nearest : !matching(region)) continue;
 
 	// Exclusive-class choking (region.group, gen 57) can't happen here -
 	// this factory method has no visibility into any other track voice,
@@ -1909,6 +1930,7 @@ public:
         // with the region's own SF2 pan folded in. `position` is already placed
         // (SoundFontInstrument::place()).
         auto voice = make_unique<SoundFontVoice>(channel_config, placed, detune, sf_, preset_, region_idx, sends, note_coord, generator_overrides_);
+        if (out_of_range) voice->setOutOfRange();
         voice->playNote(frequency, velocity, note_value);
 
 	// Keyed by region_idx, not getInternalId() (constant across every

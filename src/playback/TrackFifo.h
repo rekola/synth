@@ -13,7 +13,8 @@
 // A span with no data is silence, with a short fade where data starts or stops
 // beside it, and the position still advances, so a late producer costs a gap,
 // never drift. A chunk keeps the shape its track made (Main and AuxA/AuxB, or
-// no channels for a silent span) and its solo flag.
+// no channels for a silent span), its solo flag and its audio flags (a read
+// carries those of every chunk it takes samples from).
 //
 // One producer and one consumer, no locks: the producer fills a slot and then
 // publishes it, the consumer reads published slots in place and releases them

@@ -81,7 +81,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // call - none of this is cached across calls, so there's no staleness risk
   // from moving it into a constructor-time closure.
 
-  commands_.define("set-mark", [this]() {
+  commands_.define(cellui::Command{"set-mark"}, [this]() {
     setMarkAtPoint();
     getController().log("Mark set");
   });
@@ -96,7 +96,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // check), so a live mark and point are always in the same pattern already.
   // Bound from UI, not here (see UI.cpp's own "exchange-point-and-mark"
   // definition) - the C-x prefix itself is recognized at that level.
-  commands_.define("exchange-point-and-mark", [this]() {
+  commands_.define(cellui::Command{"exchange-point-and-mark"}, [this]() {
     if (!selection_active_) {
       getController().log("No mark set");
       return;
@@ -123,7 +123,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // Both commands below always have a region to act on, even with no mark
   // active: it degenerates to the single note the cursor is currently on
   // (see getEffectiveSelectionBounds) - there's no "No selection" case.
-  commands_.define("kill-region", [this]() {
+  commands_.define(cellui::Command{"kill-region"}, [this]() {
     if (whole_song_) {
       getController().log("Not supported for the whole song");
       return;
@@ -219,7 +219,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     getController().log("Region killed");
   });
 
-  commands_.define("kill-ring-save", [this]() {
+  commands_.define(cellui::Command{"kill-ring-save"}, [this]() {
     if (whole_song_) {
       getController().log("Not supported for the whole song");
       return;
@@ -267,9 +267,9 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // clip is persistent, repeatedly-retrievable stored content, unlike
   // the kill ring's single transient slot. No keybinding yet (M-x only)
   // - candidate shortcut still TBD.
-  commands_.define("copy-to-clip", [this]() { copyToClip(); });
+  commands_.define(cellui::Command{"copy-to-clip"}, [this]() { copyToClip(); });
 
-  commands_.define("yank", [this]() {
+  commands_.define(cellui::Command{"yank"}, [this]() {
     bool clipboard_empty = clipboard_.scope == SelectionScope::COMMAND ? clipboard_.commands.empty() :
       clipboard_.scope == SelectionScope::LOCATOR ? clipboard_.locators.empty() :
       clipboard_.cells.empty();
@@ -337,17 +337,17 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     }
   });
 
-  commands_.define("clear-cell", [this]() { clearAtCursor(false, false); });
-  commands_.define("clear-cursor", [this]() { clearAtCursor(true, false); });
-  commands_.define("clear-cell-backward", [this]() { clearAtCursor(false, true); });
-  commands_.define("clear-cursor-backward", [this]() { clearAtCursor(true, true); });
-  commands_.define("insert-row", [this]() { shiftAtCursor(true, false); });
-  commands_.define("remove-row", [this]() { shiftAtCursor(false, false); });
-  commands_.define("insert-column-cell", [this]() { shiftAtCursor(true, true); });
-  commands_.define("remove-column-cell", [this]() { shiftAtCursor(false, true); });
+  commands_.define(cellui::Command{"clear-cell"}, [this]() { clearAtCursor(false, false); });
+  commands_.define(cellui::Command{"clear-cursor"}, [this]() { clearAtCursor(true, false); });
+  commands_.define(cellui::Command{"clear-cell-backward"}, [this]() { clearAtCursor(false, true); });
+  commands_.define(cellui::Command{"clear-cursor-backward"}, [this]() { clearAtCursor(true, true); });
+  commands_.define(cellui::Command{"insert-row"}, [this]() { shiftAtCursor(true, false); });
+  commands_.define(cellui::Command{"remove-row"}, [this]() { shiftAtCursor(false, false); });
+  commands_.define(cellui::Command{"insert-column-cell"}, [this]() { shiftAtCursor(true, true); });
+  commands_.define(cellui::Command{"remove-column-cell"}, [this]() { shiftAtCursor(false, true); });
 
   // Cut the current track's row in place, keeping a clipboard copy.
-  commands_.define("kill-row", [this]() {
+  commands_.define(cellui::Command{"kill-row"}, [this]() {
     auto & song = getController().getSong();
     auto track_ids = trackIds(song);
     if (current_cursor.track < 0 || current_cursor.track >= static_cast<int>(track_ids.size())) return;
@@ -371,12 +371,12 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     getController().log("Row killed");
   });
 
-  commands_.define("toggle-edit-arm", [this]() {
+  commands_.define(cellui::Command{"toggle-edit-arm"}, [this]() {
     // On the terminal an Escape's own toggle is said once the Escape is known to stand alone.
     arm_toggled_by_escape_ = last_key_was_escape_ && keymapProfile() == cellui::KeymapProfile::TERMINAL;
     setEditArmed(!isEditArmed(), !arm_toggled_by_escape_);
   });
-  commands_.define("keyboard-quit", [this]() {
+  commands_.define(cellui::Command{"keyboard-quit"}, [this]() {
     if (whole_song_) {
       whole_song_ = false;
       getController().log("Selection cancelled");
@@ -394,7 +394,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // region. With no mark active, the region degenerates to the single
   // note under the cursor (see getEffectiveSelectionBounds) - to transpose
   // the whole pattern, select all of it first.
-  commands_.define("transpose-region-up", [this]() {
+  commands_.define(cellui::Command{"transpose-region-up"}, [this]() {
     auto & song = getController().getSong();
     Song::Edit edit(song, "transpose region up");
     auto grid = source_->editGrid(selectionAnchor(), false);
@@ -427,7 +427,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     // SelectionScope.h's own comment on why.
   });
 
-  commands_.define("transpose-region-down", [this]() {
+  commands_.define(cellui::Command{"transpose-region-down"}, [this]() {
     auto & song = getController().getSong();
     Song::Edit edit(song, "transpose region down");
     auto grid = source_->editGrid(selectionAnchor(), false);
@@ -458,7 +458,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // Randomizes velocity and delay of the effective region's notes, so
   // like transpose it never clears the mark. Every press draws fresh
   // values, so there's nothing to keep reproducible.
-  commands_.define("humanize-region", [this]() {
+  commands_.define(cellui::Command{"humanize-region"}, [this]() {
     auto & song = getController().getSong();
     Song::Edit edit(song, "humanize region");
     auto grid = source_->editGrid(selectionAnchor(), false);
@@ -480,7 +480,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // The whole song at once: no mark involved, and it ends as soon as the
   // cursor moves (render()). Emacs's own mark-whole-buffer - a buffer is a
   // song here.
-  commands_.define("mark-whole-buffer", [this]() {
+  commands_.define(cellui::Command{"mark-whole-buffer"}, [this]() {
     setSelectionActive(false);
     whole_song_ = true;
     whole_song_anchor_ = wholeSongAnchorNow();
@@ -491,7 +491,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // (JustIntonation.h), measured from the song's key. Like transpose it
   // never clears the mark, and it can be run again at any time: each run
   // replaces the earlier corrections. A note's other fx is replaced.
-  commands_.define("apply-just-intonation-region", [this]() {
+  commands_.define(cellui::Command{"apply-just-intonation-region"}, [this]() {
     auto & song = getController().getSong();
     if (intonationContextOf(song).scale.empty()) {
       getController().log(song.getScale() == Scale::NONE ? "No scale, so no gamut: nothing tuned"
@@ -526,7 +526,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
 
   // Takes the tuning correction off every note in the region, whatever put
   // it there.
-  commands_.define("clear-tuning-correction-region", [this]() {
+  commands_.define(cellui::Command{"clear-tuning-correction-region"}, [this]() {
     auto & song = getController().getSong();
     Song::Edit edit(song, "clear tuning corrections");
     auto grid = source_->editGrid(selectionAnchor(), false);
@@ -552,17 +552,17 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // it - see LaunchpadProtocol's CC91/92 mapping and LaunchpadManager::
   // handleCommand.
   // Rows the cursor advances after a note is entered, which is its height.
-  commands_.define("edit-step-increase", [this]() { changeEditStep(1); });
-  commands_.define("edit-step-decrease", [this]() { changeEditStep(-1); });
+  commands_.define(cellui::Command{"edit-step-increase"}, [this]() { changeEditStep(1); });
+  commands_.define(cellui::Command{"edit-step-decrease"}, [this]() { changeEditStep(-1); });
   // set-edit-step-1 .. set-edit-step-9.
   for (int n = 1; n <= 9; n++) {
-    auto name = "set-edit-step-" + std::to_string(n);
-    commands_.define(name, [this, n]() { setEditStep(n); });
+    cellui::Command command{"set-edit-step-" + std::to_string(n)};
+    commands_.define(command, [this, n]() { setEditStep(n); });
     int digit = '0' + n;
-    keymap_.bind(cellui::KeyStroke::pack(digit, true, false, false, false), name);
+    keymap_.bind(cellui::KeyStroke::pack(digit, true, false, false, false), command);
   }
 
-  commands_.define("move-row-up", [this]() {
+  commands_.define(cellui::Command{"move-row-up"}, [this]() {
     auto & info = getController().getPlaybackInfo();
     if (info.isPlaying() && source_->cursorFollowsTransport()) return;
     if (reportLockedCursor()) return;
@@ -570,7 +570,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     new_cursor.subcol = 0;
   });
 
-  commands_.define("move-row-down", [this]() {
+  commands_.define(cellui::Command{"move-row-down"}, [this]() {
     auto & info = getController().getPlaybackInfo();
     if (info.isPlaying() && source_->cursorFollowsTransport()) return;
     if (reportLockedCursor()) return;
@@ -588,7 +588,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // (and clears) the Emacs-prefix-argument-style transient a Launchpad
   // dispatch stashes ahead of time (see Controller.h), falling back to the
   // shared cursor's own track when nothing set it.
-  commands_.define("toggle-mute", [this]() {
+  commands_.define(cellui::Command{"toggle-mute"}, [this]() {
     auto & song = getController().getSong();
     auto track_ids = trackIds(song);
     if (track_ids.empty()) return;
@@ -596,7 +596,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     getController().toggleTrackMuted(track_id);
   });
 
-  commands_.define("toggle-solo", [this]() {
+  commands_.define(cellui::Command{"toggle-solo"}, [this]() {
     auto & song = getController().getSong();
     auto track_ids = trackIds(song);
     if (track_ids.empty()) return;
@@ -611,7 +611,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // extra resolution needed (see Controller::toggleTrackCollapsed()'s own
   // comment on why it's generic over TrackType). Also reachable by pressing
   // Enter while the cursor sits on a collapsed track - see keyDown().
-  commands_.define("toggle-track-collapse", [this]() {
+  commands_.define(cellui::Command{"toggle-track-collapse"}, [this]() {
     auto & song = getController().getSong();
     auto track_ids = trackIds(song);
     if (track_ids.empty()) return;
@@ -622,15 +622,15 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // Opens the in-place editor for whatever track the cursor's column
   // belongs to - see startTrackNameEdit()'s own comment for why it's a
   // no-op on a track with no name field at all.
-  commands_.define("rename", [this]() { startTrackNameEdit(); });
-  commands_.define("rename-track", [this]() { startTrackNameEdit(); });
+  commands_.define(cellui::Command{"rename"}, [this]() { startTrackNameEdit(); });
+  commands_.define(cellui::Command{"rename-track"}, [this]() { startTrackNameEdit(); });
 
-  commands_.define("previous-instrument", [this]() { stepInstrument(-1); });
-  commands_.define("next-instrument", [this]() { stepInstrument(1); });
+  commands_.define(cellui::Command{"previous-instrument"}, [this]() { stepInstrument(-1); });
+  commands_.define(cellui::Command{"next-instrument"}, [this]() { stepInstrument(1); });
 
   // Manual note-column add/remove (see Controller::addNoteColumn/
   // removeNoteColumn and LeafTrack::getMinNoteColumns).
-  commands_.define("add-note-column", [this]() {
+  commands_.define(cellui::Command{"add-note-column"}, [this]() {
     auto & song = getController().getSong();
     auto track_ids = trackIds(song);
     if (track_ids.empty()) return;
@@ -638,7 +638,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     getController().addNoteColumn(track_id);
   });
 
-  commands_.define("remove-note-column", [this]() {
+  commands_.define(cellui::Command{"remove-note-column"}, [this]() {
     auto & song = getController().getSong();
     auto track_ids = trackIds(song);
     if (track_ids.empty()) return;
@@ -647,10 +647,10 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   });
 
   // With the chord palette open they change the size of its chords instead.
-  commands_.define("widen-cursor", [this]() { chord_palette_.open ? resizeChordPalette(1) : changeCursorWidth(1); });
-  commands_.define("narrow-cursor", [this]() { chord_palette_.open ? resizeChordPalette(-1) : changeCursorWidth(-1); });
+  commands_.define(cellui::Command{"widen-cursor"}, [this]() { chord_palette_.open ? resizeChordPalette(1) : changeCursorWidth(1); });
+  commands_.define(cellui::Command{"narrow-cursor"}, [this]() { chord_palette_.open ? resizeChordPalette(-1) : changeCursorWidth(-1); });
   // Opens the palette; again, accepts what it shows.
-  commands_.define("chord-palette", [this]() { chord_palette_.open ? closeChordPalette(true) : stepChordPalette(0); });
+  commands_.define(cellui::Command{"chord-palette"}, [this]() { chord_palette_.open ? closeChordPalette(true) : stepChordPalette(0); });
 
   // "send-a-mode"/"send-b-mode" are NOT defined here (or anywhere in
   // commands_) - they mutate nothing outside a single Launchpad device's
@@ -660,53 +660,53 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // handleCommand handles them directly, synchronously, with the
   // device_id it's already given - see UI::handleLaunchpadButtonEvent.
 
-  keymap_.bind(cellui::KeyStroke::pack('+', true, false, false, false), "edit-step-increase");
-  keymap_.bind(cellui::KeyStroke::pack('-', true, false, false, false), "edit-step-decrease");
+  keymap_.bind(cellui::KeyStroke::pack('+', true, false, false, false), cellui::Command{"edit-step-increase"});
+  keymap_.bind(cellui::KeyStroke::pack('-', true, false, false, false), cellui::Command{"edit-step-decrease"});
   // The desktop keymap selects with Shift+arrows (see keyDown()).
-  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack(' ', true, false, false, false), "set-mark"); // Ctrl-Space
+  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack(' ', true, false, false, false), cellui::Command{"set-mark"}); // Ctrl-Space
   // Cut, copy and paste: the terminal keymap's shortcuts, the usual
   // desktop ones elsewhere.
-  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('w', true, false, false, false), "kill-region");
-  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('w', false, true, false, false), "kill-ring-save"); // Alt-W
-  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('y', true, false, false, false), "yank");
-  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('x', true, false, false, false), "kill-region");
-  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('c', true, false, false, false), "kill-ring-save");
-  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('v', true, false, false, false), "yank");
+  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('w', true, false, false, false), cellui::Command{"kill-region"});
+  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('w', false, true, false, false), cellui::Command{"kill-ring-save"}); // Alt-W
+  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('y', true, false, false, false), cellui::Command{"yank"});
+  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('x', true, false, false, false), cellui::Command{"kill-region"});
+  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('c', true, false, false, false), cellui::Command{"kill-ring-save"});
+  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('v', true, false, false, false), cellui::Command{"yank"});
   using Profile = cellui::KeymapProfile;
-  keymap_.bind(Profile::TERMINAL, cellui::KeyStroke::pack('k', true, false, false, false), "kill-row");
-  keymap_.bind(Profile::DESKTOP, cellui::KeyStroke::pack(Key::Delete, false, true, false, false), "kill-row");
-  keymap_.bind(cellui::KeyStroke::pack(Key::Delete, false, false, false, false), "clear-cell");
-  keymap_.bind(cellui::KeyStroke::pack(Key::Backspace, false, false, false, false), "clear-cell-backward");
-  keymap_.bind(Profile::TERMINAL, cellui::KeyStroke::pack('d', false, true, false, false), "clear-cursor");
-  keymap_.bind(Profile::DESKTOP, cellui::KeyStroke::pack(Key::Delete, false, false, true, false), "clear-cursor");
-  keymap_.bind(Profile::TERMINAL, cellui::KeyStroke::pack(Key::Backspace, false, true, false, false), "clear-cursor-backward");
-  keymap_.bind(Profile::DESKTOP, cellui::KeyStroke::pack(Key::Backspace, false, false, true, false), "clear-cursor-backward");
-  keymap_.bind(cellui::KeyStroke::pack(Key::Insert, false, false, false, false), "insert-row");
-  keymap_.bind(Profile::TERMINAL, cellui::KeyStroke::pack(Key::Delete, false, true, false, false), "remove-row");
-  keymap_.bind(Profile::DESKTOP, cellui::KeyStroke::pack(Key::Delete, true, false, false, false), "remove-row");
-  keymap_.bind(Profile::TERMINAL, cellui::KeyStroke::pack(Key::Insert, true, false, false, false), "insert-column-cell");
-  keymap_.bind(Profile::TERMINAL, cellui::KeyStroke::pack(Key::Delete, true, false, false, false), "remove-column-cell");
-  keymap_.bind(Profile::DESKTOP, cellui::KeyStroke::pack(Key::Insert, true, false, true, false), "insert-column-cell");
-  keymap_.bind(Profile::DESKTOP, cellui::KeyStroke::pack(Key::Delete, true, false, true, false), "remove-column-cell");
+  keymap_.bind(Profile::TERMINAL, cellui::KeyStroke::pack('k', true, false, false, false), cellui::Command{"kill-row"});
+  keymap_.bind(Profile::DESKTOP, cellui::KeyStroke::pack(Key::Delete, false, true, false, false), cellui::Command{"kill-row"});
+  keymap_.bind(cellui::KeyStroke::pack(Key::Delete, false, false, false, false), cellui::Command{"clear-cell"});
+  keymap_.bind(cellui::KeyStroke::pack(Key::Backspace, false, false, false, false), cellui::Command{"clear-cell-backward"});
+  keymap_.bind(Profile::TERMINAL, cellui::KeyStroke::pack('d', false, true, false, false), cellui::Command{"clear-cursor"});
+  keymap_.bind(Profile::DESKTOP, cellui::KeyStroke::pack(Key::Delete, false, false, true, false), cellui::Command{"clear-cursor"});
+  keymap_.bind(Profile::TERMINAL, cellui::KeyStroke::pack(Key::Backspace, false, true, false, false), cellui::Command{"clear-cursor-backward"});
+  keymap_.bind(Profile::DESKTOP, cellui::KeyStroke::pack(Key::Backspace, false, false, true, false), cellui::Command{"clear-cursor-backward"});
+  keymap_.bind(cellui::KeyStroke::pack(Key::Insert, false, false, false, false), cellui::Command{"insert-row"});
+  keymap_.bind(Profile::TERMINAL, cellui::KeyStroke::pack(Key::Delete, false, true, false, false), cellui::Command{"remove-row"});
+  keymap_.bind(Profile::DESKTOP, cellui::KeyStroke::pack(Key::Delete, true, false, false, false), cellui::Command{"remove-row"});
+  keymap_.bind(Profile::TERMINAL, cellui::KeyStroke::pack(Key::Insert, true, false, false, false), cellui::Command{"insert-column-cell"});
+  keymap_.bind(Profile::TERMINAL, cellui::KeyStroke::pack(Key::Delete, true, false, false, false), cellui::Command{"remove-column-cell"});
+  keymap_.bind(Profile::DESKTOP, cellui::KeyStroke::pack(Key::Insert, true, false, true, false), cellui::Command{"insert-column-cell"});
+  keymap_.bind(Profile::DESKTOP, cellui::KeyStroke::pack(Key::Delete, true, false, true, false), cellui::Command{"remove-column-cell"});
   // Ctrl+G is Group Tracks on the desktop, so cancelling is Escape there.
-  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('g', true, false, false, false), "keyboard-quit");
-  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack(Key::Escape, false, false, false, false), "keyboard-quit");
+  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('g', true, false, false, false), cellui::Command{"keyboard-quit"});
+  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack(Key::Escape, false, false, false, false), cellui::Command{"keyboard-quit"});
   // Escape is Meta's prefix on the terminal, so the toggle is made at once and taken back if a key folds into it.
-  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack(Key::Escape, false, false, false, false), "toggle-edit-arm");
-  keymap_.bind(cellui::KeyStroke::pack(Key::Up, true, false, true, false), "transpose-region-up");     // Ctrl+Shift+Up
-  keymap_.bind(cellui::KeyStroke::pack(Key::Down, true, false, true, false), "transpose-region-down"); // Ctrl+Shift+Down
-  keymap_.bind(cellui::KeyStroke::pack('\\', true, false, false, false), "toggle-solo");               // Ctrl-\ (was Ctrl-only inline handling)
-  keymap_.bind(cellui::KeyStroke::pack('\\', false, false, false, false), "toggle-mute");              // backslash key
+  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack(Key::Escape, false, false, false, false), cellui::Command{"toggle-edit-arm"});
+  keymap_.bind(cellui::KeyStroke::pack(Key::Up, true, false, true, false), cellui::Command{"transpose-region-up"});     // Ctrl+Shift+Up
+  keymap_.bind(cellui::KeyStroke::pack(Key::Down, true, false, true, false), cellui::Command{"transpose-region-down"}); // Ctrl+Shift+Down
+  keymap_.bind(cellui::KeyStroke::pack('\\', true, false, false, false), cellui::Command{"toggle-solo"});               // Ctrl-\ (was Ctrl-only inline handling)
+  keymap_.bind(cellui::KeyStroke::pack('\\', false, false, false, false), cellui::Command{"toggle-mute"});              // backslash key
   // Ctrl+Shift+C is Capture MIDI on the desktop keymap.
-  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('c', true, false, true, false), "toggle-track-collapse"); // Ctrl+Shift+C ("Collapse")
-  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('r', true, false, false, false), "rename");
-  keymap_.bind(cellui::KeyStroke::pack(Key::Up, false, false, false, false), "move-row-up");     // plain Up (was inline handling)
-  keymap_.bind(cellui::KeyStroke::pack(Key::Down, false, false, false, false), "move-row-down"); // plain Down
-  keymap_.bind(cellui::KeyStroke::pack(Key::Right, true, false, true, false), "widen-cursor");   // Ctrl+Shift+Right
-  keymap_.bind(cellui::KeyStroke::pack(Key::Left, true, false, true, false), "narrow-cursor");   // Ctrl+Shift+Left
+  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('c', true, false, true, false), cellui::Command{"toggle-track-collapse"}); // Ctrl+Shift+C ("Collapse")
+  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('r', true, false, false, false), cellui::Command{"rename"});
+  keymap_.bind(cellui::KeyStroke::pack(Key::Up, false, false, false, false), cellui::Command{"move-row-up"});     // plain Up (was inline handling)
+  keymap_.bind(cellui::KeyStroke::pack(Key::Down, false, false, false, false), cellui::Command{"move-row-down"}); // plain Down
+  keymap_.bind(cellui::KeyStroke::pack(Key::Right, true, false, true, false), cellui::Command{"widen-cursor"});   // Ctrl+Shift+Right
+  keymap_.bind(cellui::KeyStroke::pack(Key::Left, true, false, true, false), cellui::Command{"narrow-cursor"});   // Ctrl+Shift+Left
   // Where each keymap asks for completions: Emacs's dabbrev-expand key, and the desktop's.
-  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('/', false, true, false, false), "chord-palette"); // M-/
-  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack(' ', true, false, false, false), "chord-palette");  // Ctrl+Space
+  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('/', false, true, false, false), cellui::Command{"chord-palette"}); // M-/
+  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack(' ', true, false, false, false), cellui::Command{"chord-palette"});  // Ctrl+Space
 
   assertCommandBindingsValid();
 }
@@ -2119,20 +2119,19 @@ bool PatternEditor::openContextMenu(const cellui::MouseDown & e) {
   if (heading || !selection_active_) {
     if (!handleMouse(e.row, e.col, false, false) && heading) return false;
   }
-  auto command = [this](const char * name) { return [this, name = std::string(name)] { getController().sendCommand(name); }; };
   OpenContextMenu menu;
   menu.row = e.row;
   menu.col = e.col;
   if (heading) {
-    menu.items = {{"Monitor", command("cycle-monitor")}, {"Mute", command("toggle-mute")}, {"Solo", command("toggle-solo")}, {"Arm for Recording", command("toggle-record-arm")},
-                  ContextMenuItem::line(), {"Collapse Track", command("toggle-track-collapse")}};
+    menu.items = {ContextMenuItem::named("Monitor", "cycle-monitor"), ContextMenuItem::named("Mute", "toggle-mute"), ContextMenuItem::named("Solo", "toggle-solo"), ContextMenuItem::named("Arm for Recording", "toggle-record-arm"),
+                  ContextMenuItem::line(), ContextMenuItem::named("Collapse Track", "toggle-track-collapse")};
   } else {
-    menu.items = {{"Cut", command("kill-region")},
-                  {"Copy", command("kill-ring-save")},
-                  {"Paste", command("yank")},
+    menu.items = {ContextMenuItem::named("Cut", "kill-region"),
+                  ContextMenuItem::named("Copy", "kill-ring-save"),
+                  ContextMenuItem::named("Paste", "yank"),
                   ContextMenuItem::line(),
-                  {"Transpose Up", command("transpose-region-up")},
-                  {"Transpose Down", command("transpose-region-down")}};
+                  ContextMenuItem::named("Transpose Up", "transpose-region-up"),
+                  ContextMenuItem::named("Transpose Down", "transpose-region-down")};
   }
   postToRoot(std::move(menu));
   return true;
@@ -5923,9 +5922,10 @@ void PatternEditor::closeChordPalette(bool accept) {
 bool PatternEditor::chordPaletteKey(const cellui::KeyDown & e) {
   // One key each: Up and Down choose, the cursor's width keys size the chords,
   // Enter or the palette's own key accepts, keyboard-quit cancels.
-  if (auto name = keymap_.lookup(cellui::KeyStroke::pack(e.key, e.mods.ctrl, e.mods.alt, e.mods.shift, e.mods.meta), keymapProfile())) {
-    if (*name == "chord-palette" || *name == "widen-cursor" || *name == "narrow-cursor") return commands_.execute(*name);
-    if (*name == "keyboard-quit") {
+  if (auto command = keymap_.lookup(cellui::KeyStroke::pack(e.key, e.mods.ctrl, e.mods.alt, e.mods.shift, e.mods.meta), keymapProfile())) {
+    static const cellui::Command palette_commands[] = {{"chord-palette"}, {"widen-cursor"}, {"narrow-cursor"}};
+    if (std::find(std::begin(palette_commands), std::end(palette_commands), *command) != std::end(palette_commands)) return commands_.execute(*command);
+    if (command->name == "keyboard-quit") {
       closeChordPalette(false);
       return true;
     }

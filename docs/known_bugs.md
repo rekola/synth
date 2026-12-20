@@ -89,26 +89,6 @@ Found 2026-07-11, not yet fixed.
   evaluation order in every reduction that needs to be portable; out of
   scope for now.
 
-- **`Utf8::truncateToWidth()`/`Utf8::displayWidth()` (`src/util/Utf8.h`)
-  don't merge flag emoji or multi-emoji ZWJ sequences into a single
-  grapheme cluster**, so `PatternEditor::renderHeading()`'s track/
-  instrument-name truncation can split one of those between its own
-  codepoints rather than keeping it as one unit - narrower than the
-  byte-offset-corruption bug this module otherwise fixes (ordinary text,
-  including accented characters and non-BMP characters, is unaffected;
-  no codepoint is ever split, only a multi-codepoint cluster). Root
-  cause: libunistring's grapheme-break function is a plain pairwise
-  `uc_is_grapheme_break(a, b)` with no state beyond the two adjacent
-  codepoints, so it can't implement UAX #29's regional-indicator-pairing
-  or emoji-ZWJ-sequence-lookback rules, both of which need to look past
-  more than one pair (confirmed directly: `utf8proc`'s *stateful*
-  grapheme-break function, which does carry that extra state, merges
-  both cases correctly against the same input). Not fixed - accepted as
-  out of scope for now since track/instrument/SF2-preset names
-  realistically never contain a flag emoji or a ZWJ emoji sequence, and
-  switching to `utf8proc` would add a second, otherwise-unneeded Unicode
-  library to the dependency graph purely to cover that case.
-
 - **SoundTouch-based tempo change (`TimeStretcher.h`'s `stretchMono()`)
   sounds metallic.** The output quality doesn't sound good - a metallic,
   reverb-like character - for reasons not yet root-caused; `stretchMono()` only

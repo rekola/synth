@@ -134,6 +134,7 @@ class ClipGrid : public UIElement {
   // of its own, the same callback-not-reaching-into-UI pattern
   // ArrangementGrid's own commit_callback_ already uses (this class has
   // no idea LaunchpadManager exists either). Wired in UI::start().
+  void setSelectCallback(std::function<void(int track_id, int clip_index)> cb) { select_callback_ = std::move(cb); }
   void setTriggerCallback(std::function<void(int track_id, int clip_index)> cb) { trigger_callback_ = std::move(cb); }
   // The master column (the last one, after every track): Enter on one of
   // its clip rows launches that whole scene, on its Stop row stops every
@@ -250,6 +251,7 @@ class ClipGrid : public UIElement {
   bool focus_fade_drawn_ = false;
   std::vector<ClipHighlight> current_clip_states_;
 
+  std::function<void(int track_id, int clip_index)> select_callback_;
   std::function<void(int track_id, int clip_index)> trigger_callback_;
   std::function<void(int clip_index)> scene_callback_;
   std::function<void()> stop_all_callback_;
@@ -377,7 +379,10 @@ class ClipGrid : public UIElement {
   // row that only picks the track (a label, a divider).
   struct Pressed {
     int column = -1, logical_row = 0, physical = -2, send = -1; // send: the dial on a Sends row
-    bool operator==(const Pressed & o) const { return column == o.column && logical_row == o.logical_row && send == o.send; }
+    bool launch = false;
+    bool operator==(const Pressed & o) const {
+      return column == o.column && logical_row == o.logical_row && send == o.send && launch == o.launch;
+    }
     bool operator!=(const Pressed & o) const { return !(*this == o); }
   };
   Pressed pressed_, current_pressed_;

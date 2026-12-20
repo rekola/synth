@@ -13,7 +13,7 @@ cd "$CLAUDE_PROJECT_DIR"
 
 git config core.hooksPath .githooks
 
-packages="cmake pkg-config clang-format clang-tidy libnotcurses-dev libnotcurses++-dev libfmt-dev libsndfile1-dev libasound2-dev libunistring-dev libsoundtouch-dev libcairo2-dev"
+packages="cmake pkg-config clang-format clang-tidy libnotcurses-dev libnotcurses++-dev libfmt-dev libsndfile1-dev libasound2-dev libutf8proc-dev libsoundtouch-dev libcairo2-dev"
 missing=""
 for p in $packages; do
   dpkg -s "$p" >/dev/null 2>&1 || missing="$missing $p"

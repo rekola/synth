@@ -134,6 +134,16 @@ with tempfile.TemporaryDirectory() as tmp:
     p = subprocess.run([BINARY, "--ui", "terminal", "--null-audio", SONG], input=b"info\nquit\n", capture_output=True, env=dict(env, TERM="dumb", COLUMNS="200"), timeout=30)
     check(p.returncode == 0 and b"platform: dumb" in p.stdout and b"the terminal cannot be addressed (TERM is dumb)" in p.stdout, "--ui terminal on TERM=dumb is the line prompt: %r" % p.stdout)
 
+    # Commands run there, and the end of input exits cleanly with plain output: no escapes, no prompt.
+    p = subprocess.run([BINARY, "--ui", "terminal", "--null-audio", SONG], input=b"position?\nlaunch-scene-2\nfind-file\nbogus\n", capture_output=True, env=dict(env, TERM="dumb"), timeout=30)
+    check(p.returncode == 0 and p.stdout == b"1.1.1\nok\nfind-file needs a file name\nunknown command bogus; try help\n",
+          "--ui terminal on TERM=dumb runs commands, replies in plain text and exits 0 at the end of input: %r" % p.stdout)
+    # --ui line asks for the line-edited prompt; where the terminal cannot be addressed it is this one.
+    p = subprocess.run([BINARY, "--ui", "line", "--null-audio", SONG], input=b"info\n", capture_output=True, env=dict(env, TERM="dumb", COLUMNS="200"), timeout=30)
+    check(p.returncode == 0 and b"platform: dumb" in p.stdout and b"\x1b" not in p.stdout, "--ui line on TERM=dumb is the dumb prompt: %r" % p.stdout)
+    p = subprocess.run([BINARY, "--help"], capture_output=True, env=env, timeout=30)
+    check(b"dumb, line or headless" in p.stdout, "--help names the line platform")
+
     # On a terminal the prompt is shown, and status lines come through it: the reply to a command and the
     # status it sets going come before the next prompt.
     master, slave = pty.openpty()

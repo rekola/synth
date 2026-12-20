@@ -381,6 +381,7 @@ inline AudioBuffer encodeMonoEffectAsPoint(const ChannelConfiguration & channel_
   AudioBuffer out(has_main ? channel_config.numberOfChannels() : 0,
 		  data.hasChannel(Channel::AuxA), data.hasChannel(Channel::AuxB), data.numberOfFrames());
   out.zero();
+  out.addFlags(data.flags());
   if (has_main) {
     auto gains = computeAmbisonicGains(position);
     encoder.encodeBlock(out, data.getChannelData(0), data.numberOfFrames(), gains);

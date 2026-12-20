@@ -77,11 +77,13 @@ printUsage() {
       "                         as live playing on that many would (see docs/low-latency.md)\n"
       "\n"
       "User interface:\n"
-      "  --ui MODE              auto, terminal, window, vulkan, dumb or headless (default auto);\n"
+      "  --ui MODE              auto, terminal, window, vulkan, dumb, line or headless (default auto);\n"
       "                         vulkan is a window on a Vulkan device, in builds with it;\n"
       "                         terminal is any terminal, one that cannot be addressed\n"
       "                         (TERM=dumb, a teleprinter, a pipe) included: there it is a\n"
-      "                         line prompt, which dumb asks for on any terminal;\n"
+      "                         line prompt; dumb asks for it on any terminal, and line is\n"
+      "                         the same prompt with the line edited where it stands,\n"
+      "                         for a terminal that can be addressed (never chosen by auto);\n"
       "                         CELLUI_PLATFORM names one too\n"
       "  --fullscreen           start the window fullscreen (--ui window)\n"
       "  --view VIEW            live or arrangement: the view to start in (default live)\n"
@@ -119,7 +121,7 @@ int main(int argc, char *argv[]) {
   bool theme_given = false;
   // --reduced-motion (or SYNTH_REDUCED_MOTION=1): no easing, no pulsing.
   bool reduced_motion = getenv("SYNTH_REDUCED_MOTION") != nullptr && strcmp(getenv("SYNTH_REDUCED_MOTION"), "0") != 0;
-  cellui::BackendKind ui_kind = cellui::BackendKind::AUTO; // --ui auto|terminal|window|vulkan|dumb|headless: which platform the program runs on
+  cellui::BackendKind ui_kind = cellui::BackendKind::AUTO; // --ui auto|terminal|window|vulkan|dumb|line|headless: which platform the program runs on
   UI::View initial_view = UI::View::LIVE; // --view live|arrangement: which view the UI starts in
   // --keymap gui|terminal: the keymap to use instead of the display's own.
   std::optional<cellui::KeymapProfile> keymap_profile;
@@ -171,7 +173,7 @@ int main(int argc, char *argv[]) {
       i++;
     } else if (strcmp(argv[i], "--ui") == 0) {
       if (i + 1 >= argc || !cellui::parseBackendKind(argv[i + 1], ui_kind)) {
-        fmt::print(stderr, "--ui requires 'auto', 'terminal', 'window', 'vulkan', 'dumb' or 'headless'\n");
+        fmt::print(stderr, "--ui requires 'auto', 'terminal', 'window', 'vulkan', 'dumb', 'line' or 'headless'\n");
         exit(1);
       }
       i++;
@@ -326,13 +328,14 @@ int main(int argc, char *argv[]) {
     bool understood = true;
     requested = cellui::platformFromEnvironment(&understood);
     if (!understood) {
-      fmt::print(stderr, "CELLUI_PLATFORM must be 'auto', 'terminal', 'window', 'vulkan', 'dumb' or 'headless'\n");
+      fmt::print(stderr, "CELLUI_PLATFORM must be 'auto', 'terminal', 'window', 'vulkan', 'dumb', 'line' or 'headless'\n");
       exit(1);
     }
   }
   const cellui::PlatformSelection platform = cellui::selectPlatform(requested, cellui::probeBackendEnvironment());
   // No screen: the song plays and the program is its commands (HeadlessUI).
-  const bool screenless = platform.kind == cellui::BackendKind::HEADLESS || platform.kind == cellui::BackendKind::DUMB;
+  const bool screenless = platform.kind == cellui::BackendKind::HEADLESS || platform.kind == cellui::BackendKind::DUMB ||
+                          platform.kind == cellui::BackendKind::LINE;
 
   // Detach before any thread or audio handle exists - fork() only carries
   // the calling thread over. Returns in the daemon process only; the
@@ -459,7 +462,7 @@ int main(int argc, char *argv[]) {
   std::string ui_error;
   auto app = cellui::Application::open(std::move(app_options), &ui_error);
   if (app && !app->hasScreen()) {
-    ui_error = "no screen could be opened and the terminal cannot be addressed; try --ui headless or --ui dumb";
+    ui_error = "no screen could be opened and the terminal cannot be addressed; try --ui headless, --ui dumb or --ui line";
     app.reset();
   }
   if (!app) {

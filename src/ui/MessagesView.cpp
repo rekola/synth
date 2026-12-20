@@ -36,16 +36,16 @@ MessagesView::MessagesView(cellui::Plane & parent) : UIElement(parent) {
 
   // The commands the application's keymap and M-x reach while this is focused; select-all is the application's
   // (it is bound before any widget's own keys) and reaches selectAll() through the active widget.
-  commands_.define("set-mark", [this]() { startMark(); });
-  commands_.define("keyboard-quit", [this]() { clearSelection(); });
-  commands_.define("kill-ring-save", [this]() {
+  commands_.define(cellui::Command{"set-mark"}, [this]() { startMark(); });
+  commands_.define(cellui::Command{"keyboard-quit"}, [this]() { clearSelection(); });
+  commands_.define(cellui::Command{"kill-ring-save"}, [this]() {
     if (!copySelection()) getController().log("No selection to copy");
   });
-  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack(' ', true, false, false, false), "set-mark");
-  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('g', true, false, false, false), "keyboard-quit");
-  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack(cellui::Key::Escape, false, false, false, false), "keyboard-quit");
-  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('w', false, true, false, false), "kill-ring-save");
-  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('c', true, false, false, false), "kill-ring-save");
+  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack(' ', true, false, false, false), cellui::Command{"set-mark"});
+  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('g', true, false, false, false), cellui::Command{"keyboard-quit"});
+  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack(cellui::Key::Escape, false, false, false, false), cellui::Command{"keyboard-quit"});
+  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('w', false, true, false, false), cellui::Command{"kill-ring-save"});
+  keymap_.bind(cellui::KeymapProfile::DESKTOP, cellui::KeyStroke::pack('c', true, false, false, false), cellui::Command{"kill-ring-save"});
   assertCommandBindingsValid();
 }
 
@@ -273,8 +273,8 @@ bool MessagesView::render(const StyleProvider & styles, bool refresh, bool focus
   // The selection: its cells again in the highlight.
   if (hasSelection()) {
     auto [from, to] = bounds();
-    setFgColor(styles.highlight_fg_color);
-    setBgColor(styles.highlight_unfocused_bg_color);
+    setFgColor(focused ? styles.highlight_fg_color : styles.window_fg_color);
+    setBgColor(focused ? styles.highlight_bg_color : styles.highlight_unfocused_bg_color);
     for (int row = std::max(from.row, first_); row <= std::min(to.row, first_ + rows - 1); row++) {
       const int start = row == from.row ? from.col : 0;
       const int end = row == to.row ? to.col : (1 << 20);

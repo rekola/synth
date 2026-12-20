@@ -74,6 +74,7 @@ add_executable(synth_tests
 	SF2ModulatorTests.cpp
 	InstrumentResolverTests.cpp
 	GeneratorOverrideTests.cpp
+	OutOfRangeTests.cpp
 	EnvelopeFilterTests.cpp
 	VoiceLoudnessTests.cpp
 	VelocityTests.cpp
@@ -135,9 +136,9 @@ if(SYNTH_BUILD_INTERACTIVE)
   target_sources(synth_tests PRIVATE LaunchpadStepViewTests.cpp LaunchpadEditorEntryTests.cpp)
   target_link_libraries(synth_tests synth_ui)
 endif()
-# The terminal UI, driven on Cell UI's test terminal (which Windows lacks).
-if(SYNTH_BUILD_INTERACTIVE AND SYNTH_BUILD_TERMINAL_UI AND NOT WIN32)
-  target_sources(synth_tests PRIVATE InteractiveUITests.cpp InteractiveUIViewTests.cpp ChordEntryTests.cpp ChannelMeterTests.cpp ThemeTests.cpp)
+# The terminal UI, driven on Cell UI's test terminal (no tty or window, so it runs on every platform).
+if(SYNTH_BUILD_INTERACTIVE AND SYNTH_BUILD_TERMINAL_UI)
+  target_sources(synth_tests PRIVATE InteractiveUITests.cpp InteractiveUIViewTests.cpp ChordEntryTests.cpp ChannelMeterTests.cpp ThemeTests.cpp MenuCommandTests.cpp)
 endif()
 target_compile_definitions(synth_tests PRIVATE
 	TESTS_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"

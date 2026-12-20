@@ -55,8 +55,8 @@ works in both. The commands that have one so far:
 | `quantize-region` (the pattern editor's selection) — **not built yet**, shortcut reserved | Ctrl+U | |
 | `insert-scene` (an empty scene below the cursor's, shifting the later ones down) — **not built yet**, shortcut reserved | Ctrl+I | |
 | `duplicate` — **not built yet**, shortcut reserved | Ctrl+D | |
-| `double-clip-length` — **not built yet**, shortcut reserved | Ctrl+Up | |
-| `halve-clip-length` — **not built yet**, shortcut reserved | Ctrl+Down | |
+| `double-clip-length` | Ctrl+Up | |
+| `halve-clip-length` | Ctrl+Down | |
 | `capture-midi` — **not built yet**, shortcut reserved | Ctrl+Shift+C | |
 | `find-file` | Ctrl+O | C-x C-f |
 | `save-buffer` | Ctrl+S | C-x C-s |
@@ -194,22 +194,29 @@ They act on the clip under the cursor.
   them). A track moves only among those in its own group, or at the top
   level. It stays the current track. Escape puts it back.
 
-### Clip length (Live View)
+### Clip properties (Live View)
 
-The strip between the clip grid and pattern editor shows the clip under the
-grid cursor or the clip open in the editor, depending on which has focus.
-Click the number next to **Length**, or use **Clip → Set Clip Length…**
-(`M-x set-clip-length`). Enter a row count and press Enter to apply it or
-Escape to cancel. The readout shows the equivalent duration in the scene's
-meter.
+Click a clip's body to select it. Click its launch icon or press Enter with
+the clip grid focused to launch it. Right-click a clip and choose
+**Clip Properties…**, or run `M-x clip-properties`.
 
-Use **Double Clip Length** or **Halve Clip Length** from the Clip menu or
-M-x. In the Desktop keymap, use Ctrl+Up or Ctrl+Down with clip editing in
-focus. Halving rounds odd lengths down to whole rows with a minimum of one.
-Resizing changes the loop period or the end of a one-shot. Later rows and
-sample material are still available when you extend the clip. All instances
-of a clip in the arrangement use its new length. Stop the clip before
-resizing it. Each resize is one song edit you can undo.
+The dialog edits the name, length in rows, and loop mode. It shows the
+duration in the scene's meter. Note clips also have an independent pattern
+repeat length. Set it to zero to follow the clip length. Single-layer audio
+clips expose start and end trim, source tempo, and source pitch. **View sample
+details…** shows the duration, sample rate, and source settings for every layer.
+
+Use **Action on OK** to quantize or humanize notes, fit the clip to its stored
+rows, duplicate into the next empty slot, or run the clip's playback and
+clipboard commands. The action runs after the property edits are applied.
+Escape closes the dialog without applying edits or running an action.
+
+**Clip → Set Clip Length…** opens the same dialog on the length field.
+**Double Clip Length** and **Halve Clip Length** are also available directly
+from the context menu and M-x. In the Desktop keymap, use Ctrl+Up or Ctrl+Down.
+Halving rounds odd lengths down, with a minimum of one row. Resizing changes
+the loop period or one-shot end for every arrangement instance, preserving
+stored notes and audio. Stop the clip before changing its playback properties.
 
 ### Outline (Live View)
 

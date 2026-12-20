@@ -148,6 +148,18 @@ paths:
   nothing, so an idle UI sleeps; a second later `Player` stops sending silent
   blocks. The UI blanks the scopes itself when they come back on screen
   (`InteractiveUI::scopes_stale_`).
+- **Audio flags** (`audio/AudioFlags.h`, `AudioFlag`: today `OutOfRange`) are a
+  bitmask an `AudioBuffer` carries beside its samples. A voice raises one
+  (`SoundFontVoice` for a note no region holds: the nearest regions play it);
+  copy, move, `mix()`/`mixNamed()`/`assign()`/`assignNamed()` and
+  `TrackFifo::read()` pass them on, `zero()` and `clear()` drop them, and
+  anything that makes a new buffer from an input (`ensureMainChannel()`,
+  `encodeMonoEffectAsPoint()`, Chorus) must `addFlags(input.flags())`. A track
+  puts its block's flags in its `TrackInfo` (kept until a snapshot has read them,
+  like clipping) and `SongState::takeMasterFlags()` gives the union for the master;
+  `Controller::warnAboutAudioFlags()` turns that into the status line's warning.
+  A new flag is one enumerator and, where it should be said, a line there. A
+  silent (muted or unsoloed) track's flags are not heard of.
 
 ## Send bus (`src/bus/`) and per-track effects (`src/effects/`)
 

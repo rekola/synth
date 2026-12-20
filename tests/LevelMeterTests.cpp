@@ -57,13 +57,18 @@ TEST(level_meter_ballistics_treats_no_reading_as_silence) {
   CHECK(ballistics.update(-1.0f, 0.02f) == 0.0f);
 }
 
-TEST(level_meter_peak_hold_rises_at_once_holds_then_falls_slowly) {
+TEST(level_meter_peak_hold_rises_at_once_holds_then_falls_faster_and_faster) {
   level_meter::PeakHold peak;
   CHECK(peak.update(0.8f, 0.02f) == 0.8f);
   CHECK(peak.update(0.2f, 0.2f) == 0.8f); // holding
   CHECK(peak.update(0.2f, 0.2f) == 0.8f); // hold runs out during this step
-  float falling = peak.update(0.2f, 0.2f);
-  CHECK_NEAR(falling, 0.8f - level_meter::PeakHold::kFallFractionPerSecond * 0.2f, 1e-5f);
+  float first = peak.update(0.2f, 0.1f);
+  float second = peak.update(0.2f, 0.1f);
+  float third = peak.update(0.2f, 0.1f);
+  CHECK(first < 0.8f);
+  CHECK(0.8f - first < first - second); // each step drops further than the last
+  CHECK(first - second < second - third);
+  float falling = third;
   for (int i = 0; i < 20; i++) falling = peak.update(0.2f, 0.5f);
   CHECK_NEAR(falling, 0.2f, 1e-5f);
   CHECK(peak.update(0.9f, 0.01f) == 0.9f);
