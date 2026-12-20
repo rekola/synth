@@ -107,6 +107,14 @@ ArrangementPatternSource::shiftRows(int track_id, RowAddress address, bool inser
   if (column) writable.pattern->shiftNoteColumn(writable.effective_row, length, *column, insert);
   else if (insert) writable.pattern->insertRow(writable.effective_row, length);
   else writable.pattern->deleteRow(writable.effective_row, length);
+  // Track commands live in the background, so a row moves as one unit.
+  if (target.is_instance && !column) {
+    auto background = s.getArrangement().patternFor(track_id);
+    int rows = std::min(std::max(s.getArrangementLength(), address.row + 1) + (insert ? 1 : 0), Song::kMaxArrangementRows);
+    if (background.getLength() > 0) rows = std::min(rows, background.getLength());
+    int at = background.getEffectiveRow(address.row, 0);
+    if (at >= 0 && at < rows) background.shiftCommandRows(at, rows, insert);
+  }
 }
 
 bool

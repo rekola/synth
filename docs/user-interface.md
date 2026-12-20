@@ -347,8 +347,10 @@ Each of them shows the new edit step on the status line.
   (Shift+Backspace / M-Backspace) also moves up by one edit step. With a mark,
   the clear commands clear the selection without changing the clipboard.
 - **Cut Row** (Alt+Delete / C-k) copies and clears the current track's row
-  without shifting it. **Insert Row** and **Remove Row** explicitly shift
-  the subsequent rows of the current track; **Insert Column Cell** and
+  without shifting it; on a row where a placed clip plays it stops the clip
+  there instead and leaves the clip's pattern alone. **Insert Row** and **Remove Row** explicitly shift
+  the subsequent rows of the current track (on a placed clip's row also the
+  track's commands in the background); **Insert Column Cell** and
   **Remove Column Cell** do the same for one complete note column, including
   its per-note fields, leaving other columns and track commands where they are.
   A clip's length is unchanged; insertion discards the last cell and removal

@@ -60,6 +60,8 @@ class PatternView {
   void deleteNotesWithValue(int value);
   void insertRow(int row, int num_rows);
   void deleteRow(int row, int num_rows);
+  // The same shift for the commands alone, the notes staying where they are.
+  void shiftCommandRows(int row, int num_rows, bool insert);
   void shiftNoteColumn(int row, int num_rows, int column, bool insert);
 
   Note getNote(int row, int note_column) const;
@@ -102,6 +104,7 @@ class PatternView {
   Note noteOf(doc::NodeId child) const;
   Command commandOf(doc::NodeId child) const;
   void shiftRows(const char * slot, int first_row, int last_row, int delta);
+  void shiftSlotRows(const char * slot, int row, int num_rows, bool insert);
 
   doc::Document * doc_ = &doc::Document::inert();
   doc::NodeId node_ = doc::kNoNode;

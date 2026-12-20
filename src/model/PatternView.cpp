@@ -194,8 +194,8 @@ PatternView::shiftRows(const char * slot, int first_row, int last_row, int delta
 }
 
 void
-PatternView::insertRow(int row, int num_rows) {
-  for (auto slot : { kNotesSlot, kCommandsSlot }) {
+PatternView::shiftSlotRows(const char * slot, int row, int num_rows, bool insert) {
+  if (insert) {
     if (row < num_rows - 1) {
       // The last row's content is pushed off the end; the rest moves down.
       auto [ first, last ] = rowRange(slot, num_rows - 1);
@@ -205,22 +205,30 @@ PatternView::insertRow(int row, int num_rows) {
       auto [ first, last ] = rowRange(slot, row);
       for (auto i = last; i > first; i--) doc_->removeChild(node_, slot, i - 1);
     }
+  } else if (row < num_rows - 1) {
+    // The deleted row's content is overwritten; everything below moves up.
+    auto [ first, last ] = rowRange(slot, row);
+    for (auto i = last; i > first; i--) doc_->removeChild(node_, slot, i - 1);
+    shiftRows(slot, row + 1, num_rows - 1, -1);
+  } else {
+    auto [ first, last ] = rowRange(slot, num_rows - 1);
+    for (auto i = last; i > first; i--) doc_->removeChild(node_, slot, i - 1);
   }
 }
 
 void
+PatternView::insertRow(int row, int num_rows) {
+  for (auto slot : { kNotesSlot, kCommandsSlot }) shiftSlotRows(slot, row, num_rows, true);
+}
+
+void
 PatternView::deleteRow(int row, int num_rows) {
-  for (auto slot : { kNotesSlot, kCommandsSlot }) {
-    if (row < num_rows - 1) {
-      // The deleted row's content is overwritten; everything below moves up.
-      auto [ first, last ] = rowRange(slot, row);
-      for (auto i = last; i > first; i--) doc_->removeChild(node_, slot, i - 1);
-      shiftRows(slot, row + 1, num_rows - 1, -1);
-    } else {
-      auto [ first, last ] = rowRange(slot, num_rows - 1);
-      for (auto i = last; i > first; i--) doc_->removeChild(node_, slot, i - 1);
-    }
-  }
+  for (auto slot : { kNotesSlot, kCommandsSlot }) shiftSlotRows(slot, row, num_rows, false);
+}
+
+void
+PatternView::shiftCommandRows(int row, int num_rows, bool insert) {
+  shiftSlotRows(kCommandsSlot, row, num_rows, insert);
 }
 
 void

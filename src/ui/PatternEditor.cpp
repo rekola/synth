@@ -355,6 +355,11 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     int row = point.row;
 
     Song::Edit edit(song, "cut row");
+    // A placed clip's row is stopped, never cut from the pattern its instances share.
+    if (source_->stopInstance(track_ids[static_cast<size_t>(current_cursor.track)], point)) {
+      getController().log("Clip stopped");
+      return;
+    }
     auto grid = source_->editGrid(point, false);
     clipboard_.scope = SelectionScope::TRACK;
     clipboard_.cells = copyPatternBlock(*grid, row, row, track_ids, current_cursor.track, current_cursor.track);
@@ -2897,7 +2902,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
                 if (chord_entry_.open && chord_entry_.track_id == track_id && chord_entry_.row == entry_row) {
                   for (int i = 0; i < chord_entry_.written; i++) kept.push_back(chord_entry_.first_abs + i);
                 }
-                clearUnfitting(track_id, entry_row, bass_column, shifted_bass ? 1 : 0, kept);
+                clearUnfitting(track_id, entry_row, bass_column, shifted_bass ? 1 : 0, kept, false);
               }
               if (!bass_key || (write_bass && !shifted_bass)) edit_target.pattern->setNote(edit_target.effective_row, bass_key ? bass_column : note_column, note);
               if (bass_key) off_column = write_bass ? bass_column : -2;
@@ -4884,22 +4889,26 @@ bool PatternEditor::registerEmpty(int track_id, RowAddress row, int from, int to
   return true;
 }
 
-void PatternEditor::clearUnfitting(int track_id, RowAddress row, int first_column, int writes, const std::vector<int> & own) {
-  const int rows = cursorRows(row);
+void PatternEditor::clearUnfitting(int track_id, RowAddress row, int first_column, int writes, const std::vector<int> & own, bool rectangle) {
+  // Only a multi-row chord entry owns the whole arpeggio rectangle; any other
+  // entry follows the single-row rules on its own row.
+  const bool whole = rectangle && cursorRows(row) > 1;
+  const int rows = whole ? cursorRows(row) : 1;
   auto grid = source_->editGrid(row, false);
   auto last = source_->sourceRows(track_id, row).second;
   for (int d = 0; d < rows && row.row + d <= last; d++) {
     int resolved;
     auto pattern = grid->find(track_id, row.row + d, resolved);
     if (!pattern) continue;
-    // Bass and Alto are independent; Tenor (including its closing note)
-    // is not. Multi-row entry owns the complete arpeggio rectangle.
-    int width = rows > 1 ? cursorWidth() : chords::kAltoWidth;
+    // Bass and Alto are independent; Tenor (including its closing note) is not.
+    const int width = whole ? cursorWidth() : chords::kAltoWidth;
     for (int offset = 0; offset < width; offset++) {
       int column = first_column + offset;
       int level = offset == 0 ? 0 : offset <= chords::kTenorColumns ? 1 : 2;
-      if (rows == 1 && ((writes == 0 && level == 2) || (writes == 2 && level == 0))) continue;
+      if (!whole && ((writes == 0 && level == 2) || (writes == 2 && level == 0))) continue;
       if (std::find(own.begin(), own.end(), column) != own.end()) continue;
+      // A note-off ends the sound of an earlier note in its column: it stays.
+      if (pattern->getNote(resolved, column).isOff()) continue;
       pattern->deleteNote(resolved, column);
     }
   }
@@ -5077,7 +5086,7 @@ void PatternEditor::applyChordCompletion(bool released) {
         if (bass->mid_values[i] >= 0) kept.push_back(bass->mid_columns[i]);
       }
     }
-    clearUnfitting(s.track_id, s.row, s.bass_column, chordKeyWidth(s.shifted) > chords::kTenorWidth ? 2 : 1, kept);
+    clearUnfitting(s.track_id, s.row, s.bass_column, chordKeyWidth(s.shifted) > chords::kTenorWidth ? 2 : 1, kept, true);
   }
   // The closing note goes in the next register only where it holds nothing on the row (a closing note of this entry's own earlier write counts as nothing).
   if (levels.closing >= 0 && static_cast<size_t>(levels.closing) + 1 == to && static_cast<size_t>(levels.closing) < levels.upper.size() && levels.upper[static_cast<size_t>(levels.closing)]) {
@@ -5821,7 +5830,7 @@ void PatternEditor::writePaletteChord() {
       if (cursorWidth() == chords::kTriadWidth && palette.column == chords::kAltoFirst &&
           count == chords::kTriadColumns && written == count) {
         const int d = std::min(count, rows - 1);
-        const size_t index = static_cast<size_t>(d - 1) * kPaletteSaved + count;
+        const size_t index = static_cast<size_t>(d - 1) * kPaletteSaved + static_cast<size_t>(count);
         if (index < palette.original_below.size()) {
           const auto & closing = palette.original_below[index];
           auto track = song.getMasterTrack().getChildByInternalId(palette.track_id);
