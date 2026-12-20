@@ -33,6 +33,8 @@
 using namespace std;
 
 namespace {
+// A glide heard live takes its rate for as many rows as it needs to land; a recorded one is carried on by `G00` rows.
+constexpr int kLiveGlideRows = 64;
 
 // Self-contained (not TreeNode::decibelsToGain(), only reachable from
 // TreeNode<Derived> subclasses - VoiceState/TrackState, neither of which
@@ -287,7 +289,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
         column.voice->jumpPitchGlide();
       } else if (edo > 0 && row_samples > 0) {
         column.cents_per_frame = static_cast<double>(code) / 16.0 * 1200.0 / edo / row_samples;
-        column.frames_left = row_samples;
+        column.frames_left = row_samples * kLiveGlideRows;
       }
     }
     return;
@@ -561,7 +563,8 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
           // The rate of a 0Gxx row, kept for the row the command would have had.
           glide.has_glide = true;
           glide.glide_cents_per_frame = static_cast<float>(code) / 16.0f * 1200.0f / static_cast<float>(edo) / static_cast<float>(row_samples);
-          glide.glide_frames = row_samples;
+          // Held until it lands: a glide of several rows takes the rate for as long as it needs.
+          glide.glide_frames = row_samples * kLiveGlideRows;
           glide.glide_instant = code == 0xFF;
         }
         state.noteLiveInput(track->getInternalId());

@@ -369,7 +369,14 @@ TEST(terminal_ui_clip_grid_is_hidden_in_arrangement_view_and_back_in_live_view) 
 
 TEST(info_line_shows_quality_and_its_evidence_without_a_fictitious_terminal_refresh) {
   UIFixture f;
-  CHECK(f.terminal.text().find("Link: n/a") != std::string::npos);
+  // TestBackend defaults to a graphical display with unknown refresh.
+  // Explicitly model a terminal whose transport has not been measured yet.
+  cellui::LinkStatus unmeasured;
+  unmeasured.cadence = cellui::transportCadence();
+  f.terminal.setLinkStatus(unmeasured);
+  f.ui->step();
+  CHECK(f.terminal.text().find("Link: Quality: Full (unmeasured)") != std::string::npos);
+  CHECK(f.terminal.text().find("cadence") == std::string::npos);
   cellui::LinkStatus slow;
   slow.cadence = cellui::transportCadence();
   slow.quality_level = cellui::QualityLevel::REDUCED;

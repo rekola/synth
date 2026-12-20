@@ -733,7 +733,7 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
 
     auto & row = (*cursorRow());
     if (row.kind == OutlineRowKind::LIBRARY_INSTRUMENT) {
-      // At a width above one the keys are completed as in the pattern editor, Shift and hammering included.
+      // The cursor's width does not matter here: a chord key sounds its Tenor, with Shift its Alto, and Shift and hammering work as in the pattern editor.
       auto & chord_player = getController().chordPlayer();
       chord_player.setPreviewInstrument(row.ref_name);
       if (chord_player.completes(ChordPlayer::kPreviewTrack)) {

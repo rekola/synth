@@ -310,7 +310,7 @@ TEST(terminal_ui_library_instrument_previews_a_shifted_number_key) {
     auto & queue = f.controller->getPlaybackEventQueue();
     while (queue.hasEvents()) {
       auto event = queue.pop();
-      if (event && event->getType() == PlaybackControlEvent::PREVIEW_NOTE) count++;
+      if (event && (event->getType() == PlaybackControlEvent::PREVIEW_NOTE || event->getType() == PlaybackControlEvent::PREVIEW_COLUMN_NOTE)) count++;
     }
     return count;
   };
@@ -1796,6 +1796,13 @@ TEST(scopes_pause_independently_on_hover_and_when_quality_disables_previews) {
   f.ui->step();
   CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
   CHECK(f.text().find("DirAC - Paused") == std::string::npos);
+  f.terminal.push(cellui::BackendEvent::makePointerLeave());
+  f.ui->step();
+  CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
+  CHECK(f.text().find("DirAC - Paused") != std::string::npos);
+  f.terminal.pushMotion(3, 80);
+  f.ui->step();
+  CHECK(f.text().find("DirAC - Paused") == std::string::npos);
   f.ui->setQualityPin(cellui::QualityLevel::LOW);
   f.ui->step();
   f.terminal.pushMotion(3, 43);
@@ -1803,6 +1810,9 @@ TEST(scopes_pause_independently_on_hover_and_when_quality_disables_previews) {
   CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
   CHECK(f.text().find("DirAC - Paused") != std::string::npos);
   f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->step();
+  CHECK(f.text().find("Paused") == std::string::npos);
+  f.terminal.push(cellui::BackendEvent::makePointerLeave());
   f.ui->step();
   CHECK(f.text().find("Paused") == std::string::npos);
 }
@@ -2300,6 +2310,12 @@ TEST(picture_scope_writers_obey_hover_and_the_meter_falls_back_to_cells) {
   consumeFrame(f);
   spectrum.fft(flatSpectrum(-50.0f), 50.0f);
   heatmap.grid(hotCell(100, 50.0f), kNoDiffuse);
+  CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
+  f.terminal.push(cellui::BackendEvent::makePointerLeave());
+  f.ui->step();
+  consumeFrame(f);
+  spectrum.fft(flatSpectrum(-30.0f), 50.0f);
+  heatmap.grid(hotCell(100, 100.0f), kNoDiffuse);
   CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
   f.ui->setQualityPin(cellui::QualityLevel::MINIMAL);
   f.ui->step();

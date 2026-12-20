@@ -531,6 +531,10 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
     if (!focused) pointer_position_.reset();
     force_next_render_ = true;
   }));
+  display_connections_.push_back(app_.pointer_left.connect([this] {
+    pointer_position_.reset();
+    updateScopeActivity();
+  }));
   display_connections_.push_back(app_.closed.connect([this] { close_ui_ = true; }));
 
   setFgColor(styles_.window_fg_color);
@@ -1451,7 +1455,8 @@ InteractiveUI::renderComponents(bool refresh) {
     statCount("render:arrangement_grid_");
   }
   {
-    // Always shown: "n/a" until the backend has a figure.
+    // The backend distinguishes unmeasured quality, unknown graphical
+    // cadence and the absence of presentation information.
     info_line_->setLinkText(cellui::linkStatusText(backend_.linkStatus()));
   }
   if (info_line_->render(styles_, refresh)) { render = true; statCount("render:info_line_"); }
