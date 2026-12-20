@@ -495,14 +495,18 @@ void ScenePatternSource::collectTrackInfo(RowAddress, int, std::unordered_map<in
 }
 
 void
-ScenePatternSource::insertRow(int track_id, RowAddress address) {
+ScenePatternSource::shiftRows(int track_id, RowAddress address, bool insert, std::optional<int> column) {
   address = trackAddress(track_id, address);
   if (address.row < 0) return;
   SceneGrid grid(song(), address.block, 0);
   auto clip = grid.clipFor(track_id);
   int pattern_row;
   if (auto pattern = grid.find(track_id, address.row, pattern_row)) {
-    pattern->insertRow(pattern_row, clip->getLength() > 0 ? clip->getLength() : 1);
+    int length = std::max(clip->getLength(), 1);
+    if (pattern->getLength() > 0) length = std::min(length, pattern->getLength());
+    if (column) pattern->shiftNoteColumn(pattern_row, length, *column, insert);
+    else if (insert) pattern->insertRow(pattern_row, length);
+    else pattern->deleteRow(pattern_row, length);
   }
 }
 

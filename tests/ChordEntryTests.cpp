@@ -5,6 +5,7 @@
 #include <set>
 
 #include "../src/model/ArrangementOps.h"
+#include "../src/model/Clip.h"
 #include "../src/model/Hammer.h"
 #include "../src/model/LeafTrack.h"
 
@@ -625,12 +626,12 @@ TEST(cursor_moves_down_by_its_height_after_an_entry_that_writes_its_first_row) {
   CHECK(f.cursorRow() == 8);
 }
 
-TEST(delete_and_backspace_empty_every_cell_under_the_cursor) {
+TEST(clear_cursor_and_clear_cursor_backward_empty_every_cell_under_the_cursor) {
   HeightFixture f;
   f.fill(8, 5);
   f.widen(1); // four columns
   f.execute("set-edit-step-4");
-  f.press(cellui::Key::Delete);
+  f.execute("clear-cursor");
   // The fifth column and the rows below the cursor stay.
   for (int r = 0; r < 4; r++) CHECK(f.chordRow(r) == (V{-1, -1, -1, 4}));
   for (int r = 4; r < 8; r++) CHECK(f.row(r) == (V{0, 1, 2, 3, 4}));
@@ -638,10 +639,80 @@ TEST(delete_and_backspace_empty_every_cell_under_the_cursor) {
   // Backspace empties the cursor's cells and steps back by its height.
   for (int i = 0; i < 6; i++) f.press(cellui::Key::Down);
   f.execute("set-edit-step-2");
-  f.press(cellui::Key::Backspace);
+  f.execute("clear-cursor-backward");
   for (int r : {4, 5}) CHECK(f.row(r) == (V{0, 1, 2, 3, 4}));
   for (int r : {6, 7}) CHECK(f.chordRow(r) == (V{-1, -1, -1, 4}));
   CHECK(f.cursorRow() == 4);
+}
+
+TEST(delete_and_backspace_clear_one_cell_even_with_a_wide_cursor) {
+  HeightFixture f;
+  f.fill(8, 5);
+  f.widen(1);
+  f.execute("set-edit-step-4");
+  f.press(cellui::Key::Delete);
+  CHECK(f.row(0) == (V{-1, 1, 2, 3, 4}));
+  CHECK(f.row(1) == (V{0, 1, 2, 3, 4}));
+  CHECK(f.cursorRow() == 0);
+  for (int i = 0; i < 4; i++) f.press(cellui::Key::Down);
+  f.press(cellui::Key::Backspace);
+  CHECK(f.row(4) == (V{-1, 1, 2, 3, 4}));
+  CHECK(f.row(5) == (V{0, 1, 2, 3, 4}));
+  CHECK(f.cursorRow() == 0);
+}
+
+TEST(pattern_editing_shortcuts_shift_only_when_requested) {
+  for (auto profile : {cellui::KeymapProfile::TERMINAL, cellui::KeymapProfile::DESKTOP}) {
+    ChordFixture f(Scale::OTONAL, profile);
+    auto & song = f.controller->getSong();
+    {
+      Song::Edit edit(song, "test notes");
+      auto pattern = song.getArrangement().patternFor(f.track_id);
+      for (int r = 0; r < 3; r++) {
+        pattern.setNote(r, 0, Note(kC + 10 + r));
+        pattern.setNote(r, 1, Note(kC + 20 + r));
+      }
+      pattern.setCommand(1, Command("-G04"));
+    }
+    f.controller->ensureNoteColumns(f.track_id, 2);
+    f.ui->step();
+    bool desktop = profile == cellui::KeymapProfile::DESKTOP;
+    // The column insertion shifts only column zero, not the command or column one.
+    f.press(cellui::Key::Insert, desktop ? kModCtrl | cellui::kModShift : kModCtrl);
+    CHECK(f.row(0) == (V{-1, 20}));
+    CHECK(f.row(1) == (V{10, 21}));
+    CHECK(song.getArrangement().getCommand(1, f.track_id).isDefined());
+    f.press(cellui::Key::Delete, desktop ? kModCtrl | cellui::kModShift : kModCtrl);
+    CHECK(f.row(0) == (V{10, 20}));
+    CHECK(f.row(1) == (V{11, 21}));
+    f.press(cellui::Key::Insert);
+    CHECK(f.row(0).empty());
+    CHECK(f.row(1) == (V{10, 20}));
+    CHECK(song.getArrangement().getCommand(2, f.track_id).isDefined());
+    f.press(cellui::Key::Delete, desktop ? kModCtrl : kModAlt);
+    CHECK(f.row(0) == (V{10, 20}));
+    CHECK(f.row(1) == (V{11, 21}));
+    if (desktop) f.press(cellui::Key::Delete, kModAlt);
+    else f.ctrl('k');
+    CHECK(f.row(0).empty());
+    CHECK(f.row(1) == (V{11, 21}));
+  }
+}
+
+TEST(widening_from_a_later_note_column_anchors_to_note_zero) {
+  HeightFixture f;
+  f.fill(2, 5);
+  for (int i = 0; i < 4; i++) f.press(cellui::Key::Right);
+  f.press(cellui::Key::Delete);
+  CHECK(f.row(0) == (V{0, -1, 2, 3, 4}));
+  f.widen(1);
+  f.press(cellui::Key::Delete);
+  CHECK(f.row(0) == (V{-1, -1, 2, 3, 4}));
+  f.execute("narrow-cursor");
+  f.down('q');
+  f.up('q');
+  CHECK(f.row(0)[0] == C);
+  CHECK(f.row(0)[1] == -1);
 }
 
 TEST(the_fx_column_accepts_the_coarse_correction_symbols_when_typed) {
@@ -1266,7 +1337,7 @@ TEST(a_chord_with_a_cursor_of_several_rows_is_an_arpeggio_inside_the_cursor) {
   f.up('q');
   CHECK(trimmedRow(f, 0) == (V{-1, -1, -1, C}));
   CHECK(trimmedRow(f, 1) == (V{-1, -1, -1, -1, E}));
-  CHECK(trimmedRow(f, 2) == (V{9, -1, -1, -1, -1, G, Asu, 53 + C})); // the last notes share the last row; the bass column and the Tenor's are left as they were
+  CHECK(trimmedRow(f, 2) == (V{-1, -1, -1, -1, -1, G, Asu, 53 + C})); // the last notes share the last row; the old bass is cleared
   // With more rows than notes, the rows after the chord are empty.
   ChordFixture g;
   g.widen(3);
@@ -1295,6 +1366,9 @@ TEST(the_chord_palette_with_a_cursor_of_several_rows_writes_an_arpeggio_and_canc
   CHECK(trimmedRow(f, 1) == (V{-1, -1, -1, -1, E}));
   CHECK(trimmedRow(f, 2) == (V{-1, -1, -1, -1, -1, G, 53 + C})); // the closing note joins the last row
   for (int i = 0; i < 3; i++) f.press(cellui::Key::Up); // back to the first row of the entry
+  putNote(f, 1, 0, 9); // stale bass in a later row of the rectangle
+  putNote(f, 1, 6, 12); // stale note in an otherwise unused closing-note cell
+  f.ui->step();
   f.meta('/');
   CHECK(f.shows("Chord: 3 notes"));
   f.press(cellui::Key::Down); // the next chord, C narrow major
@@ -1303,7 +1377,7 @@ TEST(the_chord_palette_with_a_cursor_of_several_rows_writes_an_arpeggio_and_canc
   CHECK(trimmedRow(f, 2) == (V{-1, -1, -1, -1, -1, F, 53 + C})); // the closing note stays
   f.ctrl('g');
   CHECK(trimmedRow(f, 0) == (V{-1, -1, -1, C}));
-  CHECK(trimmedRow(f, 1) == (V{-1, -1, -1, -1, E}));
+  CHECK(trimmedRow(f, 1) == (V{9, -1, -1, -1, E, -1, 12}));
   CHECK(trimmedRow(f, 2) == (V{-1, -1, -1, -1, -1, G, 53 + C}));
 }
 
@@ -2038,7 +2112,7 @@ TEST(a_cursor_of_one_column_has_no_bass_column) {
 }
 
 // The bass column is not a root column of the keys' own: deleting and OFF act on the whole cursor.
-TEST(delete_and_off_act_on_the_bass_column_too) {
+TEST(clear_cursor_acts_on_the_bass_column_too) {
   ChordFixture f;
   f.widen(4);
   f.down('z');
@@ -2048,7 +2122,7 @@ TEST(delete_and_off_act_on_the_bass_column_too) {
   f.up('z');
   CHECK(f.row(0)[0] == C - kBassOffset);
   f.press(cellui::Key::Up);
-  f.press(cellui::Key::Delete);
+  f.execute("clear-cursor");
   CHECK(f.row(0).empty());
 }
 
@@ -2694,4 +2768,91 @@ TEST(a_chord_hammered_over_a_bass_is_named_over_it) {
   f.up('r');
   f.up('q');
   f.up('z');
+}
+
+namespace {
+// A one-shot clip of eight rows placed at the first row of the fixture's track, with a note on `note_row` of its pattern.
+void placeClipWithNote(ChordFixture & f, int note_row) {
+  auto & song = f.controller->getSong();
+  Song::Edit edit(song, "clip");
+  Clip clip(f.track_id);
+  clip.setLength(8);
+  clip.setLooping(false);
+  song.addClip(std::move(clip));
+  placeClipInstance(song, f.track_id, 0, 0);
+  song.getClips(f.track_id)[0].getLeafPattern().setNote(note_row, 0, Note(kC, 0x40, 0));
+  f.controller->ensureNoteColumns(f.track_id, 1);
+}
+} // namespace
+
+TEST(kill_row_on_a_clip_instance_places_a_stop_and_leaves_the_clip_pattern) {
+  ChordFixture f;
+  placeClipWithNote(f, 4);
+  auto & song = f.controller->getSong();
+  f.controller->moveEditPosition(4);
+  f.ui->step();
+  f.execute("kill-row");
+  CHECK(resolveInstanceAt(song, f.track_id, 4).clip_index == Arrangement::kStopInstance);
+  CHECK(resolveInstanceAt(song, f.track_id, 3).clip_index == 0);
+  CHECK(song.getClips(f.track_id)[0].getLeafPattern().getNote(4, 0).isDefined());
+}
+
+TEST(inserting_and_removing_a_row_on_a_clip_instance_moves_the_background_commands_too) {
+  ChordFixture f;
+  placeClipWithNote(f, 3);
+  auto & song = f.controller->getSong();
+  {
+    Song::Edit edit(song, "command");
+    song.getArrangement().patternFor(f.track_id).setCommand(3, Command("-G04"));
+  }
+  f.controller->moveEditPosition(1);
+  f.ui->step();
+  auto clip = [&](int r) { return song.getClips(f.track_id)[0].getLeafPattern().getNote(r, 0).isDefined(); };
+  auto command = [&](int r) { return song.getArrangement().getCommand(r, f.track_id).isDefined(); };
+  f.execute("insert-row");
+  CHECK(clip(4) && !clip(3));
+  CHECK(command(4) && !command(3));
+  f.execute("remove-row");
+  CHECK(clip(3) && !clip(4));
+  CHECK(command(3) && !command(4));
+}
+
+TEST(a_chord_key_keeps_an_off_in_the_other_registers_of_its_row) {
+  ChordFixture f;
+  f.widen(1);
+  f.chord_keys_shifted = false;
+  {
+    Song::Edit edit(f.controller->getSong(), "off");
+    auto target = resolveEditTarget(f.controller->getSong(), f.track_id, 0);
+    target.pattern->setNote(target.effective_row, 4, Note("off", Tuning::EDO53));
+    target.pattern->setNote(target.effective_row, 5, Note(kC, 0x40, 0));
+  }
+  f.controller->ensureNoteColumns(f.track_id, 6);
+  f.down('q');
+  f.wait();
+  f.up('q');
+  auto target = resolveEditTarget(f.controller->getSong(), f.track_id, 0);
+  CHECK(target.pattern->getNote(target.effective_row, 4).isOff());
+  CHECK(!target.pattern->getNote(target.effective_row, 5).isDefined());
+}
+
+TEST(a_bass_key_with_a_cursor_of_several_rows_leaves_an_alto_arpeggio) {
+  ChordFixture f;
+  f.widen(3);
+  f.execute("set-edit-step-4");
+  f.down('q'); // the Alto, shifted: an arpeggio over four rows
+  f.wait();
+  f.up('q');
+  std::vector<V> before;
+  for (int r = 0; r < 4; r++) before.push_back(f.row(r));
+  f.controller->moveEditPosition(-f.controller->getPlaybackInfo().getAbsolutePosition());
+  f.ui->step();
+  f.down('z');
+  f.wait();
+  f.up('z');
+  for (int r = 0; r < 4; r++) {
+    auto now = f.row(r);
+    for (size_t c = 3; c < before[static_cast<size_t>(r)].size(); c++) CHECK(now[c] == before[static_cast<size_t>(r)][c]);
+  }
+  CHECK(f.row(0)[0] == C - kBassOffset);
 }

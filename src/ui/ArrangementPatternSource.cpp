@@ -92,11 +92,29 @@ ArrangementPatternSource::locatorRow(RowAddress address) const {
 }
 
 void
-ArrangementPatternSource::insertRow(int track_id, RowAddress address) {
+ArrangementPatternSource::shiftRows(int track_id, RowAddress address, bool insert, std::optional<int> column) {
   auto & s = song();
-  // Everything below shifts down, up to the content's end.
-  auto end = std::max(s.getArrangementLength(), address.row + 1) + 1;
-  s.getArrangement().insertRowForTrack(track_id, address.row, std::min(end, Song::kMaxArrangementRows));
+  auto target = read(track_id, address);
+  if (target.pattern.isEmpty()) return;
+  // A clip shift is local to its pattern's repeat period. Background
+  // insertion retains the existing extra row at the arrangement's end.
+  int length = target.is_instance
+    ? std::max(s.getClips(track_id)[static_cast<size_t>(target.clip_index)].getLength(), 1)
+    : std::min(std::max(s.getArrangementLength(), address.row + 1) + (insert ? 1 : 0), Song::kMaxArrangementRows);
+  if (target.pattern.getLength() > 0) length = std::min(length, target.pattern.getLength());
+  auto writable = edit(track_id, address);
+  if (writable.effective_row < 0 || writable.effective_row >= length) return;
+  if (column) writable.pattern->shiftNoteColumn(writable.effective_row, length, *column, insert);
+  else if (insert) writable.pattern->insertRow(writable.effective_row, length);
+  else writable.pattern->deleteRow(writable.effective_row, length);
+  // Track commands live in the background, so a row moves as one unit.
+  if (target.is_instance && !column) {
+    auto background = s.getArrangement().patternFor(track_id);
+    int rows = std::min(std::max(s.getArrangementLength(), address.row + 1) + (insert ? 1 : 0), Song::kMaxArrangementRows);
+    if (background.getLength() > 0) rows = std::min(rows, background.getLength());
+    int at = background.getEffectiveRow(address.row, 0);
+    if (at >= 0 && at < rows) background.shiftCommandRows(at, rows, insert);
+  }
 }
 
 bool

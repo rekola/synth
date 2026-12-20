@@ -117,8 +117,8 @@ class PatternSource {
   // this source shows locators; nullopt where it doesn't.
   virtual std::optional<int> locatorRow(RowAddress address) const = 0;
 
-  // Shifts one track's rows down from `address`, within its block.
-  virtual void insertRow(int track_id, RowAddress address) = 0;
+  // Insert/remove a row or one note column cell in the current content.
+  virtual void shiftRows(int track_id, RowAddress address, bool insert, std::optional<int> column) = 0;
   // Whether a placed clip is playing on `track_id` at `address` - drawn
   // with the clip-indirection tint.
   virtual bool hasInstance(int track_id, RowAddress address) const = 0;
