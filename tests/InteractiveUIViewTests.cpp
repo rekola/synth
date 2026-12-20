@@ -329,7 +329,7 @@ TEST(terminal_ui_library_instrument_previews_a_shifted_number_key) {
   CHECK(previews() > 0);
 }
 
-// A drum kit previews on the percussion rack: 'x' is note 36 whatever the song's tuning.
+// A drum kit previews on the percussion rack: 'z' is note 36 whatever the song's tuning.
 TEST(terminal_ui_library_drum_kit_previews_the_percussion_rack) {
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
   // No SoundFont here, so a kit path is registered by hand before the outline lists it.
@@ -353,7 +353,7 @@ TEST(terminal_ui_library_drum_kit_previews_the_percussion_rack) {
     f.press(Key::Down);
     f.press(Key::Right);
     scan();
-    f.press('x');
+    f.press('z');
     scan();
   }
   CHECK(kit_note == 36);
