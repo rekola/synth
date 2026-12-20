@@ -201,8 +201,10 @@ class InteractiveUI : public UI {
   cellui::CellSlot meter_cell_slot_;
   std::shared_ptr<MeterSlotSink> meter_sink_;
   cellui::ImageSlot spectrum_slot_;
+  cellui::CellSlot spectrum_cell_slot_;
   std::shared_ptr<SpectrumSlotSink> spectrum_sink_;
   cellui::ImageSlot heatmap_slot_;
+  cellui::CellSlot heatmap_cell_slot_;
   std::shared_ptr<HeatmapSlotSink> heatmap_sink_;
   int meter_row_ = 0, meter_col_ = 0, meter_rows_ = 0, meter_cols_ = 0;
   std::shared_ptr<cellui::HeatmapChart> heatmap_;
@@ -278,10 +280,10 @@ class InteractiveUI : public UI {
   // What the slot and its drawer may do now: from the view, the link's profile and the hold after it went off.
   void updateMeterSlot();
   // The same for the spectrum, whose slot lies over its chart's rectangle in either view.
-  bool spectrumOnSlot() const { return spectrum_slot_.open() && spectrum_slot_.allowed() && spectrum_slot_.geometry().cell_width > 0; }
+  bool spectrumOnSlot() const { return (spectrum_slot_.open() && spectrum_slot_.allowed() && spectrum_slot_.geometry().cell_width > 0) || (spectrum_cell_slot_.open() && spectrum_cell_slot_.allowed()); }
   void updateSpectrumSlot();
   // The same for the heatmap.
-  bool heatmapOnSlot() const { return heatmap_slot_.open() && heatmap_slot_.allowed() && heatmap_slot_.geometry().cell_width > 0; }
+  bool heatmapOnSlot() const { return (heatmap_slot_.open() && heatmap_slot_.allowed() && heatmap_slot_.geometry().cell_width > 0) || (heatmap_cell_slot_.open() && heatmap_cell_slot_.allowed()); }
   void updateHeatmapSlot();
   // Whether the spectrum/heatmap are on screen, as of the last layout().
   bool scopes_on_screen_ = true;

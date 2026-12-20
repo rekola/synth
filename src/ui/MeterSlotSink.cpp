@@ -51,22 +51,14 @@ void MeterSlotSink::levels(const std::vector<float> & rms, const std::string & l
 
 bool MeterSlotSink::drawCells(const cellui::WriterSnapshot & snapshot, const std::string & label) {
   const int rows = snapshot.size.rows, cols = snapshot.size.cols;
-  if (!cell_plane_ || !cell_buffer_ || cell_style_ != snapshot.style || cell_buffer_->rows() != rows || cell_buffer_->cols() != cols) {
-    cell_plane_.reset();
-    cell_buffer_ = std::make_unique<cellui::CellBuffer>(rows, cols);
-    cell_style_ = snapshot.style;
-    cell_plane_ = std::make_unique<cellui::SurfacePlane>(*cell_buffer_, *cell_style_);
-  }
-  cellui::SurfacePlane & plane = *cell_plane_;
-  plane.setBgColor(cell_style_->window_bg_color);
-  plane.erase();
+  bool fresh = false;
+  cellui::SurfacePlane & plane = canvas_.begin(snapshot, fresh);
   levels_.present();
   auto readings = levels_.readings(static_cast<size_t>(2 * cols));
-  cellui::SparklineLook look{cell_style_->window_bg_color, std::nullopt, label};
+  cellui::SparklineLook look{canvas_.style().window_bg_color, std::nullopt, label};
   cell_charts_->drawSparkline(plane, 0, 0, rows, readings, look, 0, rows, 1);
-  plane.refresh();
   if (before_publish_) before_publish_();
-  if (!cells_.publish(cellui::scene::CellGrid::make(*cell_buffer_))) return false;
+  if (!canvas_.publish(cells_)) return false;
   drawn_.fetch_add(1, std::memory_order_relaxed);
   return true;
 }
