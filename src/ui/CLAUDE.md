@@ -530,7 +530,7 @@ pad or MIDI key, with or without an editor, a modal open or not) goes to the pla
 chord that sounds as a quick arpeggio; it is ticked once per UI frame by `InteractiveUI` and `HeadlessUI`, and `isAnimating` asks it
 for frames. Armed writing (`ChordEntry`) stays in the editor and does not use the player yet. A Library > Instruments row's note keys go through the
 player too, on `ChordPlayer::kPreviewTrack` (no track: `setPreviewInstrument()` names the instrument, notes go out as `PREVIEW_COLUMN_NOTE`/`PREVIEW_COLUMN_STOP`, one
-`Player` voice per column): keys are completed, shifted and hammered on (`PREVIEW_COLUMN_GLIDE`) as on a track.
+`Player` voice per column): keys are completed, shifted and hammered on (`PREVIEW_COLUMN_GLIDE`) as on a track, but the cursor's width is ignored (`widthOf()`: always the Alto's): a chord key sounds its Tenor, with Shift its Alto.
 
 With a bass (a root held, on this track or the root track), `chords::completeOver()` gives the chord: none (`Status::NO_CHORD_OVER_BASS`, `Result::message` for the status line, the two notes only) unless the bass and the key's note are at an interval of the gamut; `chords::chordLevels()` (not `completeOver()`, which only its tests use) chooses it under a bass: of the key's four-note chords the first of the kind the bass committed to (its own key's first chord upward or downward) that has the bass as its fundamental, the key's own chord first, else the chord the key gives with no bass. Names: "X from N" is a chord read from the key's note N (`ScaleChords::chordName()`), "/ B" ends it for the bass B, left out for the root of an upward chord; nothing else uses a slash. A written row does not say which of its notes was the bass.
 

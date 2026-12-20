@@ -22,8 +22,8 @@ std::optional<Tuning> ChordPlayer::tuningOf(int track_id) const {
 }
 
 bool ChordPlayer::completes(int track_id) const {
-  if (width_ <= 1) return false;
   if (track_id == kPreviewTrack) return !preview_instrument_.empty();
+  if (width_ <= 1) return false;
   auto tuning = tuningOf(track_id);
   return tuning && *tuning != Tuning::PERCUSSION;
 }
@@ -161,8 +161,8 @@ std::string ChordPlayer::chordStatus(int track_id, int note, std::optional<std::
   std::map<int, std::size_t> known;
   if (ratio) known[note] = *ratio;
   if (root->ratio) known[root->note] = *root->ratio;
-  auto levels = chords::chordLevels(scale, root->note, note, keyWidth(shifted), known);
-  if (shifted && width_ == chords::kTenorWidth && levels.message.empty()) levels.message = chords::kNoAlto;
+  auto levels = chords::chordLevels(scale, root->note, note, keyWidth(track_id, shifted), known);
+  if (shifted && widthOf(track_id) == chords::kTenorWidth && levels.message.empty()) levels.message = chords::kNoAlto;
   if (levels.status != chords::Status::OK) return "";
   return levels.message.empty() ? levels.chord.name : levels.chord.name + " (" + levels.message + ")";
 }
@@ -183,7 +183,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   if (root_only || !completes(track_id)) {
     int column = freeColumn(track_id, first_column);
     // Shift moves a bass key up to its Tenor: the Bass itself does not sound.
-    const bool tenor_key = root_only && shifted && !split && completes(track_id) && width_ >= chords::kTenorWidth;
+    const bool tenor_key = root_only && shifted && !split && completes(track_id) && widthOf(track_id) >= chords::kTenorWidth;
     if (!tenor_key) playNote(track_id, column, note);
     Held h{track_id, column};
     h.root = root_only;
@@ -197,7 +197,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
       std::map<int, std::size_t> known;
       if (ratio) known[note] = *ratio;
       const bool under_body = body_.track_id == track_id && !body_.chord.notes.empty();
-      auto levels = chords::shiftedBassLevels(scale, note, under_body ? &body_.chord : nullptr, width_, known);
+      auto levels = chords::shiftedBassLevels(scale, note, under_body ? &body_.chord : nullptr, widthOf(track_id), known);
       if (levels.status == chords::Status::OK) {
         sayBass(levels.chord.name);
         h.shifted = true;
@@ -243,8 +243,8 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   std::map<int, std::size_t> known;
   if (ratio) known[note] = *ratio;
   if (root && root->ratio) known[root->note] = *root->ratio;
-  auto levels = chords::chordLevels(scale, root ? std::optional<int>(root->note) : std::nullopt, note, keyWidth(shifted), known);
-  if (shifted && width_ == chords::kTenorWidth && levels.message.empty()) levels.message = chords::kNoAlto;
+  auto levels = chords::chordLevels(scale, root ? std::optional<int>(root->note) : std::nullopt, note, keyWidth(track_id, shifted), known);
+  if (shifted && widthOf(track_id) == chords::kTenorWidth && levels.message.empty()) levels.message = chords::kNoAlto;
   // At a width of three the chord key's Tenor is spread: the lower note first, the higher softer and a little later.
   struct Voice {
     int value;
@@ -473,14 +473,14 @@ void ChordPlayer::hammerTo(Line & line, bool bass, const LineKey & target) {
   chords::Hammered result;
   if (bass) {
     markTopBass(line);
-    result = chords::hammeredBass(scale, target.note, line.shifted, width_, known, line.slots.size());
+    result = chords::hammeredBass(scale, target.note, line.shifted, widthOf(line.track_id), known, line.slots.size());
   } else {
     const Held * root = nullptr;
     for (auto & [k, h] : held_) {
       if (h.root && h.track_id == line.track_id && (!root || h.note < root->note)) root = &h;
     }
     if (root && root->ratio) known[root->note] = *root->ratio;
-    result = chords::hammeredChord(scale, root ? std::optional<int>(root->note) : std::nullopt, target.note, false, keyWidth(line.shifted), known, line.slots.size());
+    result = chords::hammeredChord(scale, root ? std::optional<int>(root->note) : std::nullopt, target.note, false, keyWidth(line.track_id, line.shifted), known, line.slots.size());
   }
   if (!result.ok) return;
   (bass ? sayBass(result.name) : sayChord(result.name));
