@@ -554,6 +554,7 @@ TEST(terminal_ui_smooth_scroll_moves_the_outline_tree_under_its_heading) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setReducedMotion(false);  // the fixture's reduced motion ends the easing
   auto shift = [&]() -> std::optional<double> {
     for (const auto & layer : f.terminal.info().backdrops) {
       if (layer.scroll && layer.scroll->shift_rows > 0) return layer.scroll->shift_rows;

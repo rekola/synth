@@ -52,7 +52,6 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
   if (!focused && click_pending_) {
     click_pending_ = false;
     pressed_ = ClickTarget();
-    tree_.setPressed(-1);
     details_dirty_ = true;
   }
 
@@ -70,30 +69,37 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
   placeChild(*overlay_, 0, 0);
   if (overlay_->getDim() != getDim()) overlay_->resize(getDim().first, getDim().second);
   auto tree_rows = treeRows();
-  tree_.setArea(kTreeTop, 0, tree_rows, getDim().second);
-  if (tree_rows != tree_area_rows_) tree_.setCursor(tree_.cursor());
+  tree_.resize(tree_rows, getDim().second).placeIn(getPlane(), kTreeTop, 0);
+  if (tree_rows != tree_area_rows_ && tree_.cursor() >= 0) tree_.setCursor(tree_.cursor());
   tree_area_rows_ = tree_rows;
   tree_.setVisible(true);
   // Focusing the panel puts the cursor on the first row in view - unless
   // a click did, which picks its own row.
-  if (focused && !click_pending_) tree_.ensureCursor();
-  bool tree_changed = tree_.render(styles, focused);
+  if (focused && tree_.view().pressed() < 0) {
+    tree_.view().ensureCursor();
+    tree_.render();
+  }
+  tree_.setFocused(focused);
+  // The frame loop draws this element every frame, which moves the tree's easing on.
+  tree_.render();
 
   if (song.getMajorVersion() != current_song_version_ || focused != current_focused_) render_all = true;
   bool cursor_changed = tree_.cursor() != current_cursor_row_;
 
-  bool need_refresh = tree_changed;
+  bool need_refresh = false;
   // The button bar depends on which row the cursor is
   // on (a different kind may show completely different actions, or none), so
   // it is drawn again whenever the cursor, the row's details (the target-track
   // picker committing a choice, the popup opening or closing) or the view
   // changed.
-  if (render_all || cursor_changed || details_dirty_ || tree_changed) {
+  if (render_all || cursor_changed || details_dirty_) {
     swapPlane(overlay_);
     erase();
     renderHeading(styles);
     renderButtonBar(styles);
     swapPlane(overlay_);
+    // swapPlane() made the overlay this element's plane: it must not take the tree's pointer events.
+    overlay_->setOwner(nullptr);
     renderInfoPopup(styles);
     need_refresh = true;
   }
@@ -575,24 +581,17 @@ bool OutlineView::handleClick(int screen_y, int screen_x, bool release) {
   if (!release) {
     click_pending_ = true;
     pressed_ = target;
-    tree_.setPressed(target.data_row);
     details_dirty_ = true;
     return true;
   }
   auto pressed = pressed_;
   click_pending_ = false;
   pressed_ = ClickTarget();
-  tree_.setPressed(-1);
   details_dirty_ = true;
 
-  if (target.action) {
-    // Only what was shown pressed - a terminal that doesn't report drags
-    // never moved it here.
-    if (target == pressed) runDetailsAction(*target.action);
-  } else if (target.data_row >= 0) {
-    // The cursor goes to the row, and a heading opens or closes.
-    tree_.click(target.data_row);
-  }
+  // Only what was shown pressed - a terminal that doesn't report drags never
+  // moved it here.
+  if (target.action && target == pressed) runDetailsAction(*target.action);
   return true;
 }
 
@@ -605,9 +604,8 @@ OutlineView::hitTest(int screen_y, int screen_x) const {
   if (y < kTreeTop || y >= rows || x < 0 || x >= cols) return target; // outside, or the heading row
 
   auto bar_row = y - buttonBarTop();
-  if (bar_row < 0) {
-    target.data_row = tree_.rowAt(screen_y, screen_x);
-  } else if (cursorRow()) {
+  // Above the bar is the tree's, which takes its own pointer.
+  if (bar_row >= 0 && cursorRow()) {
     // The exact same placements renderButtonBar() just drew.
     for (auto & button : placeButtons((*cursorRow()))) {
       if (button.row == bar_row && x >= button.x && x < button.x + Utf8::displayWidth(button.text)) {
