@@ -585,6 +585,8 @@ TEST(terminal_ui_smooth_scroll_moves_the_outline_tree_under_its_heading) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setReducedMotion(false);  // the fixture turns it on; this test is about the easing
+  f.ui->step();
   auto shift = [&]() -> std::optional<double> {
     for (const auto & layer : f.terminal.info().backdrops) {
       if (layer.scroll && layer.scroll->shift_rows > 0) return layer.scroll->shift_rows;
@@ -2102,13 +2104,14 @@ TEST(the_channel_meter_redraws_in_the_new_colours_after_a_theme_change) {
   CHECK(root.images()[0].image->width < width);
 }
 
-// A display with no pictures keeps the meter in cells, fed by the result events, and the sink takes nothing.
+// A display with no pictures keeps the meter in cells, which the sink draws and publishes on a cell slot.
 TEST(the_channel_meter_stays_in_cells_where_the_display_has_no_pictures) {
   UIFixture f("", UI::View::ARRANGEMENT);
   auto sink = f.ui->meterSink();
-  CHECK(sink && !sink->takesMeter());
+  CHECK(sink && sink->takesMeter());
+  f.ui->step();
   sink->levels({0.5f, 0.25f}, "MA");
-  CHECK(static_cast<MeterSlotSink &>(*sink).drawn() == 0);
+  CHECK(static_cast<MeterSlotSink &>(*sink).drawn() > 0);
 }
 
 namespace {
@@ -2363,7 +2366,7 @@ TEST(picture_scope_writers_obey_hover_and_the_meter_falls_back_to_cells) {
   ev.setChannelLoudness({0.0f, 0.0f});
   f.ui->handleVisualizationResultEvent(ev);
   f.ui->step();
-  CHECK(meter.drawn() == meter_before);
+  CHECK(meter.drawn() > meter_before);
   // A peak accumulated between frames must change a meter cell even after recent silence.
   bool changed = false;
   for (int row = 2; row < 7; row++)
