@@ -1,6 +1,6 @@
 #include "TestFramework.h"
 
-#include <cellui/BufferPlane.h>
+#include <cellui/SurfacePlane.h>
 #include <cellui/Charts.h>
 
 #include "../src/ui/ChannelMeter.h"
@@ -10,7 +10,7 @@ using namespace cellui;
 TEST(channel_meter_draws_bars_and_a_legend_then_falls_to_rest) {
   cellui::StyleProvider styles;
   CellBuffer b(5, 20);
-  BufferPlane root(b, styles);
+  SurfacePlane root(b, styles);
   auto charts = cellCharts();
   ChannelMeter meter(root, *charts);
   meter.resize(5, 20);
@@ -28,7 +28,7 @@ TEST(channel_meter_draws_bars_and_a_legend_then_falls_to_rest) {
 TEST(channel_meter_ignores_channels_beyond_its_room) {
   cellui::StyleProvider styles;
   CellBuffer b(4, 40);
-  BufferPlane root(b, styles);
+  SurfacePlane root(b, styles);
   auto charts = cellCharts();
   ChannelMeter meter(root, *charts);
   meter.resize(4, 40);
