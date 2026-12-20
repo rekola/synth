@@ -35,11 +35,15 @@ class TrackSummaryBoard {
     if (taken != seen_taken_) {
       seen_taken_ = taken;
       sticky_clipping_.clear();
+      sticky_flags_.clear();
     }
     for (auto & [id, info] : summary.infos) {
       if (info.isClipping()) sticky_clipping_[id] = true;
       auto it = sticky_clipping_.find(id);
       if (it != sticky_clipping_.end()) info = info.withClipping(true);
+      auto & flags = sticky_flags_[id];
+      flags |= info.getFlags();
+      info = info.withFlags(flags);
     }
     auto next = std::make_shared<const TrackSummary>(std::move(summary));
 #ifdef __cpp_lib_atomic_shared_ptr
@@ -71,6 +75,7 @@ class TrackSummaryBoard {
   std::atomic<uint64_t> taken_{0};
   uint64_t seen_taken_ = 0;                       // renderer only
   std::unordered_map<int, bool> sticky_clipping_; // renderer only
+  std::unordered_map<int, AudioFlags> sticky_flags_; // renderer only
 };
 
 #endif

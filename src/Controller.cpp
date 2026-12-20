@@ -227,7 +227,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
   mixer_type_ = MixerType::AMBISONIC_STEREO;
 #endif
 
-  commands_.define("save-buffer", [this]() {
+  commands_.define(cellui::Command{"save-buffer"}, [this]() {
     auto song = getCurrentSong();
     if (saveTrimmed(getCurrentSongName())) {
       last_saved_versions_[getCurrentSongName()] = song->getSaveMark();
@@ -245,7 +245,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
   // is row-exact, matching kill-row's own resolution. A silent no-op if
   // nothing resolves (no current track set, nothing placed there, or the
   // resolved clip has nothing playable to merge).
-  commands_.define("merge-clip-to-background", [this]() {
+  commands_.define(cellui::Command{"merge-clip-to-background"}, [this]() {
     auto & song = getSong();
     auto track_id = song.getCurrentTrackId();
     if (track_id < 0) return;
@@ -278,7 +278,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
            state == ClipHighlight::RECORDING || state == ClipHighlight::RECORD_QUEUED ||
            state == ClipHighlight::RECORD_STOPPING;
   };
-  commands_.define("undo", [this, follow, sounding]() {
+  commands_.define(cellui::Command{"undo"}, [this, follow, sounding]() {
     auto & song = getSong();
     bool take = song.document().inGroup();
     if (sounding(song.nextUndoPlace())) {
@@ -290,7 +290,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
     log(done ? "Undo" : take ? "Undo: not while recording"
                              : "Nothing to undo");
   });
-  commands_.define("undo-redo", [this, follow, sounding]() {
+  commands_.define(cellui::Command{"undo-redo"}, [this, follow, sounding]() {
     auto & song = getSong();
     bool take = song.document().inGroup();
     if (sounding(song.nextRedoPlace())) {
@@ -302,15 +302,15 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
     log(done ? "Redo" : take ? "Redo: not while recording"
                              : "Nothing to redo");
   });
-  commands_.define("toggle-metronome", [this]() {
+  commands_.define(cellui::Command{"toggle-metronome"}, [this]() {
     setMetronomeOn(!metronome_on_);
     log(metronome_on_ ? "Metronome on" : "Metronome off");
   });
-  commands_.define("tempo-increase", [this]() { setTempo(getSong().getTempo() + 1); });
-  commands_.define("tempo-decrease", [this]() { setTempo(getSong().getTempo() - 1); });
-  commands_.define("swing-increase", [this]() { setSwing(getSong().getSwing() + 1); });
-  commands_.define("swing-decrease", [this]() { setSwing(getSong().getSwing() - 1); });
-  commands_.define("toggle-record-quantize", [this]() {
+  commands_.define(cellui::Command{"tempo-increase"}, [this]() { setTempo(getSong().getTempo() + 1); });
+  commands_.define(cellui::Command{"tempo-decrease"}, [this]() { setTempo(getSong().getTempo() - 1); });
+  commands_.define(cellui::Command{"swing-increase"}, [this]() { setSwing(getSong().getSwing() + 1); });
+  commands_.define(cellui::Command{"swing-decrease"}, [this]() { setSwing(getSong().getSwing() - 1); });
+  commands_.define(cellui::Command{"toggle-record-quantize"}, [this]() {
     auto & song = getSong();
     Song::Edit edit(song, "toggle record quantize");
     song.setRecordQuantize(!song.getRecordQuantize());
@@ -325,7 +325,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
   // "stop that", regardless of which track happens to be selected right
   // now; changing the selected track while armed is harmless, since
   // disarming never re-reads it.
-  commands_.define("toggle-record-arm", [this]() {
+  commands_.define(cellui::Command{"toggle-record-arm"}, [this]() {
     auto stop_sample_auto_started_playback = [this]() {
       if (record_arm_auto_started_playback_) togglePlaying();
       record_arm_auto_started_playback_ = false;
@@ -409,8 +409,8 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
     }
   });
   // Placeholder: it says so, as the UI's own unbuilt commands do.
-  commands_.define("add-filter", [this]() { log("add-filter: not implemented yet"); });
-  commands_.define("toggle-limiter", [this]() {
+  commands_.define(cellui::Command{"add-filter"}, [this]() { log("add-filter: not implemented yet"); });
+  commands_.define(cellui::Command{"toggle-limiter"}, [this]() {
     auto & song = getSong();
     const bool on = !song.getLimiter();
     {
@@ -419,7 +419,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
     }
     log(on ? "Limiter on" : "Limiter off (output only clamped at full scale)");
   });
-  commands_.define("toggle-mixer-type", [this]() {
+  commands_.define(cellui::Command{"toggle-mixer-type"}, [this]() {
     // "Bypass HRTF entirely" toggle: AMBISONIC_STEREO <-> AMBISONIC_BINAURAL.
     // A no-op for a MONO config - MixerFactory never attempts binaural
     // decoding there regardless of this setting (see MixerFactory.cpp) -
@@ -609,7 +609,7 @@ Controller::refreshBufferCommands() {
     if (!current.count(name)) commands_.undefine("switch-to-buffer:" + name);
   }
   for (auto & name : current) {
-    commands_.define("switch-to-buffer:" + name, [this, name]() { switchToBuffer(name); });
+    commands_.define(cellui::Command{"switch-to-buffer:" + name}, [this, name]() { switchToBuffer(name); });
   }
   registered_buffer_commands_ = std::move(current);
 }
@@ -925,6 +925,7 @@ Controller::setEditPosition(int absolute_row) {
 void
 Controller::receivePlaybackSnapshot(const string & buffer_name, const PlaybackInfo & info) {
   mirrorSceneChange(buffer_name, info);
+  warnAboutAudioFlags(buffer_name, info);
   if (buffer_name != current_song_name_) {
     // Not the buffer currently being looked at/edited - e.g. a buffer
     // still playing in the background while a different one is active
@@ -962,6 +963,21 @@ Controller::receivePlaybackSnapshot(const string & buffer_name, const PlaybackIn
   // LED refresh included - it still just reads the model, unchanged) ever
   // shows a value the engine hasn't actually reached yet.
   syncLiveGlideStateIntoModel(buffer_name, info);
+}
+
+void Controller::warnAboutAudioFlags(const string & buffer_name, const PlaybackInfo & info) {
+  auto song = getSongByName(buffer_name);
+  if (!song) return;
+  auto flags = info.getTrackInfo(song->getMasterTrack().getInternalId()).getFlags();
+  auto & state = flag_warnings_[buffer_name];
+  const bool raised = flags.has(AudioFlag::OutOfRange) && !state.active.has(AudioFlag::OutOfRange);
+  state.active = flags;
+  if (!raised || buffer_name != current_song_name_) return;
+  const auto now = std::chrono::steady_clock::now();
+  if (state.ever_warned && now - state.warned_at < kFlagWarningInterval) return;
+  state.ever_warned = true;
+  state.warned_at = now;
+  log("Warning: a note is outside the range its instrument was sampled over; the nearest sample plays it");
 }
 
 // A launched scene's tempo and running time signature are applied by the

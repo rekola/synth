@@ -110,7 +110,7 @@ class PlaybackInfo {
     uint64_t tracks = 0;
     for (auto & [ id, t ] : effect_info_) {
       tracks += mix(mix(mix(mix(mix(static_cast<uint64_t>(id), level(t.getMeterValue())), static_cast<uint64_t>(t.isActive())), static_cast<uint64_t>(t.isClipping())),
-                        static_cast<uint64_t>(t.isRecording())),
+                        static_cast<uint64_t>(t.isRecording()) ^ (static_cast<uint64_t>(t.getFlags().bits()) << 1)),
                     level(t.getLiveSendMain()) ^ (level(t.getLiveSendA()) << 1) ^ (level(t.getLiveSendB()) << 2) ^ (level(t.getLiveAzimuth() / 360.0f) << 3));
     }
     part("tracks", tracks);

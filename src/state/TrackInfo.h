@@ -1,6 +1,8 @@
 #ifndef _TRACKINFO_H_
 #define _TRACKINFO_H_
 
+#include "../audio/AudioFlags.h"
+
 class TrackInfo {
 public:
   TrackInfo(bool is_active = false, bool is_clipping = false, float meter_value = -1.0f,
@@ -18,6 +20,14 @@ public:
   TrackInfo withClipping(bool clipping) const {
     TrackInfo t = *this;
     t.is_clipping_ = clipping;
+    return t;
+  }
+  // What the audio this track made carried (see AudioFlags): the union over
+  // the blocks since the last snapshot, like the clipping above.
+  AudioFlags getFlags() const { return flags_; }
+  TrackInfo withFlags(AudioFlags flags) const {
+    TrackInfo t = *this;
+    t.flags_ = flags;
     return t;
   }
   float getMeterValue() const { return meter_value_; }
@@ -53,6 +63,7 @@ public:
   bool is_active_;
   bool is_recording_ = false;
   bool is_clipping_;
+  AudioFlags flags_;
   float meter_value_;
   float live_send_main_;
   float live_send_a_;

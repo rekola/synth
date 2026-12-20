@@ -34,6 +34,7 @@ class StatusLine;
 }
 
 #include <cellui/UIMenu.h>
+#include "ScopePanel.h"
 #include <cellui/LineChart.h>
 #include <cellui/HeatmapChart.h>
 #include "ChannelMeter.h"
@@ -42,7 +43,6 @@ class TransportButton;
 class PatternEditor;
 class ArrangementGrid;
 class ClipGrid;
-class ClipLengthStrip;
 class OutlineView;
 class MessagesView;
 #include <cellui/Spinner.h>
@@ -151,17 +151,30 @@ class InteractiveUI : public UI {
   std::vector<std::shared_ptr<cellui::Widget>> focusableElements() const;
 
  private:
-  struct ClipLengthTarget {
+  struct ClipTarget {
     int track_id;
     int slot;
   };
-  enum class ClipLengthAction { SET,
-                                DOUBLE,
-                                HALVE };
-  std::optional<ClipLengthTarget> clipLengthTarget() const;
-  void changeClipLength(ClipLengthAction action);
-  bool renderClipLength(bool refresh);
-  std::shared_ptr<ClipLengthStrip> clip_length_strip_;
+  enum class ClipAction { NONE,
+                          DOUBLE,
+                          HALVE,
+                          FIT,
+                          QUANTIZE,
+                          HUMANIZE,
+                          DUPLICATE,
+                          LAUNCH,
+                          STOP,
+                          COPY,
+                          CUT,
+                          PASTE,
+                          DELETE_CLIP,
+                          MERGE,
+                          SAMPLE_DETAILS };
+  std::optional<ClipTarget> selectedClip() const;
+  void showClipProperties(bool focus_length = false);
+  void scaleClipLength(bool double_length);
+  void setClipLength(ClipTarget target, int length);
+  void runClipAction(ClipTarget target, ClipAction action);
 
   // The display, its root plane, charts, theme, input dispatcher and key reader are the application's.
   cellui::Application & app_;
@@ -234,7 +247,6 @@ class InteractiveUI : public UI {
   bool offerModalKeyUp(const cellui::KeyUp & e);
   bool offerKeyLayers(const cellui::KeyDown & e);
   bool offerKeyLayersUp(const cellui::KeyUp & e);
-  bool offerMenuCommand(bool taken);
   void activateAt(int row, int col);
   std::string bindingFor(const std::string & command) const;
   void raiseOverlays();
@@ -285,11 +297,8 @@ class InteractiveUI : public UI {
   // (20 * 1.5, rounded up to the nearest odd width) in Arrangement view.
   static constexpr int kScopeHeight = 5;
   static constexpr int kHeatmapWidth = 31;
-  // A scope's title bar, the same in both views: `width` cells from (row, col)
-  // on the panel colour (apart from the menu bar's), the text one cell in; with
-  // `ends_in_divider` (lines between the columns on) it ends in a half block
-  // over the divider column to its right.
-  void drawScopeTitle(int row, int col, int width, const std::string & text);
+  // A scope with its title bar, the same in both views: one plane that layout() places as a whole.
+  std::shared_ptr<ScopePanel> spectrum_panel_, heatmap_panel_, level_panel_;
   // The global octave stepper - see Spinner.h and Controller::
   // getGlobalOctave(). Lives inline in the info bar's own row (see
   // layout()), always-on and click-activatable like pattern_editor_.

@@ -213,7 +213,7 @@
                         // so this overwrite of that call's own TrackInfo (real RMS/clipping
                         // now known for the whole block, not just one chunk) still carries
                         // the live values forward correctly.
-                        setTrackInfo(TrackInfo(isActive(), data.isClipping(), data.calculateMainRMS(), getSends().main, getSends().a, getSends().b, getPosition().azimuth, true));
+                        setTrackInfo(TrackInfo(isActive(), data.isClipping(), data.calculateMainRMS(), getSends().main, getSends().a, getSends().b, getPosition().azimuth, true).withFlags(data.flags()));
 
                         // Where a note auditioned before the next block starts.
                         global_cents_ = context.globalPitchCents(frames);

@@ -15,6 +15,7 @@
 class Song;
 class Clip;
 class PatternGrid;
+class PatternView;
 
 struct PatternBlockCell {
   std::vector<Note> notes;
@@ -180,6 +181,7 @@ int convertTuningAnchor(int value, Tuning from, Tuning to);
 // different tunings.
 void convertBlockTuning(PatternBlock & block, size_t track_offset, Tuning from, Tuning to);
 void convertClipTuning(Clip & clip, Tuning from, Tuning to);
+void humanizePattern(PatternView pattern, const HumanizeAmount & amount, NoiseGenerator & rng);
 void humanizeSong(Song & song, SongScope scope, const HumanizeAmount & amount, NoiseGenerator & rng);
 
 // Merges `block` into `grid` starting at (target_row, track_id, target_note_offset),

@@ -73,6 +73,7 @@ TrackFifo::read(int64_t position, int frames, const ChannelConfiguration & confi
     auto from = std::max(slot.start, position);
     auto to = std::min(chunk_end, span_end);
     if (to <= from) continue;
+    out.addFlags(slot.chunk.flags());
     if (from > covered) missing = true;
     covered = std::max(covered, to);
     if (first_from < 0) {

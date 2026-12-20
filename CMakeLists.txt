@@ -274,7 +274,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG c5d1d0bf449385ea9540d1d1b0d987cf81e5a4a6)
+  GIT_TAG f5eaaefb48ddae538404793942e519b28deb783d)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
@@ -371,6 +371,7 @@ if(SYNTH_BUILD_INTERACTIVE)
       target_sources(synth_ui PRIVATE src/util/StderrCapture.cpp)
     endif()
     target_sources(synth_ui PRIVATE
+      src/ui/ClipProperties.cpp
       src/ui/InteractiveUI.cpp
       src/ui/ChannelMeter.cpp
       src/ui/MeterSlotSink.cpp
