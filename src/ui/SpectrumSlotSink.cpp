@@ -9,14 +9,26 @@
 #include <cmath>
 
 bool SpectrumSlotSink::ready() {
-  if (!writer_.accepting() || !live_.load(std::memory_order_acquire)) return false;
-  const auto snapshot = writer_.snapshot();
-  if (!snapshot->style || snapshot->geometry.empty() || snapshot->geometry.cell_width <= 0) return false;
+  if (!live_.load(std::memory_order_acquire)) return false;
+  // The picture slot where it is allowed and has pixels, else the cell slot.
+  const bool pictures = writer_.accepting();
+  const bool cells = !pictures && cells_.accepting();
+  if (!pictures && !cells) return false;
+  const auto snapshot = pictures ? writer_.snapshot() : cells_.snapshot();
+  if (!snapshot->style) return false;
+  if (pictures ? (snapshot->geometry.empty() || snapshot->geometry.cell_width <= 0) : (snapshot->size.rows <= 0 || snapshot->size.cols <= 0)) return false;
   if (reset_.exchange(false, std::memory_order_acq_rel)) {
     last_fft_.clear();
     last_values_.clear();
     blank_ = true;
     dirty_ = has_drawn_ = false;
+  }
+  if (cells != on_cells_) {
+    // The other slot shows nothing yet: the last analysis is drawn on it at once.
+    on_cells_ = cells;
+    last_values_.clear();
+    has_drawn_ = false;
+    dirty_ = !last_fft_.empty();
   }
   return true;
 }
@@ -36,12 +48,12 @@ void SpectrumSlotSink::fft(const std::vector<float> & db, float bin_hz) {
 
 void SpectrumSlotSink::flush() {
   if (!ready()) return;
-  const auto snapshot = writer_.snapshot();
+  const auto snapshot = on_cells_ ? cells_.snapshot() : writer_.snapshot();
   // A new size, colours, a resume or being allowed again: what is shown is not this snapshot's.
   if (has_drawn_ && snapshot->generation != drawn_generation_) dirty_ = true;
   if (!dirty_ || last_fft_.empty()) return;
-  if (!writer_.wanted()) return;  // the last picture waits for its frame
-  if (!draw(*snapshot)) return;  // refused: still to draw
+  if (!(on_cells_ ? cells_.wanted() : writer_.wanted())) return;  // the last picture waits for its frame
+  if (!(on_cells_ ? drawCells(*snapshot) : draw(*snapshot))) return;  // refused: still to draw
   dirty_ = false;
   has_drawn_ = true;
   drawn_generation_ = snapshot->generation;
@@ -66,6 +78,29 @@ bool SpectrumSlotSink::draw(const cellui::WriterSnapshot & snapshot) {
                                                     static_cast<float>(geometry.scale), geometry.hdr);
   if (before_publish_) before_publish_();
   if (!writer_.publish(std::move(picture))) return false;
+  last_values_ = std::move(values);
+  drawn_.fetch_add(1, std::memory_order_relaxed);
+  return true;
+}
+
+bool SpectrumSlotSink::drawCells(const cellui::WriterSnapshot & snapshot) {
+  const int rows = snapshot.size.rows, cols = snapshot.size.cols;
+  auto values = spectrum_curve::values(last_fft_, hz_, std::max<size_t>(static_cast<size_t>(2 * cols), 8));
+  if (values.empty()) return true;
+  // No value moved by a dot from what is on show: it would be the same.
+  if (has_drawn_ && snapshot.generation == drawn_generation_ && values.size() == last_values_.size()) {
+    bool same = true;
+    for (size_t i = 0; same && i < values.size(); i++) same = std::fabs(values[i] - last_values_[i]) * static_cast<float>(rows * 4) < 1.0f;
+    if (same) return true;
+  }
+  bool fresh = false;
+  cellui::SurfacePlane & plane = canvas_.begin(snapshot, fresh);
+  cellui::TraceLook look{canvas_.style().window_bg_color, canvas_.style().line_high_color, canvas_.style().line_high_color};
+  look.range = std::pair<float, float>{0.0f, 1.0f};
+  look.light_from = cellui::LightFrom::HEIGHT;
+  cell_charts_->drawTrace(plane, 0, 0, rows, cols, values, look, 0, rows, 0);
+  if (before_publish_) before_publish_();
+  if (!canvas_.publish(cells_)) return false;
   last_values_ = std::move(values);
   drawn_.fetch_add(1, std::memory_order_relaxed);
   return true;

@@ -568,10 +568,12 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   meter_sink_ = std::make_shared<MeterSlotSink>(meter_slot_.writer(), meter_cell_slot_.writer(), app_.display().sextants, app_.display().octants);
   spectrum_slot_ = cellui::ImageSlot(spectrum_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   spectrum_slot_.setPauseUnderBackdrop(true);
-  spectrum_sink_ = std::make_shared<SpectrumSlotSink>(spectrum_slot_.writer());
+  spectrum_cell_slot_ = cellui::CellSlot(spectrum_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
+  spectrum_sink_ = std::make_shared<SpectrumSlotSink>(spectrum_slot_.writer(), spectrum_cell_slot_.writer(), app_.display().sextants, app_.display().octants);
   heatmap_slot_ = cellui::ImageSlot(heatmap_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   heatmap_slot_.setPauseUnderBackdrop(true);
-  heatmap_sink_ = std::make_shared<HeatmapSlotSink>(heatmap_slot_.writer());
+  heatmap_cell_slot_ = cellui::CellSlot(heatmap_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
+  heatmap_sink_ = std::make_shared<HeatmapSlotSink>(heatmap_slot_.writer(), heatmap_cell_slot_.writer(), app_.display().sextants, app_.display().octants);
   heatmap_ = charts_.heatmap(heatmap_panel_->contentPlane(), DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
   heatmap_panel_->fit(*heatmap_);
   for (auto * panel : {spectrum_panel_.get(), heatmap_panel_.get(), level_panel_.get()}) panel->setVisible(false);
@@ -1955,8 +1957,10 @@ InteractiveUI::blankScopes() {
   meter_cell_slot_.clear();
   meter_sink_->reset();
   spectrum_slot_.clear();
+  spectrum_cell_slot_.clear();
   spectrum_sink_->reset();
   heatmap_slot_.clear();
+  heatmap_cell_slot_.clear();
   heatmap_sink_->reset();
   last_fft_.clear();
   last_brightness_.clear();
@@ -1994,6 +1998,7 @@ void InteractiveUI::updateMeterSlot() {
 void InteractiveUI::clearSpectrum() {
   chart_->clear();
   spectrum_slot_.clear();
+  spectrum_cell_slot_.clear();
   spectrum_sink_->reset();
   last_fft_.clear();
   fft_pending_ = false;
@@ -2004,6 +2009,7 @@ void InteractiveUI::clearHeatmap() {
   heatmap_->setGrid(std::vector<float>(DiracAnalyzer::kGridSize, 0.0f), std::vector<float>(DiracAnalyzer::kGridSize, 0.0f));
   heatmap_->commit();
   heatmap_slot_.clear();
+  heatmap_cell_slot_.clear();
   heatmap_sink_->reset();
   last_brightness_.clear();
   last_saturation_.clear();
@@ -2031,11 +2037,13 @@ void InteractiveUI::updateScopeActivity(bool layout_changed) {
   if (spectrum != spectrum_live_) {
     spectrum_sink_->setLive(false);
     spectrum_slot_.setAllowed(false);
+    spectrum_cell_slot_.setAllowed(false);
     clearSpectrum();
   }
   if (heatmap != heatmap_live_) {
     heatmap_sink_->setLive(false);
     heatmap_slot_.setAllowed(false);
+    heatmap_cell_slot_.setAllowed(false);
     clearHeatmap();
   }
   spectrum_live_ = spectrum;
@@ -2053,9 +2061,13 @@ void InteractiveUI::updateHeatmapSlot() {
     auto [row, col] = heatmap_->getPosition();
     auto [rows, cols] = heatmap_->getDim();
     heatmap_slot_.setRect(row, col, rows, cols);
+    heatmap_cell_slot_.setRect(row, col, rows, cols);
   }
   heatmap_sink_->setLive(heatmap_live_);
-  if (heatmap_slot_.allowed() != heatmap_live_) heatmap_slot_.setAllowed(heatmap_live_);
+  const bool pictures = heatmap_slot_.geometry().cell_width > 0;
+  const bool picture_live = heatmap_live_ && pictures, cell_live = heatmap_live_ && !pictures && heatmap_cell_slot_.open();
+  if (heatmap_slot_.allowed() != picture_live) heatmap_slot_.setAllowed(picture_live);
+  if (heatmap_cell_slot_.allowed() != cell_live) heatmap_cell_slot_.setAllowed(cell_live);
   heatmap_->setVisible(heatmap_live_ && !heatmapOnSlot());
 }
 
@@ -2065,9 +2077,14 @@ void InteractiveUI::updateSpectrumSlot() {
     auto [row, col] = chart_->getPosition();
     auto [rows, cols] = chart_->getDim();
     spectrum_slot_.setRect(row, col, rows, cols);
+    spectrum_cell_slot_.setRect(row, col, rows, cols);
   }
   spectrum_sink_->setLive(spectrum_live_);
-  if (spectrum_slot_.allowed() != spectrum_live_) spectrum_slot_.setAllowed(spectrum_live_);
+  // The picture slot where the display has pictures, else the cell slot.
+  const bool pictures = spectrum_slot_.geometry().cell_width > 0;
+  const bool picture_live = spectrum_live_ && pictures, cell_live = spectrum_live_ && !pictures && spectrum_cell_slot_.open();
+  if (spectrum_slot_.allowed() != picture_live) spectrum_slot_.setAllowed(picture_live);
+  if (spectrum_cell_slot_.allowed() != cell_live) spectrum_cell_slot_.setAllowed(cell_live);
   chart_->setVisible(spectrum_live_ && !spectrumOnSlot());
 }
 
@@ -2459,7 +2476,7 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     if (components) count("frame:components-asked-redraw");
     render_pending |= components;
     // The meter's picture published since the last frame.
-    render_pending |= meter_slot_.fresh() || spectrum_slot_.fresh() || heatmap_slot_.fresh();
+    render_pending |= meter_slot_.fresh() || meter_cell_slot_.fresh() || spectrum_slot_.fresh() || spectrum_cell_slot_.fresh() || heatmap_slot_.fresh() || heatmap_cell_slot_.fresh();
     if (animating()) app_.requestAutonomousFrame();
     if (!render_pending) return false;
     count("present");

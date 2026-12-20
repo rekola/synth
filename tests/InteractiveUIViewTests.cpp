@@ -1783,13 +1783,25 @@ TEST(terminal_ui_arrangement_grid_locator_names_may_be_wide) {
   CHECK(cellui::utf8::displayWidth(between) == f.controller->getSong().getArrangementBars().barIndex(4 * 8));
 }
 
+namespace {
+
+// What the visualization thread does with an analysis: the result event for the UI thread and the readings for
+// the sinks, which draw on a slot of their own (cells where the display has no pictures).
+void deliverScopes(UIFixture & f, const VisualizationResultEvent & ev) {
+  f.ui->handleVisualizationResultEvent(ev);
+  if (auto spectrum = f.ui->spectrumSink(); spectrum && !ev.getFFT().empty()) spectrum->fft(ev.getFFT(), ev.getFFTBinHz());
+  if (auto dirac = f.ui->diracSink(); dirac && ev.hasDiracGrid()) dirac->grid(ev.getDiracGrid(), ev.getDiracDiffuseEnergy());
+}
+
+}  // namespace
+
 TEST(a_scope_result_with_a_spectrum_is_drawn) {
   UIFixture f("", UI::View::ARRANGEMENT);
   auto blank = f.text();
   VisualizationResultEvent ev;
   ev.setFFT(std::vector<float>(512, -6.0f), 50.0f);
   ev.setChannelLoudness({0.0f});
-  f.ui->handleVisualizationResultEvent(ev);
+  deliverScopes(f, ev);
   f.ui->step();
   CHECK(f.text() != blank);
 }
@@ -1822,7 +1834,7 @@ TEST(scopes_pause_independently_on_hover_and_when_quality_disables_previews) {
   CHECK(f.text().find("Spectrum - Paused") == std::string::npos);
   CHECK(f.text().find("DirAC - Paused") != std::string::npos);
   auto empty = f.text();
-  f.ui->handleVisualizationResultEvent(scopeResult(1.0f, 0));
+  deliverScopes(f, scopeResult(1.0f, 0));
   f.ui->step();
   CHECK(f.text() != empty);
   f.terminal.pushMotion(3, 80);
@@ -1873,12 +1885,12 @@ TEST(slow_graphical_cadence_does_not_pause_full_quality_scopes) {
 TEST(scopes_that_have_gone_silent_paint_once_and_then_ask_for_no_frames) {
   UIFixture f("", UI::View::ARRANGEMENT);
   for (int i = 0; i < 20; i++) {
-    f.ui->handleVisualizationResultEvent(scopeResult(1.0f, i));
+    deliverScopes(f, scopeResult(1.0f, i));
     f.ui->step();
   }
   auto loud = f.text();
   // The decay ends far under the display floors: the empty state is painted.
-  f.ui->handleVisualizationResultEvent(scopeResult(1e-7f, 0));
+  deliverScopes(f, scopeResult(1e-7f, 0));
   f.ui->step();
   CHECK(f.text() != loud);
 
@@ -1892,13 +1904,15 @@ TEST(scopes_that_have_gone_silent_paint_once_and_then_ask_for_no_frames) {
   CHECK(!f.terminal.nextDeadline());
   asked = 0;
   for (int i = 0; i < 100; i++) {
-    f.ui->handleVisualizationResultEvent(scopeResult(1e-7f * static_cast<float>(1 + i % 5), i));
+    deliverScopes(f, scopeResult(1e-7f * static_cast<float>(1 + i % 5), i));
     f.terminal.eventLoop().iterate(false);
   }
   CHECK(asked == 0);
 
   // A sound returning asks again.
-  f.ui->handleVisualizationResultEvent(scopeResult(1.0f, 0));
+  deliverScopes(f, scopeResult(1.0f, 0));
+  // The sinks publish from the calling thread here; the requester's wake and its answer are two turns.
+  f.terminal.eventLoop().iterate(false);
   f.terminal.eventLoop().iterate(false);
   CHECK(asked == 1);
 }
@@ -2305,9 +2319,10 @@ TEST(the_spectrum_is_drawn_on_another_thread_while_the_ui_runs_frames_and_change
 TEST(the_spectrum_stays_in_cells_where_the_display_has_no_pictures) {
   UIFixture f("", UI::View::ARRANGEMENT);
   auto sink = f.ui->spectrumSink();
-  CHECK(sink && !sink->takesSpectrum());
+  CHECK(sink && sink->takesSpectrum());
+  f.ui->step();
   sink->fft(flatSpectrum(-10.0f), 50.0f);
-  CHECK(static_cast<SpectrumSlotSink &>(*sink).drawn() == 0);
+  CHECK(static_cast<SpectrumSlotSink &>(*sink).drawn() > 0);
 }
 
 namespace {
@@ -2515,9 +2530,10 @@ TEST(the_heatmap_is_drawn_on_another_thread_while_the_ui_runs_frames_and_changes
 TEST(the_heatmap_stays_in_cells_where_the_display_has_no_pictures) {
   UIFixture f("", UI::View::ARRANGEMENT);
   auto sink = f.ui->diracSink();
-  CHECK(sink && !sink->takesGrid());
+  CHECK(sink && sink->takesGrid());
+  f.ui->step();
   sink->grid(hotCell(100, 50.0f), kNoDiffuse);
-  CHECK(static_cast<HeatmapSlotSink &>(*sink).drawn() == 0);
+  CHECK(static_cast<HeatmapSlotSink &>(*sink).drawn() > 0);
 }
 
 // --- Dragging a clip in the clip grid (the window only) ---

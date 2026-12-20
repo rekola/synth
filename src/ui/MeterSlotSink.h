@@ -3,6 +3,8 @@
 #include "../playback/MeterSink.h"
 #include "ChannelLevels.h"
 
+#include "CellCanvas.h"
+
 #include <cellui/CellSlot.h>
 #include <cellui/Charts.h>
 #include <cellui/ImageSlot.h>
@@ -52,10 +54,7 @@ class MeterSlotSink : public MeterSink {
   cellui::ImageSlotWriter writer_;
   cellui::CellSlotWriter cells_;
   std::unique_ptr<cellui::Charts> cell_charts_;
-  // The private plane the cells are drawn on: made again for a new size or style, never part of the application's tree.
-  std::unique_ptr<cellui::CellBuffer> cell_buffer_;
-  std::shared_ptr<const cellui::StyleProvider> cell_style_;
-  std::unique_ptr<cellui::SurfacePlane> cell_plane_;
+  CellCanvas canvas_;  // the private plane the cells are drawn on
   bool on_cells_ = false;  // which slot the last reading went to
   std::atomic<bool> live_{false}, reset_{false};
   std::atomic<uint64_t> drawn_{0};
