@@ -279,6 +279,8 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
                         {"Outline", "outline-view"},
                         {"Toggle Outline", "toggle-outline"},
                         {"Toggle Scopes", "toggle-scopes"},
+                        {"Rendering Quality...", "set-quality"},
+                        {"Cadence Divisor...", "set-cadence-divisor"},
                         {nullptr, nullptr},
                         {"Fullscreen", "toggle-fullscreen"},
                     }},
@@ -413,7 +415,6 @@ private:
 InteractiveUI::InteractiveUI(cellui::Application & app)
     : app_(app),
       backend_(app.backend()),
-      scope_frame_requests_(backend_.eventLoop(), [this] { requestAutonomousFrame(); }),
       root_plane_(app.root()),
       charts_(app.charts()),
       cell_meters_(cellui::cellCharts(app.display().sextants, app.display().octants)),
@@ -467,7 +468,7 @@ InteractiveUI::~InteractiveUI() {
 
 void
 InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
-  // A change of the link's class shows in the info line, so a frame is wanted.
+  // Both independent policies are shown in the info line.
   backend_.setLinkHandler([this](const cellui::LinkStatus &) {
     applyProfile();
     backend_.requestFrame();
@@ -479,6 +480,7 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   resize(app_.rows(), app_.cols());
   app_.setInputHook([this](const cellui::Input & input) {
     input_arrived_ = true;
+    redraw_requested_ = true;
     offerInput(input);
     return true;
   });
@@ -556,14 +558,14 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   spectrum_panel_->fit(*chart_);
   volume_meter_ = std::make_shared<ChannelMeter>(level_panel_->contentPlane(), charts_);
   level_panel_->fit(*volume_meter_);
-  meter_slot_ = cellui::ImageSlot(level_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, static_cast<int>(ChannelMeter::kMaxChannels / 2), scope_frame_requests_.requester());
+  meter_slot_ = cellui::ImageSlot(level_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, static_cast<int>(ChannelMeter::kMaxChannels / 2), app_.frameRequester());
   // A dialog's blurred backdrop over the picture would be remade for every new one: the picture stays while it is up.
   meter_slot_.setPauseUnderBackdrop(true);
   meter_sink_ = std::make_shared<MeterSlotSink>(meter_slot_.writer());
-  spectrum_slot_ = cellui::ImageSlot(spectrum_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, scope_frame_requests_.requester());
+  spectrum_slot_ = cellui::ImageSlot(spectrum_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   spectrum_slot_.setPauseUnderBackdrop(true);
   spectrum_sink_ = std::make_shared<SpectrumSlotSink>(spectrum_slot_.writer());
-  heatmap_slot_ = cellui::ImageSlot(heatmap_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, scope_frame_requests_.requester());
+  heatmap_slot_ = cellui::ImageSlot(heatmap_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   heatmap_slot_.setPauseUnderBackdrop(true);
   heatmap_sink_ = std::make_shared<HeatmapSlotSink>(heatmap_slot_.writer());
   heatmap_ = charts_.heatmap(heatmap_panel_->contentPlane(), DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
@@ -607,16 +609,21 @@ InteractiveUI::render() {
   app_.present();
 }
 
-void InteractiveUI::setLinkPin(std::optional<cellui::LinkClass> pin) {
-  backend_.setLinkPin(pin);
+void InteractiveUI::setQualityPin(std::optional<cellui::QualityLevel> pin) {
+  backend_.setQualityPin(pin);
+}
+
+void InteractiveUI::setCadencePin(std::optional<cellui::CadenceDivisor> pin) {
+  backend_.setCadencePin(pin);
 }
 
 void
 InteractiveUI::step() {
   readInput();
+  tickControls();
   renderComponents();
   render();
-  audio_redraw_requested_ = false;
+  redraw_requested_ = audio_redraw_requested_ = false;
 }
 
 std::string
@@ -667,8 +674,8 @@ InteractiveUI::applyTheme(const Theme & theme) {
 
 void InteractiveUI::setReducedMotion(bool reduced) {
   user_reduced_motion_ = reduced;
-  const bool changed = styles_.reduced_motion != (user_reduced_motion_ || profile_.budget.reduced_motion);
-  styles_.reduced_motion = user_reduced_motion_ || profile_.budget.reduced_motion;
+  const bool changed = styles_.reduced_motion != (user_reduced_motion_ || profile_.quality.reduced_motion);
+  styles_.reduced_motion = user_reduced_motion_ || profile_.quality.reduced_motion;
   if (changed) app_.stylesChanged();
   force_next_render_ = true;
 }
@@ -676,18 +683,18 @@ void InteractiveUI::setReducedMotion(bool reduced) {
 // What the link allows: the user's choice of reduced motion stays on whatever the link.
 void InteractiveUI::requestAutonomousFrame() {
   audio_redraw_requested_ = true;
-  if (!budget_loop_running_) backend_.requestFrame();
+  app_.requestAutonomousFrame();
 }
 
 void InteractiveUI::applyProfile() {
   bool was_cell = profile_.cell_meters;
-  profile_ = profileFor(app_.renderingBudget());
+  profile_ = profileFor(app_.renderingBudget().quality);
   if (was_cell != profile_.cell_meters) {
     last_loudness_.clear();
     meter_pending_ = false;
   }
-  if (!profile_.budget.hover) pointer_position_.reset();
-  backend_.setPointerDetail(profile_.budget.hover, profile_.budget.pointer_shapes);
+  // Basic pointer motion is needed for tooltips and hit testing at all qualities.
+  backend_.setPointerDetail(true, profile_.quality.pointer_shapes);
   if (pattern_editor_) {
     pattern_editor_->setPageScroll(profile_.page_scroll);
     pattern_editor_->setMeterBudget(profile_.cell_meters ? cell_meters_.get() : nullptr,
@@ -702,7 +709,7 @@ void InteractiveUI::applyProfile() {
   }
   updateMeterSlot();
   if (chart_ && heatmap_) updateScopeActivity(true);
-  bool reduced = user_reduced_motion_ || profile_.budget.reduced_motion;
+  bool reduced = user_reduced_motion_ || profile_.quality.reduced_motion;
   if (reduced != styles_.reduced_motion) {
     styles_.reduced_motion = reduced;
     app_.stylesChanged();
@@ -883,23 +890,36 @@ InteractiveUI::initializeWidgets() {
   // Controller calls, no widget dependency) - octave_control_'s own [-]/[+]
   // buttons call the exact same Controller methods octave-up/-down do.
 
-  // How fast the link to the display is taken to be: measured, or pinned to a class.
-  commands_.define(cellui::Command{"set-link-class"}, [this]() {
-    static const cellui::LinkClass kClasses[] = {cellui::LinkClass::FULL, cellui::LinkClass::HZ_30, cellui::LinkClass::HZ_15,
-                                                 cellui::LinkClass::HZ_5, cellui::LinkClass::HZ_1};
+  commands_.define(cellui::Command{"set-quality"}, [this]() {
+    using Level = cellui::QualityLevel;
+    using Pin = std::optional<Level>;
     auto status = backend_.linkStatus();
-    using Pin = std::optional<cellui::LinkClass>;
-    std::vector<std::pair<std::string, Pin>> choices;
-    choices.push_back({"Measured", std::nullopt});
+    std::vector<std::pair<std::string, Pin>> choices{{"Automatic", std::nullopt}};
     int current = 0;
-    for (auto cls : kClasses) {
-      if (status.pinned && cls == status.cls) current = static_cast<int>(choices.size());
-      choices.push_back({cellui::linkClassLabel(cls), cls});
+    for (auto level : {Level::FULL, Level::ECONOMY, Level::REDUCED, Level::LOW, Level::MINIMAL}) {
+      if (status.quality_pinned && level == status.quality_level) current = static_cast<int>(choices.size());
+      choices.push_back({cellui::qualityLevelLabel(level), level});
     }
-    choose<Pin>("Link speed", std::move(choices), current, [this](const Pin & pin) {
-      backend_.setLinkPin(pin);
+    choose<Pin>("Rendering quality", std::move(choices), current, [this](const Pin & pin) {
+      setQualityPin(pin);
       backend_.requestFrame();
     });
+  });
+  commands_.define(cellui::Command{"set-cadence-divisor"}, [this]() {
+    const auto cadence = backend_.linkStatus().cadence;
+    if (cadence.kind != cellui::PresentationKind::GRAPHICAL) {
+      setStatus("The display has no graphical refresh cadence");
+      return;
+    }
+    status_line_->showPrompt("Cadence divisor (auto or N): ", [this](const std::string & typed) {
+      std::optional<cellui::CadenceDivisor> pin;
+      if (!cellui::parseCadenceDivisor(typed, pin)) {
+        setStatus("Enter auto or a positive cadence divisor");
+        return;
+      }
+      setCadencePin(pin);
+      backend_.requestFrame();
+    }, cadence.requested_divisor ? std::to_string(*cadence.requested_divisor) : "auto");
   });
 
   // A time signature or tempo change in the arrangement, at the bar under
@@ -1409,29 +1429,6 @@ InteractiveUI::renderComponents(bool refresh) {
   // not a bare index).
   int selected_track_id = song.getCurrentTrackId();
 
-  // "toggle-record-arm"'s own arm-something-new branch reads these two
-  // (Controller::isClipGridFocused()/setClipGridCursor()) at the
-  // moment it actually arms, which can happen from a Launchpad's own CC19
-  // press just as easily as from here - dispatched straight to Controller,
-  // bypassing this class entirely - so both need to already be correct by
-  // then, not computed on demand only when this class itself handles the
-  // keypress. Pushed here, once every frame, rather than only on an
-  // explicit focus change: simplest way to guarantee "always current"
-  // without a second, easy-to-miss update path for every place focus or
-  // Live View's own cursor can change.
-  bool clip_grid_focused = getView() == View::LIVE && active == clip_grid_;
-  getController().setClipGridFocused(clip_grid_focused);
-  getController().syncMonitoring();
-  getController().tickNotePressure();
-  getController().chordPlayer().tick();
-  if (clip_grid_focused) {
-    auto track_ids = song.getPlayableTrackIds();
-    auto track_index = clip_grid_->getCursorTrackIndex();
-    if (track_index >= 0 && track_index < static_cast<int>(track_ids.size())) {
-      getController().setClipGridCursor(track_ids[static_cast<size_t>(track_index)], clip_grid_->getCursorClipIndex());
-    }
-  }
-
   // Every frame, whichever view shows: a track whose clip stops stays
   // where playback left it.
   std::unordered_map<int, ScenePatternSource::Playhead> playheads;
@@ -1458,7 +1455,8 @@ InteractiveUI::renderComponents(bool refresh) {
     statCount("render:arrangement_grid_");
   }
   {
-    // Always shown: "n/a" until the backend has a figure.
+    // The backend distinguishes unmeasured quality, unknown graphical
+    // cadence and the absence of presentation information.
     info_line_->setLinkText(cellui::linkStatusText(backend_.linkStatus()));
   }
   if (info_line_->render(styles_, refresh)) { render = true; statCount("render:info_line_"); }
@@ -1477,6 +1475,38 @@ InteractiveUI::renderComponents(bool refresh) {
   octave_control_->setTooltip("Octave");
   if (octave_control_->render(styles_, refresh)) { render = true; statCount("render:octave_control_"); }
 
+  return render;
+}
+
+// These are musical/control deadlines, not display work. A slow or
+// occluded display must not delay clip recording, arpeggios or Launchpad.
+void InteractiveUI::tickControls() {
+  auto active = active_element_.lock();
+  auto & song = getController().getSong();
+  // "toggle-record-arm"'s own arm-something-new branch reads these two
+  // (Controller::isClipGridFocused()/setClipGridCursor()) at the
+  // moment it actually arms, which can happen from a Launchpad's own CC19
+  // press just as easily as from here - dispatched straight to Controller,
+  // bypassing this class entirely - so both need to already be correct by
+  // then, not computed on demand only when this class itself handles the
+  // keypress. Pushed here, on each control tick, rather than only on an
+  // explicit focus change: simplest way to guarantee "always current"
+  // without a second, easy-to-miss update path for every place focus or
+  // Live View's own cursor can change.
+  bool clip_grid_focused = getView() == View::LIVE && active == clip_grid_;
+  getController().setClipGridFocused(clip_grid_focused);
+  getController().syncMonitoring();
+  getController().tickNotePressure();
+  getController().chordPlayer().tick();
+  pattern_editor_->tickControl();
+  if (clip_grid_focused) {
+    auto track_ids = song.getPlayableTrackIds();
+    auto track_index = clip_grid_->getCursorTrackIndex();
+    if (track_index >= 0 && track_index < static_cast<int>(track_ids.size())) {
+      getController().setClipGridCursor(track_ids[static_cast<size_t>(track_index)], clip_grid_->getCursorClipIndex());
+    }
+  }
+
   auto & clip_player = getController().getClipPlayer();
   clip_player.setAssignRow(arrangement_grid_->getCursorRow(song));
   clip_player.tick();
@@ -1493,8 +1523,6 @@ InteractiveUI::renderComponents(bool refresh) {
     launchpad_manager_->refresh(song, track_ids, getController().getPlaybackInfo(),
       track_ids.empty() ? -1 : indexOfTrack(track_ids, song.getCurrentTrackId()), getController(), live);
   }
-
-  return render;
 }
 
 bool
@@ -1682,7 +1710,7 @@ void InteractiveUI::handleResize() {
 bool
 InteractiveUI::offerInput(const cellui::Input & input) {
   bool handled = false;
-  if (profile_.budget.hover && input.getId() == Key::Motion)
+  if (input.getId() == Key::Motion)
     pointer_position_ = std::pair{input.getY(), input.getX()};
   cellui::Modifiers mods{input.hasShift(), input.hasCtrl(), input.hasAlt(), input.hasMeta()};
   bool plain_key = input.getId() != Key::Resize && !(mods.ctrl && input.getId() == 'l');
@@ -1727,7 +1755,12 @@ void
 InteractiveUI::showStatus(const cellui::StyledLine & line) {
   if (status_line_) {
     status_line_->setMessage(line);
-    render();
+    if (frame_loop_running_) {
+      redraw_requested_ = true;
+      backend_.requestFrame();
+    } else {
+      render();
+    }
   }
 }
 
@@ -2304,23 +2337,31 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   midi.addTo(waits, midi_group);
   launchpad_io.addTo(waits, launchpad_group);
 
-  applyProfile(); // a class pinned before the widgets existed
+  applyProfile(); // policy pinned before the widgets existed
+  tickControls();
   renderComponents(true);
 
   string waiting_stderr;
-  // Playback and visualization events arrive with every audio block (about
-  // 190 a second). The UI never decides when a frame is drawn: it asks the
-  // backend for one (requestFrame()), which calls frameHandler below when it
-  // is time (the window's frame clock, the terminal link's pace), and the
-  // requests made before then are one frame.
-  auto animating = [&]() { return (clip_grid_ && getView() == View::LIVE && clip_grid_->scrolling()) || (arrangement_grid_ && arrangement_grid_->animating()) || (outline_view_ && outline_view_->animating()) || (activeModal() && activeModal()->animating()) || octave_control_->animating(); };
-  auto last_frame = std::chrono::steady_clock::now();
-  bool render_pending = false; // a redraw asked for, drawn by the next frame
-  bool frame_requested = false; // the backend is already scheduling a frame
-  // Between events that ask for nothing, frames come this seldom: the widgets
-  // have nothing new to find, and the audio thread wakes the loop ~190 times
-  // a second even when paused.
-  constexpr auto kIdleFrameInterval = std::chrono::milliseconds(100);
+  // Only the backend decides when autonomous and input-driven frames run.
+  // Request another opportunity while a visual animation is still active.
+  auto animating = [&]() {
+    return (getView() == View::LIVE && (clip_grid_->scrolling() || clip_grid_->isAnimating() || outline_view_->animating())) ||
+      arrangement_grid_->animating() || arrangement_grid_->isAnimating() || pattern_editor_->isAnimating() ||
+      (activeModal() && activeModal()->animating()) || octave_control_->animating();
+  };
+  using Clock = std::chrono::steady_clock;
+  auto last_frame = Clock::now();
+  auto next_controls = Clock::now();
+  // The control clock is independent of the screen. The idle probe checks
+  // for unannounced state changes, but never forces a presentation.
+  constexpr auto kControlInterval = std::chrono::milliseconds(20);
+  auto controlInterval = [&]() {
+    // The chord players have 6 ms arpeggio steps. An active musical
+    // timer needs a tighter bound than ordinary control bookkeeping.
+    return getController().chordPlayer().active() || pattern_editor_->timedControlActive()
+      ? std::chrono::milliseconds(5) : kControlInterval;
+  };
+  constexpr auto kIdleProbeInterval = std::chrono::milliseconds(100);
 
   // SYNTH_UI_STATS=<file>: once a second, what woke the UI thread and what it
   // drew, to find where idle CPU goes.
@@ -2395,11 +2436,10 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
 
   // When the display lets a frame start: draws what changed, and shows the
   // frame only when something did.
-  budget_loop_running_ = true;
+  frame_loop_running_ = true;
   app_.setFrameHook([&]() {
-    frame_requested = false;
-    last_frame = std::chrono::steady_clock::now();
-    if (redraw_requested_ || audio_redraw_requested_) render_pending = true;
+    last_frame = Clock::now();
+    bool render_pending = redraw_requested_ || audio_redraw_requested_;
     redraw_requested_ = audio_redraw_requested_ = false;
     auto t2 = std::chrono::steady_clock::now();
     bool components = renderComponents();
@@ -2409,12 +2449,8 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     render_pending |= components;
     // The meter's picture published since the last frame.
     render_pending |= meter_slot_.fresh() || spectrum_slot_.fresh() || heatmap_slot_.fresh();
-    // A colour still easing needs the next frame even if nothing else wakes
-    // the loop.
-    if ((getView() == View::LIVE && (clip_grid_->isAnimating() || outline_view_->isAnimating())) || pattern_editor_->isAnimating() || getController().chordPlayer().active() ||
-        arrangement_grid_->isAnimating()) backend_.requestFrame();
+    if (animating()) app_.requestAutonomousFrame();
     if (!render_pending) return false;
-    render_pending = false;
     count("present");
     return true;
   });
@@ -2445,18 +2481,9 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
       stats_since = std::chrono::steady_clock::now();
     }
 
-    // A view still moving toward where it was scrolled to asks for the next frame.
-    if (animating()) backend_.requestFrame();
-    // At least once a second, so a quit asked for by a signal is seen.
-    constexpr int kTurnTimeoutMs = 1000;
-    // A producer can be waiting for its published image to be consumed.
-    // Wake at the budget deadline even if it has no more events to send.
-    if (!frame_requested && (render_pending || audio_redraw_requested_)) {
-      auto wait = std::chrono::ceil<std::chrono::milliseconds>(
-        last_frame + profile_.budget.autonomousInterval() - std::chrono::steady_clock::now());
-      return static_cast<int>(std::clamp(wait, std::chrono::milliseconds(0), std::chrono::milliseconds(kTurnTimeoutMs)).count());
-    }
-    return kTurnTimeoutMs;
+    // Wake for musical/control deadlines even if no frame can be shown.
+    auto wait = std::chrono::ceil<std::chrono::milliseconds>(next_controls - Clock::now());
+    return static_cast<int>(std::clamp(wait, std::chrono::milliseconds(0), kControlInterval).count());
   });
 
   app_.setAfterTurn([&](bool woken) {
@@ -2473,17 +2500,18 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     }
     count(woken ? "wake" : "timeout");
 
-    render_pending |= input_arrived_ || audio_redraw_requested_;
-    if (!frame_requested && (woken || render_pending)) {
-      // A wake nothing asked a redraw of (the audio blocks, ~190 a second)
-      // looks for news at most this often.
-      auto now = std::chrono::steady_clock::now();
-      if (!frameDue(now - last_frame, other_wake || redraw_requested_, render_pending, profile_, kIdleFrameInterval)) {
-        count("idle-wake-skipped");
-        return;
-      }
-      frame_requested = true;
+    auto now = Clock::now();
+    if (other_wake || now >= next_controls) {
+      tickControls();
+      next_controls = Clock::now() + controlInterval();
+    }
+    if (other_wake) {
+      // MIDI/Launchpad/stderr changes are just as urgent as display input.
       backend_.requestFrame();
+    } else if (woken && now - last_frame >= kIdleProbeInterval) {
+      // Only a probe: the frame hook may find nothing to show. The backend
+      // coalesces it with any pending producer work and enforces cadence.
+      app_.requestAutonomousFrame();
     }
   });
 
@@ -2492,5 +2520,5 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   app_.setFrameHook(nullptr);
   app_.setBeforeTurn(nullptr);
   app_.setAfterTurn(nullptr);
-  budget_loop_running_ = false;
+  frame_loop_running_ = false;
 }

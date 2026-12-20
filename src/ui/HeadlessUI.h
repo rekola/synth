@@ -55,7 +55,7 @@ private:
   bool hasCommandPrompt() const {
     return app_->kind() == cellui::BackendKind::DUMB || app_->kind() == cellui::BackendKind::LINE;
   }
-  // The once-per-frame work a visual backend does in renderComponents().
+  // The musical/control work a visual backend does independently of presentation.
   void tick();
 
   cellui::Application * app_; // never null

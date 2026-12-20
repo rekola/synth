@@ -367,71 +367,92 @@ TEST(terminal_ui_clip_grid_is_hidden_in_arrangement_view_and_back_in_live_view) 
   CHECK(sendsShown());
 }
 
-TEST(info_line_shows_the_link_and_says_n_a_until_there_is_a_figure) {
+TEST(info_line_shows_quality_and_its_evidence_without_a_fictitious_terminal_refresh) {
   UIFixture f;
-  CHECK(f.terminal.text().find("Link: n/a") != std::string::npos);
+  // TestBackend defaults to a graphical display with unknown refresh.
+  // Explicitly model a terminal whose transport has not been measured yet.
+  cellui::LinkStatus unmeasured;
+  unmeasured.cadence = cellui::transportCadence();
+  f.terminal.setLinkStatus(unmeasured);
+  f.ui->step();
+  CHECK(f.terminal.text().find("Link: Quality: Full (unmeasured)") != std::string::npos);
+  CHECK(f.terminal.text().find("cadence") == std::string::npos);
   cellui::LinkStatus slow;
-  slow.cls = cellui::LinkClass::HZ_15;
+  slow.cadence = cellui::transportCadence();
+  slow.quality_level = cellui::QualityLevel::REDUCED;
   slow.description = "480 kB/s, RTT 38 ms";
-  slow.available = true;
+  slow.quality_available = true;
   f.terminal.setLinkStatus(slow);
   f.ui->step();
-  CHECK(f.terminal.text().find("Link: 15 Hz, 480 kB/s, RTT 38 ms") != std::string::npos);
+  CHECK(f.terminal.text().find("Link: Quality: Reduced") != std::string::npos);
+  CHECK(f.terminal.text().find("480 kB/s") != std::string::npos);
+  CHECK(f.terminal.text().find("cadence 1/") == std::string::npos);
   CHECK(f.terminal.text().find("(pinned)") == std::string::npos);
-  // At full speed it stays, with what the backend says.
   cellui::LinkStatus full;
+  full.cadence = cellui::transportCadence();
   full.description = "not limiting, RTT 3 ms";
-  full.available = true;
+  full.quality_available = true;
   f.terminal.setLinkStatus(full);
   f.ui->step();
-  CHECK(f.terminal.text().find("Link: Full speed, not limiting, RTT 3 ms") != std::string::npos);
-  // Without a figure again, n/a.
+  CHECK(f.terminal.text().find("Link: Quality: Full") != std::string::npos);
+  CHECK(f.terminal.text().find("not limiting") != std::string::npos);
   f.terminal.setLinkStatus(cellui::LinkStatus{});
   f.ui->step();
   CHECK(f.terminal.text().find("Link: n/a") != std::string::npos);
 }
 
-TEST(a_pinned_link_class_is_shown_even_at_full_speed) {
+TEST(quality_and_graphical_cadence_can_be_pinned_independently) {
   UIFixture f;
-  f.ui->setLinkPin(cellui::LinkClass::FULL);
+  cellui::LinkStatus status;
+  status.cadence = cellui::graphicalCadence(240, cellui::RefreshSource::MODE);
+  f.terminal.setLinkStatus(status);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setCadencePin(4);
   f.ui->step();
-  CHECK(f.terminal.text().find("Link: Full speed (pinned)") != std::string::npos);
-  f.ui->setLinkPin(cellui::LinkClass::HZ_5);
+  CHECK(f.terminal.text().find("Link: Quality: Full (pinned)") != std::string::npos);
+  CHECK(f.terminal.text().find("cadence 1/4") != std::string::npos);
+  CHECK(f.terminal.linkStatus().quality_pinned);
+  CHECK(f.terminal.linkStatus().cadence.physical_swap_interval == 4);
+  f.ui->setQualityPin(cellui::QualityLevel::LOW);
   f.ui->step();
-  CHECK(f.terminal.text().find("Link: 5 Hz (pinned)") != std::string::npos);
-  f.ui->setLinkPin(std::nullopt);
+  CHECK(f.terminal.text().find("Link: Quality: Low (pinned)") != std::string::npos);
+  CHECK(f.terminal.linkStatus().cadence.requested_divisor == 4);
+  f.ui->setCadencePin(std::nullopt);
+  CHECK(f.terminal.linkStatus().quality_level == cellui::QualityLevel::LOW);
+  CHECK(!f.terminal.linkStatus().cadence.requested_divisor);
+  f.ui->setQualityPin(std::nullopt);
   f.ui->step();
-  CHECK(f.terminal.text().find("Link:") != std::string::npos); // still at the class it had, now measured
   CHECK(f.terminal.text().find("(pinned)") == std::string::npos);
 }
 
-TEST(a_change_of_link_class_asks_for_a_frame) {
+TEST(a_change_of_quality_asks_for_a_frame) {
   UIFixture f;
   size_t frames = 0;
   f.terminal.setFrameHandler([&](int64_t) { frames++; });
   cellui::LinkStatus slow;
-  slow.cls = cellui::LinkClass::HZ_5;
-  f.terminal.setLinkStatus(slow); // the UI's handler is the one set at initialize(): a frame is wanted
+  slow.quality_level = cellui::QualityLevel::LOW;
+  f.terminal.setLinkStatus(slow);
   f.terminal.eventLoop().iterate(false);
   CHECK(frames == 1);
 }
 
-TEST(profile_uses_the_toolkit_budget_and_prioritizes_interaction_and_meters) {
-  using cellui::LinkClass;
-  auto full = profileFor(cellui::renderingBudgetFor(LinkClass::FULL, true));
-  auto p30 = profileFor(cellui::renderingBudgetFor(LinkClass::HZ_30, true));
-  auto p15 = profileFor(cellui::renderingBudgetFor(LinkClass::HZ_15, true));
-  auto p5 = profileFor(cellui::renderingBudgetFor(LinkClass::HZ_5, true));
-  auto p1 = profileFor(cellui::renderingBudgetFor(LinkClass::HZ_1, true));
-  CHECK(full.scopes == ScopeMode::CONTINUOUS && !full.cell_meters);
-  CHECK(p30.scopes == ScopeMode::HOVER && !p30.cell_meters);
-  CHECK(p15.scopes == ScopeMode::PAUSED && p15.cell_meters);
-  CHECK(p5.scopes == ScopeMode::PAUSED && p5.cell_meters);
-  CHECK(p1.scopes == ScopeMode::PAUSED && p1.cell_meters);
-  CHECK(!p15.page_scroll && p5.page_scroll && p1.page_scroll);
-  CHECK(scopeRuns(full.scopes, false));
-  CHECK(!scopeRuns(p30.scopes, false) && scopeRuns(p30.scopes, true));
-  CHECK(!scopeRuns(p1.scopes, true));
+TEST(profile_uses_quality_not_refresh_or_divisor_and_prioritizes_interaction_and_meters) {
+  using cellui::QualityLevel;
+  for (auto quality : {QualityLevel::FULL, QualityLevel::ECONOMY, QualityLevel::REDUCED, QualityLevel::LOW, QualityLevel::MINIMAL}) {
+    for (double hz : {25., 30., 50., 59.997, 120., 240.}) {
+      for (unsigned divisor : {1u, 2u, 3u, 4u, 7u}) {
+        cellui::RenderingBudget budget{cellui::graphicalCadence(hz, cellui::RefreshSource::MODE, divisor),
+                                      cellui::qualityBudgetFor(quality, true)};
+        auto profile = profileFor(budget.quality);
+        CHECK(profile.scopes == (quality == QualityLevel::FULL ? ScopeMode::CONTINUOUS :
+                                 quality == QualityLevel::ECONOMY ? ScopeMode::HOVER : ScopeMode::PAUSED));
+        CHECK(profile.cell_meters == (quality >= QualityLevel::REDUCED));
+        CHECK(profile.page_scroll == (quality >= QualityLevel::LOW));
+        CHECK(scopeRuns(profile.scopes, false) == (quality == QualityLevel::FULL));
+        CHECK(scopeRuns(profile.scopes, true) == (quality <= QualityLevel::ECONOMY));
+      }
+    }
+  }
 }
 
 TEST(interval_meter_preserves_the_highest_reading_and_clipping_between_frames) {
@@ -510,36 +531,22 @@ TEST(track_meter_intervals_preserve_a_clip_and_peak_across_snapshots_for_both_vi
   CHECK(!intervals.reading(7).clipped && intervals.reading(7).peak == 0.0f);
 }
 
-TEST(a_slow_link_stops_reporting_hover_and_pointer_shapes_to_the_terminal) {
+TEST(low_quality_preserves_basic_hover_but_stops_optional_pointer_shapes) {
   UIFixture f;
   CHECK(f.terminal.hoverReported() && f.terminal.shapesFollowed());
   cellui::LinkStatus slow;
-  slow.cls = cellui::LinkClass::HZ_5;
-  slow.available = true;
+  slow.quality_level = cellui::QualityLevel::LOW;
+  slow.quality_available = true;
+  slow.cadence = cellui::transportCadence();
   f.terminal.setLinkStatus(slow);
   f.ui->step();
-  CHECK(!f.terminal.hoverReported() && !f.terminal.shapesFollowed());
+  CHECK(f.terminal.hoverReported() && !f.terminal.shapesFollowed());
   cellui::LinkStatus fast;
-  fast.available = true;
+  fast.quality_available = true;
+  fast.cadence = cellui::transportCadence();
   f.terminal.setLinkStatus(fast);
   f.ui->step();
   CHECK(f.terminal.hoverReported() && f.terminal.shapesFollowed());
-}
-
-TEST(frame_due_holds_back_only_what_nobody_asked_for) {
-  using namespace std::chrono;
-  auto idle = milliseconds(100);
-  PerformanceProfile five = profileFor(cellui::renderingBudgetFor(cellui::LinkClass::HZ_5, true));
-  // A key's frame is never held back.
-  CHECK(frameDue(milliseconds(1), true, false, five, idle));
-  // Audio-driven news waits for the class's gap (200 ms at 5 a second).
-  CHECK(!frameDue(milliseconds(150), false, true, five, idle));
-  CHECK(frameDue(milliseconds(201), false, true, five, idle));
-  // Where nothing wants a frame, the idle gap holds even at full speed.
-  PerformanceProfile full = profileFor(cellui::renderingBudgetFor(cellui::LinkClass::FULL, true));
-  CHECK(!frameDue(milliseconds(50), false, false, full, idle));
-  CHECK(frameDue(milliseconds(101), false, false, full, idle));
-  CHECK(frameDue(milliseconds(17), false, true, full, idle));
 }
 
 TEST(level_meter_steps_are_whole_steps_of_what_can_be_drawn) {

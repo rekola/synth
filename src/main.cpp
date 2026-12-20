@@ -91,11 +91,11 @@ printUsage() {
       "                         display's own (the window uses gui, the terminal terminal)\n"
       "  --theme THEME          dark, light, ansi16 or ansi8 (default: from the terminal's colours)\n"
       "  --reduced-motion       no easing or pulsing (also SYNTH_REDUCED_MOTION=1)\n"
-      "  --link-class CLASS     auto, full, 30, 15, 5 or 1: take the link to the display to be\n"
-      "                         this fast instead of measuring it\n"
+      "  --quality LEVEL        auto, full, economy, reduced, low or minimal\n"
+      "  --cadence-divisor N    auto or a positive reference divisor (N or 1/N); graphical only\n"
       "  --pacer-log FILE       append a line per frame the terminal has taken in to FILE:\n"
       "                         time, bytes, the terminal's response delay, the bandwidth\n"
-      "                         estimate, link class, bytes in flight, grade, sample\n"
+      "                         estimate, quality, bytes in flight, grade, sample\n"
       "  --dither METHOD        nearest, ordered or floyd-steinberg: Sixel image dithering\n"
       "                         (default ordered)\n"
       "\n"
@@ -128,8 +128,9 @@ int main(int argc, char *argv[]) {
   // --dither nearest|ordered|floyd-steinberg: how what has to meet the
   // terminal's palette (Sixel images) is dithered.
   auto dither = cellui::term::Dither::Method::ORDERED;
-  // --link-class auto|full|30|15|5|1: pin the link's class (empty: measure it).
-  std::optional<cellui::LinkClass> link_pin;
+  // Independent rendering quality and graphical cadence pins.
+  std::optional<cellui::QualityLevel> quality_pin;
+  std::optional<cellui::CadenceDivisor> cadence_pin;
   // The saved audio/MIDI device choices; --capture-device/--playback-device/
   // --midi-input override them for this run only (`devices`), never the file
   // (`saved_devices`, what the Controller persists from).
@@ -177,12 +178,21 @@ int main(int argc, char *argv[]) {
         exit(1);
       }
       i++;
-    } else if (strcmp(argv[i], "--link-class") == 0) {
-      if (i + 1 >= argc || !cellui::parseLinkClass(argv[i + 1], link_pin)) {
-        fmt::print(stderr, "--link-class requires 'auto', 'full', '30', '15', '5' or '1'\n");
+    } else if (strcmp(argv[i], "--quality") == 0) {
+      if (i + 1 >= argc || !cellui::parseQualityLevel(argv[i + 1], quality_pin)) {
+        fmt::print(stderr, "--quality requires auto, full, economy, reduced, low or minimal\n");
         exit(1);
       }
       i++;
+    } else if (strcmp(argv[i], "--cadence-divisor") == 0) {
+      if (i + 1 >= argc || !cellui::parseCadenceDivisor(argv[i + 1], cadence_pin)) {
+        fmt::print(stderr, "--cadence-divisor requires auto or a positive divisor (N or 1/N)\n");
+        exit(1);
+      }
+      i++;
+    } else if (strcmp(argv[i], "--link-class") == 0) {
+      fmt::print(stderr, "--link-class was replaced by --quality and --cadence-divisor\n");
+      exit(1);
     } else if (strcmp(argv[i], "--pacer-log") == 0) {
       if (i + 1 >= argc) {
         fmt::print(stderr, "--pacer-log requires a file name\n");
@@ -426,6 +436,10 @@ int main(int argc, char *argv[]) {
 #endif
    
   if (screenless) {
+    if (cadence_pin) {
+      fmt::print(stderr, "--cadence-divisor requires a graphical display\n");
+      return 1;
+    }
     cellui::ApplicationOptions headless_options;
     headless_options.ui = requested;  // what was asked, so `info` can say why this platform
     headless_options.title = "synth";
@@ -470,6 +484,10 @@ int main(int argc, char *argv[]) {
     return 1;
   }
   cellui::Backend * backend = &app->backend();
+  if (cadence_pin && backend->linkStatus().cadence.kind != cellui::PresentationKind::GRAPHICAL) {
+    fmt::print(stderr, "--cadence-divisor requires a graphical display\n");
+    return 1;
+  }
   // Without --theme, the colours follow the backend's own: light on a
   // light background.
   bool light = app->light();
@@ -492,7 +510,8 @@ int main(int argc, char *argv[]) {
   ui.setAutoplay(autoplay);
   ui.setInitialView(initial_view);
   if (keymap_profile) ui.setKeymapProfile(*keymap_profile);
-  if (link_pin) ui.setLinkPin(link_pin);
+  if (quality_pin) ui.setQualityPin(quality_pin);
+  if (cadence_pin) ui.setCadencePin(cadence_pin);
   ui.setTheme(theme_name);
   ui.setReducedMotion(reduced_motion);
   if (fullscreen && !ui.setFullscreen(true)) fmt::print(stderr, "--fullscreen needs --ui window; ignored\n");

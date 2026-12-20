@@ -4,26 +4,22 @@
 
 enum class ScopeMode { CONTINUOUS, HOVER, PAUSED };
 
-// DAW-specific choices; the shared budget owns the generic display policy.
+// DAW-specific quality choices. No display rate or cadence divisor is
+// involved: even at a slow cadence the full-quality scopes stay live.
 struct PerformanceProfile {
-  cellui::RenderingBudget budget;
+  cellui::QualityBudget quality;
   ScopeMode scopes = ScopeMode::CONTINUOUS;
   bool cell_meters = false;
   bool page_scroll = false;
 };
 
-inline PerformanceProfile profileFor(cellui::RenderingBudget budget) {
-  const auto scopes = !budget.hover ? ScopeMode::PAUSED :
-                      budget.autonomous_fps < 60 ? ScopeMode::HOVER : ScopeMode::CONTINUOUS;
-  return {budget, scopes, budget.reduced_motion, budget.autonomous_fps <= 5};
+inline PerformanceProfile profileFor(cellui::QualityBudget quality) {
+  const auto scopes = !quality.hover_previews ? ScopeMode::PAUSED :
+                      quality.level == cellui::QualityLevel::FULL ? ScopeMode::CONTINUOUS : ScopeMode::HOVER;
+  return {quality, scopes, quality.picture_quality != cellui::PictureQuality::FULL,
+          quality.level >= cellui::QualityLevel::LOW};
 }
 
 inline bool scopeRuns(ScopeMode mode, bool hovered) {
   return mode == ScopeMode::CONTINUOUS || (mode == ScopeMode::HOVER && hovered);
-}
-
-// Input and explicit redraws never wait for the autonomous interval.
-inline bool frameDue(cellui::RenderingBudget::Duration elapsed, bool requested, bool wanted, const PerformanceProfile & profile,
-                     cellui::RenderingBudget::Duration idle_gap) {
-  return requested || profile.budget.autonomousFrameDue(elapsed, wanted ? cellui::RenderingBudget::Duration{} : idle_gap);
 }

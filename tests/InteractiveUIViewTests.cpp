@@ -1777,9 +1777,9 @@ VisualizationResultEvent scopeResult(float level, int jitter) {
 
 } // namespace
 
-TEST(scopes_pause_independently_on_hover_and_when_hover_is_disabled) {
+TEST(scopes_pause_independently_on_hover_and_when_quality_disables_previews) {
   UIFixture f("", UI::View::ARRANGEMENT);
-  f.ui->setLinkPin(cellui::LinkClass::HZ_30);
+  f.ui->setQualityPin(cellui::QualityLevel::ECONOMY);
   f.ui->step();
   CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
   CHECK(f.text().find("DirAC - Paused") != std::string::npos);
@@ -1803,18 +1803,36 @@ TEST(scopes_pause_independently_on_hover_and_when_hover_is_disabled) {
   f.terminal.pushMotion(3, 80);
   f.ui->step();
   CHECK(f.text().find("DirAC - Paused") == std::string::npos);
-  f.ui->setLinkPin(cellui::LinkClass::HZ_5);
+  f.ui->setQualityPin(cellui::QualityLevel::LOW);
   f.ui->step();
   f.terminal.pushMotion(3, 43);
   f.ui->step();
   CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
   CHECK(f.text().find("DirAC - Paused") != std::string::npos);
-  f.ui->setLinkPin(cellui::LinkClass::FULL);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
   f.ui->step();
   CHECK(f.text().find("Paused") == std::string::npos);
   f.terminal.push(cellui::BackendEvent::makePointerLeave());
   f.ui->step();
   CHECK(f.text().find("Paused") == std::string::npos);
+}
+
+TEST(slow_graphical_cadence_does_not_pause_full_quality_scopes) {
+  UIFixture f("", UI::View::ARRANGEMENT);
+  cellui::LinkStatus status;
+  status.cadence = cellui::graphicalCadence(30, cellui::RefreshSource::MODE);
+  status.quality_level = cellui::QualityLevel::FULL;
+  f.terminal.setLinkStatus(status);
+  f.ui->setCadencePin(7);
+  f.ui->step();
+  CHECK(f.terminal.linkStatus().cadence.physical_swap_interval == 4);
+  CHECK(f.text().find("Spectrum - Paused") == std::string::npos);
+  CHECK(f.text().find("DirAC - Paused") == std::string::npos);
+  f.ui->setQualityPin(cellui::QualityLevel::LOW);
+  f.ui->step();
+  CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
+  CHECK(f.text().find("DirAC - Paused") != std::string::npos);
+  CHECK(f.terminal.linkStatus().cadence.requested_divisor == 7);
 }
 
 // Once the sound has died to nothing the scopes paint their empty state once and then ask for no frames,
@@ -2276,7 +2294,7 @@ TEST(picture_scope_writers_obey_hover_and_the_meter_falls_back_to_cells) {
   auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
   auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
   auto & meter = static_cast<MeterSlotSink &>(*f.ui->meterSink());
-  f.ui->setLinkPin(cellui::LinkClass::HZ_30);
+  f.ui->setQualityPin(cellui::QualityLevel::ECONOMY);
   f.ui->step();
   spectrum.fft(flatSpectrum(-10.0f), 50.0f);
   heatmap.grid(hotCell(100, 50.0f), kNoDiffuse);
@@ -2299,7 +2317,7 @@ TEST(picture_scope_writers_obey_hover_and_the_meter_falls_back_to_cells) {
   spectrum.fft(flatSpectrum(-30.0f), 50.0f);
   heatmap.grid(hotCell(100, 100.0f), kNoDiffuse);
   CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
-  f.ui->setLinkPin(cellui::LinkClass::HZ_1);
+  f.ui->setQualityPin(cellui::QualityLevel::MINIMAL);
   f.ui->step();
   auto meter_before = meter.drawn();
   VisualizationResultEvent ev;
@@ -3205,17 +3223,64 @@ struct UILoopAccess {
   static void start(InteractiveUI & ui, AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad) { ui.startUI(audio, midi, launchpad); }
 };
 
-// The real loop (startUI()) at a 15 Hz pacer: three writers fed flat out get one frame each per presented frame, and the
+// A delayed note must sound on its musical deadline without waiting for
+// the next autonomous presentation. A key then bypasses that same skip.
+TEST(musical_control_and_input_do_not_wait_for_a_slow_graphical_cadence) {
+  UIFixture f;
+  f.modal_turns.disconnect();
+  f.terminal.eventLoop().setBefore(nullptr);
+  cellui::LinkStatus status;
+  status.cadence = cellui::graphicalCadence(50, cellui::RefreshSource::MODE, 100);
+  f.terminal.setLinkStatus(status);
+
+  using Clock = std::chrono::steady_clock;
+  std::optional<Clock::time_point> started;
+  bool injected = false, completed = false;
+  size_t before = 0, before_input = 0;
+  auto probe = f.terminal.eventLoop().onFrame([&] {
+    auto now = Clock::now();
+    if (!started) {
+      started = now;
+      before = f.terminal.frameCount();
+      auto & controller = *f.controller;
+      controller.chordPlayer().playLater(controller.getSong().getCurrentTrackId(), 0, 48, 100, 0.05);
+      CHECK(controller.chordPlayer().active());
+      // An autonomous producer is waiting for the two-second cadence.
+      f.app->requestAutonomousFrame();
+    } else if (!injected && now - *started >= std::chrono::milliseconds(200)) {
+      CHECK(!f.controller->chordPlayer().active());
+      CHECK(f.terminal.frameCount() == before);
+      before_input = f.terminal.frameCount();
+      f.terminal.pushKey(Key::Right);
+      injected = true;
+    } else if (injected && f.terminal.frameCount() > before_input) {
+      completed = true;
+      f.terminal.eventLoop().quit();
+    }
+    if (started && now - *started >= std::chrono::seconds(1)) f.terminal.eventLoop().quit();
+  });
+  const int saved_stderr = dup(STDERR_FILENO);
+  NullAudio audio(44100, 2);
+  SilentMidiInput midi;
+  LaunchpadIO launchpad(nullptr);
+  UILoopAccess::start(*f.ui, audio, midi, launchpad);
+  dup2(saved_stderr, STDERR_FILENO);
+  close(saved_stderr);
+  CHECK(completed);
+}
+
+// The real loop (startUI()) on a 240 Hz display with divisor 16: three writers fed flat out get one frame each per presented frame, and the
 // display is shown at most 15 a second. A publish asks for a frame through the frame requester, so this is what shows the
 // frame hook and the pacer, not the writers, hold the cap.
-TEST(the_real_loop_shows_at_most_15_frames_a_second_for_three_writers_fed_flat_out) {
+TEST(the_real_loop_obeys_graphical_divisor_for_three_writers_fed_flat_out) {
   UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
   f.modal_turns.disconnect();
   f.terminal.eventLoop().setBefore(nullptr);
-  // Test presentation pacing at full picture quality, independently of
-  // the quality policy that pauses scope writers on a constrained link.
-  f.terminal.setLinkPin(cellui::LinkClass::FULL);
-  f.terminal.setMinFrameInterval(std::chrono::microseconds(1000000 / 15));
+  // Native cadence must limit worker requests even at full picture quality.
+  cellui::LinkStatus status;
+  status.cadence = cellui::graphicalCadence(240, cellui::RefreshSource::MODE, 16);
+  f.terminal.setLinkStatus(status);
+  f.terminal.setQualityPin(cellui::QualityLevel::FULL);
   auto & meter = static_cast<MeterSlotSink &>(*f.ui->meterSink());
   auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
   auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
