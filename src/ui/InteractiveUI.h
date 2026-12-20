@@ -113,6 +113,8 @@ class InteractiveUI : public UI {
   // LaunchpadManager passthrough, with no widget dependency to override
   // here.
   void handleVisualizationResultEvent(const VisualizationResultEvent & ev) override;
+  // A chord is still sounding out (arpeggio, audition, hammer-back wait): the control clock runs tighter.
+  bool musicalTimersActive() const;
 
  protected:
   friend struct UILoopAccess;  // a test runs the real loop

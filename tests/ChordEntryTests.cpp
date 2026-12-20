@@ -1022,11 +1022,13 @@ std::vector<Sound> soundOf(ChordFixture & f, std::string keys) {
   };
   for (char key : keys) f.down(key);
   drain();
-  for (int i = 0; i < 20; i++) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  // Until the arpeggio has sounded out; the deadline is only for one that never ends.
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  do {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
     f.ui->step();
     drain();
-  }
+  } while (f.ui->musicalTimersActive() && std::chrono::steady_clock::now() < deadline);
   return out;
 }
 
@@ -2892,4 +2894,21 @@ TEST(a_bass_key_with_a_cursor_of_several_rows_leaves_an_alto_arpeggio) {
     for (size_t c = 3; c < before[static_cast<size_t>(r)].size(); c++) CHECK(now[c] == before[static_cast<size_t>(r)][c]);
   }
   CHECK(f.row(0)[0] == C - kBassOffset);
+}
+
+// A wide cursor's chords start at column 0, but its sub-cursor reaches every column it spans.
+TEST(the_sub_cursor_of_a_wide_cursor_moves_over_every_column_it_spans) {
+  HeightFixture f;
+  f.fill(2, 5);
+  f.widen(1); // four columns
+  for (int i = 0; i < 12; i++) f.press(cellui::Key::Right); // three voices of note, velocity, delay and fx
+  f.press(cellui::Key::Delete);
+  CHECK(f.row(0) == (V{0, 1, 2, -1, 4}));
+  for (int i = 0; i < 4; i++) f.press(cellui::Key::Left);
+  f.press(cellui::Key::Delete);
+  CHECK(f.row(0) == (V{0, 1, -1, -1, 4}));
+  // The whole cursor still starts at its first column.
+  f.execute("clear-cursor");
+  CHECK(f.row(0) == (V{-1, -1, -1, -1, 4}));
+  CHECK(f.row(1) == (V{0, 1, 2, 3, 4}));
 }

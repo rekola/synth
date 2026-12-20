@@ -103,23 +103,24 @@ public:
       }
     }
 
-    bool has_main = false, has_aux_a = false, has_aux_b = false;
+    bool has_main = false;
+    AudioFlags metadata;
     for (auto & s : rendered) {
       has_main = has_main || s.hasChannel(Channel::Main);
-      has_aux_a = has_aux_a || s.hasChannel(Channel::AuxA);
-      has_aux_b = has_aux_b || s.hasChannel(Channel::AuxB);
+      metadata |= s.metadata();
     }
     const int regular = has_main ? getChannelConfiguration().numberOfChannels() : 0;
     // A voice buffer that already has the accumulator's shape becomes the
     // accumulator, saving an allocation, a zeroing and a mix.
     size_t first = 0;
     AudioBuffer data;
-    if (!rendered.empty() && rendered[0].hasShape(regular, has_aux_a, has_aux_b) && rendered[0].numberOfFrames() == frames) {
+    if (!rendered.empty() && rendered[0].hasShape(regular, metadata) && rendered[0].numberOfFrames() == frames) {
       data = std::move(rendered[0]);
       data.setSolo(isSolo());
       first = 1;
     } else {
-      data = AudioBuffer(regular, has_aux_a, has_aux_b, frames, isSolo());
+      metadata.set(AudioFlag::Solo, isSolo());
+      data = AudioBuffer(regular, metadata, frames);
       data.zero();
     }
 

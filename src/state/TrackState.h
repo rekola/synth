@@ -53,25 +53,23 @@ protected:
 
   // The solo-aware sum of children's rendered buffers.
   static AudioBuffer sumChildren(std::vector<AudioBuffer> & rendered, int frames, const ChannelConfiguration & accumulator_config) {
-    bool has_main = false, has_aux_a = false, has_aux_b = false;
-    for (auto & s : rendered) {
+    bool has_main = false;
+    AudioFlags metadata;
+    for (const auto & s : rendered) {
+      // The first solo child replaces the shape of the non-solo mix; even
+      // a silent solo child excludes its siblings.
+      if (s.isSolo() && !metadata.has(AudioFlag::Solo)) {
+        metadata = {};
+        has_main = false;
+      }
+      if (metadata.has(AudioFlag::Solo) && !s.isSolo()) continue;
       has_main = has_main || s.hasChannel(Channel::Main);
-      has_aux_a = has_aux_a || s.hasChannel(Channel::AuxA);
-      has_aux_b = has_aux_b || s.hasChannel(Channel::AuxB);
+      metadata |= s.metadata();
     }
-    AudioBuffer sd(has_main ? accumulator_config.numberOfChannels() : 0, has_aux_a, has_aux_b, frames);
+    AudioBuffer sd(has_main ? accumulator_config.numberOfChannels() : 0, metadata, frames);
     sd.zero();
-
-    bool child_has_solo = false;
-    for (auto & s : rendered) {
-      if (s.isSolo() && !child_has_solo) {
-	child_has_solo = true;
-	sd.zero();
-	sd.setSolo(true);
-      }
-      if (s.isSolo() || !child_has_solo) {
-	sd.mixNamed(s);
-      }
+    for (const auto & s : rendered) {
+      if (!sd.isSolo() || s.isSolo()) sd.mixNamed(s);
     }
 
     return sd;

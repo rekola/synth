@@ -412,8 +412,10 @@ Each of them shows the new edit step on the status line.
 
 The pattern editor's cursor is 1, 4, 7 or 8 note columns wide, and that width is the chord width of every source of notes: pads and MIDI keys play chords of it too, whichever widget has the keyboard and in `--ui dumb` or headless (`set-chord-width` sets it). `widen-cursor`
 widens it from note column zero and `narrow-cursor` takes columns off its right end.
-A wide cursor is always anchored at note column zero; narrow to one column to
-address another individual note column. It lies within one track, and keeps its width
+A wide cursor's chords and clear-cursor always start at note column zero, but
+its sub-cursor (Left and Right) moves over every field of the columns it spans:
+a single-cell clear, typed velocity, delay and effect, and the column-cell shifts
+act on the field under it. It lies within one track, and keeps its width
 as it moves and after an entry, until you change it. The width has nothing to
 do with the mark: neither changes the other. With no mark, the region is the
 cursor, so cut, copy and transpose take all the columns it covers.

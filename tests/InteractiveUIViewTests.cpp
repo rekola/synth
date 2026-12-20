@@ -329,6 +329,37 @@ TEST(terminal_ui_library_instrument_previews_a_shifted_number_key) {
   CHECK(previews() > 0);
 }
 
+// A drum kit previews on the percussion rack: 'z' is note 36 whatever the song's tuning.
+TEST(terminal_ui_library_drum_kit_previews_the_percussion_rack) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  // No SoundFont here, so a kit path is registered by hand before the outline lists it.
+  auto & provider = const_cast<InstrumentProvider &>(f.controller->getInstrumentProvider());
+  provider.registerPath("kit.test", provider.resolvePath("pad.warm"));
+  for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();
+  CHECK(f.terminal.info().focus == "outline-view");
+  int kit_note = -1;
+  bool chord_on_kit = false;
+  auto scan = [&] {
+    auto & queue = f.controller->getPlaybackEventQueue();
+    while (queue.hasEvents()) {
+      auto event = queue.pop();
+      if (!event) continue;
+      const bool kit = isKitPath(event->getBufferName());
+      if (kit && event->getType() == PlaybackControlEvent::PREVIEW_NOTE) kit_note = event->getParameter1();
+      if (kit && event->getType() == PlaybackControlEvent::PREVIEW_COLUMN_NOTE) chord_on_kit = true;
+    }
+  };
+  for (int i = 0; i < 1500 && kit_note < 0; i++) {
+    f.press(Key::Down);
+    f.press(Key::Right);
+    scan();
+    f.press('z');
+    scan();
+  }
+  CHECK(kit_note == 36);
+  CHECK(!chord_on_kit);
+}
+
 // The palette takes the pointer: a click on a listed command runs it, a click
 // outside closes it, and the wheel scrolls the list.
 TEST(terminal_ui_command_palette_click_chooses_a_row_and_outside_cancels) {

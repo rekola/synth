@@ -707,19 +707,22 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
     // Shift moves a key up a register on any layout: the key is the one without Shift where the display says which ('1' for Shift+1).
     const bool shifted = e.mods.shift && !e.mods.ctrl && !e.mods.alt && !e.mods.meta;
     const int note_key = shifted && e.base_key > 0 ? e.base_key : e.key;
-    const bool root_key = isRootKey(note_key, preview_song.getScale());
+    auto & row = (*cursorRow());
+    // A drum kit's notes are drum numbers: the keys are the percussion rack, one note each.
+    const bool kit = row.kind == OutlineRowKind::LIBRARY_INSTRUMENT && isKitPath(row.ref_name);
+    const Tuning key_tuning = kit ? Tuning::PERCUSSION : preview_song.getTuning();
+    const bool root_key = !kit && isRootKey(note_key, preview_song.getScale());
     const int preview_octave = routeKey({}, -1, root_key, getController().getGlobalOctave()).octave;
-    if (auto key_note = keyToNote(note_key, preview_song.getTuning(), preview_song.getScale(), preview_song.getKey(), preview_octave)) {
+    if (auto key_note = kit ? std::nullopt : keyToNote(note_key, preview_song.getTuning(), preview_song.getScale(), preview_song.getKey(), preview_octave)) {
       midi_note = key_note->value;
       key_ratio = key_note->gamut_index;
     } else {
-      auto input_note = keyToMidiNote(note_key, preview_song.getTuning(), preview_song.getScale());
+      auto input_note = keyToMidiNote(note_key, key_tuning, preview_song.getScale());
       if (input_note.empty()) return false;
-      midi_note = Note(input_note, preview_song.getTuning(), 0x28, 0, preview_octave).getValue();
+      midi_note = Note(input_note, key_tuning, 0x28, 0, preview_octave).getValue();
     }
 
-    auto & row = (*cursorRow());
-    if (row.kind == OutlineRowKind::LIBRARY_INSTRUMENT) {
+    if (row.kind == OutlineRowKind::LIBRARY_INSTRUMENT && !kit) {
       // The cursor's width does not matter here: a chord key sounds its Tenor, with Shift its Alto, and Shift and hammering work as in the pattern editor.
       auto & chord_player = getController().chordPlayer();
       chord_player.setPreviewInstrument(row.ref_name);
@@ -737,7 +740,7 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
       auto & provider = getController().getInstrumentProvider();
       shared_ptr<Track> track_instrument = provider.tryGetByLiteralName(row.ref_name);
       if (!track_instrument) track_instrument = provider.resolvePath(row.ref_name);
-      getController().prewarmInstrumentForPreview(track_instrument.get(), midi_note);
+      getController().prewarmInstrumentForPreview(track_instrument.get(), midi_note, kit ? std::optional<Tuning>(Tuning::PERCUSSION) : std::nullopt);
       getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(
           PlaybackControlEvent::PREVIEW_NOTE, row.ref_name, midi_note, constants::DEFAULT_NOTE_ON_VELOCITY));
     } else {
