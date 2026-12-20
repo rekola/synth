@@ -314,7 +314,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
       } else if (clipboard_.scope == SelectionScope::NOTE_COLUMN) {
         auto track_id = track_ids[static_cast<size_t>(current_cursor.track)];
         auto track_info = getTrackInfoFor(song, track_id);
-        auto target_note = clamp(track_info.getNoteNumber(current_cursor.col), 0, max(track_info.num_subtracks_ - 1, 0));
+        auto target_note = clamp(anchorNote(track_info, current_cursor.col), 0, max(track_info.num_subtracks_ - 1, 0));
         pastePatternBlockNotes(*grid, cells, context_length, point.row, track_id, target_note);
       } else if (clipboard_.scope == SelectionScope::COMMAND) {
         auto track_id = track_ids[static_cast<size_t>(current_cursor.track)];
@@ -1259,7 +1259,10 @@ PatternEditor::getEffectiveSelectionBounds(const Song & song, const vector<int> 
     b.note_lo = clamp(track_info.getNoteNumber(k_lo), 0, max_note);
     b.note_hi = clamp(track_info.getNoteNumber(k_hi), 0, max_note);
     // With no mark the region is the cursor, as wide as it is.
-    if (!has_mark) b.note_hi = min(b.note_lo + cursorWidth() - 1, max_note);
+    if (!has_mark) {
+      b.note_lo = clamp(anchorNote(track_info, current_cursor.col), 0, max_note);
+      b.note_hi = min(b.note_lo + cursorWidth() - 1, max_note);
+    }
   }
   if (b.scope != SelectionScope::COMMAND) clampToSources(b); // commands live on the background, whatever supplies the notes
 
@@ -2545,7 +2548,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
 	new_cursor.scope = SelectionScope::NOTE_COLUMN;
       } else if (new_cursor.col > 0) {
         if (cursorWidth() > 1 && track_info.has_note_column_ && track_info.isTrackFxColumn(new_cursor.col))
-          new_cursor.col = track_info.getNoteColumnRange(0).second;
+          new_cursor.col = wideCursorEnd(track_info);
         else new_cursor.col--;
         new_cursor.subcol = 0;
       } else if (new_cursor.track > 0) {
@@ -2559,7 +2562,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
     } else if (e.key == Key::Right) {
       int next_col = new_cursor.col + 1;
       if (cursorWidth() > 1 && track_info.has_note_column_ && !track_info.isTrackFxColumn(new_cursor.col) &&
-          next_col > track_info.getNoteColumnRange(0).second)
+          next_col > wideCursorEnd(track_info))
         next_col = track_info.getColumnCount() - (track_info.has_track_fx_column_ ? 1 : 0);
       if (next_col < track_info.getColumnCount()) {
         new_cursor.col = next_col;
@@ -2730,7 +2733,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
         bool is_off = e.key == Key::CapsLock || e.key == '`' || e.key == 0xA7; // backtick or §, left of 1: where a terminal sends no Caps Lock
         bool is_lost = e.key == '?'; // a note whose pitch is gone
         bool is_lacuna = e.key == '~'; // a span of missing notes
-        auto note_column = track_info.getNoteNumber(new_cursor.col);
+        auto note_column = anchorNote(track_info, new_cursor.col);
         // A cursor that neither follows the transport nor a playing clip's
         // playhead isn't on the transport's row, so its sub-row position says
         // nothing about where a note belongs.
@@ -4400,7 +4403,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
             cursor_sub_x1_ = current_pos;
           }
           bool cursor_fx = track_info.isTrackFxColumn(current_cursor.col);
-          int cursor_note = track_info.getNoteNumber(current_cursor.col);
+          int cursor_note = anchorNote(track_info, current_cursor.col);
           bool under_cursor = cursor_fx || (track_info.getNoteNumber(k) >= cursor_note && track_info.getNoteNumber(k) < cursor_note + cursorWidth());
           if (track_info.isTrackFxColumn(k) == cursor_fx && under_cursor) {
             cursor_x0_ = cursor_x0_ < 0 ? cell_x0 : std::min(cursor_x0_, cell_x0);
@@ -4663,10 +4666,22 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
 
 // A wide cursor belongs to the track's chord registers, not to an
 // arbitrary note column. Keep the corresponding field of note zero.
+// The cursor's chords start at note column 0, but its sub-cursor may be on any field of the columns it spans.
 void PatternEditor::anchorWideCursor(const VisibleTrackInfo & info) {
   if (!info.has_note_column_ || info.collapsed_ || info.getColumnCount() <= 0 ||
       new_cursor.col >= info.getColumnCount() || info.isTrackFxColumn(new_cursor.col)) return;
-  new_cursor.col -= info.getNoteColumnRange(new_cursor.col).first;
+  if (info.getNoteNumber(new_cursor.col) >= cursorWidth()) new_cursor.col -= info.getNoteColumnRange(new_cursor.col).first;
+}
+
+int PatternEditor::anchorNote(const VisibleTrackInfo & info, int column) const {
+  if (cursorWidth() > 1 && info.has_note_column_ && !info.isTrackFxColumn(column)) return 0;
+  return info.getNoteNumber(column);
+}
+
+// The last column of the note columns a wide cursor spans.
+int PatternEditor::wideCursorEnd(const VisibleTrackInfo & info) const {
+  const int voices = std::clamp(cursorWidth(), 1, std::max(info.num_subtracks_, 1));
+  return info.getNoteColumnRange((voices - 1) * (info.getNoteColumnRange(0).second + 1)).second;
 }
 
 void PatternEditor::clearAtCursor(bool whole, bool backward) {
@@ -4705,7 +4720,7 @@ void PatternEditor::clearAtCursor(bool whole, bool backward) {
       clearPatternBlockCommand(*grid, point.row, point.row + height - 1, track_id);
     } else if (info.has_note_column_) {
       const auto last = source_->sourceRows(track_id, point).second;
-      int column = cursorWidth() > 1 ? 0 : info.getNoteNumber(current_cursor.col);
+      int column = whole ? anchorNote(info, current_cursor.col) : info.getNoteNumber(current_cursor.col);
       int width = whole ? cursorWidth() : 1;
       for (int d = 0; d < height && point.row + d <= last; d++) {
         int row;
@@ -4749,7 +4764,7 @@ void PatternEditor::shiftAtCursor(bool insert, bool column) {
   if (column) {
     auto info = getTrackInfoFor(song, track_id);
     if (!info.has_note_column_ || info.collapsed_ || info.isTrackFxColumn(current_cursor.col)) return;
-    note_column = cursorWidth() > 1 ? 0 : info.getNoteNumber(current_cursor.col);
+    note_column = info.getNoteNumber(current_cursor.col);
   }
   Song::Edit edit(song, insert ? (column ? "insert column cell" : "insert row") :
                                (column ? "remove column cell" : "remove row"));
@@ -5656,7 +5671,7 @@ void PatternEditor::stepChordPalette(int direction) {
     if (on_notes) {
       if (isLiveMode()) scene_source_->selectClip(opened.track_id);
       opened.row = source_->cursor();
-      opened.column = info.getNoteNumber(current_cursor.col);
+      opened.column = anchorNote(info, current_cursor.col);
       // With a cursor wider than a column the first is the bass column and the chord is in the others.
       if (cursorWidth() > 1) {
         readBass(opened.track_id, opened.row, opened.column, opened);
