@@ -1022,11 +1022,13 @@ std::vector<Sound> soundOf(ChordFixture & f, std::string keys) {
   };
   for (char key : keys) f.down(key);
   drain();
-  for (int i = 0; i < 20; i++) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  // Until the arpeggio has sounded out; the deadline is only for one that never ends.
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  do {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
     f.ui->step();
     drain();
-  }
+  } while (f.ui->musicalTimersActive() && std::chrono::steady_clock::now() < deadline);
   return out;
 }
 
