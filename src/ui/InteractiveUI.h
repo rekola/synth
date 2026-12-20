@@ -25,7 +25,7 @@
 #include "MeterSlotSink.h"
 #include "SpectrumSlotSink.h"
 #include "HeatmapSlotSink.h"
-#include <cellui/BufferPlane.h>
+#include <cellui/SurfacePlane.h>
 #include <cellui/CellBuffer.h>
 
 namespace cellui {
@@ -188,7 +188,7 @@ class InteractiveUI : public UI {
   bool audio_redraw_requested_ = false;
   bool frame_loop_running_ = false;
   void requestAutonomousFrame();
-  cellui::BufferPlane & root_plane_;
+  cellui::SurfacePlane & root_plane_;
 
   std::shared_ptr<cellui::UIMenu> menu_;
   std::shared_ptr<cellui::LineChart> chart_;

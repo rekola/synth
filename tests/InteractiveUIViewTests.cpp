@@ -4,7 +4,7 @@
 #include <thread>
 #include "../src/model/SendFader.h"
 #include "TestFramework.h"
-#include <cellui/BufferPlane.h>
+#include <cellui/SurfacePlane.h>
 #include <cellui/ImageSlot.h>
 #include <cellui/Utf8.h>
 
@@ -2003,7 +2003,7 @@ TEST(the_channel_meter_is_paused_under_a_dialogs_backdrop_and_resumes_after) {
 TEST(the_channel_meter_redraws_after_a_refused_publish_once_the_slot_resumes) {
   cellui::StyleProvider styles;
   cellui::CellBuffer cells(10, 40);
-  cellui::BufferPlane root(cells, styles);
+  cellui::SurfacePlane root(cells, styles);
   root.setCellPixelSize(16, 8);
   cellui::ImageSlot slot(root, 0, 0, 2, 9);
   slot.setAllowed(true);
@@ -2046,7 +2046,7 @@ TEST(the_synth_style_provider_snapshots_as_itself_and_the_copy_never_changes) {
 TEST(the_channel_meter_redraws_in_the_new_colours_after_a_theme_change) {
   cellui::StyleProvider styles;
   cellui::CellBuffer cells(10, 40);
-  cellui::BufferPlane root(cells, styles);
+  cellui::SurfacePlane root(cells, styles);
   root.setCellPixelSize(16, 8);
   cellui::ImageSlot slot(root, 0, 0, 2, 9);
   slot.setAllowed(true);

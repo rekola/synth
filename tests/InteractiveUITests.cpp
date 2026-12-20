@@ -486,7 +486,7 @@ TEST(channel_meter_direct_readings_keep_transients_until_presented) {
 TEST(paused_scope_panel_stays_readable_when_resized_and_meter_shows_a_retained_peak) {
   cellui::StyleProvider styles;
   cellui::CellBuffer cells(10, 40);
-  cellui::BufferPlane root(cells, styles);
+  cellui::SurfacePlane root(cells, styles);
   ScopePanel panel(root, "Spectrum");
   auto charts = cellui::cellCharts();
   ChannelMeter meter(panel.contentPlane(), *charts);
