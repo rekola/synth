@@ -514,8 +514,9 @@ covers a command, a key, a pad and autoplay alike.
   rectangle, so it reaches the screen with no hop through the UI thread (`VisualizationThread::setMeterSink()`, `UI::meterSink()`).
   The UI thread decides: `updateMeterSlot()` allows the slot in Arrangement view with the scopes shown while the
   quality profile allows pixel meters, and says whether the meter is live; the sink draws from the slot's `snapshot()` (size, scale and colours; redrawn when its generation differs from the one it last published, and a refused publish is not counted as drawn), and the app's `InteractiveUI::applyTheme()` and reduced-motion changes say `Application::stylesChanged()`, which hands every writer a new snapshot of the synth `StyleProvider` (cast it back to reach the tracker's colours); the result events then leave the meter
-  alone (`meterOnSlot()`), and the frame hook shows a frame for a `fresh()` slot. A display with no pictures, and headless, keep the cell
-  meter fed by the result events; the heatmap too (below).
+  alone (`meterOnSlot()`), and the frame hook shows a frame for a `fresh()` slot. A display with no pictures, or a quality profile with cell meters, uses a `cellui::CellSlot` (`meter_cell_slot_`) over the same
+  rectangle: `updateMeterSlot()` allows exactly one of the two slots, and the sink draws the bars with the cell sparkline on a private plane of its own
+  and publishes the whole grid (`drawCells()`), again with no hop through the UI thread. Headless keeps no meter; the heatmap is next (below).
   The spectrum is on a slot the same way (`SpectrumSlotSink`, `SpectrumSink`, `UI::spectrumSink()`, `updateSpectrumSlot()`): the slot lies over the
   spectrum chart's rectangle in either view and the cell chart under it is hidden; the sink draws `spectrum_curve::values()` through the trace painter from the writer snapshot,
   keeps the UI path's skips (an unchanged analysis, a curve no pixel of which moved, silence painted once and never before a sound) and is flushed every audio block so
