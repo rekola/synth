@@ -246,6 +246,17 @@ Right opens a closed heading, and on an open one goes down into it. Enter or a
 click toggles a heading. Library > Instruments starts closed. Shift and the
 wheel (or a sideways wheel) still scroll a wide name sideways.
 
+The keys are commands (M-x lists them). The tree's: `tree-previous`/`tree-next`
+(Up/Down; C-p/C-n on the terminal keymap), `tree-page-up`/`tree-page-down`
+(Page Up/Down; M-v/C-v), `tree-first`/`tree-last` (Home/End; M-</M->),
+`tree-close-or-up`/`tree-open-or-in` (Left/Right; C-b/C-f) and
+`tree-toggle-or-activate` (Enter). The outline's own: `outline-info` (`?`),
+`outline-delete-row` (Delete or Backspace), `outline-preview-rhythm` (`p`) and
+`outline-choose-target-track` (`t`), the last two on a Library rhythm only,
+and `outline-stop-preview` (Caps Lock, `` ` `` or `§`). On a Library instrument
+or a pool instrument every other key plays a note, so no bare letter other than
+these is bound. The button bar under the tree names each key from the keymap.
+
 ## Moving a paused playhead
 
 Once anything has played, a clip the arrangement has at the transport's row has

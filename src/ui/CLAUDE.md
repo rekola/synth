@@ -116,8 +116,7 @@ their constructor and call `dispatchCommand()` early in their key handler,
 anything unbound falling through to manual handling. `Controller::sendCommand()`
 (what the palette calls) falls back to `UI::executeCommand()` — the active
 element's registry, then UI's — for names it doesn't know, so M-x reaches both
-Controller-level and per-widget commands. Not migrated: `StatusLine`,
-`OutlineView`. Every command needs a line in `ui/CommandDescriptions.cpp`
+Controller-level and per-widget commands. Not migrated: `StatusLine`. Every command needs a line in `ui/CommandDescriptions.cpp`
 (a test fails otherwise).
 A command whose input is a line of text (`find-file`, `save-buffer-as`, `select-named-buffer`, `set-time-signature`,
 `set-launch-quantization`, `set-bus-effect-a/b`, and `kill-buffer`/`save-buffers-kill-terminal` whose input is
@@ -391,9 +390,9 @@ covers a command, a key, a pad and autoplay alike.
 - **Live View**: `ClipGrid` (per-track clip slots, Sends, Direction) with
   `OutlineView` as a narrow panel on its left (`toggle-outline`; a button
   bar in three fixed rows under its tree; details in a `?` popup) above
-  `PatternEditor`; no scope row. The outline's tree is cellui's `TreeView`
-  (rows, chevrons, collapse by path, cursor, scrolling); `OutlineView` builds its
-  rows from the song and the library, passes it the keys and the pointer, and
+  `PatternEditor`; no scope row. The outline's tree is cellui's `Tree`
+  (rows, chevrons, collapse by path, cursor, scrolling), non-focusable because `OutlineView` holds the focus: it
+  builds its rows from the song and the library, passes the tree the keys and the wheel (the tree takes its own pointer; its navigation is `tree-*` commands in the tree's own keymap), has its own `outline-*` commands (info, delete-row, preview-rhythm, choose-target-track, stop-preview; the note keys stay by hand after them), and
   draws the heading above it, the button bar under it and the popup over it (Library > Instruments
   starts closed). The clip grid and pattern editor share the
   current track; the clip grid marks the clip the editor is on with a pencil
@@ -515,8 +514,9 @@ covers a command, a key, a pad and autoplay alike.
   rectangle, so it reaches the screen with no hop through the UI thread (`VisualizationThread::setMeterSink()`, `UI::meterSink()`).
   The UI thread decides: `updateMeterSlot()` allows the slot in Arrangement view with the scopes shown while the
   quality profile allows pixel meters, and says whether the meter is live; the sink draws from the slot's `snapshot()` (size, scale and colours; redrawn when its generation differs from the one it last published, and a refused publish is not counted as drawn), and the app's `InteractiveUI::applyTheme()` and reduced-motion changes say `Application::stylesChanged()`, which hands every writer a new snapshot of the synth `StyleProvider` (cast it back to reach the tracker's colours); the result events then leave the meter
-  alone (`meterOnSlot()`), and the frame hook shows a frame for a `fresh()` slot. A display with no pictures, and headless, keep the cell
-  meter fed by the result events; the heatmap too (below).
+  alone (`meterOnSlot()`), and the frame hook shows a frame for a `fresh()` slot. A display with no pictures, or a quality profile with cell meters, uses a `cellui::CellSlot` (`meter_cell_slot_`) over the same
+  rectangle: `updateMeterSlot()` allows exactly one of the two slots, and the sink draws the bars with the cell sparkline on a private plane of its own
+  and publishes the whole grid (`drawCells()`), again with no hop through the UI thread. Headless keeps no meter; the heatmap is next (below).
   The spectrum is on a slot the same way (`SpectrumSlotSink`, `SpectrumSink`, `UI::spectrumSink()`, `updateSpectrumSlot()`): the slot lies over the
   spectrum chart's rectangle in either view and the cell chart under it is hidden; the sink draws `spectrum_curve::values()` through the trace painter from the writer snapshot,
   keeps the UI path's skips (an unchanged analysis, a curve no pixel of which moved, silence painted once and never before a sound) and is flushed every audio block so

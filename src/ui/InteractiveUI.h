@@ -23,6 +23,7 @@
 #include <cellui/Application.h>
 #include <cellui/ImageSlot.h>
 #include "MeterSlotSink.h"
+#include <cellui/CellSlot.h>
 #include "SpectrumSlotSink.h"
 #include "HeatmapSlotSink.h"
 #include <cellui/SurfacePlane.h>
@@ -198,6 +199,8 @@ class InteractiveUI : public UI {
   // Where the display has pictures the meter is drawn on the visualization thread and shown through this slot
   // (MeterSlotSink.h); the widget above draws it in cells otherwise, and as the background under the picture.
   cellui::ImageSlot meter_slot_;
+  // Over the same rectangle, for a display with no pictures or a quality that asks for cell meters: the same sink draws the bars in cells.
+  cellui::CellSlot meter_cell_slot_;
   std::shared_ptr<MeterSlotSink> meter_sink_;
   cellui::ImageSlot spectrum_slot_;
   std::shared_ptr<SpectrumSlotSink> spectrum_sink_;
@@ -273,7 +276,7 @@ class InteractiveUI : public UI {
   bool user_reduced_motion_ = false;
   bool scopes_visible_ = true;
   // The meter is shown by its slot (the display has pictures), so result events leave it alone.
-  bool meterOnSlot() const { return meter_slot_.open() && meter_slot_.allowed() && meter_slot_.geometry().cell_width > 0; }
+  bool meterOnSlot() const { return (meter_slot_.open() && meter_slot_.allowed() && meter_slot_.geometry().cell_width > 0) || (meter_cell_slot_.open() && meter_cell_slot_.allowed()); }
   // What the slot and its drawer may do now: from the view, the link's profile and the hold after it went off.
   void updateMeterSlot();
   // The same for the spectrum, whose slot lies over its chart's rectangle in either view.

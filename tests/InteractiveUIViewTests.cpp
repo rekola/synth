@@ -518,7 +518,7 @@ TEST(terminal_ui_live_view_layout_and_the_clip_grid_cursor) {
   f.otherWindow();  // the outline panel
   f.press(Key::Down);
   f.press(Key::Down);  // a Song > Instruments row
-  for (const char * button : { "[Del] Delete", "[a] Stop", "[?] Info" }) CHECK(f.text().find(button) != std::string::npos);
+  for (const char * button : { "[Delete] Delete", "[`] Stop", "[?] Info" }) CHECK(f.text().find(button) != std::string::npos);
 
   f.type("?");
   CHECK(f.text().find("Details") != std::string::npos && f.text().find("Play note keys to preview") != std::string::npos);
@@ -585,6 +585,8 @@ TEST(terminal_ui_smooth_scroll_moves_the_outline_tree_under_its_heading) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setReducedMotion(false);  // the fixture turns it on; this test is about the easing
+  f.ui->step();
   auto shift = [&]() -> std::optional<double> {
     for (const auto & layer : f.terminal.info().backdrops) {
       if (layer.scroll && layer.scroll->shift_rows > 0) return layer.scroll->shift_rows;
@@ -2102,13 +2104,14 @@ TEST(the_channel_meter_redraws_in_the_new_colours_after_a_theme_change) {
   CHECK(root.images()[0].image->width < width);
 }
 
-// A display with no pictures keeps the meter in cells, fed by the result events, and the sink takes nothing.
+// A display with no pictures keeps the meter in cells, which the sink draws and publishes on a cell slot.
 TEST(the_channel_meter_stays_in_cells_where_the_display_has_no_pictures) {
   UIFixture f("", UI::View::ARRANGEMENT);
   auto sink = f.ui->meterSink();
-  CHECK(sink && !sink->takesMeter());
+  CHECK(sink && sink->takesMeter());
+  f.ui->step();
   sink->levels({0.5f, 0.25f}, "MA");
-  CHECK(static_cast<MeterSlotSink &>(*sink).drawn() == 0);
+  CHECK(static_cast<MeterSlotSink &>(*sink).drawn() > 0);
 }
 
 namespace {
@@ -2363,7 +2366,7 @@ TEST(picture_scope_writers_obey_hover_and_the_meter_falls_back_to_cells) {
   ev.setChannelLoudness({0.0f, 0.0f});
   f.ui->handleVisualizationResultEvent(ev);
   f.ui->step();
-  CHECK(meter.drawn() == meter_before);
+  CHECK(meter.drawn() > meter_before);
   // A peak accumulated between frames must change a meter cell even after recent silence.
   bool changed = false;
   for (int row = 2; row < 7; row++)
@@ -3364,3 +3367,18 @@ TEST(the_real_loop_obeys_graphical_divisor_for_three_writers_fed_flat_out) {
   CHECK(readings.load() > 10 * shown);
 }
 #endif
+
+// The outline's keys are commands of its own, reachable by name while it has the focus, and they describe themselves.
+TEST(terminal_ui_outline_commands_are_listed_with_descriptions_and_bound) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();
+  CHECK(f.terminal.info().focus == "outline-view");
+  auto names = f.controller->commandCompletions("outline-");
+  for (auto name : {"outline-info", "outline-delete-row", "outline-preview-rhythm", "outline-choose-target-track", "outline-stop-preview"}) {
+    CHECK(std::find(names.begin(), names.end(), name) != names.end());
+    CHECK(!commandDescription(name).empty());
+  }
+  // The button bar names the key from the keymap.
+  for (int i = 0; i < 400 && f.text().find("Preview") == std::string::npos; i++) f.press(Key::Down);
+  CHECK(f.text().find("Preview") != std::string::npos);
+}
