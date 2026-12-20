@@ -56,9 +56,9 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
     details_dirty_ = true;
   }
 
-  // The tree is a plane of its own, under the overlay's: the heading and the
-  // button bar are drawn on the overlay over it, and only the tree
-  // scrolls by parts of a row.
+  // The tree is a plane of its own between the heading and the button bar,
+  // which are drawn on the overlay, and only the tree scrolls by parts of a
+  // row.
   if (!panel_ready_) {
     panel_ready_ = true;
     getPlane().setMouseCursor(cellui::MouseCursor::POINTER);
@@ -69,7 +69,10 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
   }
   placeChild(*overlay_, 0, 0);
   if (overlay_->getDim() != getDim()) overlay_->resize(getDim().first, getDim().second);
-  tree_.setArea(kTreeTop, 0, treeRows(), getDim().second);
+  auto tree_rows = treeRows();
+  tree_.setArea(kTreeTop, 0, tree_rows, getDim().second);
+  if (tree_rows != tree_area_rows_) tree_.setCursor(tree_.cursor());
+  tree_area_rows_ = tree_rows;
   tree_.setVisible(true);
   // Focusing the panel puts the cursor on the first row in view - unless
   // a click did, which picks its own row.
@@ -80,7 +83,7 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
   bool cursor_changed = tree_.cursor() != current_cursor_row_;
 
   bool need_refresh = tree_changed;
-  // The button bar overlays the tree and depends on which row the cursor is
+  // The button bar depends on which row the cursor is
   // on (a different kind may show completely different actions, or none), so
   // it is drawn again whenever the cursor, the row's details (the target-track
   // picker committing a choice, the popup opening or closing) or the view
@@ -202,15 +205,13 @@ void OutlineView::buildRows() {
 }
 int
 OutlineView::treeRows() const {
-  // Everything under the heading; the button bar is drawn over its bottom rows.
-  return std::max(0, getDim().first - kTreeTop);
+  // Everything between the heading and the button bar.
+  return std::max(0, getDim().first - kTreeTop - buttonBarRows());
 }
 int
 OutlineView::buttonBarRows() const {
-  if (!cursorRow()) return 0;
-  int rows = 0;
-  for (auto & button : placeButtons((*cursorRow()))) rows = std::max(rows, button.row + 1);
-  return rows;
+  // Fixed, so the tree's area (and the cursor's edge in it) does not move with the row's kind.
+  return std::clamp(getDim().first - kTreeTop, 0, kButtonBarRows);
 }
 
 void
@@ -285,8 +286,7 @@ OutlineView::renderButtonBar(const StyleProvider & styles) {
   auto cols = getDim().second;
   auto top = buttonBarTop();
 
-  // Overlays the tree's bottom rows, only as many as the buttons need, on a
-  // panel color so it reads as separate from the tree.
+  // The rows under the tree, on a panel color so it reads as separate from it.
   string blank(static_cast<size_t>(cols), ' ');
   setFgColor(styles.window_fg_color);
   setBgColor(styles.window_accent_bg_color);
