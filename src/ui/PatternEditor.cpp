@@ -1511,7 +1511,8 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
   // that eases to zero; a jump too far to follow just lands.
   {
     // Live View's columns each scroll by themselves, below.
-    bool smooth = getPlane().smoothScroll() && !isLiveMode();
+    const bool animate = getPlane().smoothScroll() && !styles.reducedMotion();
+    bool smooth = animate && !isLiveMode();
     auto now = std::chrono::steady_clock::now();
     double seconds = std::min(0.1, std::chrono::duration<double>(now - row_anim_tick_).count());
     row_anim_tick_ = now;
@@ -1555,14 +1556,14 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
         continue;
       }
       long line = source_->trackLine(id, top_address);
-      if (column.valid && std::labs(line - column.line) <= kMaxSmoothScrollRows)
+      if (animate && column.valid && std::labs(line - column.line) <= kMaxSmoothScrollRows)
         column.offset -= static_cast<double>(line - column.line);
       else
         column.offset = 0.0;
       column.line = line;
       column.valid = true;
       column.band_phase = 0.0;
-      if (source_->trackScrollRate(id) > 0.0 && !view_detached_) {
+      if (animate && source_->trackScrollRate(id) > 0.0 && !view_detached_) {
         // A playing column keeps up with its playhead exactly: its line moves
         // down the screen until it reaches the margin, then holds still while
         // the column scrolls under it.
@@ -1632,10 +1633,10 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
   // for what used to be a hand-rolled diff of each of those pieces
   // separately (see SelectionBounds::operator==).
   // A pass fading in or out keeps redrawing, once more after it ends.
-  if (scene_source_) scene_source_->setReducedMotion(styles.reduced_motion);
+  if (scene_source_) scene_source_->setReducedMotion(styles.reducedMotion());
   bool fading = isLiveMode() && scene_source_->isFading();
   // How focused the widget is, eased: its cursor fades between the focused and unfocused look.
-  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reduced_motion);
+  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reducedMotion());
   // One more frame after it ends draws the final state.
   bool focus_fading = fades_.active() || focus_fade_drawn_;
   focus_fade_drawn_ = fades_.active();
@@ -3787,7 +3788,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
     }
     if (row_seconds <= 0.0) return 0.0f;
     // A dimmed pass (a loop's previous one, fading out) takes the flash down with it, not at once.
-    return StyleProvider::noteFlash(rows_since * row_seconds + extra, styles.reduced_motion) * (1.0f - track_dim);
+    return StyleProvider::noteFlash(rows_since * row_seconds + extra, styles.reducedMotion()) * (1.0f - track_dim);
   };
 
   // One pattern row's slice of a sample clip's waveform, drawn by the
@@ -6035,7 +6036,7 @@ void PatternEditor::renderChordPalette() {
   auto now = std::chrono::steady_clock::now();
   double seconds = palette.last_tick == std::chrono::steady_clock::time_point() ? 0.0 : std::min(0.1, std::chrono::duration<double>(now - palette.last_tick).count());
   palette.last_tick = now;
-  palette.window.setSmooth(getPlane().smoothScroll());
+  palette.window.setSmooth(getPlane().smoothScroll() && !styles.reducedMotion());
   palette.window.tick(seconds);
   palette.window.firstVisible(list_rows);
   // The panel under the rows, which are a plane of their own over it.

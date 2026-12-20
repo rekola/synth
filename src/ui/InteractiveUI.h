@@ -273,7 +273,6 @@ class InteractiveUI : public UI {
   void updateScopeActivity(bool layout_changed = false);
   void clearSpectrum();
   void clearHeatmap();
-  bool user_reduced_motion_ = false;
   bool scopes_visible_ = true;
   // The meter is shown by its slot (the display has pictures), so result events leave it alone.
   bool meterOnSlot() const { return (meter_slot_.open() && meter_slot_.allowed() && meter_slot_.geometry().cell_width > 0) || (meter_cell_slot_.open() && meter_cell_slot_.allowed()); }

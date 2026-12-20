@@ -602,7 +602,7 @@ ArrangementGrid::render(const StyleProvider & styles, bool refresh, bool focused
   }
   bars_plane_->setVisible(shown_);
   viewport_.rows.setSmooth(false);
-  viewport_.cols.setSmooth(getPlane().smoothScroll());
+  viewport_.cols.setSmooth(getPlane().smoothScroll() && !styles.reducedMotion());
 
   // Exactly one of the two ever drives the scroll position in a given
   // frame, never both (letting both run unconditionally, one after the
@@ -630,7 +630,7 @@ ArrangementGrid::render(const StyleProvider & styles, bool refresh, bool focused
                                cursor_track_index_ != current_cursor_track_index_)) viewport_.attach();
   auto follow_cursor = !playback_info.isPlaying() && focused && !viewport_.detached();
   // How focused the widget is, eased: its cursor fades between the focused and unfocused look.
-  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reduced_motion);
+  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reducedMotion());
   // One more frame after it ends draws the final state.
   bool focus_fading = fades_.active() || focus_fade_drawn_;
   focus_fade_drawn_ = fades_.active();

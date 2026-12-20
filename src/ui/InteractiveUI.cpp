@@ -677,10 +677,9 @@ InteractiveUI::applyTheme(const Theme & theme) {
 }
 
 void InteractiveUI::setReducedMotion(bool reduced) {
-  user_reduced_motion_ = reduced;
-  const bool changed = styles_.reduced_motion != (user_reduced_motion_ || profile_.quality.reduced_motion);
-  styles_.reduced_motion = user_reduced_motion_ || profile_.quality.reduced_motion;
-  if (changed) app_.stylesChanged();
+  const bool was = styles_.reducedMotion();
+  styles_.reduced_motion = reduced;
+  if (was != styles_.reducedMotion()) app_.stylesChanged();
   force_next_render_ = true;
 }
 
@@ -713,11 +712,6 @@ void InteractiveUI::applyProfile() {
   }
   updateMeterSlot();
   if (chart_ && heatmap_) updateScopeActivity(true);
-  bool reduced = user_reduced_motion_ || profile_.quality.reduced_motion;
-  if (reduced != styles_.reduced_motion) {
-    styles_.reduced_motion = reduced;
-    app_.stylesChanged();
-  }
   force_next_render_ = true;
 }
 
