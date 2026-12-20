@@ -2893,3 +2893,20 @@ TEST(a_bass_key_with_a_cursor_of_several_rows_leaves_an_alto_arpeggio) {
   }
   CHECK(f.row(0)[0] == C - kBassOffset);
 }
+
+// A wide cursor's chords start at column 0, but its sub-cursor reaches every column it spans.
+TEST(the_sub_cursor_of_a_wide_cursor_moves_over_every_column_it_spans) {
+  HeightFixture f;
+  f.fill(2, 5);
+  f.widen(1); // four columns
+  for (int i = 0; i < 12; i++) f.press(cellui::Key::Right); // three voices of note, velocity, delay and fx
+  f.press(cellui::Key::Delete);
+  CHECK(f.row(0) == (V{0, 1, 2, -1, 4}));
+  for (int i = 0; i < 4; i++) f.press(cellui::Key::Left);
+  f.press(cellui::Key::Delete);
+  CHECK(f.row(0) == (V{0, 1, -1, -1, 4}));
+  // The whole cursor still starts at its first column.
+  f.execute("clear-cursor");
+  CHECK(f.row(0) == (V{-1, -1, -1, -1, 4}));
+  CHECK(f.row(1) == (V{0, 1, 2, 3, 4}));
+}

@@ -482,6 +482,9 @@ private:
   void clearAtCursor(bool whole, bool backward);
   void shiftAtCursor(bool insert, bool column);
   void anchorWideCursor(const VisibleTrackInfo & info);
+  // The note a cursor's chords start at: column 0 where it is wide, else the one under the sub-cursor.
+  int anchorNote(const VisibleTrackInfo & info, int column) const;
+  int wideCursorEnd(const VisibleTrackInfo & info) const;
   void changeCursorWidth(int delta);
   // The track the cursor is in: its empty note columns at the right end go
   // when the cursor leaves it.
