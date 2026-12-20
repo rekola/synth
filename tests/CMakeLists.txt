@@ -74,6 +74,7 @@ add_executable(synth_tests
 	SF2ModulatorTests.cpp
 	InstrumentResolverTests.cpp
 	GeneratorOverrideTests.cpp
+	OutOfRangeTests.cpp
 	EnvelopeFilterTests.cpp
 	VoiceLoudnessTests.cpp
 	VelocityTests.cpp

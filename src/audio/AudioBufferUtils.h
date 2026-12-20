@@ -21,6 +21,7 @@ inline AudioBuffer ensureMainChannel(AudioBuffer data, int frames) {
 
   AudioBuffer forced(1, data.hasChannel(Channel::AuxA), data.hasChannel(Channel::AuxB), frames);
   forced.zero();
+  forced.addFlags(data.flags());
   for (auto ch : { Channel::AuxA, Channel::AuxB }) {
     if (auto * src = data.getChannel(ch)) {
       auto dst = forced.getChannel(ch);
@@ -39,6 +40,7 @@ inline AudioBuffer ensureAuxChannels(AudioBuffer data, bool aux_a, bool aux_b, i
 
   AudioBuffer forced(data.regularChannelCount(), data.hasChannel(Channel::AuxA) || add_a, data.hasChannel(Channel::AuxB) || add_b, frames);
   forced.zero();
+  forced.addFlags(data.flags());
   for (int c = 0; c < data.regularChannelCount(); c++) {
     auto src = data.getChannelData(c);
     auto dst = forced.getChannelData(c);

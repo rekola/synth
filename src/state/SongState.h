@@ -79,6 +79,13 @@ class SongState : public TrackState {
     master_clipped_since_snapshot_ = false;
     return clipped;
   }
+  // The flags of everything that sounded in any block since this was last asked: the union of every
+  // track's, since each block's tracks are summed into one buffer that carries them (see AudioFlags).
+  AudioFlags takeMasterFlags() const {
+    AudioFlags flags = master_flags_since_snapshot_;
+    master_flags_since_snapshot_ = {};
+    return flags;
+  }
 
   void initialize(const Song & song, size_t reader_slot = 0) {
     auto content_reader = song.readContent(reader_slot);
@@ -1157,6 +1164,7 @@ class SongState : public TrackState {
       return contextFor(track_id);
     };
     auto data = buffered_ ? renderBuffered(frames, content.tracks) : renderChildren(frames, *content.tracks->pool, context_of, getChannelConfiguration());
+    master_flags_since_snapshot_ |= data.flags();
     if (phase_times_) phase_times_->tracks_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - phase_start).count();
     // The master's Send Main scales the dry mix, not the aux sends feeding
     // the send bus - its returns have their own levels (below).
@@ -2421,6 +2429,7 @@ private:
   SendLevels master_sends_;
   float master_meter_value_ = -1.0f;
   mutable bool master_clipped_since_snapshot_ = false;
+  mutable AudioFlags master_flags_since_snapshot_;
 
   static void scaleRegularChannels(AudioBuffer & buffer, float gain) {
     if (gain == 1.0f) return;
