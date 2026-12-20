@@ -80,8 +80,6 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
     tree_.render();
   }
   tree_.setFocused(focused);
-  // The frame loop draws this element every frame, which moves the tree's easing on.
-  tree_.render();
 
   if (song.getMajorVersion() != current_song_version_ || focused != current_focused_) render_all = true;
   bool cursor_changed = tree_.cursor() != current_cursor_row_;
@@ -93,13 +91,11 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
   // picker committing a choice, the popup opening or closing) or the view
   // changed.
   if (render_all || cursor_changed || details_dirty_) {
-    swapPlane(overlay_);
+    swapPlane(overlay_, false);  // not owned: it must not take the tree's pointer events
     erase();
     renderHeading(styles);
     renderButtonBar(styles);
-    swapPlane(overlay_);
-    // swapPlane() made the overlay this element's plane: it must not take the tree's pointer events.
-    overlay_->setOwner(nullptr);
+    swapPlane(overlay_, false);
     renderInfoPopup(styles);
     need_refresh = true;
   }
@@ -270,7 +266,7 @@ OutlineView::placeButtons(const outline_row_s & row) const {
   auto cols = getDim().second;
   vector<pair<DetailsAction, string>> buttons;
   for (auto & line : buildDetailsLines(row)) buttons.push_back({ line.action, line.text });
-  if (!infoMarkdown(row).empty()) buttons.push_back({ DetailsAction::TOGGLE_INFO, "[?] Info" });
+  if (!infoMarkdown(row).empty()) buttons.push_back({ DetailsAction::TOGGLE_INFO, keyChip("outline-info", "?") + " Info" });
 
   vector<ButtonPlacement> placed;
   int bar_row = 0, x = 0;
@@ -363,25 +359,25 @@ OutlineView::buildDetailsLines(const outline_row_s & row) const {
   vector<DetailsLine> lines;
   switch (row.kind) {
   case OutlineRowKind::TRACK:
-    lines.push_back({ "[Del] Delete", DetailsAction::DELETE });
+    lines.push_back({ keyChip("outline-delete-row", "Del") + " Delete", DetailsAction::DELETE });
     break;
   case OutlineRowKind::POOL_INSTRUMENT:
-    lines.push_back({ "[Del] Delete", DetailsAction::DELETE });
-    lines.push_back({ "[a] Stop", DetailsAction::STOP });
+    lines.push_back({ keyChip("outline-delete-row", "Del") + " Delete", DetailsAction::DELETE });
+    lines.push_back({ keyChip("outline-stop-preview", "a") + " Stop", DetailsAction::STOP });
     break;
   case OutlineRowKind::LIBRARY_INSTRUMENT:
-    lines.push_back({ "[Enter] Add to Song", DetailsAction::ADD_TO_SONG });
-    lines.push_back({ "[a] Stop", DetailsAction::STOP });
+    lines.push_back({ keyChip("tree-toggle-or-activate", "Enter") + " Add to Song", DetailsAction::ADD_TO_SONG });
+    lines.push_back({ keyChip("outline-stop-preview", "a") + " Stop", DetailsAction::STOP });
     break;
   case OutlineRowKind::LIBRARY_RHYTHM:
-    lines.push_back({ "[Enter] Add to Song", DetailsAction::ADD_TO_SONG });
+    lines.push_back({ keyChip("tree-toggle-or-activate", "Enter") + " Add to Song", DetailsAction::ADD_TO_SONG });
     // Shows Add to Song's own current destination - 't' or a click opens
     // a real floating picker plane over this one to change it
     // (openTargetPicker()), always this row's own fixed screen position
     // (that method relies on it staying exactly the second line here).
-    lines.push_back({ "[t] Target: " + targetTrackLabel(resolveTargetTrackId()), DetailsAction::TOGGLE_TARGET_PICKER });
-    lines.push_back({ "[p] Preview", DetailsAction::PREVIEW });
-    lines.push_back({ "[a] Stop", DetailsAction::STOP });
+    lines.push_back({ keyChip("outline-choose-target-track", "t") + " Target: " + targetTrackLabel(resolveTargetTrackId()), DetailsAction::TOGGLE_TARGET_PICKER });
+    lines.push_back({ keyChip("outline-preview-rhythm", "p") + " Preview", DetailsAction::PREVIEW });
+    lines.push_back({ keyChip("outline-stop-preview", "a") + " Stop", DetailsAction::STOP });
     break;
   case OutlineRowKind::SECTION:
     break;
@@ -650,6 +646,39 @@ bool OutlineView::keyUp(const cellui::KeyUp & e) {
   return true;
 }
 
+void OutlineView::defineCommands() {
+  using cellui::Command;
+  using cellui::Shortcut;
+  auto define = [this](const char * name, const char * description, DetailsAction action) {
+    commands_.define(Command{name}, description, [this, action] { runDetailsAction(action); });
+  };
+  define("outline-info", "Show or hide the details of the outline row", DetailsAction::TOGGLE_INFO);
+  define("outline-delete-row", "Delete the outline row's track or pool instrument", DetailsAction::DELETE);
+  define("outline-preview-rhythm", "Loop the rhythm under the cursor", DetailsAction::PREVIEW);
+  define("outline-choose-target-track", "Choose the track a library rhythm is added to", DetailsAction::TOGGLE_TARGET_PICKER);
+  define("outline-stop-preview", "Stop the outline's previews", DetailsAction::STOP);
+  keymap_.bind(Shortcut{"?"}, Command{"outline-info"});
+  keymap_.bind(Shortcut{"Delete"}, Command{"outline-delete-row"});
+  keymap_.bind(Shortcut{"Backspace"}, Command{"outline-delete-row"});
+  keymap_.bind(Shortcut{"p"}, Command{"outline-preview-rhythm"});
+  keymap_.bind(Shortcut{"t"}, Command{"outline-choose-target-track"});
+  keymap_.bind(Shortcut{"CapsLock"}, Command{"outline-stop-preview"});
+  keymap_.bind(Shortcut{"`"}, Command{"outline-stop-preview"});
+  keymap_.bind(Shortcut{"§"}, Command{"outline-stop-preview"});
+  assertCommandBindingsValid();
+}
+
+std::string OutlineView::keyChip(const std::string & command, const std::string & fallback) const {
+  auto binding = command.rfind("tree-", 0) == 0 ? tree_.bindingFor(command) : bindingFor(command);
+  return "[" + (binding.empty() ? fallback : binding) + "]";
+}
+
+bool OutlineView::commandKeyApplies(const cellui::KeyDown & e) const {
+  if (e.mods.ctrl || e.mods.alt || e.mods.meta) return true;
+  if (e.key != 'p' && e.key != 't') return true;
+  return cursorRow() && (*cursorRow()).kind == OutlineRowKind::LIBRARY_RHYTHM;
+}
+
 bool OutlineView::keyDown(const cellui::KeyDown & e) {
   // The Info popup is modal: it closes on its own keys and swallows
   // everything else.
@@ -658,51 +687,11 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
     return true;
   }
 
-  if (e.key == '?') {
-    // Not a note key (InputEvent::toMidiNote()), so it never shadows a
-    // preview.
-    runDetailsAction(DetailsAction::TOGGLE_INFO);
-    return true;
-  } else if (tree_.keyDown(e)) {
-    // Up, Down, Left, Right, the page keys and Enter: the tree's.
-    return true;
-  } else if (e.key == Key::Delete || e.key == Key::Backspace) {
-    runDetailsAction(DetailsAction::DELETE);
-    return true;
-  } else if (e.key == 'p' && cursorRow() &&
-             (*cursorRow()).kind == OutlineRowKind::LIBRARY_RHYTHM) {
-    // Loops the rhythm under the cursor (PlaybackControlEvent::
-    // PREVIEW_RHYTHM) - 'p' rather than a note key, since a whole rhythm
-    // pattern has no single pitch to bind to a keyboard note the way a
-    // Library > Instruments row's audition does. Retriggering (pressing
-    // 'p' again, even on the same row) restarts it cleanly from row 0 -
-    // see Player.h's own preview_rhythm_pattern_ comment. Caps Lock (below)
-    // stops it, the same universal stop every other preview already uses.
-    if (e.repeat) return true;
-    runDetailsAction(DetailsAction::PREVIEW);
-    return true;
-  } else if (e.key == 't' && cursorRow() &&
-             (*cursorRow()).kind == OutlineRowKind::LIBRARY_RHYTHM) {
-    // Opens the rhythm's own target-track picker (openTargetPicker()) - a
-    // real floating plane, closed by picking a candidate, Enter, or
-    // Ctrl-g (see this method's own handling of the open picker up top).
-    if (e.repeat) return true;
-    runDetailsAction(DetailsAction::TOGGLE_TARGET_PICKER);
-    return true;
-  } else if (e.key == Key::CapsLock || e.key == '`' || e.key == 0xA7) {
-    // The dedicated note-off key (matches PatternEditor's own note-entry
-    // convention - see its own is_off comment; Caps Lock is no key of
-    // InputEvent::toMidiNote()'s pitched-note table for exactly this
-    // reason, so stealing it here never shadows a real note). Always
-    // available, not gated on the cursor still sitting on the library row
-    // that started the preview - RELEASE alone (above) can't reliably
-    // stop a sustained instrument, since a terminal with no Kitty
-    // keyboard protocol never sends one at all (see held_preview_key_'s
-    // own comment) - this is the one way to stop it that works
-    // regardless. A harmless no-op if nothing is previewing.
-    runDetailsAction(DetailsAction::STOP);
-    return true;
-  } else if (cursorRow() &&
+  // A held p or t on a rhythm row does not repeat its command.
+  if (e.repeat && !e.mods.ctrl && (e.key == 'p' || e.key == 't') && commandKeyApplies(e)) return true;
+  if (commandKeyApplies(e) && dispatchCommand(e.key, e.mods)) return true;
+  if (tree_.keyDown(e)) return true;
+  if (cursorRow() &&
              ((*cursorRow()).kind == OutlineRowKind::LIBRARY_INSTRUMENT ||
               (*cursorRow()).kind == OutlineRowKind::POOL_INSTRUMENT)) {
     // A held key's terminal-generated auto-repeat must not retrigger a

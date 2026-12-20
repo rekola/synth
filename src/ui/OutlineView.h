@@ -102,6 +102,7 @@ class OutlineView : public UIElement {
   OutlineView(cellui::Plane & parent) : UIElement(parent), tree_(cellui::ChildOf{*this}) {
     tree_.setFocusable(false); // this element holds the focus and passes the keys on
     setCapsLockKey(true); // note-off in the preview
+    defineCommands();
     tree_.setClosedByDefault({kCollapsedByDefault});
     connections_.push_back(tree_.activated.connect([this](int) { runDetailsAction(DetailsAction::ADD_TO_SONG); }));
     connections_.push_back(on<cellui::KeyDown>([this](const cellui::KeyDown & e, cellui::EventContext &) { return keyDown(e) ? cellui::Handled::yes : cellui::Handled::no; }));
@@ -183,6 +184,12 @@ class OutlineView : public UIElement {
   // (Key::Enter/Key::Delete/'p'/'a'/'t' in keyDown()), so a click and its
   // keyboard equivalent can never drift apart.
   void runDetailsAction(DetailsAction action);
+  // The outline's own commands and their keys; each one runs runDetailsAction().
+  void defineCommands();
+  // The key text of a button chip: the command's binding, or `fallback` where it has none.
+  std::string keyChip(const std::string & command, const std::string & fallback) const;
+  // Whether a key bound to a command is the command's here: p and t are note keys on instrument rows.
+  bool commandKeyApplies(const cellui::KeyDown & e) const;
   // Key::Enter on a Library > Instruments row - see this class's own
   // header comment. A no-op on any other row (delegates to
   // addSelectedLibraryRhythmToSong() for a Rhythms row instead).
