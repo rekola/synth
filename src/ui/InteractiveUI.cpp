@@ -1917,9 +1917,18 @@ void InteractiveUI::updateMeterSlot() {
   if (!meter_sink_ || !meter_slot_.open()) return;
   const bool shown = getView() == View::ARRANGEMENT && scopes_visible_ && scopes_on_screen_;
   const bool allow = shown && !profile_.cell_meters;
-  if (allow && !meter_slot_.allowed()) meter_sink_->reset();
-  meter_sink_->setLive(allow);
-  if (meter_slot_.allowed() != allow) meter_slot_.setAllowed(allow);
+  if (!allow) {
+    meter_sink_->setLive(false);
+    // Effective visibility can already be false because the parent is hidden.
+    // Disallow the slot itself to discard its picture.
+    meter_slot_.setAllowed(false);
+  } else {
+    if (!meter_slot_.allowed()) {
+      meter_sink_->reset();
+      meter_slot_.setAllowed(true);
+    }
+    meter_sink_->setLive(true);
+  }
 }
 
 void InteractiveUI::clearSpectrum() {
@@ -2292,6 +2301,7 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   auto animating = [&]() { return (clip_grid_ && getView() == View::LIVE && clip_grid_->scrolling()) || (arrangement_grid_ && arrangement_grid_->animating()) || (outline_view_ && outline_view_->animating()) || (activeModal() && activeModal()->animating()) || octave_control_->animating(); };
   auto last_frame = std::chrono::steady_clock::now();
   bool render_pending = false; // a redraw asked for, drawn by the next frame
+  bool frame_requested = false; // the backend is already scheduling a frame
   // Between events that ask for nothing, frames come this seldom: the widgets
   // have nothing new to find, and the audio thread wakes the loop ~190 times
   // a second even when paused.
@@ -2372,6 +2382,7 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   // frame only when something did.
   budget_loop_running_ = true;
   app_.setFrameHook([&]() {
+    frame_requested = false;
     last_frame = std::chrono::steady_clock::now();
     if (redraw_requested_ || audio_redraw_requested_) render_pending = true;
     redraw_requested_ = audio_redraw_requested_ = false;
@@ -2423,6 +2434,13 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     if (animating()) backend_.requestFrame();
     // At least once a second, so a quit asked for by a signal is seen.
     constexpr int kTurnTimeoutMs = 1000;
+    // A producer can be waiting for its published image to be consumed.
+    // Wake at the budget deadline even if it has no more events to send.
+    if (!frame_requested && (render_pending || audio_redraw_requested_)) {
+      auto wait = std::chrono::ceil<std::chrono::milliseconds>(
+        last_frame + profile_.budget.autonomousInterval() - std::chrono::steady_clock::now());
+      return static_cast<int>(std::clamp(wait, std::chrono::milliseconds(0), std::chrono::milliseconds(kTurnTimeoutMs)).count());
+    }
     return kTurnTimeoutMs;
   });
 
@@ -2440,8 +2458,8 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     }
     count(woken ? "wake" : "timeout");
 
-    if (woken || audio_redraw_requested_) {
-      render_pending |= input_arrived_ || audio_redraw_requested_;
+    render_pending |= input_arrived_ || audio_redraw_requested_;
+    if (!frame_requested && (woken || render_pending)) {
       // A wake nothing asked a redraw of (the audio blocks, ~190 a second)
       // looks for news at most this often.
       auto now = std::chrono::steady_clock::now();
@@ -2449,6 +2467,7 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
         count("idle-wake-skipped");
         return;
       }
+      frame_requested = true;
       backend_.requestFrame();
     }
   });
