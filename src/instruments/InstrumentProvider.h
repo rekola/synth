@@ -10,6 +10,11 @@
 #include <memory>
 #include <unordered_map>
 
+// A drum kit's taxonomy path ("kit", "kit.standard"): its notes are drum numbers, not pitches.
+inline bool isKitPath(std::string_view path) {
+  return path == "kit" || path.substr(0, 4) == "kit.";
+}
+
 class InstrumentProvider {
  public:
   void loadSoundFont(std::string filename, bool as_midi_default = true) {
