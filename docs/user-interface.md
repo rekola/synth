@@ -5,6 +5,26 @@ Everything the program does is a named command (`kill-region`, `launch-scene`,
 [command palette](#command-palette), most are in the menus, and a keymap binds
 keys to them.
 
+## Rendering quality and refresh cadence
+
+The View menu has separate Rendering Quality and Cadence Divisor controls.
+Quality is also available as `--quality auto|full|economy|reduced|low|minimal`.
+Full quality keeps both scopes live; economy updates only the hovered scope;
+reduced and lower pause scopes but keep the meters (with cell bars).
+Low and minimal also use page scrolling. Basic pointer interaction stays
+available at every quality.
+
+On a graphical display, `--cadence-divisor 4` (or `1/4`) selects one quarter
+of the reference refresh, with whole physical refresh intervals. For
+example, a 240 Hz display then updates autonomously at 60 Hz. Use
+`--cadence-divisor auto` to return to automatic cadence. The divisor never
+changes visual quality. Key and mouse changes need not wait for a skipped
+refresh. Terminals use their own transport pacer and have no display
+divisor. The previous combined option, `--link-class`, is no longer
+accepted: choose quality and cadence independently.
+
+## Keymaps
+
 There are two keymaps, and a display uses one of them: the terminal the
 terminal keymap, the window the desktop one. `--keymap gui` or `--keymap
 terminal` picks one regardless of the display. The command names are the same in

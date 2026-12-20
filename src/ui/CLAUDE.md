@@ -20,13 +20,16 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
   reads the display, waits for its deadlines (a held Escape, a frame the pacer
   held back) and echoes "ESC-". `InteractiveUI` adds its own sources (stderr,
   MIDI, Launchpad) to the loop before it runs, and hooks: `setBeforeTurn()`
-  (statistics, animation, a one-second wait so a signal's quit is seen),
-  `setAfterTurn()` (quit, and `frameDue()`: whether a wake asks for a frame)
+  (statistics and the next musical/control tick),
+  `setAfterTurn()` (quit, controller deadlines, explicit input and idle probes)
   and `setFrameHook()` (`renderComponents()`; a frame with nothing new is not
-  shown). The application asks for a frame only when the display reported
-  something, so the audio thread's wakes, about 190 a second, ask for one
-  only through `frameDue()`. Tests drive it with `step()` instead
-  (`readInput()`, then a frame). `HeadlessUI` is the one with no screen (headless, dumb and line: on a `cellui::Application` over `NoScreenBackend`, which handles the shutdown signals, and on dumb and line the command prompt (a pipe's lines included), whose commands are `Controller::commandCompletions()` through an `Application::CommandSource`; `hasCommandPrompt()` is what tells them from headless). `UI::View` (`ARRANGEMENT`/`LIVE`) is UI state independent
+  shown). The application requests urgent frames for input. Playback/visualization
+  changes, image slots and animations request autonomous frames; cellui
+  coalesces them and applies its backend cadence or transport pacer.
+  Unannounced state changes are probed at most every 100 ms on ordinary
+  wakes (a probe may find nothing to draw). Musical/control timers tick
+  independently of presentation. Tests drive it with `step()` instead
+  (`readInput()`, control tick, then a frame). `HeadlessUI` is the one with no screen (headless, dumb and line: on a `cellui::Application` over `NoScreenBackend`, which handles the shutdown signals, and on dumb and line the command prompt (a pipe's lines included), whose commands are `Controller::commandCompletions()` through an `Application::CommandSource`; `hasCommandPrompt()` is what tells them from headless). `UI::View` (`ARRANGEMENT`/`LIVE`) is UI state independent
   of which buffer is active; a buffer is a `Buffer` (`src/Buffer.h`) of a kind: a `SongBuffer`, or the one `MessagesBuffer`
   (`*Messages*`: the history of every `UI::setStatus()` message, `Controller::messageLog()`, 1000 entries).
   `Controller` keeps them all in `buffers_` and one is active (`getActiveBufferName()`/`getActiveBufferKind()`);
@@ -66,18 +69,28 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
   `showChoiceDialog()`/`showInfoDialog()` therefore return once closed; tests
   run their checks in `UIFixture::inModal()`.
 
-## Link profile
+## Rendering quality and cadence
 
-`InteractiveUI::applyProfile()` uses the application's cellui rendering budget.
-Explicit updates and input are independent of the autonomous refresh interval.
-Audio results and picture-slot requests coalesce before that interval elapses.
-Full capacity shows both scopes live; at 30 Hz only the hovered scope runs;
-with hover disabled both show a muted Paused title. Meters stay active at every
-rate. At 15 Hz and below they use cell bars, the latest RMS and the highest
-reading between frames (the one-cell track meter uses the peak as its bar).
-Track clip lamps retain clipping reported between frames. Page scrolling is
-used at 5 Hz and below; the reduced-motion preference is combined with the
-budget.
+`InteractiveUI::applyProfile()` uses the independent cellui quality budget.
+Full quality shows both scopes live; economy runs only the hovered scope;
+reduced, low and minimal pause both scopes. Basic hover and tooltips
+remain available; optional pointer shapes follow the quality budget.
+Meters stay active at every quality. Reduced and lower use cell bars,
+the latest RMS and the highest reading between frames (the one-cell track
+meter uses the peak as its bar). Track clip lamps retain clipping reported
+between frames. Low and minimal use page scrolling; the reduced-motion
+preference is combined with the quality budget.
+
+Graphical cadence is a separate positive reference divisor, rounded by
+cellui to a whole physical refresh interval. No quality features depend
+on the refresh or divisor; terminal pacing has no graphical divisor.
+The View menu and command palette expose `set-quality` and
+`set-cadence-divisor`. On the CLI use `--quality` and `--cadence-divisor`;
+the old combined option is rejected rather than interpreting a Hz value
+as a divisor. Input and essential changes ask for an urgent frame.
+Image-slot writers use the application's thread-safe autonomous requester.
+Musical timers, clip bookkeeping and Launchpad refresh run on the control
+clock even if the display cannot present a frame.
 
 ## Where commands live
 
@@ -121,7 +134,7 @@ identifier since a label may be a number) or `reply()` says that none or which s
 page (`InteractiveUI::showSongSettings()`, a cellui `FormModal` with drop-down fields and the key as a spinner wheel whose names follow the tuning field; `ui/SongSettings.h` holds the fields,
 the check of them together and `apply()`, which does what differs in one edit, tuning first, then scale, then key); the
 commands above still set each alone (`set-song-key` through the same check and apply). What needs a cursor
-(`set-tempo-change`, `set-signature-change`) or the display (`set-link-class`) is not here.
+(`set-tempo-change`, `set-signature-change`) or the display (`set-quality`, `set-cadence-divisor`) is not here.
 The transport commands (`toggle-playing`, `play`, `pause`) change it and say nothing: `UI::noteTransport()`,
 called for every playback snapshot, says "Playing" or "Paused" when a buffer's state changes, so the one report
 covers a command, a key, a pad and autoplay alike.
@@ -293,7 +306,7 @@ covers a command, a key, a pad and autoplay alike.
   diamond's lists are the two scales' own, then the chords that take notes from
   both; a played note the otonal or utonal scale lacks, such as an out-of-scale pad of the
   Launchpad's lattice, gets the chords of the other of the two) when the deadline passes
-  (`tickChordEntry()`, from `render()`) or the last key is released. A held
+  (`tickChordEntry()`, from the independent control tick) or the last key is released. A held
   key's voice stays on the column it started on, whatever column its note is
   written in; added notes sound on free columns (`freeVoiceColumn()`),
   one after another (with a cursor of more rows the way playback will play the chord: note i at the time of row i, one sixteenth apart, in column order; with one row, or by key, always lowest to highest — `Arpeggio`: the first with the completion, each gap
@@ -500,16 +513,16 @@ covers a command, a key, a pad and autoplay alike.
 - **The meter on a slot**: where the display has pictures (`MeterSlotSink`, `ChannelLevels`) the visualization thread keeps the
   meter's smoothing, draws its picture with its own canvas context and publishes it to a `cellui::ImageSlot` over the meter's
   rectangle, so it reaches the screen with no hop through the UI thread (`VisualizationThread::setMeterSink()`, `UI::meterSink()`).
-  The UI thread decides: `updateMeterSlot()` allows the slot in Arrangement view with the scopes shown while the link profile has the meter
-  (or in its hold) and says whether the meter is live; the sink draws from the slot's `snapshot()` (size, scale and colours; redrawn when its generation differs from the one it last published, and a refused publish is not counted as drawn), and the app's `InteractiveUI::applyTheme()` and reduced-motion changes say `Application::stylesChanged()`, which hands every writer a new snapshot of the synth `StyleProvider` (cast it back to reach the tracker's colours); the result events then leave the meter
+  The UI thread decides: `updateMeterSlot()` allows the slot in Arrangement view with the scopes shown while the
+  quality profile allows pixel meters, and says whether the meter is live; the sink draws from the slot's `snapshot()` (size, scale and colours; redrawn when its generation differs from the one it last published, and a refused publish is not counted as drawn), and the app's `InteractiveUI::applyTheme()` and reduced-motion changes say `Application::stylesChanged()`, which hands every writer a new snapshot of the synth `StyleProvider` (cast it back to reach the tracker's colours); the result events then leave the meter
   alone (`meterOnSlot()`), and the frame hook shows a frame for a `fresh()` slot. A display with no pictures, and headless, keep the cell
   meter fed by the result events; the heatmap too (below).
   The spectrum is on a slot the same way (`SpectrumSlotSink`, `SpectrumSink`, `UI::spectrumSink()`, `updateSpectrumSlot()`): the slot lies over the
   spectrum chart's rectangle in either view and the cell chart under it is hidden; the sink draws `spectrum_curve::values()` through the trace painter from the writer snapshot,
   keeps the UI path's skips (an unchanged analysis, a curve no pixel of which moved, silence painted once and never before a sound) and is flushed every audio block so
   an analysis the rate held back is drawn without waiting for the next. The slot opts in to pausing under a backdrop. No sink has a rate: a writer draws only while `wanted()`, which is false from a publish until the compositor
-  has loaded that picture, so it draws at most one picture for each frame composed, at whatever rate frames are (the link profile's
-  `autonomous_fps` reaches them through the frame cap alone), while `accepting()` keeps the readings current (the meter's smoothing, the last analysis, the heatmap's reference) so the next picture is of the newest data, up to one frame interval old (67 ms at 15 Hz).
+  has loaded that picture, so it draws at most one picture for each frame composed, at whatever rate the backend presents frames (the graphical cadence
+  or transport pacer applies to the autonomous frame requests), while `accepting()` keeps the readings current (the meter's smoothing, the last analysis, the heatmap's reference) so the next picture is of the newest data, up to one frame interval old (67 ms at 15 Hz).
   The DirAC heatmap is on a slot the same way (`HeatmapSlotSink`, `DiracSink`, `UI::diracSink()`, `updateHeatmapSlot()`): the sink keeps the brightness reference (running maximum, log1p of the
   ratio, quantised at 1/512 and taken when a cell moved by 4), paints the empty grid once under `kDisplayFloor` and never before a sound, and each publish is a whole new picture
   (`heatmap_image::renderPicture()` with the four axis labels; float where the display takes them). Its figures: about 0.35 ms to make (the first, with canvas text start-up, up to 10 ms), 248x80 px
@@ -532,8 +545,7 @@ covers a command, a key, a pad and autoplay alike.
 The chord width is `Controller::chordPlayer().width()` (`ChordPlayer`, `src/playback/`), not the editor's: the cursor draws it and
 `widen-cursor`/`narrow-cursor` change it, and `set-chord-width` sets it from any UI. A note that is not written (a disarmed key,
 pad or MIDI key, with or without an editor, a modal open or not) goes to the player, which completes keys played together to a named
-chord that sounds as a quick arpeggio; it is ticked once per UI frame by `InteractiveUI` and `HeadlessUI`, and `isAnimating` asks it
-for frames. Armed writing (`ChordEntry`) stays in the editor and does not use the player yet. A Library > Instruments row's note keys go through the
+chord that sounds as a quick arpeggio; it is ticked by the musical control loop of `InteractiveUI` and `HeadlessUI`, which is independent of the display cadence. Armed writing (`ChordEntry`) stays in the editor and does not use the player yet. A Library > Instruments row's note keys go through the
 player too, on `ChordPlayer::kPreviewTrack` (no track: `setPreviewInstrument()` names the instrument, notes go out as `PREVIEW_COLUMN_NOTE`/`PREVIEW_COLUMN_STOP`, one
 `Player` voice per column): keys are completed, shifted and hammered on (`PREVIEW_COLUMN_GLIDE`) as on a track.
 

@@ -1308,10 +1308,8 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
   } rows_guard(*this);
   auto & info = getController().getPlaybackInfo();
   auto & song = getController().getSong();
-  tickChordEntry();
   syncNoteColumns(song);
   syncCursorTrack(song);
-  getController().setNoteHeld(!active_keyboard_notes_.empty() || chord_entry_.open || chord_palette_.open); // heals a hold whose release never arrived
   auto point = source_->cursor();
   fitEditStep();
   {
@@ -5528,6 +5526,12 @@ void PatternEditor::endAudition() {
   }
   audition_ = Audition();
   if (arpeggio_.audition) arpeggio_ = Arpeggio();
+}
+
+void PatternEditor::tickControl() {
+  tickChordEntry();
+  // Heals a hold whose release never arrived.
+  getController().setNoteHeld(!active_keyboard_notes_.empty() || chord_entry_.open || chord_palette_.open);
 }
 
 void PatternEditor::tickChordEntry() {

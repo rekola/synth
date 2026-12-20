@@ -80,17 +80,19 @@ class InfoLine : public UIElement {
       button_col_ = static_cast<int>(Utf8::displayWidth(prefix));
       // The transport's musical position (Song::formatPosition()).
       auto s = prefix + std::string(4, ' ') + fmt::format("{} {}{} voices:{}/{}", song.formatPosition(info.getAbsolutePosition()), tempo_text, latency, num_voices, num_allocated_voices);
-      while (s.size() < static_cast<size_t>(cols)) s += ' ';
-
-      putstr(0, 0, s);
+      const int used = Utf8::displayWidth(s);
+      putstr(0, 0, Utf8::padToWidth(s, cols));
 
       // setFgColor(styles.window_border_color);
       // setBgColor(styles.window_bg_color);
 
       // The link: right-aligned beside the octave selector.
       if (!link_text_.empty()) {
-        auto w = Utf8::displayWidth(link_text_);
-        putstr(0, std::max(0, cols - right_reserved_ - w - 1), link_text_);
+        // Longer backend diagnostics must not overwrite musical position,
+        // voice counts or the transport button on a narrow display.
+        const int room = std::max(0, cols - right_reserved_ - used - 2);
+        auto text = Utf8::truncateToWidth(link_text_, room);
+        if (!text.empty()) putstr(0, cols - right_reserved_ - Utf8::displayWidth(text) - 1, text);
       }
 
       current_version_ = new_version;

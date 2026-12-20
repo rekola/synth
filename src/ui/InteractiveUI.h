@@ -65,13 +65,14 @@ class InteractiveUI : public UI {
   std::shared_ptr<DiracSink> diracSink() override { return heatmap_sink_; }
   Theme::Hints themeHints() const override;
   void setReducedMotion(bool reduced) override;
-  // The app's choices for a link class (see PerformanceProfile.h).
+  // The app's choices for a quality budget (see PerformanceProfile.h).
   void applyProfile();
   // Uses this keymap instead of the one the display declares (the --keymap
   // option). Takes effect in initialize().
   void setKeymapProfile(cellui::KeymapProfile profile) { app_.setKeymapProfile(profile); }
-  // The link class is this whatever is measured; empty to measure it (--link-class).
-  void setLinkPin(std::optional<cellui::LinkClass> pin);
+  // Independent display policy pins; empty returns that policy to automatic.
+  void setQualityPin(std::optional<cellui::QualityLevel> pin);
+  void setCadencePin(std::optional<cellui::CadenceDivisor> pin);
   // Fullscreen on a display with a window of its own; false on one without.
   bool setFullscreen(bool on) { return backend_.setFullscreen(on); }
   void render() override;
@@ -135,6 +136,7 @@ class InteractiveUI : public UI {
 
   void layout();
   bool renderComponents(bool refresh = false);
+  void tickControls();
   // Live View: keeps the clip grid and the pattern editor on the same
   // scene and track, whichever of them moved, and re-lays out when the
   // clip grid's height changes with the scene count. Returns whether the
@@ -184,9 +186,8 @@ class InteractiveUI : public UI {
   bool redraw_requested_ = false;
   // Audio/visualization changes are coalesced until the autonomous frame is due.
   bool audio_redraw_requested_ = false;
-  bool budget_loop_running_ = false;
+  bool frame_loop_running_ = false;
   void requestAutonomousFrame();
-  cellui::FrameRequests scope_frame_requests_;
   cellui::BufferPlane & root_plane_;
 
   std::shared_ptr<cellui::UIMenu> menu_;

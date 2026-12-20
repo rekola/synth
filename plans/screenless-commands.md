@@ -6,7 +6,7 @@ a meaningful textual form:
 - `set-tempo-change`, `set-signature-change`, `clear-arrangement-changes`: act at the
   arrangement grid's cursor bar. Needs an explicit bar argument
   (`set-tempo-change BAR BPM`), then they can be defined in `UI::initializeCommands()`.
-- `set-link-class`: a property of the display's link; there is none without a display.
+- `set-quality`, `set-cadence-divisor`: properties of the display; there is none without a display.
 - `song-settings`: a form. Each field has its own command (`set-song-key`,
   `set-song-scale`, `set-song-tuning`, `set-time-signature`,
   `set-launch-quantization`); the prompt says so.

@@ -58,6 +58,11 @@ class PatternEditor : public UIElement {
   // either way.
   bool render(const StyleProvider & styles, bool refresh, bool focused);
   void handleMidiEvent(const MidiEvent & ev);
+  // Musical timers and held-note state, independent of presentation.
+  void tickControl();
+  bool timedControlActive() const {
+    return audition_.active || !arpeggio_.values.empty() || hammerBackWaiting();
+  }
 
   // Mirrors StatusLine::isReaderActive(): while this widget's inline editor
   // is open, UI::keyDown() must not let a global keybinding (Space/
