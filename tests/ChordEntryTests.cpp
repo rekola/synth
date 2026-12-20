@@ -2681,6 +2681,43 @@ TEST(disarmed_a_hammered_key_only_glides_the_sounding_notes) {
   }
 }
 
+// What a hammer sounds is what it records: the same notes glide to the same places at the same rate.
+TEST(a_hammer_sounds_what_it_records) {
+  for (bool bass : {false, true}) {
+    auto run = [&](bool armed) {
+      ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, armed);
+      f.widen(3);
+      const char first = bass ? 'z' : 'q', second = bass ? 'v' : 'r';
+      std::vector<Heard> out;
+      f.down(first);
+      f.wait();
+      out.push_back(heard(f));
+      f.down(second);
+      f.wait();
+      out.push_back(heard(f));
+      f.up(second);
+      f.wait();
+      out.push_back(heard(f));
+      f.up(first);
+      f.wait();
+      out.push_back(heard(f));
+      return out;
+    };
+    const auto recorded = run(true), auditioned = run(false);
+    for (size_t i = 0; i < recorded.size(); i++) {
+      auto a = recorded[i].glided, b = auditioned[i].glided;
+      std::sort(a.begin(), a.end());
+      std::sort(b.begin(), b.end());
+      CHECK(a == b);
+      auto s1 = recorded[i].struck, s2 = auditioned[i].struck;
+      std::sort(s1.begin(), s1.end());
+      std::sort(s2.begin(), s2.end());
+      CHECK(s1 == s2);
+      CHECK(recorded[i].rate == auditioned[i].rate);
+    }
+  }
+}
+
 // The chord key of a hammer takes the bass held under it: the bass line's newest key.
 TEST(a_chord_hammered_over_a_bass_is_named_over_it) {
   ChordFixture f;
