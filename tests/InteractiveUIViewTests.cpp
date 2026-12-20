@@ -310,7 +310,7 @@ TEST(terminal_ui_library_instrument_previews_a_shifted_number_key) {
     auto & queue = f.controller->getPlaybackEventQueue();
     while (queue.hasEvents()) {
       auto event = queue.pop();
-      if (event && event->getType() == PlaybackControlEvent::PREVIEW_NOTE) count++;
+      if (event && (event->getType() == PlaybackControlEvent::PREVIEW_NOTE || event->getType() == PlaybackControlEvent::PREVIEW_COLUMN_NOTE)) count++;
     }
     return count;
   };

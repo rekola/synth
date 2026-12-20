@@ -29,7 +29,8 @@ class ChordPlayer {
   explicit ChordPlayer(Controller & controller) : controller_(controller) {}
 
   // The track id of keys that sound a library instrument by name (Library > Instruments) instead of a track. Its notes go to
-  // the preview voices, by column; keys are completed, shifted and hammered on as on a track.
+  // the preview voices, by column; keys are completed, shifted and hammered on as on a track, at the Alto's width whatever the
+  // cursor's: a chord key sounds its Tenor, with Shift its Alto.
   static constexpr int kPreviewTrack = -2;
   // The instrument kPreviewTrack sounds (the library's own name); empty for none.
   void setPreviewInstrument(std::string name) { preview_instrument_ = std::move(name); }
@@ -74,7 +75,12 @@ class ChordPlayer {
 
  private:
   // The width a chord key writes at: its Tenor without Shift, with Shift the Alto, as far as the width reaches.
-  int keyWidth(bool shifted) const { return width_ <= 1 || shifted ? width_ : chords::kTenorWidth; }
+  int keyWidth(int track_id, bool shifted) const {
+    const int width = widthOf(track_id);
+    return width <= 1 || shifted ? width : chords::kTenorWidth;
+  }
+  // The cursor's width, except for the library preview, which has no cursor and always reaches the Alto.
+  int widthOf(int track_id) const { return track_id == kPreviewTrack ? chords::kAltoWidth : width_; }
   struct Held {
     int track_id;
     int column;           // -1 for a body key: its notes are the body's
