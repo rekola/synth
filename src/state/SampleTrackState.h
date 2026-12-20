@@ -147,13 +147,14 @@ public:
       i += render_size;
     }
 
-    bool has_main = false, has_aux_a = false, has_aux_b = false;
+    bool has_main = false;
+    AudioFlags metadata;
     for (auto & [ pos, s ] : chunks) {
       has_main = has_main || s.hasChannel(Channel::Main);
-      has_aux_a = has_aux_a || s.hasChannel(Channel::AuxA);
-      has_aux_b = has_aux_b || s.hasChannel(Channel::AuxB);
+      metadata |= s.metadata();
     }
-    AudioBuffer data(has_main ? getChannelConfiguration().numberOfChannels() : 0, has_aux_a, has_aux_b, frames, isSolo());
+    metadata.set(AudioFlag::Solo, isSolo());
+    AudioBuffer data(has_main ? getChannelConfiguration().numberOfChannels() : 0, metadata, frames);
     data.setBpm(context.getBpm(frames - 1));
     data.zero();
     for (auto & [ pos, s ] : chunks) data.assignNamed(s, pos);

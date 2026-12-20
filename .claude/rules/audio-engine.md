@@ -148,18 +148,23 @@ paths:
   nothing, so an idle UI sleeps; a second later `Player` stops sending silent
   blocks. The UI blanks the scopes itself when they come back on screen
   (`InteractiveUI::scopes_stale_`).
-- **Audio flags** (`audio/AudioFlags.h`, `AudioFlag`: today `OutOfRange`) are a
-  bitmask an `AudioBuffer` carries beside its samples. A voice raises one
-  (`SoundFontVoice` for a note no region holds: the nearest regions play it);
-  copy, move, `mix()`/`mixNamed()`/`assign()`/`assignNamed()` and
-  `TrackFifo::read()` pass them on, `zero()` and `clear()` drop them, and
-  anything that makes a new buffer from an input (`ensureMainChannel()`,
-  `encodeMonoEffectAsPoint()`, Chorus) must `addFlags(input.flags())`. A track
-  puts its block's flags in its `TrackInfo` (kept until a snapshot has read them,
-  like clipping) and `SongState::takeMasterFlags()` gives the union for the master;
-  `Controller::warnAboutAudioFlags()` turns that into the status line's warning.
-  A new flag is one enumerator and, where it should be said, a line there. A
-  silent (muted or unsoloed) track's flags are not heard of.
+- **Audio flags** (`audio/AudioFlags.h`) share one 32-bit field in
+  `AudioBuffer`: structural bits (`Solo`, `HasAuxA`, `HasAuxB`) and
+  diagnostic bits (today `OutOfRange`). `metadata()` returns all bits;
+  `flags()` and `addFlags()` deal only with diagnostics. A new diagnostic
+  bit propagates automatically through `mix()`/`mixNamed()`/`assign()`/
+  `assignNamed()`, including channel-empty buffers. Copy/move preserve all
+  metadata; `zero()`/`clear()` clear diagnostics, not shape or solo.
+  Channel presence is fixed at allocation: OR the metadata of the
+  contributing buffers when planning a new accumulator's shape, not into
+  an already allocated destination. `TrackState::sumChildren()` selects
+  solo children before determining that shape, and `TrackFifo::read()`
+  unions the metadata of overlapping, valid chunks. A stage remaking a
+  buffer (e.g. Chorus) must still carry over diagnostics via
+  `addFlags(input.flags())`. A track reports diagnostics in `TrackInfo`
+  (sticky until a snapshot, like clipping), and
+  `SongState::takeMasterFlags()` gives the audible union for
+  `Controller::warnAboutAudioFlags()`. Structural bits are not warnings.
 
 ## Send bus (`src/bus/`) and per-track effects (`src/effects/`)
 
