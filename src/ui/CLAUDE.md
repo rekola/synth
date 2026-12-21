@@ -142,7 +142,7 @@ covers a command, a key, a pad and autoplay alike.
 
 - A display declares its `cellui::KeymapProfile` (`TERMINAL` for the
   terminal, `DESKTOP` for a window), reaching widgets through
-  `Plane::keymapProfile()`; `--keymap gui|terminal` overrides it.
+  `UiContext::keymapProfile()`; `--keymap gui|terminal` overrides it.
   Escape-as-Meta stays the display's: it is about how the display reports
   Alt, not the keymap. `Keymap::bind(stroke, name)` is for both profiles;
   `bind(profile, stroke, name)` for one, and wins over a shared binding.
@@ -189,7 +189,7 @@ covers a command, a key, a pad and autoplay alike.
   once, takes it back on a Meta key and says what it did when the Escape stands alone, since the "ESC-" echo would
   cover it). The reader's deadline (1 s) ends the wait,
   so a lone Escape means something; `ESC x` typed as two strokes is inside it. The wait is no longer indefinite.
-  `Plane::showReader()` takes the prompt string itself and draws it before
+  `Reader::showReader()` takes the prompt string itself and draws it before
   the reader's child plane; a `setMessage()` after `showReader()` is deferred
   and never shows.
 
