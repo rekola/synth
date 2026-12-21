@@ -458,6 +458,19 @@ TEST(terminal_ui_note_entry_steps_a_row_per_note_with_key_releases_and_chords_wi
   CHECK(row(without, " 01 ").find("C-4") != std::string::npos);
 }
 
+// The outline must populate both its tree and its row commands on the
+// first frame, even when focus starts in another Live View widget.
+TEST(terminal_ui_outline_is_populated_before_first_click) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  CHECK(f.terminal.info().focus != "outline-view");
+  std::string outline;
+  for (size_t y = 1; y < 38; y++) outline += f.line(y).substr(0, kOutlineCols) + "\n";
+  CHECK(outline.find("Outline") != std::string::npos);
+  CHECK(outline.find("Tracks") != std::string::npos);
+  CHECK(outline.find("T0") != std::string::npos);
+  CHECK(outline.find("Delete") != std::string::npos);
+}
+
 // A click on an outline row moves its cursor there (resolved on release).
 TEST(terminal_ui_outline_click_moves_the_cursor_to_the_row) {
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
