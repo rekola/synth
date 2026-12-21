@@ -699,12 +699,12 @@ void ClipGrid::putClipSlot(cellui::Plane & plane, int y, int x, const string & t
   plane.setFgColor(fg);
   plane.setBgColor(bg);
   plane.putstr(y, x, string(static_cast<size_t>(kColWidth), ' ')); // opaque row background first
-  plane.putstr(y, x, text);
+  plane.putstr(y, x, text.substr(0, 1));
   // Match the WIDE Spinner arrow: a centered proportional triangle in a
   // two-cell button. The first cell is the edit-focus marker, while the
   // following two are the launch/stop control and the fourth is spacing.
-  if (!text.empty()) {
-    const bool stop = text == " ";
+  if (text.size() > 1) {
+    const bool stop = text[1] == 'S';
     plane.putText(y, x + 1, 2, stop ? "■" : "▷", cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::CLIP, cellui::TextFace{}, cellui::TextAlign::CENTER});
   }
   if (!label.empty() && x + 4 >= 0) plane.putText(y, x + 4, label_cols, label, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS, cellui::TextFace{500}});
@@ -765,7 +765,7 @@ void ClipGrid::startClipDrag(const cellui::MouseMove & e) {
   ghost_ = std::make_unique<cellui::DragGhost>(overlayParent(), 1, kColWidth, grab_y, grab_x, [name, looping, track_color](cellui::Plane & plane, int y, int x, bool) {
     // The same wherever it is; the pointer says whether it can land.
     clip_card::lift(plane, plane.getStyles());
-    putClipSlot(plane, y, x, "  ", name, kColWidth - 4 - std::max(2, looping ? 2 : 0), looping, false, ::synthStyles(plane).clip_text_color, track_color);
+    putClipSlot(plane, y, x, " P", name, kColWidth - 4 - std::max(2, looping ? 2 : 0), looping, false, ::synthStyles(plane).clip_text_color, track_color);
   });
   ghost_->moveTo(e.y, e.x);
 }
@@ -1421,12 +1421,12 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
           auto clip_name_width = kColWidth - 4 - trailing; // marker + two-cell play + space + trailing columns
           clip_label = name;
           label_cols = clip_name_width;
-          text = marker;
+          text = marker + string("P");
           row_bg = structure.getBaselineInfo(track_id).getColor(styles.tracks);
         } else {
           // Without a stop button, launching the slot does nothing.
           bool stops = clip_row >= clips.size() || clips[clip_row].hasStopButton();
-          text = stops ? " " : "";
+          text = stops ? " S" : "";
           // Dim - an empty slot is background information, not something
           // to draw the eye the way a real clip's own bright white does -
           // but not window_border_color's own near-invisible divider
@@ -1487,7 +1487,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
         if (previewed) {
           row_fg = styles.clip_text_color;
           row_bg = structure.getBaselineInfo(track_id).getColor(styles.tracks).blend(0.5f, styles.grid_bg_color);
-          text = "  ";
+          text = " P";
           clip_label = drag_label_;
           label_cols = kColWidth - 4 - std::max(2, drag_looping_ ? 2 : 0);
         }
