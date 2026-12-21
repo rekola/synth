@@ -14,7 +14,7 @@ bad = []
 for path in (root / "src").rglob("*"):
     if path.suffix not in {".cpp", ".h"}:
         continue
-    for number, line in enumerate(path.read_text().splitlines(), 1):
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if forbidden.search(line):
             bad.append(f"{path.relative_to(root)}:{number}: {line}")
 if bad:
