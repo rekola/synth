@@ -468,7 +468,7 @@ TEST(terminal_ui_outline_is_populated_before_first_click) {
   CHECK(outline.find("Outline") != std::string::npos);
   CHECK(outline.find("Tracks") != std::string::npos);
   CHECK(outline.find("T0") != std::string::npos);
-  CHECK(outline.find("Delete") != std::string::npos);
+  CHECK(outline.find("Navigate") != std::string::npos);
 }
 
 // A click on an outline row moves its cursor there (resolved on release).
