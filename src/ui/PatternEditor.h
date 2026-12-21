@@ -349,21 +349,19 @@ protected:
   // Asked for by an undo; applied in render(), where the track's columns are known.
   std::optional<Song::EditPlace> focus_cell_;
   const cellui::Charts * charts_ = nullptr;
-  const cellui::Charts * cell_meter_charts_ = nullptr;
+  bool direct_meters_ = false;
   const TrackMeterIntervals * meter_intervals_ = nullptr;
 public:
  // Jump a page when the cursor leaves the rows (a slow link repaints once a page, not once a row).
  void setPageScroll(bool page) { page_scroll_ = page; }
  // Writes a half-typed velocity or delay to the song.
  void commitPendingValue();
- // The backend's scopes, which draw the sparklines; unset, they are drawn
- // in cells.
+ // The backend's scopes, which draw the sparklines; unset, no chart is drawn.
  void setCharts(const cellui::Charts * scopes) { charts_ = scopes; }
-  void setMeterBudget(const cellui::Charts * cells, const TrackMeterIntervals * intervals = nullptr) {
-    if (cell_meter_charts_ != cells) {
-      meter_smoothing_.clear();
-    }
-    cell_meter_charts_ = cells;
+  void setMeterBudget(bool direct, const TrackMeterIntervals * intervals = nullptr) {
+    if (direct_meters_ != direct)
+      for (auto & [id, meter] : meter_smoothing_) meter.ballistics = {};
+    direct_meters_ = direct;
     meter_intervals_ = intervals;
   }
  void focusCell(const Song::EditPlace & place) { focus_cell_ = place; }

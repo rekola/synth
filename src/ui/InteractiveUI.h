@@ -196,10 +196,10 @@ class InteractiveUI : public UI {
   std::shared_ptr<cellui::UIMenu> menu_;
   std::shared_ptr<cellui::LineChart> chart_;
   std::shared_ptr<ChannelMeter> volume_meter_;
-  // Where the display has pictures the meter is drawn on the visualization thread and shown through this slot
-  // (MeterSlotSink.h); the widget above draws it in cells otherwise, and as the background under the picture.
+  // The visualization thread publishes the meter through one of these slots
+  // (MeterSlotSink.h), according to the display's geometry.
   cellui::ImageSlot meter_slot_;
-  // Over the same rectangle, for a display with no pictures or a quality that asks for cell meters: the same sink draws the bars in cells.
+  // Over the same rectangle, for a display that consumes cell grids.
   cellui::CellSlot meter_cell_slot_;
   std::shared_ptr<MeterSlotSink> meter_sink_;
   cellui::ImageSlot spectrum_slot_;
@@ -212,7 +212,6 @@ class InteractiveUI : public UI {
   std::shared_ptr<cellui::HeatmapChart> heatmap_;
   // The scopes in the versions this terminal shows.
   const cellui::Charts & charts_;
-  std::unique_ptr<cellui::Charts> cell_meters_;
   TrackMeterIntervals track_meter_intervals_;
   std::string meter_buffer_;
   std::shared_ptr<cellui::StatusLine> status_line_;

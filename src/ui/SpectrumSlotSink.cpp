@@ -12,7 +12,7 @@ bool SpectrumSlotSink::ready() {
   if (!live_.load(std::memory_order_acquire)) return false;
   // The picture slot where it is allowed and has pixels, else the cell slot.
   const bool pictures = writer_.accepting();
-  const bool cells = !pictures && cells_.accepting();
+  const bool cells = !pictures && charts_ && cells_.accepting();
   if (!pictures && !cells) return false;
   const auto snapshot = pictures ? writer_.snapshot() : cells_.snapshot();
   if (!snapshot->style) return false;
@@ -87,18 +87,19 @@ bool SpectrumSlotSink::drawCells(const cellui::WriterSnapshot & snapshot) {
   const int rows = snapshot.size.rows, cols = snapshot.size.cols;
   auto values = spectrum_curve::values(last_fft_, hz_, std::max<size_t>(static_cast<size_t>(2 * cols), 8));
   if (values.empty()) return true;
-  // No value moved by a dot from what is on show: it would be the same.
-  if (has_drawn_ && snapshot.generation == drawn_generation_ && values.size() == last_values_.size()) {
-    bool same = true;
-    for (size_t i = 0; same && i < values.size(); i++) same = std::fabs(values[i] - last_values_[i]) * static_cast<float>(rows * 4) < 1.0f;
-    if (same) return true;
-  }
   bool fresh = false;
   cellui::SurfacePlane & plane = canvas_.begin(snapshot, fresh);
+  const float steps = static_cast<float>(charts_->traceSteps(plane, rows));
+  // Skip changes below the renderer's resolution.
+  if (has_drawn_ && snapshot.generation == drawn_generation_ && values.size() == last_values_.size()) {
+    bool same = true;
+    for (size_t i = 0; same && i < values.size(); i++) same = std::fabs(values[i] - last_values_[i]) * steps < 1.0f;
+    if (same) return true;
+  }
   cellui::TraceLook look{canvas_.style().window_bg_color, canvas_.style().line_high_color, canvas_.style().line_high_color};
   look.range = std::pair<float, float>{0.0f, 1.0f};
   look.light_from = cellui::LightFrom::HEIGHT;
-  cell_charts_->drawTrace(plane, 0, 0, rows, cols, values, look, 0, rows, 0);
+  charts_->drawTrace(plane, 0, 0, rows, cols, values, look, 0, rows, 0);
   if (before_publish_) before_publish_();
   if (!canvas_.publish(cells_)) return false;
   last_values_ = std::move(values);

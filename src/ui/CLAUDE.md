@@ -512,12 +512,14 @@ covers a command, a key, a pad and autoplay alike.
 - **The meter on a slot**: where the display has pictures (`MeterSlotSink`, `ChannelLevels`) the visualization thread keeps the
   meter's smoothing, draws its picture with its own canvas context and publishes it to a `cellui::ImageSlot` over the meter's
   rectangle, so it reaches the screen with no hop through the UI thread (`VisualizationThread::setMeterSink()`, `UI::meterSink()`).
-  The UI thread decides: `updateMeterSlot()` allows the slot in Arrangement view with the scopes shown while the
-  quality profile allows pixel meters, and says whether the meter is live; the sink draws from the slot's `snapshot()` (size, scale and colours; redrawn when its generation differs from the one it last published, and a refused publish is not counted as drawn), and the app's `InteractiveUI::applyTheme()` and reduced-motion changes say `Application::stylesChanged()`, which hands every writer a new snapshot of the synth `StyleProvider` (cast it back to reach the tracker's colours); the result events then leave the meter
-  alone (`meterOnSlot()`), and the frame hook shows a frame for a `fresh()` slot. A display with no pictures, or a quality profile with cell meters, uses a `cellui::CellSlot` (`meter_cell_slot_`) over the same
-  rectangle: `updateMeterSlot()` allows exactly one of the two slots, and the sink draws the bars with the cell sparkline on a private plane of its own
-  and publishes the whole grid (`drawCells()`), again with no hop through the UI thread. Headless keeps no meter. The spectrum and the heatmap do the same (below): each has a `CellSlot` over the same rectangle for a display with no pictures,
-  and its sink draws with the cell charts on a private `CellCanvas` plane and publishes the grid, so no scope is drawn on the UI thread by a result event where its slot is allowed.
+  The UI thread decides visibility: `updateMeterSlot()` allows the slot in Arrangement view with the scopes shown
+  and says whether the meter is live; the sink draws from the slot's `snapshot()` (size, scale and colours; redrawn when its generation differs from the one it last published, and a refused publish is not counted as drawn), and the app's `InteractiveUI::applyTheme()` and reduced-motion changes say `Application::stylesChanged()`, which hands every writer a new snapshot of the synth `StyleProvider` (cast it back to reach the tracker's colours); the result events then leave the meter
+  alone (`meterOnSlot()`), and the frame hook shows a frame for a `fresh()` slot. A display that consumes cell grids uses a `cellui::CellSlot` (`meter_cell_slot_`) over the same
+  rectangle: `updateMeterSlot()` allows exactly one of the two slots, and the sink draws with its own renderer from `Backend::createCharts()` on a private plane
+  and publishes the whole grid (`drawCells()`), again with no hop through the UI thread.
+  The quality profile selects direct interval measurements rather than smoothed ballistics
+  independently of that transport; graphical meters always remain pictures. Headless keeps no meter. The spectrum and the heatmap do the same (below): each has a `CellSlot` over the same rectangle for a display with no pictures,
+  and its sink draws with the backend's renderer on a private `CellCanvas` plane and publishes the grid, so no scope is drawn on the UI thread by a result event where its slot is allowed.
   The spectrum is on a slot the same way (`SpectrumSlotSink`, `SpectrumSink`, `UI::spectrumSink()`, `updateSpectrumSlot()`): the slot lies over the
   spectrum chart's rectangle in either view and the cell chart under it is hidden; the sink draws `spectrum_curve::values()` through the trace painter from the writer snapshot,
   keeps the UI path's skips (an unchanged analysis, a curve no pixel of which moved, silence painted once and never before a sound) and is flushed every audio block so
@@ -528,7 +530,7 @@ covers a command, a key, a pad and autoplay alike.
   ratio, quantised at 1/512 and taken when a cell moved by 4), paints the empty grid once under `kDisplayFloor` and never before a sound, and each publish is a whole new picture
   (`heatmap_image::renderPicture()` with the four axis labels; float where the display takes them). Its figures: about 0.35 ms to make (the first, with canvas text start-up, up to 10 ms), 248x80 px
   for 31x5 cells at 8x16 px, 79 KB as 8-bit and 317 KB as float.
-- **Scopes**: the channel meter's legend (`ChannelMeter`) is the sparkline's own label (`SparklineLook::label`), written over the bars on the bottom row and not a row of its own; the cell version draws the bars in octants or sextants, like the heatmap.
+- **Scopes**: the channel meter's legend (`ChannelMeter`) is the sparkline's own label (`SparklineLook::label`), written over the bars on the bottom row and not a row of its own; the backend decides how the chart is drawn.
   The spectrum is a `cellui::LineChart` fed by
   `spectrum_curve::values()` (`ui/SpectrumCurve.h`: dBFS bins on a log axis,
   80 dB range); it, the DirAC heatmap and the level meter sit side by side in Arrangement view's top band
@@ -536,8 +538,7 @@ covers a command, a key, a pad and autoplay alike.
   is shown and the screen is tall enough); off-screen scopes are not
   updated. Under the display floor (the spectrum below its 80 dB range, DirAC energy under
   `DiracAnalyzer::kDisplayFloor`) a scope paints its empty state once and asks for no frames until a value
-  crosses the floor upward; a voice that never ends (a note held when the transport pauses) keeps them going. Cell or pixel versions are chosen once at startup
-  (`cellui::chartsFor()`).
+  crosses the floor upward; a voice that never ends (a note held when the transport pauses) keeps them going. Renderers are supplied by the backend, never chosen by synth's quality profile.
 - A fresh session opens in Live View on the clip grid
   (`UI::setInitialView()`, `--view`).
 

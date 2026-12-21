@@ -6,14 +6,14 @@
 #include <chrono>
 #include <cmath>
 
-HeatmapSlotSink::HeatmapSlotSink(cellui::ImageSlotWriter writer, cellui::CellSlotWriter cells, bool sextants, bool octants)
-  : writer_(std::move(writer)), cells_(std::move(cells)), cell_charts_(cellui::cellCharts(sextants, octants)) {}
+HeatmapSlotSink::HeatmapSlotSink(cellui::ImageSlotWriter writer, cellui::CellSlotWriter cells, std::unique_ptr<cellui::Charts> charts)
+  : writer_(std::move(writer)), cells_(std::move(cells)), charts_(std::move(charts)) {}
 
 bool HeatmapSlotSink::ready() {
   if (!live_.load(std::memory_order_acquire)) return false;
   // The picture slot where it is allowed and has pixels, else the cell slot.
   const bool pictures = writer_.accepting();
-  const bool cells = !pictures && cells_.accepting();
+  const bool cells = !pictures && charts_ && cells_.accepting();
   if (!pictures && !cells) return false;
   const auto snapshot = pictures ? writer_.snapshot() : cells_.snapshot();
   if (!snapshot->style) return false;
@@ -136,7 +136,7 @@ bool HeatmapSlotSink::drawCells(const cellui::WriterSnapshot & snapshot) {
   bool fresh = false;
   cellui::SurfacePlane & plane = canvas_.begin(snapshot, fresh);
   if (fresh) {
-    auto chart = cell_charts_->heatmap(plane, DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
+    auto chart = charts_->heatmap(plane, DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
     chart->setLabels({
         {0.5f, 1.0f, "+90", 0.5f, 1.0f},
         {0.5f, 0.0f, "-90", 0.5f, 0.0f},
