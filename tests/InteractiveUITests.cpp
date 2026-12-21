@@ -95,7 +95,7 @@ TEST(terminal_ui_clip_grid_stop_button_is_removed_and_restored) {
   auto has_stop = [&] {
     std::string slot;
     for (int c = 30; c < 48; c++) slot += f.terminal.frame().at(2, c).text;
-    return slot.find("\xE2\x8F\xB9") != std::string::npos;
+    return slot.find("\xE2\x96\xA0") != std::string::npos;
   };
   CHECK(has_stop());
   f.press(cellui::Key::Delete);
