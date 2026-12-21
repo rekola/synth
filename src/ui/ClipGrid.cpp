@@ -78,7 +78,8 @@ constexpr int kHeaderFlagsWidth = 5;
 }
 
 ClipGrid::ClipGrid(cellui::Plane & parent) : UIElement(parent) {
-  getPlane().setName("clip-grid");
+  setName("clip-grid");
+  getPlane().setDebugLabel("clip-grid");  // existing visual diagnostics
   getPlane().setMouseCursor(cellui::MouseCursor::POINTER);
   auto handled = [](bool taken) { return taken ? cellui::Handled::yes : cellui::Handled::no; };
   connections_.push_back(on<cellui::KeyDown>([this, handled](const cellui::KeyDown & e, cellui::EventContext &) { return handled(keyDown(e)); }));

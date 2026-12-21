@@ -30,7 +30,7 @@ class UIElement : public cellui::Widget {
   // clip to the widget.
   cellui::Plane & overlayParent() { return host_ ? *host_ : getPlane(); }
 
-  Controller & getController() const { return *static_cast<Controller *>(getPlane().getAppContext().get()); }
+  Controller & getController() const { return *static_cast<Controller *>(uiContext()->appContext().get()); }
 
  private:
   cellui::Plane * host_ = nullptr;
