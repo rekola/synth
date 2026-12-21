@@ -1094,7 +1094,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   ensureCursorVisible(visible_rows, visible_cols, max(0, cols), num_tracks);
 
   // The rows below the header scroll by parts of a row where the display can.
-  row_axis_.setSmooth(getPlane().smoothScroll());
+  row_axis_.setSmooth(getPlane().smoothScroll() && !styles.reducedMotion());
   row_axis_.setExtent(physicalRowCount(), visible_rows);
   row_axis_.scrollTo(scroll_row_);
   {
@@ -1107,7 +1107,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
 
   // The columns scroll sideways by cells, by parts of one too.
   const int pitch = kColWidth + 1;
-  col_axis_.setSmooth(getPlane().smoothScroll());
+  col_axis_.setSmooth(getPlane().smoothScroll() && !styles.reducedMotion());
   col_axis_.setExtent((num_tracks + 1) * pitch, max(0, cols));
   col_axis_.scrollTo(scroll_x_);
   col_axis_.tick(scroll_dt_);
@@ -1124,7 +1124,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   auto focused_clip_id = getController().getFocusedClip();
 
   // How focused the grid is, eased: the cursor fades in and out with it.
-  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reduced_motion);
+  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reducedMotion());
   // One more frame after it ends draws the final state.
   bool fading = fades_.active() || focus_fade_drawn_;
   focus_fade_drawn_ = fades_.active();
@@ -1459,7 +1459,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
           Color bright = red ? styles.clip_recording_color : styles.clip_playing_color;
           Color dark = bright.blend(0.6f, Color(0, 0, 0));
           row_bg = state == ClipHighlight::PAUSED ? styles.clip_paused_color
-                                                  : dark.blend(statePulse(state, styles.reduced_motion), bright);
+                                                  : dark.blend(statePulse(state, styles.reducedMotion()), bright);
         }
         if (is_cursor_cell && !has_real_clip) {
           row_fg = row_fg.blend(focus_, styles.highlight_fg_color);

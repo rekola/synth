@@ -563,6 +563,8 @@ TEST(terminal_ui_smooth_scroll_moves_the_arrangement_grid_between_bars) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   {
     // More bars than the grid is wide, so there is something to scroll to.
     auto & song = f.controller->getSong();
@@ -598,7 +600,8 @@ TEST(terminal_ui_smooth_scroll_moves_the_outline_tree_under_its_heading) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
-  f.ui->setReducedMotion(false);  // the fixture turns it on; this test is about the easing
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   f.ui->step();
   auto shift = [&]() -> std::optional<double> {
     for (const auto & layer : f.terminal.info().backdrops) {
@@ -638,6 +641,8 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_rows_under_their_header) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   {
     // More clip rows than the grid is tall, so there is something to scroll to.
     auto & song = f.controller->getSong();
@@ -677,6 +682,8 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_columns_sideways) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   auto shift = [&]() -> std::optional<double> {
     for (const auto & layer : f.terminal.info().backdrops) {
       if (layer.scroll && layer.scroll->shift_cols > 0 && layer.scroll->col >= kOutlineCols) return layer.scroll->shift_cols;
@@ -700,6 +707,55 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_columns_sideways) {
   CHECK(f.line(1) != header); // the columns, header with them, moved
 }
 
+TEST(clip_grid_scroll_obeys_motion_preference_and_quality_not_cadence) {
+  cellui::DisplayInfo display;
+  display.smooth_scroll = true;
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  auto shifted = [&]() {
+    for (const auto & layer : f.terminal.info().backdrops) {
+      if (layer.scroll && layer.scroll->shift_cols > 0 && layer.scroll->col >= kOutlineCols) return true;
+    }
+    return false;
+  };
+  auto setQuality = [&](cellui::QualityLevel quality) {
+    f.ui->setQualityPin(quality);
+    // The test drives rendering directly; Application synchronizes motion at present().
+    f.ui->step();
+    f.ui->step();
+  };
+  cellui::LinkStatus status;
+  status.cadence = cellui::graphicalCadence(120, cellui::RefreshSource::MODE);
+  f.terminal.setLinkStatus(status);
+  f.ui->setCadencePin(4);
+  setQuality(cellui::QualityLevel::FULL);
+  CHECK(f.app->styles().reducedMotion()); // fixture's explicit preference
+  auto header = f.line(1);
+  f.wheelSideways(10, kOutlineCols + 3);
+  CHECK(!shifted());
+  CHECK(f.line(1) != header);
+
+  f.ui->setReducedMotion(false);
+  setQuality(cellui::QualityLevel::REDUCED);
+  CHECK(f.app->styles().reducedMotion());
+  CHECK(!f.app->styles().reduced_motion); // quality did not overwrite the user preference
+  header = f.line(1);
+  f.wheelSideways(10, kOutlineCols + 3, false);
+  CHECK(!shifted());
+  CHECK(f.line(1) != header);
+
+  setQuality(cellui::QualityLevel::FULL);
+  CHECK(!f.app->styles().reducedMotion());
+  CHECK(f.terminal.linkStatus().cadence.physical_swap_interval == 4);
+  f.wheelSideways(10, kOutlineCols + 3);
+  bool animated = false;
+  for (int i = 0; i < 20; i++) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(8));
+    f.ui->step();
+    animated = animated || shifted();
+  }
+  CHECK(animated);
+}
+
 // A column scrolled partly out at the left still shows the dials that are in view.
 TEST(terminal_ui_clip_grid_keeps_the_dials_of_a_column_cut_at_the_left) {
   cellui::DisplayInfo display;
@@ -708,6 +764,8 @@ TEST(terminal_ui_clip_grid_keeps_the_dials_of_a_column_cut_at_the_left) {
   display.cell_px_height = 16;
   display.cell_px_width = 8;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   for (int i = 0; i < 20; i++) f.ui->step();
   auto sendsRow = [&]() {
     for (int y = 0; y < 30; y++) {
@@ -733,6 +791,8 @@ TEST(terminal_ui_smooth_scroll_keeps_the_outline_cursor_in_place_at_the_edge) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   int heading = -1;
   for (size_t y = 0; y < 6; y++) {
     if (f.line(y).find("Outline") == 1) heading = static_cast<int>(y);
@@ -780,6 +840,8 @@ TEST(terminal_ui_smooth_scroll_cursor_appears_on_the_clicked_row) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   auto band_row = [&]() {
     for (const auto & layer : f.terminal.info().backdrops) {
       if (layer.scroll && layer.scroll->band) return layer.scroll->row + layer.scroll->band->row;
@@ -1391,6 +1453,8 @@ TEST(terminal_ui_smooth_scroll_moves_the_pattern_editor_rows_under_their_heading
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   auto shift = [&]() -> std::optional<double> {
     for (const auto & layer : f.terminal.info().backdrops) {
       if (layer.scroll && layer.scroll->shift_rows > 0) return layer.scroll->shift_rows;
@@ -1445,6 +1509,8 @@ TEST(terminal_ui_smooth_scroll_moves_live_view_pattern_columns_each_by_itself) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   for (int i = 0; i < 6 && f.terminal.info().focus != "pattern-editor"; i++) f.otherWindow();
   CHECK(f.terminal.info().focus == "pattern-editor");
   auto heading_line = [&]() {
@@ -1491,6 +1557,8 @@ TEST(terminal_ui_smooth_scroll_pattern_editor_rows_show_after_leaving_live_view)
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   for (int i = 0; i < 5; i++) {
     f.ui->step();
   }
@@ -1512,6 +1580,8 @@ TEST(terminal_ui_smooth_scroll_live_view_columns_do_not_blank_each_other) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   for (int i = 0; i < 5; i++) {
     f.ui->step();
   }
@@ -1538,6 +1608,8 @@ TEST(terminal_ui_smooth_scroll_live_view_line_band_holds_still_while_the_rows_sc
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   for (int i = 0; i < 6 && f.terminal.info().focus != "pattern-editor"; i++) f.otherWindow();
   CHECK(f.terminal.info().focus == "pattern-editor");
   auto first_band_row = [&]() -> std::optional<double> {

@@ -75,11 +75,13 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
 Full quality shows both scopes live; economy runs only the hovered scope;
 reduced, low and minimal pause both scopes. Basic hover and tooltips
 remain available; optional pointer shapes follow the quality budget.
-Meters stay active at every quality. Reduced and lower use cell bars,
-the latest RMS and the highest reading between frames (the one-cell track
-meter uses the peak as its bar). Track clip lamps retain clipping reported
-between frames. Low and minimal use page scrolling; the reduced-motion
-preference is combined with the quality budget.
+Meters stay active at every quality. Reduced and lower use the latest RMS
+and the highest reading between frames instead of animated ballistics.
+The backend chooses the meter representation independently of quality.
+Track clip lamps retain clipping reported between frames. Low and minimal
+use page scrolling; custom scroll easing and fades use
+`StyleProvider::reducedMotion()`, which combines the explicit preference
+with the toolkit's quality budget. The user's preference itself stays unchanged.
 
 Graphical cadence is a separate positive reference divisor, rounded by
 cellui to a whole physical refresh interval. No quality features depend
