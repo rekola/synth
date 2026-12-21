@@ -72,8 +72,9 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
 ## Rendering quality and cadence
 
 `InteractiveUI::applyProfile()` uses the independent cellui quality budget.
-Full quality shows both scopes live; economy runs only the hovered scope;
-reduced, low and minimal pause both scopes. Basic hover and tooltips
+Full and economy show both scopes live; reduced limits their painting to
+25 updates per second without stopping either analysis. Low uses the same
+limit on the hovered scope; minimal pauses both. Basic hover and tooltips
 remain available; optional pointer shapes follow the quality budget.
 Meters stay active at every quality. Reduced and lower use the latest RMS
 and the highest reading between frames instead of animated ballistics.

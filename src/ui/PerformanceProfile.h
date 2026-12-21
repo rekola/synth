@@ -2,6 +2,8 @@
 
 #include <cellui/RenderingBudget.h>
 
+#include <chrono>
+
 enum class ScopeMode { CONTINUOUS, HOVER, PAUSED };
 
 // DAW-specific quality choices. No display rate or cadence divisor is
@@ -9,15 +11,18 @@ enum class ScopeMode { CONTINUOUS, HOVER, PAUSED };
 struct PerformanceProfile {
   cellui::QualityBudget quality;
   ScopeMode scopes = ScopeMode::CONTINUOUS;
+  std::chrono::milliseconds scope_period{0};
   // Accumulate readings per presentation rather than animate ballistics.
   bool direct_meters = false;
   bool page_scroll = false;
 };
 
 inline PerformanceProfile profileFor(cellui::QualityBudget quality) {
-  const auto scopes = !quality.hover_previews ? ScopeMode::PAUSED :
-                      quality.level == cellui::QualityLevel::FULL ? ScopeMode::CONTINUOUS : ScopeMode::HOVER;
-  return {quality, scopes, quality.level >= cellui::QualityLevel::REDUCED,
+  const auto scopes = quality.level == cellui::QualityLevel::MINIMAL ? ScopeMode::PAUSED :
+                      quality.level == cellui::QualityLevel::LOW ? ScopeMode::HOVER : ScopeMode::CONTINUOUS;
+  // Slow the analysis display before taking a monitoring instrument away.
+  const auto period = std::chrono::milliseconds(quality.level >= cellui::QualityLevel::REDUCED ? 40 : 0);
+  return {quality, scopes, period, quality.level >= cellui::QualityLevel::REDUCED,
           quality.level >= cellui::QualityLevel::LOW};
 }
 

@@ -1957,6 +1957,8 @@ InteractiveUI::blankScopes() {
   last_saturation_.clear();
   last_loudness_.clear();
   fft_pending_ = grid_pending_ = meter_pending_ = false;
+  spectrum_refresh_.reset();
+  heatmap_refresh_.reset();
   dirac_running_max_ = 0.0f;
   spectrum_blank_ = dirac_blank_ = true;
 }
@@ -1992,6 +1994,7 @@ void InteractiveUI::clearSpectrum() {
   spectrum_sink_->reset();
   last_fft_.clear();
   fft_pending_ = false;
+  spectrum_refresh_.reset();
   spectrum_blank_ = true;
 }
 
@@ -2004,6 +2007,7 @@ void InteractiveUI::clearHeatmap() {
   last_brightness_.clear();
   last_saturation_.clear();
   grid_pending_ = false;
+  heatmap_refresh_.reset();
   dirac_running_max_ = 0.0f;
   dirac_blank_ = true;
 }
@@ -2024,6 +2028,10 @@ void InteractiveUI::updateScopeActivity(bool layout_changed) {
   bool heatmap = scopes_on_screen_ && scopeRuns(profile_.scopes, hovered(*heatmap_panel_));
   bool changed = spectrum != spectrum_live_ || heatmap != heatmap_live_;
   if (!changed && !layout_changed) return;
+  spectrum_sink_->setUpdatePeriod(profile_.scope_period);
+  heatmap_sink_->setUpdatePeriod(profile_.scope_period);
+  spectrum_refresh_.setPeriod(profile_.scope_period);
+  heatmap_refresh_.setPeriod(profile_.scope_period);
   if (spectrum != spectrum_live_) {
     spectrum_sink_->setLive(false);
     spectrum_slot_.setAllowed(false);
@@ -2086,15 +2094,18 @@ bool InteractiveUI::drawPendingScopes() {
     drawn = true;
     statCount("scope:meter");
   }
-  if (fft_pending_) {
+  const auto now = ScopeRefresh::Clock::now();
+  if (fft_pending_ && spectrum_refresh_.due(now)) {
     fft_pending_ = false;
+    spectrum_refresh_.completed(now);
     if (chart_->setValues(spectrum_curve::values(pending_fft_, pending_fft_hz_, std::max<size_t>(static_cast<size_t>(2 * std::max(chart_->getDim().second, 0)), 8)))) {
       drawn = true;
       statCount("scope:spectrum");
     }
   }
-  if (grid_pending_) {
+  if (grid_pending_ && heatmap_refresh_.due(now)) {
     grid_pending_ = false;
+    heatmap_refresh_.completed(now);
     heatmap_->setGrid(pending_brightness_, pending_saturation_);
     heatmap_->commit();
     drawn = true;
@@ -2135,7 +2146,7 @@ void InteractiveUI::handleVisualizationResultEvent(const VisualizationResultEven
         pending_fft_ = last_fft_;
         pending_fft_hz_ = ev.getFFTBinHz();
         fft_pending_ = true;
-        changed = true;
+        changed |= spectrum_refresh_.due(ScopeRefresh::Clock::now());
       }
       spectrum_blank_ = silent;
     }
@@ -2168,7 +2179,7 @@ void InteractiveUI::handleVisualizationResultEvent(const VisualizationResultEven
           pending_brightness_.assign(DiracAnalyzer::kGridSize, 0.0f);
           pending_saturation_.assign(DiracAnalyzer::kGridSize, 0.0f);
           grid_pending_ = true;
-          changed = true;
+          changed |= heatmap_refresh_.due(ScopeRefresh::Clock::now());
         }
       } else {
         dirac_blank_ = false;
@@ -2223,7 +2234,7 @@ void InteractiveUI::handleVisualizationResultEvent(const VisualizationResultEven
           pending_brightness_ = std::move(brightness);
           pending_saturation_ = std::move(saturation);
           grid_pending_ = true;
-          changed = true;
+          changed |= heatmap_refresh_.due(ScopeRefresh::Clock::now());
         }
       }
     }
@@ -2523,6 +2534,10 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
       tickControls();
       next_controls = Clock::now() + controlInterval();
     }
+    // The slotless fallback may have a pending update deferred by the scope
+    // paint limit. Wake once it is due even if analysis has gone silent.
+    if ((fft_pending_ && spectrum_refresh_.due(now)) || (grid_pending_ && heatmap_refresh_.due(now)))
+      app_.requestAutonomousFrame();
     if (other_wake) {
       // MIDI/Launchpad/stderr changes are just as urgent as display input.
       backend_.requestFrame();
