@@ -25,5 +25,5 @@ void ChannelMeter::show(const std::string & label) {
   // One sparkline, two bars to a cell, as many as fit.
   levels_.present();
   auto readings = levels_.readings(static_cast<size_t>(2 * cols));
-  (cell_charts_ ? *cell_charts_ : charts_).drawSparkline(getPlane(), 0, 0, rows, readings, look, 0, rows, 1);
+  charts_.drawSparkline(getPlane(), 0, 0, rows, readings, look, 0, rows, 1);
 }

@@ -458,6 +458,19 @@ TEST(terminal_ui_note_entry_steps_a_row_per_note_with_key_releases_and_chords_wi
   CHECK(row(without, " 01 ").find("C-4") != std::string::npos);
 }
 
+// The outline must populate both its tree and its row commands on the
+// first frame, even when focus starts in another Live View widget.
+TEST(terminal_ui_outline_is_populated_before_first_click) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  CHECK(f.terminal.info().focus != "outline-view");
+  std::string outline;
+  for (size_t y = 1; y < 38; y++) outline += f.line(y).substr(0, kOutlineCols) + "\n";
+  CHECK(outline.find("Outline") != std::string::npos);
+  CHECK(outline.find("Tracks") != std::string::npos);
+  CHECK(outline.find("T0") != std::string::npos);
+  CHECK(outline.find("Navigate") != std::string::npos);
+}
+
 // A click on an outline row moves its cursor there (resolved on release).
 TEST(terminal_ui_outline_click_moves_the_cursor_to_the_row) {
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
@@ -518,7 +531,7 @@ TEST(terminal_ui_live_view_layout_and_the_clip_grid_cursor) {
   f.otherWindow();  // the outline panel
   f.press(Key::Down);
   f.press(Key::Down);  // a Song > Instruments row
-  for (const char * button : { "[Del] Delete", "[a] Stop", "[?] Info" }) CHECK(f.text().find(button) != std::string::npos);
+  for (const char * button : { "[Delete] Delete", "[`] Stop", "[?] Info" }) CHECK(f.text().find(button) != std::string::npos);
 
   f.type("?");
   CHECK(f.text().find("Details") != std::string::npos && f.text().find("Play note keys to preview") != std::string::npos);
@@ -1855,13 +1868,25 @@ TEST(terminal_ui_arrangement_grid_locator_names_may_be_wide) {
   CHECK(cellui::utf8::displayWidth(between) == f.controller->getSong().getArrangementBars().barIndex(4 * 8));
 }
 
+namespace {
+
+// What the visualization thread does with an analysis: the result event for the UI thread and the readings for
+// the sinks, which draw on a slot of their own (cells where the display has no pictures).
+void deliverScopes(UIFixture & f, const VisualizationResultEvent & ev) {
+  f.ui->handleVisualizationResultEvent(ev);
+  if (auto spectrum = f.ui->spectrumSink(); spectrum && !ev.getFFT().empty()) spectrum->fft(ev.getFFT(), ev.getFFTBinHz());
+  if (auto dirac = f.ui->diracSink(); dirac && ev.hasDiracGrid()) dirac->grid(ev.getDiracGrid(), ev.getDiracDiffuseEnergy());
+}
+
+}  // namespace
+
 TEST(a_scope_result_with_a_spectrum_is_drawn) {
   UIFixture f("", UI::View::ARRANGEMENT);
   auto blank = f.text();
   VisualizationResultEvent ev;
   ev.setFFT(std::vector<float>(512, -6.0f), 50.0f);
   ev.setChannelLoudness({0.0f});
-  f.ui->handleVisualizationResultEvent(ev);
+  deliverScopes(f, ev);
   f.ui->step();
   CHECK(f.text() != blank);
 }
@@ -1894,7 +1919,7 @@ TEST(scopes_pause_independently_on_hover_and_when_quality_disables_previews) {
   CHECK(f.text().find("Spectrum - Paused") == std::string::npos);
   CHECK(f.text().find("DirAC - Paused") != std::string::npos);
   auto empty = f.text();
-  f.ui->handleVisualizationResultEvent(scopeResult(1.0f, 0));
+  deliverScopes(f, scopeResult(1.0f, 0));
   f.ui->step();
   CHECK(f.text() != empty);
   f.terminal.pushMotion(3, 80);
@@ -1945,12 +1970,12 @@ TEST(slow_graphical_cadence_does_not_pause_full_quality_scopes) {
 TEST(scopes_that_have_gone_silent_paint_once_and_then_ask_for_no_frames) {
   UIFixture f("", UI::View::ARRANGEMENT);
   for (int i = 0; i < 20; i++) {
-    f.ui->handleVisualizationResultEvent(scopeResult(1.0f, i));
+    deliverScopes(f, scopeResult(1.0f, i));
     f.ui->step();
   }
   auto loud = f.text();
   // The decay ends far under the display floors: the empty state is painted.
-  f.ui->handleVisualizationResultEvent(scopeResult(1e-7f, 0));
+  deliverScopes(f, scopeResult(1e-7f, 0));
   f.ui->step();
   CHECK(f.text() != loud);
 
@@ -1964,13 +1989,15 @@ TEST(scopes_that_have_gone_silent_paint_once_and_then_ask_for_no_frames) {
   CHECK(!f.terminal.nextDeadline());
   asked = 0;
   for (int i = 0; i < 100; i++) {
-    f.ui->handleVisualizationResultEvent(scopeResult(1e-7f * static_cast<float>(1 + i % 5), i));
+    deliverScopes(f, scopeResult(1e-7f * static_cast<float>(1 + i % 5), i));
     f.terminal.eventLoop().iterate(false);
   }
   CHECK(asked == 0);
 
   // A sound returning asks again.
-  f.ui->handleVisualizationResultEvent(scopeResult(1.0f, 0));
+  deliverScopes(f, scopeResult(1.0f, 0));
+  // The sinks publish from the calling thread here; the requester's wake and its answer are two turns.
+  f.terminal.eventLoop().iterate(false);
   f.terminal.eventLoop().iterate(false);
   CHECK(asked == 1);
 }
@@ -2145,6 +2172,31 @@ TEST(the_synth_style_provider_snapshots_as_itself_and_the_copy_never_changes) {
   live.applyTheme(Theme::light());
   CHECK(mine && mine->clip_playing_color == clip);
   CHECK(!(live.clip_playing_color == clip) || live.window_bg_color != mine->window_bg_color);
+}
+
+TEST(graphical_meter_direct_mode_retains_transient_until_the_next_picture) {
+  cellui::StyleProvider styles;
+  cellui::CellBuffer cells(5, 9);
+  cellui::SurfacePlane root(cells, styles);
+  root.setCellPixelSize(16, 8);
+  cellui::ImageSlot slot(root, 0, 0, 5, 9);
+  slot.setAllowed(true);
+  MeterSlotSink sink(slot.writer());
+  sink.setLive(true);
+  sink.setDirect(true);
+  sink.levels({0.0f, 0.0f}, "MA"); // blank picture, awaiting composition
+  CHECK(sink.drawn() == 1);
+  sink.levels({1.0f, 0.0f}, "MA");
+  sink.levels({0.0f, 0.0f}, "MA");
+  CHECK(sink.drawn() == 1);
+  root.refresh();
+  CHECK(root.images().size() == 1);
+  if (root.images().empty()) return;
+  const auto blank = root.images()[0].image->pixels;
+  sink.levels({0.0f, 0.0f}, "MA");
+  root.refresh();
+  CHECK(sink.drawn() == 2);
+  CHECK(!root.images().empty() && root.images()[0].image->pixels != blank);
 }
 
 // A new theme is a new snapshot: the meter is drawn again in the new colours with no change in its level.
@@ -2377,9 +2429,10 @@ TEST(the_spectrum_is_drawn_on_another_thread_while_the_ui_runs_frames_and_change
 TEST(the_spectrum_stays_in_cells_where_the_display_has_no_pictures) {
   UIFixture f("", UI::View::ARRANGEMENT);
   auto sink = f.ui->spectrumSink();
-  CHECK(sink && !sink->takesSpectrum());
+  CHECK(sink && sink->takesSpectrum());
+  f.ui->step();
   sink->fft(flatSpectrum(-10.0f), 50.0f);
-  CHECK(static_cast<SpectrumSlotSink &>(*sink).drawn() == 0);
+  CHECK(static_cast<SpectrumSlotSink &>(*sink).drawn() > 0);
 }
 
 namespace {
@@ -2395,7 +2448,7 @@ const std::array<float, DiracAnalyzer::kNumBands> kNoDiffuse{};
 
 } // namespace
 
-TEST(picture_scope_writers_obey_hover_and_the_meter_falls_back_to_cells) {
+TEST(picture_scope_writers_obey_hover_and_the_meter_stays_graphical) {
   UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
   auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
   auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
@@ -2423,28 +2476,56 @@ TEST(picture_scope_writers_obey_hover_and_the_meter_falls_back_to_cells) {
   spectrum.fft(flatSpectrum(-30.0f), 50.0f);
   heatmap.grid(hotCell(100, 100.0f), kNoDiffuse);
   CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
+  // Every quality, including recovery, must retain the meter's picture slot.
+  const int meter_col = f.terminal.cols() - static_cast<int>(ChannelLevels::kMaxChannels / 2);
+  auto meterPicture = [&]() -> const cellui::ImagePlacement * {
+    for (const auto & p : f.terminal.images())
+      if (!p.image->stretched() && p.row == 2 && p.col == meter_col) return &p;
+    return nullptr;
+  };
+  for (auto quality : {cellui::QualityLevel::FULL, cellui::QualityLevel::ECONOMY, cellui::QualityLevel::REDUCED,
+                       cellui::QualityLevel::LOW, cellui::QualityLevel::MINIMAL, cellui::QualityLevel::FULL}) {
+    f.ui->setQualityPin(quality);
+    consumeFrame(f);
+    const auto before = meter.drawn();
+    meter.levels({1.0f, 0.5f}, "MA");
+    consumeFrame(f);
+    CHECK(meter.drawn() > before);
+    CHECK(meterPicture() != nullptr);
+    CHECK(f.terminal.frame().at(2, meter_col).image != 0);
+  }
+
+}
+
+TEST(graphical_track_meters_keep_pictures_in_the_clip_grid_and_pattern_header) {
+  UIFixture f(fixture("center_note.xml"), UI::View::LIVE, pictureDisplay());
+  // Make both the ClipGrid's Main/Direction rows and the pattern heading visible.
+  f.terminal.resize(70, 120);
+  f.ui->step();
   f.ui->setQualityPin(cellui::QualityLevel::MINIMAL);
   f.ui->step();
-  auto meter_before = meter.drawn();
-  VisualizationResultEvent ev;
-  ev.setMeterLabel("MA");
-  ev.setChannelLoudness({0.0f, 0.0f});
-  f.ui->handleVisualizationResultEvent(ev);
+  std::set<uint64_t> quiet;
+  for (const auto & p : f.terminal.images()) quiet.insert(p.key);
+  const int track = f.controller->getSong().getPlayableTrackIds().front();
+  auto info = f.controller->getPlaybackInfo();
+  info.setTrackInfo({{track, TrackInfo(true, false, 1.0f)}});
+  f.controller->setPlaybackInfo(info);
   f.ui->step();
-  auto blank = f.terminal.frame();
-  meter.levels({1.0f, 0.0f}, "MA");
-  ev.setChannelLoudness({1.0f, 0.0f});
-  f.ui->handleVisualizationResultEvent(ev);
-  ev.setChannelLoudness({0.0f, 0.0f});
-  f.ui->handleVisualizationResultEvent(ev);
-  f.ui->step();
-  CHECK(meter.drawn() > meter_before);
-  // A peak accumulated between frames must change a meter cell even after recent silence.
-  bool changed = false;
-  for (int row = 2; row < 7; row++)
-    for (int col = 111; col < 120; col++)
-      changed |= !(f.terminal.frame().at(row, col) == blank.at(row, col));
-  CHECK(changed);
+  auto metersArePictures = [&] {
+    bool heading = false, clip = false;
+    for (const auto & p : f.terminal.images()) {
+      if (quiet.contains(p.key) || p.image->stretched() || p.image->width != 8) continue;
+      heading |= p.image->height == 16;
+      clip |= p.image->height == 6 * 16;
+    }
+    return heading && clip;
+  };
+  CHECK(metersArePictures());
+  for (auto quality : {cellui::QualityLevel::LOW, cellui::QualityLevel::REDUCED, cellui::QualityLevel::FULL}) {
+    f.ui->setQualityPin(quality);
+    f.ui->step();
+    CHECK(metersArePictures());
+  }
 }
 
 TEST(the_heatmap_is_drawn_by_the_visualization_thread_and_shown_without_a_result_event) {
@@ -2587,9 +2668,10 @@ TEST(the_heatmap_is_drawn_on_another_thread_while_the_ui_runs_frames_and_changes
 TEST(the_heatmap_stays_in_cells_where_the_display_has_no_pictures) {
   UIFixture f("", UI::View::ARRANGEMENT);
   auto sink = f.ui->diracSink();
-  CHECK(sink && !sink->takesGrid());
+  CHECK(sink && sink->takesGrid());
+  f.ui->step();
   sink->grid(hotCell(100, 50.0f), kNoDiffuse);
-  CHECK(static_cast<HeatmapSlotSink &>(*sink).drawn() == 0);
+  CHECK(static_cast<HeatmapSlotSink &>(*sink).drawn() > 0);
 }
 
 // --- Dragging a clip in the clip grid (the window only) ---
@@ -3439,3 +3521,18 @@ TEST(the_real_loop_obeys_graphical_divisor_for_three_writers_fed_flat_out) {
   CHECK(readings.load() > 10 * shown);
 }
 #endif
+
+// The outline's keys are commands of its own, reachable by name while it has the focus, and they describe themselves.
+TEST(terminal_ui_outline_commands_are_listed_with_descriptions_and_bound) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();
+  CHECK(f.terminal.info().focus == "outline-view");
+  auto names = f.controller->commandCompletions("outline-");
+  for (auto name : {"outline-info", "outline-delete-row", "outline-preview-rhythm", "outline-choose-target-track", "outline-stop-preview"}) {
+    CHECK(std::find(names.begin(), names.end(), name) != names.end());
+    CHECK(!commandDescription(name).empty());
+  }
+  // The button bar names the key from the keymap.
+  for (int i = 0; i < 400 && f.text().find("Preview") == std::string::npos; i++) f.press(Key::Down);
+  CHECK(f.text().find("Preview") != std::string::npos);
+}

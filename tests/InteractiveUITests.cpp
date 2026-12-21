@@ -1,3 +1,4 @@
+#include <cellui/TestBackend.h>
 #include "TestFramework.h"
 #include "../src/ui/PerformanceProfile.h"
 #include "../src/ui/LevelMeter.h"
@@ -375,8 +376,8 @@ TEST(info_line_shows_quality_and_its_evidence_without_a_fictitious_terminal_refr
   unmeasured.cadence = cellui::transportCadence();
   f.terminal.setLinkStatus(unmeasured);
   f.ui->step();
-  CHECK(f.terminal.text().find("Link: Quality: Full (unmeasured)") != std::string::npos);
-  CHECK(f.terminal.text().find("cadence") == std::string::npos);
+  CHECK(f.terminal.text().find("Link: Full") != std::string::npos);
+  CHECK(f.terminal.text().find("1/") == std::string::npos);
   cellui::LinkStatus slow;
   slow.cadence = cellui::transportCadence();
   slow.quality_level = cellui::QualityLevel::REDUCED;
@@ -384,9 +385,8 @@ TEST(info_line_shows_quality_and_its_evidence_without_a_fictitious_terminal_refr
   slow.quality_available = true;
   f.terminal.setLinkStatus(slow);
   f.ui->step();
-  CHECK(f.terminal.text().find("Link: Quality: Reduced") != std::string::npos);
-  CHECK(f.terminal.text().find("480 kB/s") != std::string::npos);
-  CHECK(f.terminal.text().find("cadence 1/") == std::string::npos);
+  CHECK(f.terminal.text().find("Link: Reduced, 480 kB/s, RTT 38 ms") != std::string::npos);
+  CHECK(f.terminal.text().find("1/") == std::string::npos);
   CHECK(f.terminal.text().find("(pinned)") == std::string::npos);
   cellui::LinkStatus full;
   full.cadence = cellui::transportCadence();
@@ -394,8 +394,7 @@ TEST(info_line_shows_quality_and_its_evidence_without_a_fictitious_terminal_refr
   full.quality_available = true;
   f.terminal.setLinkStatus(full);
   f.ui->step();
-  CHECK(f.terminal.text().find("Link: Quality: Full") != std::string::npos);
-  CHECK(f.terminal.text().find("not limiting") != std::string::npos);
+  CHECK(f.terminal.text().find("Link: not limiting, RTT 3 ms") != std::string::npos);
   f.terminal.setLinkStatus(cellui::LinkStatus{});
   f.ui->step();
   CHECK(f.terminal.text().find("Link: n/a") != std::string::npos);
@@ -409,13 +408,13 @@ TEST(quality_and_graphical_cadence_can_be_pinned_independently) {
   f.ui->setQualityPin(cellui::QualityLevel::FULL);
   f.ui->setCadencePin(4);
   f.ui->step();
-  CHECK(f.terminal.text().find("Link: Quality: Full (pinned)") != std::string::npos);
-  CHECK(f.terminal.text().find("cadence 1/4") != std::string::npos);
+  CHECK(f.terminal.text().find("Link: Full (pinned), 1/4") != std::string::npos);
+  CHECK(f.terminal.text().find("1/4") != std::string::npos);
   CHECK(f.terminal.linkStatus().quality_pinned);
   CHECK(f.terminal.linkStatus().cadence.physical_swap_interval == 4);
   f.ui->setQualityPin(cellui::QualityLevel::LOW);
   f.ui->step();
-  CHECK(f.terminal.text().find("Link: Quality: Low (pinned)") != std::string::npos);
+  CHECK(f.terminal.text().find("Link: Low (pinned)") != std::string::npos);
   CHECK(f.terminal.linkStatus().cadence.requested_divisor == 4);
   f.ui->setCadencePin(std::nullopt);
   CHECK(f.terminal.linkStatus().quality_level == cellui::QualityLevel::LOW);
@@ -446,7 +445,7 @@ TEST(profile_uses_quality_not_refresh_or_divisor_and_prioritizes_interaction_and
         auto profile = profileFor(budget.quality);
         CHECK(profile.scopes == (quality == QualityLevel::FULL ? ScopeMode::CONTINUOUS :
                                  quality == QualityLevel::ECONOMY ? ScopeMode::HOVER : ScopeMode::PAUSED));
-        CHECK(profile.cell_meters == (quality >= QualityLevel::REDUCED));
+        CHECK(profile.direct_meters == (quality >= QualityLevel::REDUCED));
         CHECK(profile.page_scroll == (quality >= QualityLevel::LOW));
         CHECK(scopeRuns(profile.scopes, false) == (quality == QualityLevel::FULL));
         CHECK(scopeRuns(profile.scopes, true) == (quality <= QualityLevel::ECONOMY));
@@ -483,12 +482,24 @@ TEST(channel_meter_direct_readings_keep_transients_until_presented) {
   CHECK(levels.readings(1)[0].peak == 0.0f);
 }
 
+TEST(channel_meter_retains_a_pending_peak_across_a_measurement_mode_change) {
+  ChannelLevels levels;
+  levels.setDirect(true);
+  auto now = std::chrono::steady_clock::now();
+  levels.feed({1.0f}, now);
+  levels.feed({0.0f}, now);
+  levels.setDirect(false);
+  levels.feed({0.0f}, now);
+  levels.present();
+  CHECK(levels.readings(1)[0].peak == 1.0f);
+}
+
 TEST(paused_scope_panel_stays_readable_when_resized_and_meter_shows_a_retained_peak) {
   cellui::StyleProvider styles;
   cellui::CellBuffer cells(10, 40);
   cellui::SurfacePlane root(cells, styles);
   ScopePanel panel(root, "Spectrum");
-  auto charts = cellui::cellCharts();
+  auto charts = cellui::test::TestBackend().createCharts();
   ChannelMeter meter(panel.contentPlane(), *charts);
   panel.fit(meter);
   panel.resize(6, 36).move(1, 0);
@@ -500,7 +511,7 @@ TEST(paused_scope_panel_stays_readable_when_resized_and_meter_shows_a_retained_p
   CHECK(cells.toPlainText().find("Paused") != std::string::npos);
   panel.resize(6, 36);
   panel.setPaused(false);
-  meter.setMeterBudget(charts.get());
+  meter.setMeterBudget(true);
   meter.clear("MA");
   root.refresh();
   auto before = cells;

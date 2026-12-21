@@ -1779,11 +1779,9 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
   return need_redraw;
 }
 
-// Smooths each track's meter and says whether any moved by a step the sparkline can draw (an eighth of
-// a cell, or a pixel): a sustained note's ripple of a fraction of that asks for no redraw.
+// Smooths each track's meter and says whether any moved by a step the renderer can show.
 bool PatternEditor::updateMeters(const PlaybackInfo & info, const std::vector<int> & track_ids) {
-  int cell_h = 0, cell_w = 0;
-  int levels = !cell_meter_charts_ && getPlane().cellPixelSize(cell_h, cell_w) && cell_h > 0 ? cell_h : level_meter::kGlyphStepsPerRow;
+  const int levels = charts_ ? charts_->sparklineSteps(getPlane(), 1) : 1;
   bool changed = false;
   auto now = std::chrono::steady_clock::now();
   for (auto track_id : track_ids) {
@@ -1796,12 +1794,12 @@ bool PatternEditor::updateMeters(const PlaybackInfo & info, const std::vector<in
     float latest = level_meter::fraction(track.getMeterValue());
     auto reading = sampled ? meter_intervals_->reading(track_id) : level_meter::IntervalReading{latest, latest, track.isClipping()};
     // The tiny one-cell meter has no separate peak marker.
-    auto fraction = cell_meter_charts_ ? reading.peak : level_meter::fraction(smoothing.ballistics.update(info.getTrackInfo(track_id).getMeterValue(), dt));
+    auto fraction = direct_meters_ ? reading.peak : level_meter::fraction(smoothing.ballistics.update(info.getTrackInfo(track_id).getMeterValue(), dt));
     smoothing.fraction = fraction;
     auto steps = smoothing.held.update(fraction, levels);
     if (steps != smoothing.steps) changed = true;
     smoothing.steps = steps;
-    bool lit = smoothing.clip_hold.update(reading.clipped, cell_meter_charts_ ? elapsed : dt);
+    bool lit = smoothing.clip_hold.update(reading.clipped, direct_meters_ ? elapsed : dt);
     if (lit != smoothing.clip_lit) changed = true;
     smoothing.clip_lit = lit;
   }
@@ -3345,8 +3343,7 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
     auto draw_vu_meter = [&](int row, int col, float fraction, const Color & background, int track_id) {
       cellui::SparklineReading reading{fraction, 0.0f};
       cellui::SparklineLook look{background, styles.level_active_color};
-      static const auto fallback = cellui::cellCharts();
-      (cell_meter_charts_ ? cell_meter_charts_ : charts_ ? charts_ : fallback.get())->drawSparkline(getPlane(), row, col, 1, reading, look, row, row + 1, static_cast<uint64_t>(track_id) + 2);
+      if (charts_) charts_->drawSparkline(getPlane(), row, col, 1, reading, look, row, row + 1, static_cast<uint64_t>(track_id) + 2);
     };
 
     // Whether the left-edge marker (below) has been drawn yet for this
@@ -3796,12 +3793,11 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
   // the row (WaveformPeaks, cellui::kWaveformSlices to a row) is a bar
   // centred across the width, a small bar-graph reading like a horizontal
   // sparkline's. Not read as a sub-timeline left to right.
-  static const auto fallback_scopes = cellui::cellCharts();
   auto renderWaveformRow = [&](const WaveformPeaks & peaks, int row, int width, Color fg_color, Color bg_color, int start_col) {
     if (width <= 0) return;
     std::vector<float> slices(static_cast<size_t>(cellui::kWaveformSlices));
     for (int i = 0; i < cellui::kWaveformSlices; i++) slices[static_cast<size_t>(i)] = peaks.at(row, i);
-    (charts_ ? charts_ : fallback_scopes.get())->drawWaveformRow(getPlane(), display_row, start_col, width, slices, cellui::WaveformLook{fg_color, bg_color, styles.window_border_color});
+    if (charts_) charts_->drawWaveformRow(getPlane(), display_row, start_col, width, slices, cellui::WaveformLook{fg_color, bg_color, styles.window_border_color});
   };
 
   auto current_pos = 0;

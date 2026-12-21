@@ -2,10 +2,15 @@
 
 #include "../playback/SpectrumSink.h"
 
+#include "CellCanvas.h"
+
+#include <cellui/CellSlot.h>
+#include <cellui/Charts.h>
 #include <cellui/ImageSlot.h>
 
 #include <atomic>
 #include <functional>
+#include <memory>
 
 // The spectrum drawn on the visualization thread and published to its image slot, as MeterSlotSink does the meter:
 // the same curve LineChart draws (spectrum_curve::values() through the trace painter), from the slot's snapshot.
@@ -13,28 +18,36 @@
 // after the empty curve has been painted once.
 class SpectrumSlotSink : public SpectrumSink {
  public:
-  explicit SpectrumSlotSink(cellui::ImageSlotWriter writer) : writer_(std::move(writer)) {}
+  // Where the display has no pictures the curve goes to the cell slot instead: the same values drawn with the cell
+  // charts on a private plane and published as a grid.
+  explicit SpectrumSlotSink(cellui::ImageSlotWriter writer, cellui::CellSlotWriter cells = {}, std::unique_ptr<cellui::Charts> charts = {})
+    : writer_(std::move(writer)), cells_(std::move(cells)), charts_(std::move(charts)) {}
 
   // UI thread.
   void setLive(bool live) { live_.store(live, std::memory_order_release); }
   // Forget what was shown, as when the scopes come back after being cleared.
   void reset() { reset_.store(true, std::memory_order_release); }
 
-  bool takesSpectrum() const override { return writer_.open() && writer_.snapshot()->geometry.cell_width > 0; }
+  bool takesSpectrum() const override { return (writer_.open() && writer_.snapshot()->geometry.cell_width > 0) || (charts_ && cells_.open()); }
 
   // Visualization thread.
   void fft(const std::vector<float> & db, float bin_hz) override;
   void flush() override;
 
   uint64_t drawn() const { return drawn_.load(std::memory_order_relaxed); }
-  bool pendingForTest() const { return dirty_ || (has_drawn_ && writer_.snapshot()->generation != drawn_generation_); }
+  bool pendingForTest() const { return dirty_ || (has_drawn_ && (on_cells_ ? cells_.snapshot() : writer_.snapshot())->generation != drawn_generation_); }
   void setBeforePublishForTest(std::function<void()> fn) { before_publish_ = std::move(fn); }
 
  private:
   bool ready();
   bool draw(const cellui::WriterSnapshot & snapshot);
+  bool drawCells(const cellui::WriterSnapshot & snapshot);
 
   cellui::ImageSlotWriter writer_;
+  cellui::CellSlotWriter cells_;
+  std::unique_ptr<cellui::Charts> charts_;
+  CellCanvas canvas_;
+  bool on_cells_ = false;  // which slot the last curve went to
   std::atomic<bool> live_{false}, reset_{false};
   std::atomic<uint64_t> drawn_{0};
 

@@ -26,7 +26,8 @@ std::string stampOf(std::chrono::system_clock::time_point time) {
 }  // namespace
 
 MessagesView::MessagesView(cellui::Plane & parent) : UIElement(parent) {
-  getPlane().setName("messages");
+  setName("messages");
+  getPlane().setDebugLabel("messages");  // existing visual diagnostics
   auto handled = [](bool taken) { return taken ? cellui::Handled::yes : cellui::Handled::no; };
   connections_.push_back(on<cellui::KeyDown>([this, handled](const cellui::KeyDown & e, cellui::EventContext &) { return handled(keyDown(e)); }));
   connections_.push_back(on<cellui::Wheel>([this, handled](const cellui::Wheel & e, cellui::EventContext &) { return handled(wheel(e)); }));

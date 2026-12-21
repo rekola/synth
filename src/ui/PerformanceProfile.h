@@ -9,14 +9,15 @@ enum class ScopeMode { CONTINUOUS, HOVER, PAUSED };
 struct PerformanceProfile {
   cellui::QualityBudget quality;
   ScopeMode scopes = ScopeMode::CONTINUOUS;
-  bool cell_meters = false;
+  // Accumulate readings per presentation rather than animate ballistics.
+  bool direct_meters = false;
   bool page_scroll = false;
 };
 
 inline PerformanceProfile profileFor(cellui::QualityBudget quality) {
   const auto scopes = !quality.hover_previews ? ScopeMode::PAUSED :
                       quality.level == cellui::QualityLevel::FULL ? ScopeMode::CONTINUOUS : ScopeMode::HOVER;
-  return {quality, scopes, quality.picture_quality != cellui::PictureQuality::FULL,
+  return {quality, scopes, quality.level >= cellui::QualityLevel::REDUCED,
           quality.level >= cellui::QualityLevel::LOW};
 }
 
