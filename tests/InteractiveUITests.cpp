@@ -1,6 +1,7 @@
 #include <cellui/TestBackend.h>
 #include "TestFramework.h"
 #include "../src/ui/PerformanceProfile.h"
+#include "../src/ui/ScopeRefresh.h"
 #include "../src/ui/LevelMeter.h"
 
 #include "InteractiveUIFixture.h"
@@ -443,15 +444,33 @@ TEST(profile_uses_quality_not_refresh_or_divisor_and_prioritizes_interaction_and
         cellui::RenderingBudget budget{cellui::graphicalCadence(hz, cellui::RefreshSource::MODE, divisor),
                                       cellui::qualityBudgetFor(quality, true)};
         auto profile = profileFor(budget.quality);
-        CHECK(profile.scopes == (quality == QualityLevel::FULL ? ScopeMode::CONTINUOUS :
-                                 quality == QualityLevel::ECONOMY ? ScopeMode::HOVER : ScopeMode::PAUSED));
+        CHECK(profile.scopes == (quality <= QualityLevel::REDUCED ? ScopeMode::CONTINUOUS :
+                                 quality == QualityLevel::LOW ? ScopeMode::HOVER : ScopeMode::PAUSED));
+        CHECK(profile.scope_period == std::chrono::milliseconds(quality >= QualityLevel::REDUCED ? 40 : 0));
         CHECK(profile.direct_meters == (quality >= QualityLevel::REDUCED));
         CHECK(profile.page_scroll == (quality >= QualityLevel::LOW));
-        CHECK(scopeRuns(profile.scopes, false) == (quality == QualityLevel::FULL));
-        CHECK(scopeRuns(profile.scopes, true) == (quality <= QualityLevel::ECONOMY));
+        CHECK(scopeRuns(profile.scopes, false) == (quality <= QualityLevel::REDUCED));
+        CHECK(scopeRuns(profile.scopes, true) == (quality != QualityLevel::MINIMAL));
       }
     }
   }
+}
+
+TEST(scope_refresh_uses_elapsed_time_and_recovers_without_waiting) {
+  using namespace std::chrono_literals;
+  ScopeRefresh rate;
+  const auto start = ScopeRefresh::Clock::time_point{};
+  rate.setPeriod(40ms);
+  CHECK(rate.due(start));
+  rate.completed(start);
+  CHECK(!rate.due(start + 39ms));
+  CHECK(rate.due(start + 40ms));
+  rate.completed(start + 40ms);
+  rate.setPeriod(0ms);
+  CHECK(rate.due(start + 41ms));
+  rate.setPeriod(40ms);
+  rate.reset();
+  CHECK(rate.due(start + 41ms));
 }
 
 TEST(interval_meter_preserves_the_highest_reading_and_clipping_between_frames) {

@@ -4,6 +4,7 @@
 #include <cellui/LinkStatus.h>
 #include <optional>
 #include "PerformanceProfile.h"
+#include "ScopeRefresh.h"
 #include <cellui/ChoiceModal.h>
 #include <cellui/InfoModal.h>
 #include <cellui/InputDispatcher.h>
@@ -234,6 +235,7 @@ class InteractiveUI : public UI {
   std::vector<float> pending_fft_, pending_brightness_, pending_saturation_;
   float pending_fft_hz_ = 0.0f;
   bool fft_pending_ = false, grid_pending_ = false, meter_pending_ = false;
+  ScopeRefresh spectrum_refresh_, heatmap_refresh_;
   // Draws what waits; whether it drew anything.
   bool drawPendingScopes();
   std::vector<uint64_t> last_playback_parts_; // SYNTH_UI_STATS only

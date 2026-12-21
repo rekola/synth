@@ -3,6 +3,7 @@
 #include "../playback/DiracSink.h"
 
 #include "CellCanvas.h"
+#include "ScopeRefresh.h"
 
 #include <cellui/CellSlot.h>
 #include <cellui/Charts.h>
@@ -25,6 +26,7 @@ class HeatmapSlotSink : public DiracSink {
 
   // UI thread.
   void setLive(bool live) { live_.store(live, std::memory_order_release); }
+  void setUpdatePeriod(std::chrono::milliseconds period) { refresh_.setPeriod(period); }
   // Forget what was shown, as when the scopes come back after being cleared.
   void reset() { reset_.store(true, std::memory_order_release); }
 
@@ -58,6 +60,7 @@ class HeatmapSlotSink : public DiracSink {
   std::vector<float> brightness_, saturation_;  // what is to be shown
   std::vector<int> last_brightness_, last_saturation_;  // quantised, of what was last accepted
   float running_max_ = 0.0f;
+  ScopeRefresh refresh_;
   bool blank_ = true, dirty_ = false, has_drawn_ = false;
   uint64_t drawn_generation_ = 0;
 };

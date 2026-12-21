@@ -1907,9 +1907,9 @@ VisualizationResultEvent scopeResult(float level, int jitter) {
 
 } // namespace
 
-TEST(scopes_pause_independently_on_hover_and_when_quality_disables_previews) {
+TEST(scopes_pause_independently_on_hover_at_low_quality_and_entirely_at_minimal_quality) {
   UIFixture f("", UI::View::ARRANGEMENT);
-  f.ui->setQualityPin(cellui::QualityLevel::ECONOMY);
+  f.ui->setQualityPin(cellui::QualityLevel::LOW);
   f.ui->step();
   CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
   CHECK(f.text().find("DirAC - Paused") != std::string::npos);
@@ -1933,7 +1933,7 @@ TEST(scopes_pause_independently_on_hover_and_when_quality_disables_previews) {
   f.terminal.pushMotion(3, 80);
   f.ui->step();
   CHECK(f.text().find("DirAC - Paused") == std::string::npos);
-  f.ui->setQualityPin(cellui::QualityLevel::LOW);
+  f.ui->setQualityPin(cellui::QualityLevel::MINIMAL);
   f.ui->step();
   f.terminal.pushMotion(3, 43);
   f.ui->step();
@@ -2448,12 +2448,56 @@ const std::array<float, DiracAnalyzer::kNumBands> kNoDiffuse{};
 
 } // namespace
 
+TEST(both_scopes_remain_live_without_hover_at_economy_and_reduced_quality) {
+  for (auto display : {cellui::DisplayInfo{}, pictureDisplay()}) {
+    for (auto quality : {cellui::QualityLevel::ECONOMY, cellui::QualityLevel::REDUCED}) {
+      UIFixture f("", UI::View::ARRANGEMENT, display);
+      f.ui->setQualityPin(quality);
+      f.ui->step();
+      CHECK(f.text().find("Spectrum - Paused") == std::string::npos);
+      CHECK(f.text().find("DirAC - Paused") == std::string::npos);
+      auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
+      auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
+      spectrum.fft(flatSpectrum(-10.0f), 50.0f);
+      heatmap.grid(hotCell(100, 50.0f), kNoDiffuse);
+      CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
+    }
+  }
+}
+
+TEST(scope_paint_limits_keep_pending_analysis_and_recovery_flushes_it) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
+  auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
+  spectrum.fft(flatSpectrum(-10.0f), 50.0f);
+  heatmap.grid(hotCell(100, 50.0f), kNoDiffuse);
+  consumeFrame(f);
+  CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
+  // Use a long interval so this check does not depend on test machine speed.
+  spectrum.setUpdatePeriod(std::chrono::hours(1));
+  heatmap.setUpdatePeriod(std::chrono::hours(1));
+  spectrum.fft(flatSpectrum(-50.0f), 50.0f);
+  heatmap.grid(hotCell(200, 50.0f), kNoDiffuse);
+  spectrum.flush();
+  heatmap.flush();
+  CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
+  CHECK(spectrum.pendingForTest() && heatmap.pendingForTest());
+  spectrum.fft(flatSpectrum(-30.0f), 50.0f);
+  heatmap.grid(hotCell(300, 50.0f), kNoDiffuse);
+  spectrum.setUpdatePeriod(std::chrono::milliseconds(0));
+  heatmap.setUpdatePeriod(std::chrono::milliseconds(0));
+  spectrum.flush();
+  heatmap.flush();
+  CHECK(spectrum.drawn() == 2 && heatmap.drawn() == 2);
+  CHECK(!spectrum.pendingForTest() && !heatmap.pendingForTest());
+}
+
 TEST(picture_scope_writers_obey_hover_and_the_meter_stays_graphical) {
   UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
   auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
   auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
   auto & meter = static_cast<MeterSlotSink &>(*f.ui->meterSink());
-  f.ui->setQualityPin(cellui::QualityLevel::ECONOMY);
+  f.ui->setQualityPin(cellui::QualityLevel::LOW);
   f.ui->step();
   spectrum.fft(flatSpectrum(-10.0f), 50.0f);
   heatmap.grid(hotCell(100, 50.0f), kNoDiffuse);

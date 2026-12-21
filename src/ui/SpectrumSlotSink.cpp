@@ -22,6 +22,7 @@ bool SpectrumSlotSink::ready() {
     last_values_.clear();
     blank_ = true;
     dirty_ = has_drawn_ = false;
+    refresh_.reset();
   }
   if (cells != on_cells_) {
     // The other slot shows nothing yet: the last analysis is drawn on it at once.
@@ -52,8 +53,12 @@ void SpectrumSlotSink::flush() {
   // A new size, colours, a resume or being allowed again: what is shown is not this snapshot's.
   if (has_drawn_ && snapshot->generation != drawn_generation_) dirty_ = true;
   if (!dirty_ || last_fft_.empty()) return;
+  const auto now = ScopeRefresh::Clock::now();
+  // Size/style changes and the first paint after resume never wait for the rate limit.
+  if (has_drawn_ && snapshot->generation == drawn_generation_ && !refresh_.due(now)) return;
   if (!(on_cells_ ? cells_.wanted() : writer_.wanted())) return;  // the last picture waits for its frame
   if (!(on_cells_ ? drawCells(*snapshot) : draw(*snapshot))) return;  // refused: still to draw
+  refresh_.completed(now);
   dirty_ = false;
   has_drawn_ = true;
   drawn_generation_ = snapshot->generation;
