@@ -41,7 +41,8 @@ ArrangementGrid::moveCursorBar(int delta) {
 }
 
 ArrangementGrid::ArrangementGrid(cellui::Plane & parent) : UIElement(parent) {
-  getPlane().setName("arrangement-grid");
+  setName("arrangement-grid");
+  getPlane().setDebugLabel("arrangement-grid");  // existing visual diagnostics
   getPlane().setMouseCursor(cellui::MouseCursor::POINTER);
   // Deliberate no-ops, not left undefined: a Launchpad's CC91/92 ("move-
   // row-up"/"move-row-down") reach here via UI::executeCommand()'s

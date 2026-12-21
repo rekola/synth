@@ -475,7 +475,7 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   });
   applyProfile();
   // The root plane is the application's; this widget draws on a plane of its own over all of it.
-  root_plane_.setAppContext(controller);
+  app_.uiContext()->setAppContext(controller);
   setPlane(root_plane_.createChild());
   resize(app_.rows(), app_.cols());
   app_.setInputHook([this](const cellui::Input & input) {
@@ -1641,7 +1641,7 @@ bool InteractiveUI::offerKeyLayers(const cellui::KeyDown & e) {
   // global keybinding steal a keystroke meant for it.
   bool reader_active = status_line_->isReaderActive() || pattern_editor_->isReaderActive() || clip_grid_->isReaderActive();
   auto active = active_element_.lock();
-  bool resize_shortcut = root_plane_.keymapProfile() == cellui::KeymapProfile::DESKTOP &&
+  bool resize_shortcut = app_.uiContext()->keymapProfile() == cellui::KeymapProfile::DESKTOP &&
                          e.mods.ctrl && !e.mods.alt && !e.mods.shift && !e.mods.meta &&
                          (e.key == Key::Up || e.key == Key::Down);
   bool clip_workspace = getView() == View::LIVE && !messagesShown() &&
