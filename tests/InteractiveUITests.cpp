@@ -1,3 +1,4 @@
+#include <cellui/TestBackend.h>
 #include "TestFramework.h"
 #include "../src/ui/PerformanceProfile.h"
 #include "../src/ui/LevelMeter.h"
@@ -444,7 +445,7 @@ TEST(profile_uses_quality_not_refresh_or_divisor_and_prioritizes_interaction_and
         auto profile = profileFor(budget.quality);
         CHECK(profile.scopes == (quality == QualityLevel::FULL ? ScopeMode::CONTINUOUS :
                                  quality == QualityLevel::ECONOMY ? ScopeMode::HOVER : ScopeMode::PAUSED));
-        CHECK(profile.cell_meters == (quality >= QualityLevel::REDUCED));
+        CHECK(profile.direct_meters == (quality >= QualityLevel::REDUCED));
         CHECK(profile.page_scroll == (quality >= QualityLevel::LOW));
         CHECK(scopeRuns(profile.scopes, false) == (quality == QualityLevel::FULL));
         CHECK(scopeRuns(profile.scopes, true) == (quality <= QualityLevel::ECONOMY));
@@ -481,12 +482,24 @@ TEST(channel_meter_direct_readings_keep_transients_until_presented) {
   CHECK(levels.readings(1)[0].peak == 0.0f);
 }
 
+TEST(channel_meter_retains_a_pending_peak_across_a_measurement_mode_change) {
+  ChannelLevels levels;
+  levels.setDirect(true);
+  auto now = std::chrono::steady_clock::now();
+  levels.feed({1.0f}, now);
+  levels.feed({0.0f}, now);
+  levels.setDirect(false);
+  levels.feed({0.0f}, now);
+  levels.present();
+  CHECK(levels.readings(1)[0].peak == 1.0f);
+}
+
 TEST(paused_scope_panel_stays_readable_when_resized_and_meter_shows_a_retained_peak) {
   cellui::StyleProvider styles;
   cellui::CellBuffer cells(10, 40);
   cellui::SurfacePlane root(cells, styles);
   ScopePanel panel(root, "Spectrum");
-  auto charts = cellui::cellCharts();
+  auto charts = cellui::test::TestBackend().createCharts();
   ChannelMeter meter(panel.contentPlane(), *charts);
   panel.fit(meter);
   panel.resize(6, 36).move(1, 0);
@@ -498,7 +511,7 @@ TEST(paused_scope_panel_stays_readable_when_resized_and_meter_shows_a_retained_p
   CHECK(cells.toPlainText().find("Paused") != std::string::npos);
   panel.resize(6, 36);
   panel.setPaused(false);
-  meter.setMeterBudget(charts.get());
+  meter.setMeterBudget(true);
   meter.clear("MA");
   root.refresh();
   auto before = cells;

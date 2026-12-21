@@ -162,6 +162,8 @@ find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
   add_test(NAME no_banned_randomness
 	   COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/check_no_banned_randomness.py)
+  add_test(NAME no_terminal_charts
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/check_no_terminal_charts.py)
   # No text-to-float conversion that consults the locale: use float_text::parse().
   add_test(NAME no_locale_numbers
 	   COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/check_no_locale_numbers.py)

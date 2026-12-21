@@ -1177,9 +1177,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   auto meter_dt = std::min(elapsed, 0.25f);
   last_meter_update_ = now;
   std::vector<int> meter_steps;
-  // As many steps as the meter has to draw them in: a picture's pixels, or eighths of a cell.
-  int cell_h = 0, cell_w = 0;
-  int meter_levels = kMeterRows * (!cell_meter_charts_ && getPlane().cellPixelSize(cell_h, cell_w) && cell_h > 0 ? cell_h : level_meter::kGlyphStepsPerRow);
+  const int meter_levels = charts_ ? charts_->sparklineSteps(body(), kMeterRows) : 1;
   for (auto vc = 0; vc < drawn_cols && first_col_ + vc <= num_tracks; vc++) {
     auto track_id = columnTrackId(first_col_ + vc);
     auto & track_info = playback_info.getTrackInfo(track_id);
@@ -1187,7 +1185,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
     bool sampled = meter_intervals_ && meter_intervals_->hasReading(track_id);
     auto reading = sampled ? meter_intervals_->reading(track_id) : level_meter::IntervalReading{
         level_meter::fraction(track_info.getMeterValue()), level_meter::fraction(track_info.getMeterValue()), track_info.isClipping()};
-    if (cell_meter_charts_) {
+    if (direct_meters_) {
       meter.fraction = reading.level;
       meter.peak_fraction = reading.peak;
       meter.clip_lamp.update(reading.clipped, elapsed);
@@ -1552,8 +1550,7 @@ ClipGrid::renderMeter(const StyleProvider & styles, int x, int rows, int track_i
   cellui::SparklineReading reading{meter.fraction, meter.peak_fraction};
   cellui::SparklineLook look{styles.grid_bg_color, std::nullopt};
   // Inside the body plane.
-  static const auto fallback = cellui::cellCharts();
-  (cell_meter_charts_ ? cell_meter_charts_ : charts_ ? charts_ : fallback.get())->drawSparkline(body(), top, x + kColWidth - 1, kMeterRows, reading, look, 0, rows, static_cast<uint64_t>(track_id) + 2);
+  if (charts_) charts_->drawSparkline(body(), top, x + kColWidth - 1, kMeterRows, reading, look, 0, rows, static_cast<uint64_t>(track_id) + 2);
   // The clip lamp, in the meter's own column in the Sends group's last row: the B dial ends before it, so the
   // cell is free, and the meter's bar starts below the divider that follows.
   meter.clip_lamp.draw(body(), clipRowCount() + kSendsBottom - first_row_, x + kColWidth - ClipLamp::kCols, styles.grid_bg_color, rows);

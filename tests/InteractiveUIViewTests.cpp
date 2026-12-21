@@ -2102,6 +2102,31 @@ TEST(the_synth_style_provider_snapshots_as_itself_and_the_copy_never_changes) {
   CHECK(!(live.clip_playing_color == clip) || live.window_bg_color != mine->window_bg_color);
 }
 
+TEST(graphical_meter_direct_mode_retains_transient_until_the_next_picture) {
+  cellui::StyleProvider styles;
+  cellui::CellBuffer cells(5, 9);
+  cellui::SurfacePlane root(cells, styles);
+  root.setCellPixelSize(16, 8);
+  cellui::ImageSlot slot(root, 0, 0, 5, 9);
+  slot.setAllowed(true);
+  MeterSlotSink sink(slot.writer());
+  sink.setLive(true);
+  sink.setDirect(true);
+  sink.levels({0.0f, 0.0f}, "MA"); // blank picture, awaiting composition
+  CHECK(sink.drawn() == 1);
+  sink.levels({1.0f, 0.0f}, "MA");
+  sink.levels({0.0f, 0.0f}, "MA");
+  CHECK(sink.drawn() == 1);
+  root.refresh();
+  CHECK(root.images().size() == 1);
+  if (root.images().empty()) return;
+  const auto blank = root.images()[0].image->pixels;
+  sink.levels({0.0f, 0.0f}, "MA");
+  root.refresh();
+  CHECK(sink.drawn() == 2);
+  CHECK(!root.images().empty() && root.images()[0].image->pixels != blank);
+}
+
 // A new theme is a new snapshot: the meter is drawn again in the new colours with no change in its level.
 TEST(the_channel_meter_redraws_in_the_new_colours_after_a_theme_change) {
   cellui::StyleProvider styles;
@@ -2351,7 +2376,7 @@ const std::array<float, DiracAnalyzer::kNumBands> kNoDiffuse{};
 
 } // namespace
 
-TEST(picture_scope_writers_obey_hover_and_the_meter_falls_back_to_cells) {
+TEST(picture_scope_writers_obey_hover_and_the_meter_stays_graphical) {
   UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
   auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
   auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
@@ -2379,28 +2404,56 @@ TEST(picture_scope_writers_obey_hover_and_the_meter_falls_back_to_cells) {
   spectrum.fft(flatSpectrum(-30.0f), 50.0f);
   heatmap.grid(hotCell(100, 100.0f), kNoDiffuse);
   CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
+  // Every quality, including recovery, must retain the meter's picture slot.
+  const int meter_col = f.terminal.cols() - static_cast<int>(ChannelLevels::kMaxChannels / 2);
+  auto meterPicture = [&]() -> const cellui::ImagePlacement * {
+    for (const auto & p : f.terminal.images())
+      if (!p.image->stretched() && p.row == 2 && p.col == meter_col) return &p;
+    return nullptr;
+  };
+  for (auto quality : {cellui::QualityLevel::FULL, cellui::QualityLevel::ECONOMY, cellui::QualityLevel::REDUCED,
+                       cellui::QualityLevel::LOW, cellui::QualityLevel::MINIMAL, cellui::QualityLevel::FULL}) {
+    f.ui->setQualityPin(quality);
+    consumeFrame(f);
+    const auto before = meter.drawn();
+    meter.levels({1.0f, 0.5f}, "MA");
+    consumeFrame(f);
+    CHECK(meter.drawn() > before);
+    CHECK(meterPicture() != nullptr);
+    CHECK(f.terminal.frame().at(2, meter_col).image != 0);
+  }
+
+}
+
+TEST(graphical_track_meters_keep_pictures_in_the_clip_grid_and_pattern_header) {
+  UIFixture f(fixture("center_note.xml"), UI::View::LIVE, pictureDisplay());
+  // Make both the ClipGrid's Main/Direction rows and the pattern heading visible.
+  f.terminal.resize(70, 120);
+  f.ui->step();
   f.ui->setQualityPin(cellui::QualityLevel::MINIMAL);
   f.ui->step();
-  auto meter_before = meter.drawn();
-  VisualizationResultEvent ev;
-  ev.setMeterLabel("MA");
-  ev.setChannelLoudness({0.0f, 0.0f});
-  f.ui->handleVisualizationResultEvent(ev);
+  std::set<uint64_t> quiet;
+  for (const auto & p : f.terminal.images()) quiet.insert(p.key);
+  const int track = f.controller->getSong().getPlayableTrackIds().front();
+  auto info = f.controller->getPlaybackInfo();
+  info.setTrackInfo({{track, TrackInfo(true, false, 1.0f)}});
+  f.controller->setPlaybackInfo(info);
   f.ui->step();
-  auto blank = f.terminal.frame();
-  meter.levels({1.0f, 0.0f}, "MA");
-  ev.setChannelLoudness({1.0f, 0.0f});
-  f.ui->handleVisualizationResultEvent(ev);
-  ev.setChannelLoudness({0.0f, 0.0f});
-  f.ui->handleVisualizationResultEvent(ev);
-  f.ui->step();
-  CHECK(meter.drawn() > meter_before);
-  // A peak accumulated between frames must change a meter cell even after recent silence.
-  bool changed = false;
-  for (int row = 2; row < 7; row++)
-    for (int col = 111; col < 120; col++)
-      changed |= !(f.terminal.frame().at(row, col) == blank.at(row, col));
-  CHECK(changed);
+  auto metersArePictures = [&] {
+    bool heading = false, clip = false;
+    for (const auto & p : f.terminal.images()) {
+      if (quiet.contains(p.key) || p.image->stretched() || p.image->width != 8) continue;
+      heading |= p.image->height == 16;
+      clip |= p.image->height == 6 * 16;
+    }
+    return heading && clip;
+  };
+  CHECK(metersArePictures());
+  for (auto quality : {cellui::QualityLevel::LOW, cellui::QualityLevel::REDUCED, cellui::QualityLevel::FULL}) {
+    f.ui->setQualityPin(quality);
+    f.ui->step();
+    CHECK(metersArePictures());
+  }
 }
 
 TEST(the_heatmap_is_drawn_by_the_visualization_thread_and_shown_without_a_result_event) {

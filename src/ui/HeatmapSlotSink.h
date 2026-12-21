@@ -21,14 +21,14 @@
 class HeatmapSlotSink : public DiracSink {
  public:
   // Where the display has no pictures the grid goes to the cell slot: the cell heatmap on a private plane, published as a grid of cells.
-  explicit HeatmapSlotSink(cellui::ImageSlotWriter writer, cellui::CellSlotWriter cells = {}, bool sextants = false, bool octants = false);
+  explicit HeatmapSlotSink(cellui::ImageSlotWriter writer, cellui::CellSlotWriter cells = {}, std::unique_ptr<cellui::Charts> charts = {});
 
   // UI thread.
   void setLive(bool live) { live_.store(live, std::memory_order_release); }
   // Forget what was shown, as when the scopes come back after being cleared.
   void reset() { reset_.store(true, std::memory_order_release); }
 
-  bool takesGrid() const override { return (writer_.open() && writer_.snapshot()->geometry.cell_width > 0) || cells_.open(); }
+  bool takesGrid() const override { return (writer_.open() && writer_.snapshot()->geometry.cell_width > 0) || (charts_ && cells_.open()); }
 
   // Visualization thread.
   void grid(const std::array<float, DiracAnalyzer::kGridSize> & grid, const std::array<float, DiracAnalyzer::kNumBands> & diffuse_energy) override;
@@ -47,7 +47,7 @@ class HeatmapSlotSink : public DiracSink {
 
   cellui::ImageSlotWriter writer_;
   cellui::CellSlotWriter cells_;
-  std::unique_ptr<cellui::Charts> cell_charts_;
+  std::unique_ptr<cellui::Charts> charts_;
   CellCanvas canvas_;
   bool on_cells_ = false;  // which slot the last grid went to
   cellui::HeatmapChart * heatmap_ = nullptr;  // on the canvas's plane, which owns it

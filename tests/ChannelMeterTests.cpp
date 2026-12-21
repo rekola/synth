@@ -1,3 +1,4 @@
+#include <cellui/TestBackend.h>
 #include "TestFramework.h"
 
 #include <cellui/SurfacePlane.h>
@@ -11,7 +12,7 @@ TEST(channel_meter_draws_bars_and_a_legend_then_falls_to_rest) {
   cellui::StyleProvider styles;
   CellBuffer b(5, 20);
   SurfacePlane root(b, styles);
-  auto charts = cellCharts();
+  auto charts = cellui::test::TestBackend().createCharts();
   ChannelMeter meter(root, *charts);
   meter.resize(5, 20);
   CHECK(meter.atRest());
@@ -29,7 +30,7 @@ TEST(channel_meter_ignores_channels_beyond_its_room) {
   cellui::StyleProvider styles;
   CellBuffer b(4, 40);
   SurfacePlane root(b, styles);
-  auto charts = cellCharts();
+  auto charts = cellui::test::TestBackend().createCharts();
   ChannelMeter meter(root, *charts);
   meter.resize(4, 40);
   meter.setLevels(std::vector<float>(40, 0.5f), "x"); // more than kMaxChannels

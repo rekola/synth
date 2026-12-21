@@ -20,15 +20,15 @@ class SpectrumSlotSink : public SpectrumSink {
  public:
   // Where the display has no pictures the curve goes to the cell slot instead: the same values drawn with the cell
   // charts on a private plane and published as a grid.
-  explicit SpectrumSlotSink(cellui::ImageSlotWriter writer, cellui::CellSlotWriter cells = {}, bool sextants = false, bool octants = false)
-    : writer_(std::move(writer)), cells_(std::move(cells)), cell_charts_(cellui::cellCharts(sextants, octants)) {}
+  explicit SpectrumSlotSink(cellui::ImageSlotWriter writer, cellui::CellSlotWriter cells = {}, std::unique_ptr<cellui::Charts> charts = {})
+    : writer_(std::move(writer)), cells_(std::move(cells)), charts_(std::move(charts)) {}
 
   // UI thread.
   void setLive(bool live) { live_.store(live, std::memory_order_release); }
   // Forget what was shown, as when the scopes come back after being cleared.
   void reset() { reset_.store(true, std::memory_order_release); }
 
-  bool takesSpectrum() const override { return (writer_.open() && writer_.snapshot()->geometry.cell_width > 0) || cells_.open(); }
+  bool takesSpectrum() const override { return (writer_.open() && writer_.snapshot()->geometry.cell_width > 0) || (charts_ && cells_.open()); }
 
   // Visualization thread.
   void fft(const std::vector<float> & db, float bin_hz) override;
@@ -45,7 +45,7 @@ class SpectrumSlotSink : public SpectrumSink {
 
   cellui::ImageSlotWriter writer_;
   cellui::CellSlotWriter cells_;
-  std::unique_ptr<cellui::Charts> cell_charts_;
+  std::unique_ptr<cellui::Charts> charts_;
   CellCanvas canvas_;
   bool on_cells_ = false;  // which slot the last curve went to
   std::atomic<bool> live_{false}, reset_{false};

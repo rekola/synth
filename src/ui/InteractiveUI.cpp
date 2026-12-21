@@ -417,7 +417,6 @@ InteractiveUI::InteractiveUI(cellui::Application & app)
       backend_(app.backend()),
       root_plane_(app.root()),
       charts_(app.charts()),
-      cell_meters_(cellui::cellCharts(app.display().sextants, app.display().octants)),
       styles_(static_cast<StyleProvider &>(app.styles())),
       dispatcher_((app.setRootWidget(*this), app.input())),
       key_reader_(app.keyReader()) {
@@ -565,15 +564,15 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   // A dialog's blurred backdrop over the picture would be remade for every new one: the picture stays while it is up.
   meter_slot_.setPauseUnderBackdrop(true);
   meter_cell_slot_ = cellui::CellSlot(level_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, static_cast<int>(ChannelMeter::kMaxChannels / 2), app_.frameRequester());
-  meter_sink_ = std::make_shared<MeterSlotSink>(meter_slot_.writer(), meter_cell_slot_.writer(), app_.display().sextants, app_.display().octants);
+  meter_sink_ = std::make_shared<MeterSlotSink>(meter_slot_.writer(), meter_cell_slot_.writer(), backend_.createCharts());
   spectrum_slot_ = cellui::ImageSlot(spectrum_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   spectrum_slot_.setPauseUnderBackdrop(true);
   spectrum_cell_slot_ = cellui::CellSlot(spectrum_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
-  spectrum_sink_ = std::make_shared<SpectrumSlotSink>(spectrum_slot_.writer(), spectrum_cell_slot_.writer(), app_.display().sextants, app_.display().octants);
+  spectrum_sink_ = std::make_shared<SpectrumSlotSink>(spectrum_slot_.writer(), spectrum_cell_slot_.writer(), backend_.createCharts());
   heatmap_slot_ = cellui::ImageSlot(heatmap_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   heatmap_slot_.setPauseUnderBackdrop(true);
   heatmap_cell_slot_ = cellui::CellSlot(heatmap_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
-  heatmap_sink_ = std::make_shared<HeatmapSlotSink>(heatmap_slot_.writer(), heatmap_cell_slot_.writer(), app_.display().sextants, app_.display().octants);
+  heatmap_sink_ = std::make_shared<HeatmapSlotSink>(heatmap_slot_.writer(), heatmap_cell_slot_.writer(), backend_.createCharts());
   heatmap_ = charts_.heatmap(heatmap_panel_->contentPlane(), DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
   heatmap_panel_->fit(*heatmap_);
   for (auto * panel : {spectrum_panel_.get(), heatmap_panel_.get(), level_panel_.get()}) panel->setVisible(false);
@@ -693,26 +692,23 @@ void InteractiveUI::requestAutonomousFrame() {
 }
 
 void InteractiveUI::applyProfile() {
-  bool was_cell = profile_.cell_meters;
+  bool was_direct = profile_.direct_meters;
   profile_ = profileFor(app_.renderingBudget().quality);
-  if (was_cell != profile_.cell_meters) {
-    last_loudness_.clear();
-    meter_pending_ = false;
-  }
+  if (was_direct != profile_.direct_meters) last_loudness_.clear();
   // Basic pointer motion is needed for tooltips and hit testing at all qualities.
   backend_.setPointerDetail(true, profile_.quality.pointer_shapes);
   if (pattern_editor_) {
     pattern_editor_->setPageScroll(profile_.page_scroll);
-    pattern_editor_->setMeterBudget(profile_.cell_meters ? cell_meters_.get() : nullptr,
+    pattern_editor_->setMeterBudget(profile_.direct_meters,
         &track_meter_intervals_);
   }
-  if (clip_grid_) clip_grid_->setMeterBudget(profile_.cell_meters ? cell_meters_.get() : nullptr,
+  if (clip_grid_) clip_grid_->setMeterBudget(profile_.direct_meters,
         &track_meter_intervals_);
   if (arrangement_grid_) arrangement_grid_->setPageScroll(profile_.page_scroll);
   if (volume_meter_) {
-    volume_meter_->setMeterBudget(profile_.cell_meters ? cell_meters_.get() : nullptr);
-    if (was_cell != profile_.cell_meters) volume_meter_->clear(last_meter_label_);
+    volume_meter_->setMeterBudget(profile_.direct_meters);
   }
+  if (meter_sink_) meter_sink_->setDirect(profile_.direct_meters);
   updateMeterSlot();
   if (chart_ && heatmap_) updateScopeActivity(true);
   bool reduced = user_reduced_motion_ || profile_.quality.reduced_motion;
@@ -1974,8 +1970,8 @@ InteractiveUI::blankScopes() {
 void InteractiveUI::updateMeterSlot() {
   if (!meter_sink_ || !meter_slot_.open()) return;
   const bool shown = getView() == View::ARRANGEMENT && scopes_visible_ && scopes_on_screen_;
-  // The picture slot where the display has pictures and the quality allows them, else the cell slot.
-  const bool pictures = meter_slot_.geometry().cell_width > 0 && !profile_.cell_meters;
+  // Only the display's geometry determines the transport, never the quality level.
+  const bool pictures = meter_slot_.geometry().cell_width > 0;
   const bool allow = shown && pictures;
   const bool allow_cells = shown && !pictures && meter_cell_slot_.open();
   if (!allow) {
