@@ -73,13 +73,13 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
   if (tree_rows != tree_area_rows_ && tree_.cursor() >= 0) tree_.setCursor(tree_.cursor());
   tree_area_rows_ = tree_rows;
   tree_.setVisible(true);
-  // Focusing the panel puts the cursor on the first row in view - unless
-  // a click did, which picks its own row.
-  if (focused && tree_.view().pressed() < 0) {
-    tree_.view().ensureCursor();
-    tree_.render();
-  }
+  // Keep a current row even while unfocused so the initial button bar
+  // can describe it. Tree's focus highlight is still drawn only on focus.
+  if (tree_.view().pressed() < 0) tree_.view().ensureCursor();
   tree_.setFocused(focused);
+  // First layout can occur after setRows() rendered into a zero-sized
+  // tree. Rendering here also keeps its own plane current on layout.
+  tree_.render();
 
   if (song.getMajorVersion() != current_song_version_ || focused != current_focused_) render_all = true;
   bool cursor_changed = tree_.cursor() != current_cursor_row_;
