@@ -75,7 +75,18 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
   tree_.setVisible(true);
   // Keep a current row even while unfocused so the initial button bar
   // can describe it. Tree's focus highlight is still drawn only on focus.
-  if (tree_.view().pressed() < 0) tree_.view().ensureCursor();
+  if (tree_.cursor() < 0 && tree_.view().pressed() < 0) {
+    // Start on a row with useful actions rather than the inert "Song"
+    // heading, so the command hints are visible before the first click.
+    auto first_track = std::find_if(all_.begin(), all_.end(),
+                                    [](const outline_row_s & row) { return row.kind == OutlineRowKind::TRACK; });
+    if (first_track != all_.end()) {
+      auto source = static_cast<int>(first_track - all_.begin());
+      auto shown = tree_.view().shownIndex(source);
+      if (shown >= 0) tree_.setCursor(shown);
+    }
+    if (tree_.cursor() < 0) tree_.view().ensureCursor();
+  }
   tree_.setFocused(focused);
   // First layout can occur after setRows() rendered into a zero-sized
   // tree. Rendering here also keeps its own plane current on layout.
