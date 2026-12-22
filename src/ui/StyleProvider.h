@@ -34,6 +34,7 @@ class StyleProvider : public cellui::StyleProvider {
     clip_paused_color = p.state_playing_dim;
     clip_recording_color = p.state_recording;
     clip_armed_color = p.state_recording_dim;
+    panel_border_color = p.panel_border;
     command_column_color = p.command_column;
     invalid_command_color = p.invalid_command;
     clip_text_color = p.text_on_track;
@@ -53,6 +54,9 @@ class StyleProvider : public cellui::StyleProvider {
 
   // The colour of a grid column's body: a panel surface over the gutters.
   Color grid_bg_color;
+
+  // The border round the outline's key-hint panel.
+  Color panel_border_color;
 
   // A track's identity colour, from the theme's palette.
   TrackPalette tracks;

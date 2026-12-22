@@ -138,6 +138,7 @@ class OutlineView : public UIElement {
   void setShown(bool shown) {
     tree_.setVisible(shown);
     if (overlay_) overlay_->setVisible(shown);
+    if (bar_) bar_->setVisible(shown && buttonBarRows() > 0);
   }
 
  protected:
@@ -247,6 +248,8 @@ class OutlineView : public UIElement {
   std::string infoMarkdown(const outline_row_s & row) const;
 
   static constexpr int kButtonBarRows = 3;
+  static constexpr int kBarPadding = 1; // columns between the panel's border and its text
+  static constexpr double kBarCornerRadius = 10.0, kBarBorderWidth = 1.0; // pixels at 96 dpi
   // The one heading that starts closed: the library's instruments are hundreds.
   static constexpr const char * kCollapsedByDefault = "/Library/Instruments";
   static constexpr int kInfoPopupWidth = 40;
@@ -273,6 +276,7 @@ class OutlineView : public UIElement {
   cellui::Tree tree_;
   // The heading and the button bar, a plane made after the tree's so it is drawn over it.
   std::unique_ptr<cellui::Plane> overlay_;
+  std::unique_ptr<cellui::Plane> bar_; // the key-hint panel
   // The cursor row the last draw showed.
   int current_cursor_row_ = -1;
   int tree_area_rows_ = -1;
