@@ -4,6 +4,7 @@
 #include <cellui/LinkStatus.h>
 #include <optional>
 #include "PerformanceProfile.h"
+#include "ScopeRefresh.h"
 #include <cellui/ChoiceModal.h>
 #include <cellui/InfoModal.h>
 #include <cellui/InputDispatcher.h>
@@ -196,21 +197,22 @@ class InteractiveUI : public UI {
   std::shared_ptr<cellui::UIMenu> menu_;
   std::shared_ptr<cellui::LineChart> chart_;
   std::shared_ptr<ChannelMeter> volume_meter_;
-  // Where the display has pictures the meter is drawn on the visualization thread and shown through this slot
-  // (MeterSlotSink.h); the widget above draws it in cells otherwise, and as the background under the picture.
+  // The visualization thread publishes the meter through one of these slots
+  // (MeterSlotSink.h), according to the display's geometry.
   cellui::ImageSlot meter_slot_;
-  // Over the same rectangle, for a display with no pictures or a quality that asks for cell meters: the same sink draws the bars in cells.
+  // Over the same rectangle, for a display that consumes cell grids.
   cellui::CellSlot meter_cell_slot_;
   std::shared_ptr<MeterSlotSink> meter_sink_;
   cellui::ImageSlot spectrum_slot_;
+  cellui::CellSlot spectrum_cell_slot_;
   std::shared_ptr<SpectrumSlotSink> spectrum_sink_;
   cellui::ImageSlot heatmap_slot_;
+  cellui::CellSlot heatmap_cell_slot_;
   std::shared_ptr<HeatmapSlotSink> heatmap_sink_;
   int meter_row_ = 0, meter_col_ = 0, meter_rows_ = 0, meter_cols_ = 0;
   std::shared_ptr<cellui::HeatmapChart> heatmap_;
   // The scopes in the versions this terminal shows.
   const cellui::Charts & charts_;
-  std::unique_ptr<cellui::Charts> cell_meters_;
   TrackMeterIntervals track_meter_intervals_;
   std::string meter_buffer_;
   std::shared_ptr<cellui::StatusLine> status_line_;
@@ -233,6 +235,7 @@ class InteractiveUI : public UI {
   std::vector<float> pending_fft_, pending_brightness_, pending_saturation_;
   float pending_fft_hz_ = 0.0f;
   bool fft_pending_ = false, grid_pending_ = false, meter_pending_ = false;
+  ScopeRefresh spectrum_refresh_, heatmap_refresh_;
   // Draws what waits; whether it drew anything.
   bool drawPendingScopes();
   std::vector<uint64_t> last_playback_parts_; // SYNTH_UI_STATS only
@@ -273,17 +276,16 @@ class InteractiveUI : public UI {
   void updateScopeActivity(bool layout_changed = false);
   void clearSpectrum();
   void clearHeatmap();
-  bool user_reduced_motion_ = false;
   bool scopes_visible_ = true;
   // The meter is shown by its slot (the display has pictures), so result events leave it alone.
   bool meterOnSlot() const { return (meter_slot_.open() && meter_slot_.allowed() && meter_slot_.geometry().cell_width > 0) || (meter_cell_slot_.open() && meter_cell_slot_.allowed()); }
   // What the slot and its drawer may do now: from the view, the link's profile and the hold after it went off.
   void updateMeterSlot();
   // The same for the spectrum, whose slot lies over its chart's rectangle in either view.
-  bool spectrumOnSlot() const { return spectrum_slot_.open() && spectrum_slot_.allowed() && spectrum_slot_.geometry().cell_width > 0; }
+  bool spectrumOnSlot() const { return (spectrum_slot_.open() && spectrum_slot_.allowed() && spectrum_slot_.geometry().cell_width > 0) || (spectrum_cell_slot_.open() && spectrum_cell_slot_.allowed()); }
   void updateSpectrumSlot();
   // The same for the heatmap.
-  bool heatmapOnSlot() const { return heatmap_slot_.open() && heatmap_slot_.allowed() && heatmap_slot_.geometry().cell_width > 0; }
+  bool heatmapOnSlot() const { return (heatmap_slot_.open() && heatmap_slot_.allowed() && heatmap_slot_.geometry().cell_width > 0) || (heatmap_cell_slot_.open() && heatmap_cell_slot_.allowed()); }
   void updateHeatmapSlot();
   // Whether the spectrum/heatmap are on screen, as of the last layout().
   bool scopes_on_screen_ = true;

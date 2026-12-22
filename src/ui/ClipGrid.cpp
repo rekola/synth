@@ -78,7 +78,8 @@ constexpr int kHeaderFlagsWidth = 5;
 }
 
 ClipGrid::ClipGrid(cellui::Plane & parent) : UIElement(parent) {
-  getPlane().setName("clip-grid");
+  setName("clip-grid");
+  getPlane().setDebugLabel("clip-grid");  // existing visual diagnostics
   getPlane().setMouseCursor(cellui::MouseCursor::POINTER);
   auto handled = [](bool taken) { return taken ? cellui::Handled::yes : cellui::Handled::no; };
   connections_.push_back(on<cellui::KeyDown>([this, handled](const cellui::KeyDown & e, cellui::EventContext &) { return handled(keyDown(e)); }));
@@ -343,14 +344,14 @@ ClipGrid::startClipRename(const Song & song, const std::vector<int> & track_ids)
   auto col_x = columnX(cursor_track_index_);
   if (col_x < 0) return; // column itself scrolled off - same defensive case
 
-  // The editable span is the name only: the leading marker, "▸ " and clip
+  // The editable span is the name only: the leading marker, two-cell play and clip
   // number are structural, and the trailing loop/edited icons stay too,
   // matching render()'s layout. As with a track name, the span gets a barely
   // darkened track color behind white text.
   auto clip = clips[static_cast<size_t>(clip_row)];
   bool is_edited_clip = track_clip_source_ && track_clip_source_(track_id) == clip_row;
   auto trailing = std::max(2, 2 * ((is_edited_clip ? 1 : 0) + (clip.isLooping() ? 1 : 0)));
-  auto prefix_width = 3 + static_cast<int>(std::to_string(clip_row + 1).size()) + 1; // marker + "▸ " + "N "
+  auto prefix_width = 4 + static_cast<int>(std::to_string(clip_row + 1).size()) + 1; // marker + two-cell play + "N "
   auto name_area_end = kColWidth - trailing;
   auto edit_width = std::max(name_area_end - prefix_width, 1);
 
@@ -480,7 +481,7 @@ ClipGrid::hitTest(int screen_y, int screen_x, int num_tracks) const {
   auto physical = rowAtCell(y - 1);
   if (physical < clip_rows) {
     hit.logical_row = physical + 1;
-    hit.launch = cell % (kColWidth + 1) < 3; // marker, launch glyph and its trailing space
+    hit.launch = cell % (kColWidth + 1) < 4; // marker, two-cell launch control and trailing space
   } else if (physical >= clip_rows + kSendsTop && physical <= clip_rows + kSendsBottom) {
     // Anywhere in the group picks a dial: the left half is A's, the rest B's.
     hit.logical_row = clip_rows + 1;
@@ -698,8 +699,15 @@ void ClipGrid::putClipSlot(cellui::Plane & plane, int y, int x, const string & t
   plane.setFgColor(fg);
   plane.setBgColor(bg);
   plane.putstr(y, x, string(static_cast<size_t>(kColWidth), ' ')); // opaque row background first
-  plane.putstr(y, x, text);
-  if (!label.empty() && x + 3 >= 0) plane.putText(y, x + 3, label_cols, label, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS, cellui::TextFace{500}});
+  plane.putstr(y, x, text.substr(0, 1));
+  // Match the WIDE Spinner arrow: a centered proportional triangle in a
+  // two-cell button. The first cell is the edit-focus marker, while the
+  // following two are the launch/stop control and the fourth is spacing.
+  if (text.size() > 1) {
+    const bool stop = text[1] == 'S';
+    plane.putText(y, x + 1, 2, stop ? "■" : "▷", cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::CLIP, cellui::TextFace{}, cellui::TextAlign::CENTER});
+  }
+  if (!label.empty() && x + 4 >= 0) plane.putText(y, x + 4, label_cols, label, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS, cellui::TextFace{500}});
   if (looping) plane.putstr(y, x + kColWidth - 2, "↻");
   if (edited) plane.putstr(y, x + kColWidth - (looping ? 4 : 2), "✎");
 }
@@ -757,7 +765,7 @@ void ClipGrid::startClipDrag(const cellui::MouseMove & e) {
   ghost_ = std::make_unique<cellui::DragGhost>(overlayParent(), 1, kColWidth, grab_y, grab_x, [name, looping, track_color](cellui::Plane & plane, int y, int x, bool) {
     // The same wherever it is; the pointer says whether it can land.
     clip_card::lift(plane, plane.getStyles());
-    putClipSlot(plane, y, x, " ▸ ", name, kColWidth - 3 - std::max(2, looping ? 2 : 0), looping, false, ::synthStyles(plane).clip_text_color, track_color);
+    putClipSlot(plane, y, x, " P", name, kColWidth - 4 - std::max(2, looping ? 2 : 0), looping, false, ::synthStyles(plane).clip_text_color, track_color);
   });
   ghost_->moveTo(e.y, e.x);
 }
@@ -1093,7 +1101,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   ensureCursorVisible(visible_rows, visible_cols, max(0, cols), num_tracks);
 
   // The rows below the header scroll by parts of a row where the display can.
-  row_axis_.setSmooth(getPlane().smoothScroll());
+  row_axis_.setSmooth(getPlane().smoothScroll() && !styles.reducedMotion());
   row_axis_.setExtent(physicalRowCount(), visible_rows);
   row_axis_.scrollTo(scroll_row_);
   {
@@ -1106,7 +1114,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
 
   // The columns scroll sideways by cells, by parts of one too.
   const int pitch = kColWidth + 1;
-  col_axis_.setSmooth(getPlane().smoothScroll());
+  col_axis_.setSmooth(getPlane().smoothScroll() && !styles.reducedMotion());
   col_axis_.setExtent((num_tracks + 1) * pitch, max(0, cols));
   col_axis_.scrollTo(scroll_x_);
   col_axis_.tick(scroll_dt_);
@@ -1123,7 +1131,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   auto focused_clip_id = getController().getFocusedClip();
 
   // How focused the grid is, eased: the cursor fades in and out with it.
-  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reduced_motion);
+  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reducedMotion());
   // One more frame after it ends draws the final state.
   bool fading = fades_.active() || focus_fade_drawn_;
   focus_fade_drawn_ = fades_.active();
@@ -1176,9 +1184,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   auto meter_dt = std::min(elapsed, 0.25f);
   last_meter_update_ = now;
   std::vector<int> meter_steps;
-  // As many steps as the meter has to draw them in: a picture's pixels, or eighths of a cell.
-  int cell_h = 0, cell_w = 0;
-  int meter_levels = kMeterRows * (!cell_meter_charts_ && getPlane().cellPixelSize(cell_h, cell_w) && cell_h > 0 ? cell_h : level_meter::kGlyphStepsPerRow);
+  const int meter_levels = charts_ ? charts_->sparklineSteps(body(), kMeterRows) : 1;
   for (auto vc = 0; vc < drawn_cols && first_col_ + vc <= num_tracks; vc++) {
     auto track_id = columnTrackId(first_col_ + vc);
     auto & track_info = playback_info.getTrackInfo(track_id);
@@ -1186,7 +1192,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
     bool sampled = meter_intervals_ && meter_intervals_->hasReading(track_id);
     auto reading = sampled ? meter_intervals_->reading(track_id) : level_meter::IntervalReading{
         level_meter::fraction(track_info.getMeterValue()), level_meter::fraction(track_info.getMeterValue()), track_info.isClipping()};
-    if (cell_meter_charts_) {
+    if (direct_meters_) {
       meter.fraction = reading.level;
       meter.peak_fraction = reading.peak;
       meter.clip_lamp.update(reading.clipped, elapsed);
@@ -1400,8 +1406,8 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
           // layout; confirmed the hard way earlier switching this marker
           // away from one for the same reason.
           auto marker = clip.getId() == focused_clip_id ? "*" : " ";
-          // Play icon (small triangle, single-slot-wide - the same glyph
-          // PatternEditor's own collapse toggle uses) always shown for a
+          // Play icon (two-cell wide, the same proportional outline triangle
+          // as cellui's WIDE Spinner arrow) always shown for a
           // real clip; the repeat icon is a separate, additional glyph at
           // the row's own far right, shown only when the clip loops.
           // Reserves 2 trailing columns for the loop icon below - one for
@@ -1412,15 +1418,15 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
           // Icons pack against the right edge (loop rightmost), two columns
           // each: they may render two cells wide.
           auto trailing = std::max(2, 2 * ((is_edited_clip ? 1 : 0) + (clip.isLooping() ? 1 : 0)));
-          auto clip_name_width = kColWidth - 3 - trailing; // marker + "▸ " + the trailing columns
+          auto clip_name_width = kColWidth - 4 - trailing; // marker + two-cell play + space + trailing columns
           clip_label = name;
           label_cols = clip_name_width;
-          text = fmt::format("{}▸ ", marker);
+          text = marker + string("P");
           row_bg = structure.getBaselineInfo(track_id).getColor(styles.tracks);
         } else {
           // Without a stop button, launching the slot does nothing.
           bool stops = clip_row >= clips.size() || clips[clip_row].hasStopButton();
-          text = stops ? " ⏹" : "  ";
+          text = stops ? " S" : "";
           // Dim - an empty slot is background information, not something
           // to draw the eye the way a real clip's own bright white does -
           // but not window_border_color's own near-invisible divider
@@ -1443,9 +1449,9 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
         Color glyph_fg = row_fg;
         switch (state) {
         case ClipHighlight::NONE: break;
-        case ClipHighlight::PLAYING: glyph = "▸"; glyph_fg = styles.clip_playing_color; break;
-        case ClipHighlight::PAUSED: glyph = "▸"; glyph_fg = styles.clip_paused_color; break;
-        case ClipHighlight::QUEUED: glyph = "▹"; glyph_fg = styles.clip_playing_color; break;
+        case ClipHighlight::PLAYING: glyph = "▷"; glyph_fg = styles.clip_playing_color; break;
+        case ClipHighlight::PAUSED: glyph = "▷"; glyph_fg = styles.clip_paused_color; break;
+        case ClipHighlight::QUEUED: glyph = "▷"; glyph_fg = styles.clip_playing_color; break;
         case ClipHighlight::ARMED_EMPTY: glyph = "○"; glyph_fg = styles.clip_armed_color; break;
         case ClipHighlight::RECORD_QUEUED: glyph = "○"; glyph_fg = styles.clip_recording_color; break;
         case ClipHighlight::RECORDING: glyph = "●"; glyph_fg = styles.clip_recording_color; break;
@@ -1460,7 +1466,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
           Color bright = red ? styles.clip_recording_color : styles.clip_playing_color;
           Color dark = bright.blend(0.6f, Color(0, 0, 0));
           row_bg = state == ClipHighlight::PAUSED ? styles.clip_paused_color
-                                                  : dark.blend(statePulse(state, styles.reduced_motion), bright);
+                                                  : dark.blend(statePulse(state, styles.reducedMotion()), bright);
         }
         if (is_cursor_cell && !has_real_clip) {
           row_fg = row_fg.blend(focus_, styles.highlight_fg_color);
@@ -1481,9 +1487,9 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
         if (previewed) {
           row_fg = styles.clip_text_color;
           row_bg = structure.getBaselineInfo(track_id).getColor(styles.tracks).blend(0.5f, styles.grid_bg_color);
-          text = " ▸ ";
+          text = " P";
           clip_label = drag_label_;
-          label_cols = kColWidth - 3 - std::max(2, drag_looping_ ? 2 : 0);
+          label_cols = kColWidth - 4 - std::max(2, drag_looping_ ? 2 : 0);
         }
         // A clip stands on the grid like a card. The cursor stands as high,
         // so no clip's shadow falls on it, but casts none of its own.
@@ -1491,7 +1497,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
         putClipSlot(body_plane, y, x, text, clip_label, label_cols, previewed ? drag_looping_ : has_real_clip && clips[clip_row].isLooping(), is_edited_clip && !previewed, row_fg, row_bg);
         if (glyph) {
           body_plane.setFgColor(glyph_fg);
-          body_plane.putstr(y, x + 1, glyph);
+          body_plane.putText(y, x + 1, 2, glyph, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::CLIP, cellui::TextFace{}, cellui::TextAlign::CENTER});
         }
         clip_card::flat(body_plane);
         continue;
@@ -1551,8 +1557,7 @@ ClipGrid::renderMeter(const StyleProvider & styles, int x, int rows, int track_i
   cellui::SparklineReading reading{meter.fraction, meter.peak_fraction};
   cellui::SparklineLook look{styles.grid_bg_color, std::nullopt};
   // Inside the body plane.
-  static const auto fallback = cellui::cellCharts();
-  (cell_meter_charts_ ? cell_meter_charts_ : charts_ ? charts_ : fallback.get())->drawSparkline(body(), top, x + kColWidth - 1, kMeterRows, reading, look, 0, rows, static_cast<uint64_t>(track_id) + 2);
+  if (charts_) charts_->drawSparkline(body(), top, x + kColWidth - 1, kMeterRows, reading, look, 0, rows, static_cast<uint64_t>(track_id) + 2);
   // The clip lamp, in the meter's own column in the Sends group's last row: the B dial ends before it, so the
   // cell is free, and the meter's bar starts below the divider that follows.
   meter.clip_lamp.draw(body(), clipRowCount() + kSendsBottom - first_row_, x + kColWidth - ClipLamp::kCols, styles.grid_bg_color, rows);

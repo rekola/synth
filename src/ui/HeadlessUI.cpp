@@ -1,6 +1,5 @@
 #include "HeadlessUI.h"
 
-#include <cellui/Plane.h>
 #include "WaitSources.h"
 #include "CommandDescriptions.h"
 
@@ -32,32 +31,6 @@ using namespace std;
 
 namespace {
 
-// Draws nothing and takes no input; exists only because UIElement reaches
-// the Controller through its plane.
-class HeadlessPlane : public cellui::Plane {
- public:
-  using cellui::Plane::Plane;
-
-  using cellui::Plane::setBgColor;
-  using cellui::Plane::setFgColor;
-  void setFgColor(const Color &) override {}
-  void setBgColor(const Color &) override {}
-  void setUnderline(bool) override {}
-  void erase() override { }
-  void putstr(int, int, const std::string &, const cellui::TextFace &) override {}
-  std::unique_ptr<cellui::Plane> createChild() override { return std::make_unique<HeadlessPlane>(getAppContext(), getStyles()); }
-  void drawBorder() override { }
-  bool offerKey(const cellui::KeyDown &) override { return false; }
-  void showReader(const std::string &, int, int, int, int, const std::string &, std::optional<Color>) override { }
-  std::string closeReader() override { return ""; }
-  bool readerActive() const override { return false; }
-  std::string getReaderContents() const override { return ""; }
-  void setReaderContents(const std::string &) override { }
-  void showReaderIndicator(int, const std::string &) override { }
-  void hideReaderIndicator() override {}
-  void refresh() override { }
-};
-
 // Roughly a frame at 50 Hz - how often the clip player and Launchpad
 // LEDs get serviced when no event wakes the loop sooner.
 constexpr int kTickIntervalMs = 20;
@@ -66,7 +39,8 @@ constexpr int kTickIntervalMs = 20;
 
 void
 HeadlessUI::initialize(std::shared_ptr<Controller> & controller) {
-  setPlane(std::make_unique<HeadlessPlane>(controller, styles_));
+  setUiContext(app_->uiContext());
+  uiContext()->setAppContext(controller);
   // Controller-level commands that name something it doesn't know itself
   // (shared UI commands like "toggle-playing") land here.
   controller->setCommandFallback([this](std::string_view name) { return executeCommand(name); });

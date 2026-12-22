@@ -85,14 +85,17 @@ class ClipGrid : public UIElement {
 
   bool render(const StyleProvider & styles, bool refresh, bool focused);
 
-  // The backend's scopes, which draw the sparklines; unset, they are drawn
-  // in cells.
+  // The backend's scopes, which draw the sparklines; unset, no chart is drawn.
   void setCharts(const cellui::Charts * scopes) { charts_ = scopes; }
-  void setMeterBudget(const cellui::Charts * cells, const TrackMeterIntervals * intervals = nullptr) {
-    if (cell_meter_charts_ != cells) {
-      meters_.clear(); current_meter_steps_.clear();
+  void setMeterBudget(bool direct, const TrackMeterIntervals * intervals = nullptr) {
+    if (direct_meters_ != direct) {
+      current_meter_steps_.clear();
+      for (auto & [id, meter] : meters_) {
+        meter.ballistics = {};
+        meter.peak_hold.update(meter.peak_fraction, 0.0f);
+      }
     }
-    cell_meter_charts_ = cells;
+    direct_meters_ = direct;
     meter_intervals_ = intervals;
   }
 
@@ -278,7 +281,7 @@ class ClipGrid : public UIElement {
   };
   std::unordered_map<int, MeterDisplay> meters_;
   const cellui::Charts * charts_ = nullptr;
-  const cellui::Charts * cell_meter_charts_ = nullptr;
+  bool direct_meters_ = false;
   const TrackMeterIntervals * meter_intervals_ = nullptr;
   std::chrono::steady_clock::time_point last_meter_update_;
 

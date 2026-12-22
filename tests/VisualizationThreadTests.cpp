@@ -155,7 +155,7 @@ TEST(visualization_thread_channel_loudness_pads_odd_regular_count_before_aux) {
   if (!result) return;
 
   // 9 regular channels, padded to 10 with a trailing silent slot (the
-  // braille meter packs 2 samples/column, so AuxA/AuxB must start at an
+  // chart layout packs 2 bars/column, so AuxA/AuxB must start at an
   // even index), then auxA and auxB.
   auto & levels = result->getChannelLoudness();
   CHECK(levels.size() == 12);

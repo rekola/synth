@@ -1511,7 +1511,8 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
   // that eases to zero; a jump too far to follow just lands.
   {
     // Live View's columns each scroll by themselves, below.
-    bool smooth = getPlane().smoothScroll() && !isLiveMode();
+    const bool animate = getPlane().smoothScroll() && !styles.reducedMotion();
+    bool smooth = animate && !isLiveMode();
     auto now = std::chrono::steady_clock::now();
     double seconds = std::min(0.1, std::chrono::duration<double>(now - row_anim_tick_).count());
     row_anim_tick_ = now;
@@ -1555,14 +1556,14 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
         continue;
       }
       long line = source_->trackLine(id, top_address);
-      if (column.valid && std::labs(line - column.line) <= kMaxSmoothScrollRows)
+      if (animate && column.valid && std::labs(line - column.line) <= kMaxSmoothScrollRows)
         column.offset -= static_cast<double>(line - column.line);
       else
         column.offset = 0.0;
       column.line = line;
       column.valid = true;
       column.band_phase = 0.0;
-      if (source_->trackScrollRate(id) > 0.0 && !view_detached_) {
+      if (animate && source_->trackScrollRate(id) > 0.0 && !view_detached_) {
         // A playing column keeps up with its playhead exactly: its line moves
         // down the screen until it reaches the margin, then holds still while
         // the column scrolls under it.
@@ -1632,10 +1633,10 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
   // for what used to be a hand-rolled diff of each of those pieces
   // separately (see SelectionBounds::operator==).
   // A pass fading in or out keeps redrawing, once more after it ends.
-  if (scene_source_) scene_source_->setReducedMotion(styles.reduced_motion);
+  if (scene_source_) scene_source_->setReducedMotion(styles.reducedMotion());
   bool fading = isLiveMode() && scene_source_->isFading();
   // How focused the widget is, eased: its cursor fades between the focused and unfocused look.
-  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reduced_motion);
+  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reducedMotion());
   // One more frame after it ends draws the final state.
   bool focus_fading = fades_.active() || focus_fade_drawn_;
   focus_fade_drawn_ = fades_.active();
@@ -1778,11 +1779,9 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
   return need_redraw;
 }
 
-// Smooths each track's meter and says whether any moved by a step the sparkline can draw (an eighth of
-// a cell, or a pixel): a sustained note's ripple of a fraction of that asks for no redraw.
+// Smooths each track's meter and says whether any moved by a step the renderer can show.
 bool PatternEditor::updateMeters(const PlaybackInfo & info, const std::vector<int> & track_ids) {
-  int cell_h = 0, cell_w = 0;
-  int levels = !cell_meter_charts_ && getPlane().cellPixelSize(cell_h, cell_w) && cell_h > 0 ? cell_h : level_meter::kGlyphStepsPerRow;
+  const int levels = charts_ ? charts_->sparklineSteps(getPlane(), 1) : 1;
   bool changed = false;
   auto now = std::chrono::steady_clock::now();
   for (auto track_id : track_ids) {
@@ -1795,12 +1794,12 @@ bool PatternEditor::updateMeters(const PlaybackInfo & info, const std::vector<in
     float latest = level_meter::fraction(track.getMeterValue());
     auto reading = sampled ? meter_intervals_->reading(track_id) : level_meter::IntervalReading{latest, latest, track.isClipping()};
     // The tiny one-cell meter has no separate peak marker.
-    auto fraction = cell_meter_charts_ ? reading.peak : level_meter::fraction(smoothing.ballistics.update(info.getTrackInfo(track_id).getMeterValue(), dt));
+    auto fraction = direct_meters_ ? reading.peak : level_meter::fraction(smoothing.ballistics.update(info.getTrackInfo(track_id).getMeterValue(), dt));
     smoothing.fraction = fraction;
     auto steps = smoothing.held.update(fraction, levels);
     if (steps != smoothing.steps) changed = true;
     smoothing.steps = steps;
-    bool lit = smoothing.clip_hold.update(reading.clipped, cell_meter_charts_ ? elapsed : dt);
+    bool lit = smoothing.clip_hold.update(reading.clipped, direct_meters_ ? elapsed : dt);
     if (lit != smoothing.clip_lit) changed = true;
     smoothing.clip_lit = lit;
   }
@@ -3344,8 +3343,7 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
     auto draw_vu_meter = [&](int row, int col, float fraction, const Color & background, int track_id) {
       cellui::SparklineReading reading{fraction, 0.0f};
       cellui::SparklineLook look{background, styles.level_active_color};
-      static const auto fallback = cellui::cellCharts();
-      (cell_meter_charts_ ? cell_meter_charts_ : charts_ ? charts_ : fallback.get())->drawSparkline(getPlane(), row, col, 1, reading, look, row, row + 1, static_cast<uint64_t>(track_id) + 2);
+      if (charts_) charts_->drawSparkline(getPlane(), row, col, 1, reading, look, row, row + 1, static_cast<uint64_t>(track_id) + 2);
     };
 
     // Whether the left-edge marker (below) has been drawn yet for this
@@ -3787,7 +3785,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
     }
     if (row_seconds <= 0.0) return 0.0f;
     // A dimmed pass (a loop's previous one, fading out) takes the flash down with it, not at once.
-    return StyleProvider::noteFlash(rows_since * row_seconds + extra, styles.reduced_motion) * (1.0f - track_dim);
+    return StyleProvider::noteFlash(rows_since * row_seconds + extra, styles.reducedMotion()) * (1.0f - track_dim);
   };
 
   // One pattern row's slice of a sample clip's waveform, drawn by the
@@ -3795,12 +3793,11 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
   // the row (WaveformPeaks, cellui::kWaveformSlices to a row) is a bar
   // centred across the width, a small bar-graph reading like a horizontal
   // sparkline's. Not read as a sub-timeline left to right.
-  static const auto fallback_scopes = cellui::cellCharts();
   auto renderWaveformRow = [&](const WaveformPeaks & peaks, int row, int width, Color fg_color, Color bg_color, int start_col) {
     if (width <= 0) return;
     std::vector<float> slices(static_cast<size_t>(cellui::kWaveformSlices));
     for (int i = 0; i < cellui::kWaveformSlices; i++) slices[static_cast<size_t>(i)] = peaks.at(row, i);
-    (charts_ ? charts_ : fallback_scopes.get())->drawWaveformRow(getPlane(), display_row, start_col, width, slices, cellui::WaveformLook{fg_color, bg_color, styles.window_border_color});
+    if (charts_) charts_->drawWaveformRow(getPlane(), display_row, start_col, width, slices, cellui::WaveformLook{fg_color, bg_color, styles.window_border_color});
   };
 
   auto current_pos = 0;
@@ -6035,7 +6032,7 @@ void PatternEditor::renderChordPalette() {
   auto now = std::chrono::steady_clock::now();
   double seconds = palette.last_tick == std::chrono::steady_clock::time_point() ? 0.0 : std::min(0.1, std::chrono::duration<double>(now - palette.last_tick).count());
   palette.last_tick = now;
-  palette.window.setSmooth(getPlane().smoothScroll());
+  palette.window.setSmooth(getPlane().smoothScroll() && !styles.reducedMotion());
   palette.window.tick(seconds);
   palette.window.firstVisible(list_rows);
   // The panel under the rows, which are a plane of their own over it.

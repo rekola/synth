@@ -458,6 +458,19 @@ TEST(terminal_ui_note_entry_steps_a_row_per_note_with_key_releases_and_chords_wi
   CHECK(row(without, " 01 ").find("C-4") != std::string::npos);
 }
 
+// The outline must populate both its tree and its row commands on the
+// first frame, even when focus starts in another Live View widget.
+TEST(terminal_ui_outline_is_populated_before_first_click) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  CHECK(f.terminal.info().focus != "outline-view");
+  std::string outline;
+  for (size_t y = 1; y < 38; y++) outline += f.line(y).substr(0, kOutlineCols) + "\n";
+  CHECK(outline.find("Outline") != std::string::npos);
+  CHECK(outline.find("Tracks") != std::string::npos);
+  CHECK(outline.find("T0") != std::string::npos);
+  CHECK(outline.find("Navigate") != std::string::npos);
+}
+
 // A click on an outline row moves its cursor there (resolved on release).
 TEST(terminal_ui_outline_click_moves_the_cursor_to_the_row) {
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
@@ -550,6 +563,8 @@ TEST(terminal_ui_smooth_scroll_moves_the_arrangement_grid_between_bars) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   {
     // More bars than the grid is wide, so there is something to scroll to.
     auto & song = f.controller->getSong();
@@ -585,7 +600,8 @@ TEST(terminal_ui_smooth_scroll_moves_the_outline_tree_under_its_heading) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
-  f.ui->setReducedMotion(false);  // the fixture turns it on; this test is about the easing
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   f.ui->step();
   auto shift = [&]() -> std::optional<double> {
     for (const auto & layer : f.terminal.info().backdrops) {
@@ -625,6 +641,8 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_rows_under_their_header) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   {
     // More clip rows than the grid is tall, so there is something to scroll to.
     auto & song = f.controller->getSong();
@@ -664,6 +682,8 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_columns_sideways) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   auto shift = [&]() -> std::optional<double> {
     for (const auto & layer : f.terminal.info().backdrops) {
       if (layer.scroll && layer.scroll->shift_cols > 0 && layer.scroll->col >= kOutlineCols) return layer.scroll->shift_cols;
@@ -687,6 +707,55 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_columns_sideways) {
   CHECK(f.line(1) != header); // the columns, header with them, moved
 }
 
+TEST(clip_grid_scroll_obeys_motion_preference_and_quality_not_cadence) {
+  cellui::DisplayInfo display;
+  display.smooth_scroll = true;
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  auto shifted = [&]() {
+    for (const auto & layer : f.terminal.info().backdrops) {
+      if (layer.scroll && layer.scroll->shift_cols > 0 && layer.scroll->col >= kOutlineCols) return true;
+    }
+    return false;
+  };
+  auto setQuality = [&](cellui::QualityLevel quality) {
+    f.ui->setQualityPin(quality);
+    // The test drives rendering directly; Application synchronizes motion at present().
+    f.ui->step();
+    f.ui->step();
+  };
+  cellui::LinkStatus status;
+  status.cadence = cellui::graphicalCadence(120, cellui::RefreshSource::MODE);
+  f.terminal.setLinkStatus(status);
+  f.ui->setCadencePin(4);
+  setQuality(cellui::QualityLevel::FULL);
+  CHECK(f.app->styles().reducedMotion()); // fixture's explicit preference
+  auto header = f.line(1);
+  f.wheelSideways(10, kOutlineCols + 3);
+  CHECK(!shifted());
+  CHECK(f.line(1) != header);
+
+  f.ui->setReducedMotion(false);
+  setQuality(cellui::QualityLevel::REDUCED);
+  CHECK(f.app->styles().reducedMotion());
+  CHECK(!f.app->styles().reduced_motion); // quality did not overwrite the user preference
+  header = f.line(1);
+  f.wheelSideways(10, kOutlineCols + 3, false);
+  CHECK(!shifted());
+  CHECK(f.line(1) != header);
+
+  setQuality(cellui::QualityLevel::FULL);
+  CHECK(!f.app->styles().reducedMotion());
+  CHECK(f.terminal.linkStatus().cadence.physical_swap_interval == 4);
+  f.wheelSideways(10, kOutlineCols + 3);
+  bool animated = false;
+  for (int i = 0; i < 20; i++) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(8));
+    f.ui->step();
+    animated = animated || shifted();
+  }
+  CHECK(animated);
+}
+
 // A column scrolled partly out at the left still shows the dials that are in view.
 TEST(terminal_ui_clip_grid_keeps_the_dials_of_a_column_cut_at_the_left) {
   cellui::DisplayInfo display;
@@ -695,6 +764,8 @@ TEST(terminal_ui_clip_grid_keeps_the_dials_of_a_column_cut_at_the_left) {
   display.cell_px_height = 16;
   display.cell_px_width = 8;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   for (int i = 0; i < 20; i++) f.ui->step();
   auto sendsRow = [&]() {
     for (int y = 0; y < 30; y++) {
@@ -720,6 +791,8 @@ TEST(terminal_ui_smooth_scroll_keeps_the_outline_cursor_in_place_at_the_edge) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   int heading = -1;
   for (size_t y = 0; y < 6; y++) {
     if (f.line(y).find("Outline") == 1) heading = static_cast<int>(y);
@@ -767,6 +840,8 @@ TEST(terminal_ui_smooth_scroll_cursor_appears_on_the_clicked_row) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   auto band_row = [&]() {
     for (const auto & layer : f.terminal.info().backdrops) {
       if (layer.scroll && layer.scroll->band) return layer.scroll->row + layer.scroll->band->row;
@@ -1378,6 +1453,8 @@ TEST(terminal_ui_smooth_scroll_moves_the_pattern_editor_rows_under_their_heading
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   auto shift = [&]() -> std::optional<double> {
     for (const auto & layer : f.terminal.info().backdrops) {
       if (layer.scroll && layer.scroll->shift_rows > 0) return layer.scroll->shift_rows;
@@ -1432,6 +1509,8 @@ TEST(terminal_ui_smooth_scroll_moves_live_view_pattern_columns_each_by_itself) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   for (int i = 0; i < 6 && f.terminal.info().focus != "pattern-editor"; i++) f.otherWindow();
   CHECK(f.terminal.info().focus == "pattern-editor");
   auto heading_line = [&]() {
@@ -1478,6 +1557,8 @@ TEST(terminal_ui_smooth_scroll_pattern_editor_rows_show_after_leaving_live_view)
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   for (int i = 0; i < 5; i++) {
     f.ui->step();
   }
@@ -1499,6 +1580,8 @@ TEST(terminal_ui_smooth_scroll_live_view_columns_do_not_blank_each_other) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   for (int i = 0; i < 5; i++) {
     f.ui->step();
   }
@@ -1525,6 +1608,8 @@ TEST(terminal_ui_smooth_scroll_live_view_line_band_holds_still_while_the_rows_sc
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   for (int i = 0; i < 6 && f.terminal.info().focus != "pattern-editor"; i++) f.otherWindow();
   CHECK(f.terminal.info().focus == "pattern-editor");
   auto first_band_row = [&]() -> std::optional<double> {
@@ -1783,13 +1868,25 @@ TEST(terminal_ui_arrangement_grid_locator_names_may_be_wide) {
   CHECK(cellui::utf8::displayWidth(between) == f.controller->getSong().getArrangementBars().barIndex(4 * 8));
 }
 
+namespace {
+
+// What the visualization thread does with an analysis: the result event for the UI thread and the readings for
+// the sinks, which draw on a slot of their own (cells where the display has no pictures).
+void deliverScopes(UIFixture & f, const VisualizationResultEvent & ev) {
+  f.ui->handleVisualizationResultEvent(ev);
+  if (auto spectrum = f.ui->spectrumSink(); spectrum && !ev.getFFT().empty()) spectrum->fft(ev.getFFT(), ev.getFFTBinHz());
+  if (auto dirac = f.ui->diracSink(); dirac && ev.hasDiracGrid()) dirac->grid(ev.getDiracGrid(), ev.getDiracDiffuseEnergy());
+}
+
+}  // namespace
+
 TEST(a_scope_result_with_a_spectrum_is_drawn) {
   UIFixture f("", UI::View::ARRANGEMENT);
   auto blank = f.text();
   VisualizationResultEvent ev;
   ev.setFFT(std::vector<float>(512, -6.0f), 50.0f);
   ev.setChannelLoudness({0.0f});
-  f.ui->handleVisualizationResultEvent(ev);
+  deliverScopes(f, ev);
   f.ui->step();
   CHECK(f.text() != blank);
 }
@@ -1810,9 +1907,9 @@ VisualizationResultEvent scopeResult(float level, int jitter) {
 
 } // namespace
 
-TEST(scopes_pause_independently_on_hover_and_when_quality_disables_previews) {
+TEST(scopes_pause_independently_on_hover_at_low_quality_and_entirely_at_minimal_quality) {
   UIFixture f("", UI::View::ARRANGEMENT);
-  f.ui->setQualityPin(cellui::QualityLevel::ECONOMY);
+  f.ui->setQualityPin(cellui::QualityLevel::LOW);
   f.ui->step();
   CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
   CHECK(f.text().find("DirAC - Paused") != std::string::npos);
@@ -1822,7 +1919,7 @@ TEST(scopes_pause_independently_on_hover_and_when_quality_disables_previews) {
   CHECK(f.text().find("Spectrum - Paused") == std::string::npos);
   CHECK(f.text().find("DirAC - Paused") != std::string::npos);
   auto empty = f.text();
-  f.ui->handleVisualizationResultEvent(scopeResult(1.0f, 0));
+  deliverScopes(f, scopeResult(1.0f, 0));
   f.ui->step();
   CHECK(f.text() != empty);
   f.terminal.pushMotion(3, 80);
@@ -1836,7 +1933,7 @@ TEST(scopes_pause_independently_on_hover_and_when_quality_disables_previews) {
   f.terminal.pushMotion(3, 80);
   f.ui->step();
   CHECK(f.text().find("DirAC - Paused") == std::string::npos);
-  f.ui->setQualityPin(cellui::QualityLevel::LOW);
+  f.ui->setQualityPin(cellui::QualityLevel::MINIMAL);
   f.ui->step();
   f.terminal.pushMotion(3, 43);
   f.ui->step();
@@ -1873,12 +1970,12 @@ TEST(slow_graphical_cadence_does_not_pause_full_quality_scopes) {
 TEST(scopes_that_have_gone_silent_paint_once_and_then_ask_for_no_frames) {
   UIFixture f("", UI::View::ARRANGEMENT);
   for (int i = 0; i < 20; i++) {
-    f.ui->handleVisualizationResultEvent(scopeResult(1.0f, i));
+    deliverScopes(f, scopeResult(1.0f, i));
     f.ui->step();
   }
   auto loud = f.text();
   // The decay ends far under the display floors: the empty state is painted.
-  f.ui->handleVisualizationResultEvent(scopeResult(1e-7f, 0));
+  deliverScopes(f, scopeResult(1e-7f, 0));
   f.ui->step();
   CHECK(f.text() != loud);
 
@@ -1892,13 +1989,15 @@ TEST(scopes_that_have_gone_silent_paint_once_and_then_ask_for_no_frames) {
   CHECK(!f.terminal.nextDeadline());
   asked = 0;
   for (int i = 0; i < 100; i++) {
-    f.ui->handleVisualizationResultEvent(scopeResult(1e-7f * static_cast<float>(1 + i % 5), i));
+    deliverScopes(f, scopeResult(1e-7f * static_cast<float>(1 + i % 5), i));
     f.terminal.eventLoop().iterate(false);
   }
   CHECK(asked == 0);
 
   // A sound returning asks again.
-  f.ui->handleVisualizationResultEvent(scopeResult(1.0f, 0));
+  deliverScopes(f, scopeResult(1.0f, 0));
+  // The sinks publish from the calling thread here; the requester's wake and its answer are two turns.
+  f.terminal.eventLoop().iterate(false);
   f.terminal.eventLoop().iterate(false);
   CHECK(asked == 1);
 }
@@ -2073,6 +2172,31 @@ TEST(the_synth_style_provider_snapshots_as_itself_and_the_copy_never_changes) {
   live.applyTheme(Theme::light());
   CHECK(mine && mine->clip_playing_color == clip);
   CHECK(!(live.clip_playing_color == clip) || live.window_bg_color != mine->window_bg_color);
+}
+
+TEST(graphical_meter_direct_mode_retains_transient_until_the_next_picture) {
+  cellui::StyleProvider styles;
+  cellui::CellBuffer cells(5, 9);
+  cellui::SurfacePlane root(cells, styles);
+  root.setCellPixelSize(16, 8);
+  cellui::ImageSlot slot(root, 0, 0, 5, 9);
+  slot.setAllowed(true);
+  MeterSlotSink sink(slot.writer());
+  sink.setLive(true);
+  sink.setDirect(true);
+  sink.levels({0.0f, 0.0f}, "MA"); // blank picture, awaiting composition
+  CHECK(sink.drawn() == 1);
+  sink.levels({1.0f, 0.0f}, "MA");
+  sink.levels({0.0f, 0.0f}, "MA");
+  CHECK(sink.drawn() == 1);
+  root.refresh();
+  CHECK(root.images().size() == 1);
+  if (root.images().empty()) return;
+  const auto blank = root.images()[0].image->pixels;
+  sink.levels({0.0f, 0.0f}, "MA");
+  root.refresh();
+  CHECK(sink.drawn() == 2);
+  CHECK(!root.images().empty() && root.images()[0].image->pixels != blank);
 }
 
 // A new theme is a new snapshot: the meter is drawn again in the new colours with no change in its level.
@@ -2305,9 +2429,10 @@ TEST(the_spectrum_is_drawn_on_another_thread_while_the_ui_runs_frames_and_change
 TEST(the_spectrum_stays_in_cells_where_the_display_has_no_pictures) {
   UIFixture f("", UI::View::ARRANGEMENT);
   auto sink = f.ui->spectrumSink();
-  CHECK(sink && !sink->takesSpectrum());
+  CHECK(sink && sink->takesSpectrum());
+  f.ui->step();
   sink->fft(flatSpectrum(-10.0f), 50.0f);
-  CHECK(static_cast<SpectrumSlotSink &>(*sink).drawn() == 0);
+  CHECK(static_cast<SpectrumSlotSink &>(*sink).drawn() > 0);
 }
 
 namespace {
@@ -2323,12 +2448,56 @@ const std::array<float, DiracAnalyzer::kNumBands> kNoDiffuse{};
 
 } // namespace
 
-TEST(picture_scope_writers_obey_hover_and_the_meter_falls_back_to_cells) {
+TEST(both_scopes_remain_live_without_hover_at_economy_and_reduced_quality) {
+  for (auto display : {cellui::DisplayInfo{}, pictureDisplay()}) {
+    for (auto quality : {cellui::QualityLevel::ECONOMY, cellui::QualityLevel::REDUCED}) {
+      UIFixture f("", UI::View::ARRANGEMENT, display);
+      f.ui->setQualityPin(quality);
+      f.ui->step();
+      CHECK(f.text().find("Spectrum - Paused") == std::string::npos);
+      CHECK(f.text().find("DirAC - Paused") == std::string::npos);
+      auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
+      auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
+      spectrum.fft(flatSpectrum(-10.0f), 50.0f);
+      heatmap.grid(hotCell(100, 50.0f), kNoDiffuse);
+      CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
+    }
+  }
+}
+
+TEST(scope_paint_limits_keep_pending_analysis_and_recovery_flushes_it) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
+  auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
+  spectrum.fft(flatSpectrum(-10.0f), 50.0f);
+  heatmap.grid(hotCell(100, 50.0f), kNoDiffuse);
+  consumeFrame(f);
+  CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
+  // Use a long interval so this check does not depend on test machine speed.
+  spectrum.setUpdatePeriod(std::chrono::hours(1));
+  heatmap.setUpdatePeriod(std::chrono::hours(1));
+  spectrum.fft(flatSpectrum(-50.0f), 50.0f);
+  heatmap.grid(hotCell(200, 50.0f), kNoDiffuse);
+  spectrum.flush();
+  heatmap.flush();
+  CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
+  CHECK(spectrum.pendingForTest() && heatmap.pendingForTest());
+  spectrum.fft(flatSpectrum(-30.0f), 50.0f);
+  heatmap.grid(hotCell(300, 50.0f), kNoDiffuse);
+  spectrum.setUpdatePeriod(std::chrono::milliseconds(0));
+  heatmap.setUpdatePeriod(std::chrono::milliseconds(0));
+  spectrum.flush();
+  heatmap.flush();
+  CHECK(spectrum.drawn() == 2 && heatmap.drawn() == 2);
+  CHECK(!spectrum.pendingForTest() && !heatmap.pendingForTest());
+}
+
+TEST(picture_scope_writers_obey_hover_and_the_meter_stays_graphical) {
   UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
   auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
   auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
   auto & meter = static_cast<MeterSlotSink &>(*f.ui->meterSink());
-  f.ui->setQualityPin(cellui::QualityLevel::ECONOMY);
+  f.ui->setQualityPin(cellui::QualityLevel::LOW);
   f.ui->step();
   spectrum.fft(flatSpectrum(-10.0f), 50.0f);
   heatmap.grid(hotCell(100, 50.0f), kNoDiffuse);
@@ -2351,28 +2520,56 @@ TEST(picture_scope_writers_obey_hover_and_the_meter_falls_back_to_cells) {
   spectrum.fft(flatSpectrum(-30.0f), 50.0f);
   heatmap.grid(hotCell(100, 100.0f), kNoDiffuse);
   CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
+  // Every quality, including recovery, must retain the meter's picture slot.
+  const int meter_col = f.terminal.cols() - static_cast<int>(ChannelLevels::kMaxChannels / 2);
+  auto meterPicture = [&]() -> const cellui::ImagePlacement * {
+    for (const auto & p : f.terminal.images())
+      if (!p.image->stretched() && p.row == 2 && p.col == meter_col) return &p;
+    return nullptr;
+  };
+  for (auto quality : {cellui::QualityLevel::FULL, cellui::QualityLevel::ECONOMY, cellui::QualityLevel::REDUCED,
+                       cellui::QualityLevel::LOW, cellui::QualityLevel::MINIMAL, cellui::QualityLevel::FULL}) {
+    f.ui->setQualityPin(quality);
+    consumeFrame(f);
+    const auto before = meter.drawn();
+    meter.levels({1.0f, 0.5f}, "MA");
+    consumeFrame(f);
+    CHECK(meter.drawn() > before);
+    CHECK(meterPicture() != nullptr);
+    CHECK(f.terminal.frame().at(2, meter_col).image != 0);
+  }
+
+}
+
+TEST(graphical_track_meters_keep_pictures_in_the_clip_grid_and_pattern_header) {
+  UIFixture f(fixture("center_note.xml"), UI::View::LIVE, pictureDisplay());
+  // Make both the ClipGrid's Main/Direction rows and the pattern heading visible.
+  f.terminal.resize(70, 120);
+  f.ui->step();
   f.ui->setQualityPin(cellui::QualityLevel::MINIMAL);
   f.ui->step();
-  auto meter_before = meter.drawn();
-  VisualizationResultEvent ev;
-  ev.setMeterLabel("MA");
-  ev.setChannelLoudness({0.0f, 0.0f});
-  f.ui->handleVisualizationResultEvent(ev);
+  std::set<uint64_t> quiet;
+  for (const auto & p : f.terminal.images()) quiet.insert(p.key);
+  const int track = f.controller->getSong().getPlayableTrackIds().front();
+  auto info = f.controller->getPlaybackInfo();
+  info.setTrackInfo({{track, TrackInfo(true, false, 1.0f)}});
+  f.controller->setPlaybackInfo(info);
   f.ui->step();
-  auto blank = f.terminal.frame();
-  meter.levels({1.0f, 0.0f}, "MA");
-  ev.setChannelLoudness({1.0f, 0.0f});
-  f.ui->handleVisualizationResultEvent(ev);
-  ev.setChannelLoudness({0.0f, 0.0f});
-  f.ui->handleVisualizationResultEvent(ev);
-  f.ui->step();
-  CHECK(meter.drawn() > meter_before);
-  // A peak accumulated between frames must change a meter cell even after recent silence.
-  bool changed = false;
-  for (int row = 2; row < 7; row++)
-    for (int col = 111; col < 120; col++)
-      changed |= !(f.terminal.frame().at(row, col) == blank.at(row, col));
-  CHECK(changed);
+  auto metersArePictures = [&] {
+    bool heading = false, clip = false;
+    for (const auto & p : f.terminal.images()) {
+      if (quiet.contains(p.key) || p.image->stretched() || p.image->width != 8) continue;
+      heading |= p.image->height == 16;
+      clip |= p.image->height == 6 * 16;
+    }
+    return heading && clip;
+  };
+  CHECK(metersArePictures());
+  for (auto quality : {cellui::QualityLevel::LOW, cellui::QualityLevel::REDUCED, cellui::QualityLevel::FULL}) {
+    f.ui->setQualityPin(quality);
+    f.ui->step();
+    CHECK(metersArePictures());
+  }
 }
 
 TEST(the_heatmap_is_drawn_by_the_visualization_thread_and_shown_without_a_result_event) {
@@ -2515,9 +2712,10 @@ TEST(the_heatmap_is_drawn_on_another_thread_while_the_ui_runs_frames_and_changes
 TEST(the_heatmap_stays_in_cells_where_the_display_has_no_pictures) {
   UIFixture f("", UI::View::ARRANGEMENT);
   auto sink = f.ui->diracSink();
-  CHECK(sink && !sink->takesGrid());
+  CHECK(sink && sink->takesGrid());
+  f.ui->step();
   sink->grid(hotCell(100, 50.0f), kNoDiffuse);
-  CHECK(static_cast<HeatmapSlotSink &>(*sink).drawn() == 0);
+  CHECK(static_cast<HeatmapSlotSink &>(*sink).drawn() > 0);
 }
 
 // --- Dragging a clip in the clip grid (the window only) ---

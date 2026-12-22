@@ -9,10 +9,11 @@ keys to them.
 
 The View menu has separate Rendering Quality and Cadence Divisor controls.
 Quality is also available as `--quality auto|full|economy|reduced|low|minimal`.
-Full quality keeps both scopes live; economy updates only the hovered scope;
-reduced and lower pause scopes but keep the meters (with cell bars).
-Low and minimal also use page scrolling. Basic pointer interaction stays
-available at every quality.
+Full and economy quality keep both scopes live. Reduced quality limits
+scope updates to 25 per second; low updates only a hovered scope and
+minimal pauses both. Meters stay active at every quality. Low and minimal
+also use page scrolling. Basic pointer interaction stays available at every
+quality.
 
 On a graphical display, `--cadence-divisor 4` (or `1/4`) selects one quarter
 of the reference refresh, with whole physical refresh intervals. For

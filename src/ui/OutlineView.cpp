@@ -73,13 +73,13 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
   if (tree_rows != tree_area_rows_ && tree_.cursor() >= 0) tree_.setCursor(tree_.cursor());
   tree_area_rows_ = tree_rows;
   tree_.setVisible(true);
-  // Focusing the panel puts the cursor on the first row in view - unless
-  // a click did, which picks its own row.
-  if (focused && tree_.view().pressed() < 0) {
-    tree_.view().ensureCursor();
-    tree_.render();
-  }
+  // Preserve the original focus-time selection and navigation semantics.
+  if (focused && tree_.view().pressed() < 0) tree_.view().ensureCursor();
   tree_.setFocused(focused);
+  // First layout can occur after setRows() rendered into a zero-sized
+  // tree. Rendering here also keeps its own plane current on layout.
+  if (refresh) tree_.view().invalidate();
+  tree_.render();
 
   if (song.getMajorVersion() != current_song_version_ || focused != current_focused_) render_all = true;
   bool cursor_changed = tree_.cursor() != current_cursor_row_;
@@ -294,7 +294,12 @@ OutlineView::renderButtonBar(const StyleProvider & styles) {
   setBgColor(styles.window_accent_bg_color);
   for (int row = 0; row < buttonBarRows(); row++) putstr(top + row, 0, blank);
 
-  if (!cursorRow()) return;
+  // Before focus, show the available navigation commands rather than
+  // pretending that a row has been selected.
+  if (!cursorRow()) {
+    putstr(top, 0, Utf8::truncateToWidth(keyChip("tree-next", "Down") + " Navigate", cols));
+    return;
+  }
   for (auto & button : placeButtons((*cursorRow()))) {
     // Every button's own text is "[Key] Label" - only the "[Key]" part
     // gets the colored chip, so it reads as the pressable key rather than

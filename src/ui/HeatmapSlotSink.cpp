@@ -6,12 +6,18 @@
 #include <chrono>
 #include <cmath>
 
-HeatmapSlotSink::HeatmapSlotSink(cellui::ImageSlotWriter writer) : writer_(std::move(writer)) {}
+HeatmapSlotSink::HeatmapSlotSink(cellui::ImageSlotWriter writer, cellui::CellSlotWriter cells, std::unique_ptr<cellui::Charts> charts)
+  : writer_(std::move(writer)), cells_(std::move(cells)), charts_(std::move(charts)) {}
 
 bool HeatmapSlotSink::ready() {
-  if (!writer_.accepting() || !live_.load(std::memory_order_acquire)) return false;
-  const auto snapshot = writer_.snapshot();
-  if (!snapshot->style || snapshot->geometry.empty() || snapshot->geometry.cell_width <= 0) return false;
+  if (!live_.load(std::memory_order_acquire)) return false;
+  // The picture slot where it is allowed and has pixels, else the cell slot.
+  const bool pictures = writer_.accepting();
+  const bool cells = !pictures && charts_ && cells_.accepting();
+  if (!pictures && !cells) return false;
+  const auto snapshot = pictures ? writer_.snapshot() : cells_.snapshot();
+  if (!snapshot->style) return false;
+  if (pictures ? (snapshot->geometry.empty() || snapshot->geometry.cell_width <= 0) : (snapshot->size.rows <= 0 || snapshot->size.cols <= 0)) return false;
   if (reset_.exchange(false, std::memory_order_acq_rel)) {
     brightness_.clear();
     saturation_.clear();
@@ -20,6 +26,13 @@ bool HeatmapSlotSink::ready() {
     running_max_ = 0.0f;
     blank_ = true;
     dirty_ = has_drawn_ = false;
+    refresh_.reset();
+  }
+  if (cells != on_cells_) {
+    // The other slot shows nothing yet: what is held is drawn on it at once.
+    on_cells_ = cells;
+    has_drawn_ = false;
+    dirty_ = !brightness_.empty();
   }
   return true;
 }
@@ -88,12 +101,16 @@ void HeatmapSlotSink::grid(const std::array<float, DiracAnalyzer::kGridSize> & g
 
 void HeatmapSlotSink::flush() {
   if (!ready()) return;
-  const auto snapshot = writer_.snapshot();
+  const auto snapshot = on_cells_ ? cells_.snapshot() : writer_.snapshot();
   // A new size, colours, a resume or being allowed again: what is shown is not this snapshot's.
   if (has_drawn_ && snapshot->generation != drawn_generation_) dirty_ = true;
   if (!dirty_ || brightness_.empty()) return;
-  if (!writer_.wanted()) return;  // the last picture waits for its frame
-  if (!draw(*snapshot)) return;  // refused: still to draw
+  const auto now = ScopeRefresh::Clock::now();
+  // Size/style changes and the first paint after resume never wait for the rate limit.
+  if (has_drawn_ && snapshot->generation == drawn_generation_ && !refresh_.due(now)) return;
+  if (!(on_cells_ ? cells_.wanted() : writer_.wanted())) return;  // the last picture waits for its frame
+  if (!(on_cells_ ? drawCells(*snapshot) : draw(*snapshot))) return;  // refused: still to draw
+  refresh_.completed(now);
   dirty_ = false;
   has_drawn_ = true;
   drawn_generation_ = snapshot->generation;
@@ -116,6 +133,27 @@ bool HeatmapSlotSink::draw(const cellui::WriterSnapshot & snapshot) {
   if (!writer_.publish(std::move(picture))) return false;
   render_us_.store(static_cast<uint64_t>(micros), std::memory_order_relaxed);
   bytes_.store(bytes, std::memory_order_relaxed);
+  drawn_.fetch_add(1, std::memory_order_relaxed);
+  return true;
+}
+
+bool HeatmapSlotSink::drawCells(const cellui::WriterSnapshot & snapshot) {
+  bool fresh = false;
+  cellui::SurfacePlane & plane = canvas_.begin(snapshot, fresh);
+  if (fresh) {
+    auto chart = charts_->heatmap(plane, DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
+    chart->setLabels({
+        {0.5f, 1.0f, "+90", 0.5f, 1.0f},
+        {0.5f, 0.0f, "-90", 0.5f, 0.0f},
+        {0.0f, 0.5f, "-180", 0.0f, 0.5f},
+        {1.0f, 0.5f, "+180", 1.0f, 0.5f},
+    });
+    heatmap_ = chart.get();
+    canvas_.attach(std::move(chart));
+  }
+  heatmap_->setGrid(brightness_, saturation_);
+  heatmap_->commit();
+  if (!canvas_.publish(cells_)) return false;
   drawn_.fetch_add(1, std::memory_order_relaxed);
   return true;
 }
