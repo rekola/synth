@@ -3,8 +3,8 @@
 pipes. Commands come from stdin, replies are plain ASCII on stdout, status
 lines stay on stderr, the end of input quits.
 
-Needs no terminal and no sound card (see verify_headless.py). Not part of
-ctest, like the other scripts here, because it spawns the real binary.
+Needs no terminal and no sound card (see verify_headless.py). ctest runs it
+(synth_pipe_dumb) on the built binary, named by SYNTH_BINARY.
 """
 import os
 import pty
@@ -16,7 +16,7 @@ import tempfile
 import time
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-BINARY = os.path.join(REPO_ROOT, "build", "synth")
+BINARY = os.environ.get("SYNTH_BINARY") or os.path.join(REPO_ROOT, "build", "synth")
 SONG = os.path.join(REPO_ROOT, "songs", "demo3.xml")
 
 failures = []

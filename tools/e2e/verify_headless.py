@@ -14,7 +14,7 @@ import tempfile
 import time
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-BINARY = os.path.join(REPO_ROOT, "build", "synth")
+BINARY = os.environ.get("SYNTH_BINARY") or os.path.join(REPO_ROOT, "build", "synth")
 SONG = os.path.join(REPO_ROOT, "songs", "demo3.xml")
 
 failures = []
