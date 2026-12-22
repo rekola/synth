@@ -88,7 +88,7 @@ int ChordPlayer::velocityOf(int percent) {
 }
 
 void ChordPlayer::playLater(int track_id, int column, int note, int velocity, double seconds) {
-  const auto at = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
+  const auto at = controller_.now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
   later_.push_back({at, track_id, column, note, velocity});
 }
 
@@ -136,7 +136,7 @@ void ChordPlayer::playStack(Held * bass, const std::vector<chords::Column> & col
 void ChordPlayer::sayBass(std::string text) {
   if (!said_) said_ = Said();
   said_->bass = std::move(text);
-  said_->due = std::chrono::steady_clock::now() + kSettleTime;
+  said_->due = controller_.now() + kSettleTime;
 }
 
 void ChordPlayer::sayChord(std::string text, std::function<std::string()> refine) {
@@ -144,7 +144,7 @@ void ChordPlayer::sayChord(std::string text, std::function<std::string()> refine
   said_->chord = std::move(text);
   said_->has_chord = true;
   said_->refine = std::move(refine);
-  said_->due = std::chrono::steady_clock::now() + kSettleTime;
+  said_->due = controller_.now() + kSettleTime;
 }
 
 // The name of the chord a key made, over the lowest root held now.
@@ -278,7 +278,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   arpeggio_.track_id = track_id;
   arpeggio_.from_column = first_column;
   arpeggio_.values = values;
-  arpeggio_.next = std::chrono::steady_clock::now();
+  arpeggio_.next = controller_.now();
   if (!levels.spread.empty()) {
     for (auto & voice : voices) {
       arpeggio_.times.push_back(arpeggio_.next + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(voice.spread.seconds)));
@@ -342,7 +342,7 @@ void ChordPlayer::endAudition() {
 }
 
 void ChordPlayer::tick() {
-  auto now = std::chrono::steady_clock::now();
+  auto now = controller_.now();
   playArpeggio(now);
   for (bool bass : {true, false}) {
     Line & line = bass ? bass_line_ : chord_line_;
@@ -423,7 +423,7 @@ bool ChordPlayer::startLine(Line & line, bool bass, int track_id) {
   }
   if (body_.key < 0 || body_.track_id != track_id || held_.count(body_.key) == 0) return false;
   // Notes still to sound have their columns now.
-  if (arpeggio_.with_key) playArpeggio(std::chrono::steady_clock::now() + std::chrono::hours(1));
+  if (arpeggio_.with_key) playArpeggio(controller_.now() + std::chrono::hours(1));
   line.track_id = track_id;
   line.shifted = body_.shifted;
   line.first_column = arpeggio_.from_column;
@@ -545,7 +545,7 @@ bool ChordPlayer::releaseLine(int key) {
       line = Line();
     } else {
       // It waits a moment: all the keys let go at once make no hammer-off.
-      if (newest && !line.back) line.back_due = std::chrono::steady_clock::now() + hammer::kReleaseTogether;
+      if (newest && !line.back) line.back_due = controller_.now() + hammer::kReleaseTogether;
       if (newest || line.back) line.back = line.keys.back();
     }
     return true;

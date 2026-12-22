@@ -60,10 +60,29 @@ struct ChordFixture : UIFixture {
   }
   int track_id = -1;
   // The key reader's clock, for the Escape deadline.
-  cellui::KeyReader::Clock::time_point clock_now{};
+  // The one clock of the fixture: the key reader's, the keys' timestamps and the editor's timers. It moves only
+  // when a test says so, so nothing waits in real time.
+  cellui::KeyReader::Clock::time_point clock_now = cellui::KeyReader::Clock::now();
   void fakeClock() {
     app->keyReader().now = [this] { return clock_now; };
+    controller->setClock([this] { return clock_now; });
   }
+  void advance(std::chrono::milliseconds time) {
+    clock_now += time;
+    ui->step();
+  }
+  // As cellui::keyInput(), stamped with the fixture's time as the display stamps a key when it reads it.
+  cellui::Input stamped(int key, unsigned mods, cellui::Input::Kind kind) const {
+    bool shift = mods & cellui::kModShift;
+    bool ctrl = mods & cellui::kModCtrl;
+    int id = key;
+    if (id >= 'A' && id <= 'Z') {
+      id += 'a' - 'A';
+      if (!ctrl) shift = true;
+    }
+    return cellui::Input(id, -1, -1, mods & cellui::kModAlt, shift, ctrl, mods & (cellui::kModMeta | cellui::kModSuper), kind, key, clock_now);
+  }
+  void pushStamped(int key, unsigned mods, cellui::Input::Kind kind) { terminal.push(cellui::BackendEvent::makeInput(stamped(key, mods, kind))); }
   void arm() {
     controller->sendCommand("toggle-edit-arm");
     ui->step();
@@ -97,7 +116,7 @@ struct ChordFixture : UIFixture {
       }
       return;
     }
-    terminal.pushKey(key, 0, cellui::Input::Kind::PRESS);
+    pushStamped(key, 0, cellui::Input::Kind::PRESS);
     ui->step();
   }
   void up(char key) {
@@ -109,16 +128,16 @@ struct ChordFixture : UIFixture {
       }
       return;
     }
-    terminal.pushKey(key, 0, cellui::Input::Kind::RELEASE);
+    pushStamped(key, 0, cellui::Input::Kind::RELEASE);
     ui->step();
   }
   // A key with no Shift, whatever the fixture's habit.
   void downPlain(char key) {
-    terminal.pushKey(key, 0, cellui::Input::Kind::PRESS);
+    pushStamped(key, 0, cellui::Input::Kind::PRESS);
     ui->step();
   }
   void upPlain(char key) {
-    terminal.pushKey(key, 0, cellui::Input::Kind::RELEASE);
+    pushStamped(key, 0, cellui::Input::Kind::RELEASE);
     ui->step();
   }
   // A letter key with Shift held: a terminal reports the upper-case letter.
@@ -126,16 +145,13 @@ struct ChordFixture : UIFixture {
   void upShift(char key) { up(static_cast<char>(std::toupper(key))); }
   // A digit or punctuation key with Shift held: what the layout makes of it, and the key without Shift where the display says.
   void pushShifted(int shifted, int base, cellui::Input::Kind kind) {
-    auto input = cellui::keyInput(shifted, cellui::kModShift, kind);
+    auto input = stamped(shifted, cellui::kModShift, kind);
     if (base > 0) input.withBaseId(base);
     terminal.push(cellui::BackendEvent::makeInput(input));
     ui->step();
   }
   // Longer than the interval that groups keys into one entry.
-  void wait() {
-    std::this_thread::sleep_for(std::chrono::milliseconds(130));
-    ui->step();
-  }
+  void wait() { advance(std::chrono::milliseconds(130)); }
   void widen(int times) {
     for (int i = 0; i < times; i++) execute("widen-cursor");
   }
@@ -1022,13 +1038,12 @@ std::vector<Sound> soundOf(ChordFixture & f, std::string keys) {
   };
   for (char key : keys) f.down(key);
   drain();
-  // Until the arpeggio has sounded out; the deadline is only for one that never ends.
-  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-  do {
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    f.ui->step();
+  // Until the arpeggio has sounded out; the bound is only for one that never does.
+  for (int i = 0; i < 2000; i++) {
+    f.advance(std::chrono::milliseconds(6));
     drain();
-  } while (f.ui->musicalTimersActive() && std::chrono::steady_clock::now() < deadline);
+    if (!f.ui->musicalTimersActive()) break;
+  }
   return out;
 }
 

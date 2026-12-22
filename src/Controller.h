@@ -1269,6 +1269,9 @@ class Controller {
   void tickNotePressure();
   // Notes played without being written, completed to chords at a wide chord width; ticked once per UI frame.
   ChordPlayer & chordPlayer() { return chord_player_; }
+  // The time chord entry, arpeggios and hammer-offs run on: the steady clock unless a test sets its own.
+  std::chrono::steady_clock::time_point now() const { return clock_ ? clock_() : std::chrono::steady_clock::now(); }
+  void setClock(std::function<std::chrono::steady_clock::time_point()> clock) { clock_ = std::move(clock); }
   // Forgets a note column's pressure state - its note ended or restarted.
   void endNotePressure(int track_id, int note_column) { pressure_states_.erase({ track_id, note_column }); }
 
@@ -1569,6 +1572,7 @@ class Controller {
   bool clip_grid_focused_ = false;
   int clip_grid_track_id_ = -1, clip_grid_clip_index_ = -1;
   ClipPlayer clip_player_{*this};
+  std::function<std::chrono::steady_clock::time_point()> clock_;
   ChordPlayer chord_player_{*this};
   // armClipTrackRecording()/isClipRecording()/
   // getClipRecordingClipIndex()'s own backing state - one entry per
