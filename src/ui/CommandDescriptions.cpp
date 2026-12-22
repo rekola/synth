@@ -87,6 +87,7 @@ commandDescription(std::string_view name) {
       {"rename", "Rename the scene, clip or track under the cursor"},
       {"rename-track", "Rename the current track"},
       {"save-buffers-kill-terminal", "Quit, asking first if any song has unsaved changes"},
+      {"quit", "Quit, asking first if any song has unsaved changes"},
       {"save-buffer", "Save the current buffer"},
       {"save-buffer-as", "Save the current buffer under a new name"},
       {"set-quality", "Choose rendering quality or automatic adaptation"},
