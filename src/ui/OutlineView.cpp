@@ -80,7 +80,6 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
   if (tree_rows != tree_area_rows_ && tree_.cursor() >= 0) tree_.setCursor(tree_.cursor());
   tree_area_rows_ = tree_rows;
   tree_.setVisible(true);
-  tree_.view().setBackground(styles.outline_bg_color);
   // Preserve the original focus-time selection and navigation semantics.
   if (focused && tree_.view().pressed() < 0) tree_.view().ensureCursor();
   tree_.setFocused(focused);
@@ -99,10 +98,6 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
   // picker committing a choice, the popup opening or closing) or the view
   // changed.
   if (render_all || cursor_changed || details_dirty_) {
-    // The surface under the tree and the panel: it is what shows outside the panel's rounded corners.
-    setBgColor(styles.outline_bg_color);
-    string blank(static_cast<size_t>(getDim().second), ' ');
-    for (int row = kTreeTop; row < getDim().first; row++) putstr(row, 0, blank);
     swapPlane(overlay_, false);  // not owned: it must not take the tree's pointer events
     erase();
     renderHeading(styles);
@@ -303,10 +298,10 @@ void
 OutlineView::renderButtonBar(const StyleProvider & styles) {
   auto cols = getDim().second;
 
-  // The outline's own surface, set apart by a border.
+  // The tree's surface, set apart by a border.
   string blank(static_cast<size_t>(cols), ' ');
   setFgColor(styles.window_fg_color);
-  setBgColor(styles.outline_bg_color);
+  setBgColor(styles.window_bg_color);
   for (int row = 0; row < getDim().first; row++) putstr(row, 0, blank); // the panel: swapped in while it is drawn
   getPlane().setBorder(styles.panel_border_color, kBarBorderWidth);
 
@@ -334,7 +329,7 @@ OutlineView::renderButtonBar(const StyleProvider & styles) {
     setBgColor(styles.button_bg_color);
     putstr(button.row, kBarPadding + button.x, key_part);
     setFgColor(styles.window_fg_color);
-    setBgColor(styles.outline_bg_color);
+    setBgColor(styles.window_bg_color);
     putstr(button.row, kBarPadding + button.x + Utf8::displayWidth(key_part), rest_part);
   }
 }
