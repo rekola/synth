@@ -21,10 +21,9 @@ class Mixer;
 // real-time audio thread (which must never be blocked by FFT-sized work)
 // nor the UI/main thread (which must stay responsive to input). Receives
 // raw audio as AudioBlockEvents (Controller::getVisualizationQueue(), audio
-// thread -> here) and sends results back as VisualizationResultEvents
-// (Controller::postToUI(), here -> UI thread) - the UI thread does
-// no analysis of its own, it only displays whatever this thread already
-// computed.
+// thread -> here) and hands the results to its sinks, which draw them
+// (MeterSink.h and the others) - the UI thread does no analysis or scope
+// drawing of its own.
 class VisualizationThread {
  public:
   // How long silent blocks take to bring every scope to rest (the meter's
@@ -55,7 +54,6 @@ class VisualizationThread {
     for (; size + frame_count <= sample_rate / 10; size += frame_count) { }
     spectrum_.setSize(size, sample_rate);
     dirac_ = std::make_unique<DiracAnalyzer>(sample_rate);
-    rest_results_limit_ = kSettleSeconds * sample_rate / std::max(frame_count, 1);
   }
 
   // Where the channel meter's levels also go (null: nowhere). Set before run().
@@ -84,9 +82,6 @@ class VisualizationThread {
   // Whether the last grid sent was the all-zero one an analyzer at rest
   // leaves (the FFT's equivalent is SpectrumAnalyzer::atRest()).
   bool dirac_zero_sent_ = false;
-  // Results sent in a row with everything at rest, and how many the meter needs
-  // to fall to nothing (about three seconds of blocks; see configure()).
-  int rest_results_ = 0, rest_results_limit_ = 0;
 
   // A scratch decoder, used only to turn AudioBlockEvent::getRawBus()
   // (the active buffer's own raw ambisonic bus - see that class's own

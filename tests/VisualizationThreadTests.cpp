@@ -2,8 +2,7 @@
 
 #include "../src/playback/VisualizationThread.h"
 #include "../src/playback/AudioBlockEvent.h"
-#include "../src/playback/VisualizationResultEvent.h"
-#include "UICatcher.h"
+#include "RecordingSinks.h"
 #include "../src/Controller.h"
 #include "../src/dsp/DiracAnalyzer.h"
 
@@ -11,8 +10,11 @@
 
 TEST(visualization_thread_audio_block_event_produces_fft_result) {
   Controller controller{ChannelConfiguration()};
-  UICatcher ui(controller);
   VisualizationThread thread(&controller);
+  auto sinks = std::make_shared<RecordingSinks>();
+  thread.setMeterSink(sinks);
+  thread.setSpectrumSink(sinks);
+  thread.setDiracSink(sinks);
 
   // sample_rate/10 = 300, so configure()'s "largest whole multiple of
   // frame_count that fits in 100ms" loop lands on exactly one multiple
@@ -39,18 +41,16 @@ TEST(visualization_thread_audio_block_event_produces_fft_result) {
   AudioBlockEvent ev(std::move(master), std::move(raw_bus), AudioBuffer(), AudioBuffer());
   thread.handleAudioBlockEvent(ev);
 
-  auto result_event = ui.take<VisualizationResultEvent>();
-  auto * result = result_event ? &*result_event : nullptr;
-  CHECK(result != nullptr);
-  if (result) {
-    CHECK(!result->getFFT().empty());
-  }
+  CHECK(!sinks->last_fft.empty());
 }
 
 TEST(visualization_thread_dirac_grid_delivered_after_throttle_threshold) {
   Controller controller{ChannelConfiguration()};
-  UICatcher ui(controller);
   VisualizationThread thread(&controller);
+  auto sinks = std::make_shared<RecordingSinks>();
+  thread.setMeterSink(sinks);
+  thread.setSpectrumSink(sinks);
+  thread.setDiracSink(sinks);
   thread.configure(44100, 256); // FFT size ~4352 - far bigger than this test's own master, so it never fires here
 
   // DiracAnalyzer::kFFTSize (1024) + 2*kHopSize (512) = 2048 samples is the
@@ -68,10 +68,7 @@ TEST(visualization_thread_dirac_grid_delivered_after_throttle_threshold) {
   AudioBlockEvent ev(std::move(master), std::move(raw_bus), AudioBuffer(), AudioBuffer());
   thread.handleAudioBlockEvent(ev);
 
-  auto result_event = ui.take<VisualizationResultEvent>();
-  auto * result = result_event ? &*result_event : nullptr;
-  CHECK(result != nullptr);
-  if (result) CHECK(result->hasDiracGrid());
+  CHECK(!sinks->last_grid.empty());
 }
 
 TEST(visualization_thread_computes_channel_loudness_and_meter_label) {
@@ -81,8 +78,11 @@ TEST(visualization_thread_computes_channel_loudness_and_meter_label) {
   // whatever AudioBlockEvent actually carries, or accumulate() hits a
   // regular-channel-count mismatch (AudioBuffer::mixNamed()'s own assert).
   Controller controller{ChannelConfiguration(44100, 1)};
-  UICatcher ui(controller);
   VisualizationThread thread(&controller);
+  auto sinks = std::make_shared<RecordingSinks>();
+  thread.setMeterSink(sinks);
+  thread.setSpectrumSink(sinks);
+  thread.setDiracSink(sinks);
   // A tiny block (well under both the FFT window and DiracAnalyzer's own
   // 1024-sample accumulation threshold) isolates the loudness path from
   // the FFT/DirAC ones - this event carries no FFT/DirAC payload at all.
@@ -105,14 +105,11 @@ TEST(visualization_thread_computes_channel_loudness_and_meter_label) {
   AudioBlockEvent ev(std::move(master), std::move(raw_bus), std::move(aux_a), std::move(aux_b));
   thread.handleAudioBlockEvent(ev);
 
-  auto result_event = ui.take<VisualizationResultEvent>();
-  auto * result = result_event ? &*result_event : nullptr;
-  CHECK(result != nullptr);
-  if (!result) return;
+  CHECK(sinks->level_calls == 1);
 
   // AudioBuffer::calculateLoudness() is an RMS - a constant channel of
   // value c reads c at any block size.
-  auto & levels = result->getChannelLoudness();
+  auto & levels = sinks->last_levels;
   CHECK(levels.size() == 6); // 4 regular (no padding needed) + auxA + auxB
   for (int c = 0; c < 4; c++) {
     float expected = static_cast<float>(c + 1) * 0.5f;
@@ -121,15 +118,18 @@ TEST(visualization_thread_computes_channel_loudness_and_meter_label) {
   CHECK_NEAR(levels[4], 0.25f, 0.001f);
   CHECK_NEAR(levels[5], 0.75f, 0.001f);
 
-  CHECK(result->getMeterLabel() == "M4A");
+  CHECK(sinks->label == "M4A");
 }
 
 TEST(visualization_thread_channel_loudness_pads_odd_regular_count_before_aux) {
   // Order 2 (9 regular channels), matching raw_bus below - see the
   // identical fix's own comment above for why this has to agree with it.
   Controller controller{ChannelConfiguration(44100, 2)};
-  UICatcher ui(controller);
   VisualizationThread thread(&controller);
+  auto sinks = std::make_shared<RecordingSinks>();
+  thread.setMeterSink(sinks);
+  thread.setSpectrumSink(sinks);
+  thread.setDiracSink(sinks);
   thread.configure(3000, 256);
 
   int frames = 2;
@@ -149,31 +149,31 @@ TEST(visualization_thread_channel_loudness_pads_odd_regular_count_before_aux) {
   AudioBlockEvent ev(std::move(master), std::move(raw_bus), std::move(aux_a), std::move(aux_b));
   thread.handleAudioBlockEvent(ev);
 
-  auto result_event = ui.take<VisualizationResultEvent>();
-  auto * result = result_event ? &*result_event : nullptr;
-  CHECK(result != nullptr);
-  if (!result) return;
+  CHECK(sinks->level_calls == 1);
 
   // 9 regular channels, padded to 10 with a trailing silent slot (the
   // chart layout packs 2 bars/column, so AuxA/AuxB must start at an
   // even index), then auxA and auxB.
-  auto & levels = result->getChannelLoudness();
+  auto & levels = sinks->last_levels;
   CHECK(levels.size() == 12);
   CHECK_NEAR(levels[9], 0.0f, 0.0001f); // the padding slot
-  CHECK(result->getMeterLabel() == "M1-9 A");
+  CHECK(sinks->label == "M1-9 A");
 }
 
 TEST(visualization_thread_terminate_sentinel_produces_no_result) {
   // An empty AudioBuffer (the sentinel AudioBlockEvent::run() watches for,
-  // see AudioBlockEvent.h) must not be treated as real audio data - no
-  // VisualizationResultEvent should come out of it.
+  // see AudioBlockEvent.h) must not be treated as real audio data - the
+  // sinks should hear nothing of it.
   Controller controller{ChannelConfiguration()};
-  UICatcher ui(controller);
   VisualizationThread thread(&controller);
+  auto sinks = std::make_shared<RecordingSinks>();
+  thread.setMeterSink(sinks);
+  thread.setSpectrumSink(sinks);
+  thread.setDiracSink(sinks);
   thread.configure(3000, 256);
 
   AudioBlockEvent terminate_ev{AudioBuffer(), AudioBuffer(), AudioBuffer(), AudioBuffer()};
   thread.handleAudioBlockEvent(terminate_ev);
 
-  CHECK(ui.pending() == 0);
+  CHECK(sinks->level_calls == 0 && sinks->fft_calls == 0 && sinks->grid_calls == 0);
 }

@@ -7,9 +7,8 @@
 #include "../src/bus/SendBusProcessor.h"
 #include "../src/bus/BusEffectRegistry.h"
 #include "../src/Controller.h"
-#include "UICatcher.h"
+#include "RecordingSinks.h"
 #include "../src/playback/AudioBlockEvent.h"
-#include "../src/playback/VisualizationResultEvent.h"
 #include "../src/playback/VisualizationThread.h"
 
 #include <cmath>
@@ -281,8 +280,11 @@ TEST(binaural_mixer_drains_its_tail_through_empty_blocks) {
 
 TEST(visualization_thread_empty_bus_gives_zero_result_then_stops_analyzing) {
   Controller controller{ChannelConfiguration(44100, 1)};
-  UICatcher ui(controller);
   VisualizationThread thread(&controller);
+  auto sinks = std::make_shared<RecordingSinks>();
+  thread.setMeterSink(sinks);
+  thread.setSpectrumSink(sinks);
+  thread.setDiracSink(sinks);
   const int frames = 256;
   thread.configure(44100, frames);
 
@@ -291,7 +293,6 @@ TEST(visualization_thread_empty_bus_gives_zero_result_then_stops_analyzing) {
     master.zero();
     AudioBlockEvent ev(std::move(master), std::move(raw), AudioBuffer(0, false, false, frames), AudioBuffer(0, false, false, frames));
     thread.handleAudioBlockEvent(ev);
-    return ui.take<VisualizationResultEvent>();
   };
 
   // Some sound first, so the analyzers hold something to clear.
@@ -300,44 +301,30 @@ TEST(visualization_thread_empty_bus_gives_zero_result_then_stops_analyzing) {
     for (int i = 0; i < frames; i++) loud.getChannelData(c)[i] = sinf(static_cast<float>(i) * 0.3f);
   }
   for (int n = 0; n < 40; n++) {
-    auto r = push(loud);
-    CHECK(r.has_value());
-    if (r) CHECK(r->getChannelLoudness()[0] > 0.1f);
+    push(loud);
+    CHECK(sinks->last_levels[0] > 0.1f);
   }
 
-  // Then silence by structure: every block gets a result, loudness zero,
-  // and the analyzers end up showing zeros; once the meter has had time to
-  // fall (about four seconds) and everything is at rest, nothing more is sent.
-  std::vector<float> last_fft;
-  std::vector<float> last_grid;
-  int blocks_with_analysis_after_settling = 0;
+  // Then silence by structure: every block reads zero on the meter and the
+  // analyzers end up showing zeros; once everything is at rest they are not
+  // fed again.
   const int silent_blocks = 1500; // ~9 s: the 100 ms window and DirAC's smoothing have run out
-  int results_at_the_end = 0;
+  int analyses_at_settling = 0;
   for (int n = 0; n < silent_blocks; n++) {
-    auto r = push(AudioBuffer(0, false, false, frames));
-    if (n < 600) CHECK(r.has_value());
-    if (n >= silent_blocks - 20 && r) results_at_the_end++;
-    if (!r) continue;
-    CHECK(r->getChannelLoudness().size() == 6); // 4 regular + AuxA + AuxB
-    for (float v : r->getChannelLoudness()) CHECK(v == 0.0f);
-    if (!r->getFFT().empty()) last_fft = r->getFFT();
-    if (r->hasDiracGrid()) last_grid.assign(r->getDiracGrid().begin(), r->getDiracGrid().end());
-    if (n >= silent_blocks - 20 && (!r->getFFT().empty() || r->hasDiracGrid())) blocks_with_analysis_after_settling++;
+    if (n == silent_blocks - 20) analyses_at_settling = sinks->fft_calls + sinks->grid_calls;
+    push(AudioBuffer(0, false, false, frames));
+    CHECK(sinks->last_levels.size() == 6); // 4 regular + AuxA + AuxB
+    for (float v : sinks->last_levels) CHECK(v == 0.0f);
   }
-  CHECK(!last_fft.empty());
-  for (float v : last_fft) CHECK_NEAR(v, -100.0f, 1e-3f);
-  CHECK(!last_grid.empty());
-  for (float v : last_grid) CHECK(v == 0.0f);
-  // Settled: nothing is decoded or analyzed any more, so no payload at all,
-  // and no result either.
-  CHECK(blocks_with_analysis_after_settling == 0);
-  CHECK(results_at_the_end == 0);
+  CHECK(!sinks->last_fft.empty());
+  for (float v : sinks->last_fft) CHECK_NEAR(v, -100.0f, 1e-3f);
+  CHECK(!sinks->last_grid.empty());
+  for (float v : sinks->last_grid) CHECK(v == 0.0f);
+  // Settled: nothing is decoded or analyzed any more.
+  CHECK(sinks->fft_calls + sinks->grid_calls == analyses_at_settling);
 
   // Sound coming back is analyzed again.
-  bool fft_again = false;
-  for (int n = 0; n < 40; n++) {
-    auto r = push(loud);
-    if (r && !r->getFFT().empty()) fft_again = true;
-  }
-  CHECK(fft_again);
+  const int before = sinks->fft_calls;
+  for (int n = 0; n < 40; n++) push(loud);
+  CHECK(sinks->fft_calls > before);
 }

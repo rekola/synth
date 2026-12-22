@@ -40,7 +40,6 @@
 #include "../playback/LogEvent.h"
 #include "../util/RtHeap.h"
 #include "../playback/MidiEvent.h"
-#include "../playback/VisualizationResultEvent.h"
 #include "../playback/PlaybackEvent.h"
 #include "../playback/RecordEvent.h"
 #include "../playback/RecordingLatencyEvent.h"
@@ -202,7 +201,6 @@ UI::start(AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad_io, Launch
   subscriptions.push_back(subscribe<RecordEvent>(*this, [this](const RecordEvent & ev) { handleRecordEvent(ev); }));
   subscriptions.push_back(subscribe<RecordingLatencyEvent>(*this, [this](const RecordingLatencyEvent & ev) { handleRecordingLatencyEvent(ev); }));
   subscriptions.push_back(subscribe<ThresholdRecordingTriggeredEvent>(*this, [this](const ThresholdRecordingTriggeredEvent & ev) { handleThresholdRecordingTriggeredEvent(ev); }));
-  subscriptions.push_back(subscribe<VisualizationResultEvent>(*this, [this](const VisualizationResultEvent & ev) { handleVisualizationResultEvent(ev); }));
   subscriptions.push_back(subscribe<MidiEvent>(*this, [this](const MidiEvent & ev) { handleMidiEvent(ev); }));
   subscriptions.push_back(subscribe<LaunchpadPadEvent>(*this, [this](const LaunchpadPadEvent & ev) { handleLaunchpadPadEvent(ev); }));
   subscriptions.push_back(subscribe<LaunchpadButtonEvent>(*this, [this](const LaunchpadButtonEvent & ev) { handleLaunchpadButtonEvent(ev); }));

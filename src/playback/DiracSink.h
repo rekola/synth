@@ -10,7 +10,7 @@ class DiracSink {
  public:
   virtual ~DiracSink() = default;
 
-  // Whether the sink takes the heatmap on from the UI thread's result events (then those leave it alone).
+  // Whether the sink can draw the heatmap now (it has somewhere to draw).
   virtual bool takesGrid() const = 0;
   virtual void grid(const std::array<float, DiracAnalyzer::kGridSize> & grid, const std::array<float, DiracAnalyzer::kNumBands> & diffuse_energy) = 0;
   // Draws what a rate limit held back.
