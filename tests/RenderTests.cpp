@@ -1,4 +1,5 @@
 #include "TestFramework.h"
+#include "Sf2LayersFixture.h"
 
 #include "../src/model/Song.h"
 #include "../src/model/SampleTrack.h"
@@ -25,10 +26,14 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <filesystem>
 
 #ifndef TESTS_FIXTURES_DIR
 #define TESTS_FIXTURES_DIR "."
+#endif
+#ifndef TESTS_SCRATCH_DIR
+#define TESTS_SCRATCH_DIR "."
 #endif
 
 namespace {
@@ -63,6 +68,23 @@ std::string findSystemSoundFont() {
     if (fs::is_regular_file(path, ec)) return path;
   }
   return "";
+}
+
+// Whether that font has a preset "Harp" of at least two regions for middle C,
+// which the harp fixtures need; says why when not. Not every GM font does
+// (TimGM6mb calls its program 46 "Harp LP", of one region).
+bool hasLayeredHarp(const std::string & sf2_path) {
+  if (!sf2_path.empty()) {
+    InstrumentProvider provider;
+    provider.loadSoundFont(sf2_path);
+    if (auto harp = provider.tryGetByLiteralName("native:Harp")) {
+      auto voice = harp->playNote(ChannelConfiguration(44100, 1), {}, SpatialMode{}, Tuning::EDO12, 1.0f, 0.8f, 60, SendLevels{}, NoteCoordinate{});
+      // A group counts itself besides its regions.
+      if (voice && voice->getVoiceCount() > 2) return true;
+    }
+  }
+  std::printf("  SKIP: no system SoundFont with a multi-region preset \"Harp\" (found \"%s\")\n", sf2_path.c_str());
+  return false;
 }
 
 // Like loadFixture(), but loads a real GM SoundFont into the provider
@@ -183,7 +205,140 @@ class RecordingMixer : public Mixer {
   AudioBuffer empty_;
 };
 
+// The generated multi-region SoundFont (Sf2LayersFixture.h), written once per run.
+const std::string & layersSoundFont() {
+  static const std::string path = [] {
+    std::string p = std::string(TESTS_SCRATCH_DIR) + "/synth_test_layers.sf2";
+    sf2fixture::writeLayersSf2(p);
+    return p;
+  }();
+  return path;
+}
+
+// One of the fixture songs on that font, ready to render block by block.
+struct LayersRender {
+  explicit LayersRender(const char * fixture)
+      : config(sf2fixture::kSampleRate, 1),
+        loaded(loadFixtureWithSoundFont(fixture, layersSoundFont())),
+        state(config),
+        mixer(static_cast<short>(config.numberOfChannels()), config.getAudioOutSampleRate()) {
+    state.initialize(loaded.song);
+  }
+
+  InstrumentTrackState & track() {
+    auto & t = *loaded.song.getMasterTrack().getChildren()[0];
+    return dynamic_cast<InstrumentTrackState &>(t.getState(state, state.getSongStructure()));
+  }
+
+  // Renders up to `seconds` from the start, keeping the W channel in `mono`.
+  void renderUntil(float seconds) {
+    const auto target = static_cast<size_t>(seconds * sf2fixture::kSampleRate);
+    while (mono.size() < target) {
+      constexpr int kBlock = 256;
+      mixer.reset();
+      state.renderBlock(kBlock, loaded.song, mixer);
+      std::vector<float> block(kBlock, 0.0f);
+      for (auto & data : mixer.accumulated) {
+        if (!data.hasChannel(Channel::Main)) continue;
+        auto * w = data.getChannelData(0);
+        for (int i = 0; i < data.numberOfFrames(); i++) block[static_cast<size_t>(i)] += w[i];
+      }
+      mono.insert(mono.end(), block.begin(), block.end());
+    }
+  }
+
+  float amplitude(float seconds, float hz) const {
+    return sf2fixture::amplitudeAt(mono, static_cast<size_t>(seconds * sf2fixture::kSampleRate), hz);
+  }
+
+  ChannelConfiguration config;
+  Loaded loaded;
+  SongState state;
+  RecordingMixer mixer;
+  std::vector<float> mono;
+};
+
+constexpr float kLayerAudible = 0.01f;
+constexpr float kLayerSilent = 0.0001f;
+// The fixtures' OFF is on row 4 of a 120 bpm song.
+constexpr float kLayersOffSeconds = 0.5f;
+
+// With the note held: the three regions sound, and the sustain loop has not
+// reached the data past it.
+void checkLayersHeld(const LayersRender & r, float at) {
+  CHECK(r.amplitude(at, sf2fixture::kContinuousHz) > kLayerAudible);
+  CHECK(r.amplitude(at, sf2fixture::kSustainLoopHz) > kLayerAudible);
+  CHECK(r.amplitude(at, sf2fixture::kUnloopedHz) > kLayerAudible);
+  CHECK(r.amplitude(at, sf2fixture::kSustainTailHz) < kLayerSilent);
+}
+
+// After a note-off at kLayersOffSeconds, against the same render without one.
+void checkLayersReleased(LayersRender & released, LayersRender & held) {
+  released.renderUntil(1.5f);
+  held.renderUntil(1.5f);
+
+  checkLayersHeld(released, 0.3f);
+  // Just after the OFF the sustain loop has been left for its tail.
+  CHECK(released.amplitude(kLayersOffSeconds + 0.03f, sf2fixture::kSustainTailHz) > kLayerSilent * 10.0f);
+  // Past the release every region is gone, each checked by its own frequency
+  // so a note-off reaching only some of them shows.
+  const float after = kLayersOffSeconds + sf2fixture::kReleaseSeconds + 0.1f;
+  for (float hz : {sf2fixture::kContinuousHz, sf2fixture::kSustainLoopHz, sf2fixture::kUnloopedHz, sf2fixture::kSustainTailHz}) {
+    const float amplitude = released.amplitude(after, hz);
+    CHECK(amplitude >= 0.0f && amplitude < kLayerSilent);
+  }
+  CHECK(released.state.getVoiceCount() == 0);
+
+  // Without the OFF none of that happens by itself.
+  checkLayersHeld(held, after);
+  CHECK(held.state.getVoiceCount() > 0);
+}
+
 } // namespace
+
+// The preconditions of the two tests below: the generated font loads, the
+// intended preset resolves and one note starts one voice per region.
+TEST(render_sf2_fixture_preset_starts_one_voice_per_region) {
+  LayersRender r("sf2_layers_no_note_off.xml");
+  CHECK(r.loaded.ok);
+  auto instrument = r.track().getInstrumentSource(r.loaded.song.getInstrumentPool());
+  CHECK(instrument != nullptr);
+  if (!instrument) return;
+
+  InstrumentProvider provider;
+  provider.loadSoundFont(layersSoundFont());
+  auto preset = provider.tryGetByLiteralName("native:SynthTest Layers");
+  CHECK(preset != nullptr);
+  if (!preset) return;
+  auto voice = preset->playNote(r.config, {}, SpatialMode{}, Tuning::EDO12, 1.0f, 0.8f, 60, SendLevels{}, NoteCoordinate{});
+  CHECK(voice != nullptr);
+  // The group and its three regions.
+  if (voice) CHECK(voice->getVoiceCount() == 1 + sf2fixture::kRegions);
+}
+
+TEST(render_sf2_fixture_pattern_note_off_releases_every_region) {
+  LayersRender released("sf2_layers_note_off.xml"), held("sf2_layers_no_note_off.xml");
+  CHECK(released.loaded.ok && held.loaded.ok);
+  released.state.setIsPlaying(true);
+  held.state.setIsPlaying(true);
+  checkLayersReleased(released, held);
+}
+
+// The live-audition path: noteOn()/noteOff() directly, as Player's
+// PLAY_NOTE/STOP_NOTE do.
+TEST(render_sf2_fixture_live_note_off_releases_every_region) {
+  LayersRender released("sf2_layers_no_note_off.xml"), held("sf2_layers_no_note_off.xml");
+  CHECK(released.loaded.ok && held.loaded.ok);
+  for (auto * r : {&released, &held}) {
+    auto instrument = r->track().getInstrumentSource(r->loaded.song.getInstrumentPool());
+    CHECK(instrument != nullptr);
+    if (!instrument) return;
+    r->track().noteOn(0, *instrument, Tuning::EDO12, 0.8f, 60, NoteCoordinate{});
+    r->renderUntil(kLayersOffSeconds);
+  }
+  released.track().noteOff(0);
+  checkLayersReleased(released, held);
+}
 
 // A note's own Rxy fx retriggers just that note, like a 0Rxy command does.
 TEST(render_note_fx_retrigger_restarts_the_note_within_its_row) {
@@ -863,7 +1018,7 @@ blocksUntilSilent(SongState & state, const Song & song, Mixer & mixer, int max_b
 // should arrive noticeably earlier with it than without.
 TEST(render_sf2_multi_region_note_off_actually_shortens_the_tail) {
   auto sf2_path = findSystemSoundFont();
-  if (sf2_path.empty()) return;
+  if (!hasLayeredHarp(sf2_path)) return;
 
   ChannelConfiguration config(44100, 1);
   constexpr int kMaxBlocks = 20 * 44100 / 256; // 20s budget
@@ -876,7 +1031,7 @@ TEST(render_sf2_multi_region_note_off_actually_shortens_the_tail) {
   RecordingMixer mixer_with_off(static_cast<short>(config.numberOfChannels()), config.getAudioOutSampleRate());
   int row_samples = config.getSampleInterval(with_off.song.getTempo());
   state_with_off.renderBlock(row_samples, with_off.song, mixer_with_off); // row 0: note on
-  CHECK(state_with_off.getVoiceCount() > 1); // genuinely multi-region, not a degenerate single-region preset
+  CHECK(state_with_off.getVoiceCount() > 0);
   for (int row = 1; row <= 4; row++) state_with_off.renderBlock(row_samples, with_off.song, mixer_with_off); // rows 1-4 (4 = OFF)
   auto blocks_with_off = blocksUntilSilent(state_with_off, with_off.song, mixer_with_off, kMaxBlocks);
 
@@ -901,7 +1056,7 @@ TEST(render_sf2_multi_region_note_off_actually_shortens_the_tail) {
 // one comes out different, the live path itself is where to keep looking.
 TEST(render_sf2_multi_region_live_note_off_actually_shortens_the_tail) {
   auto sf2_path = findSystemSoundFont();
-  if (sf2_path.empty()) return;
+  if (!hasLayeredHarp(sf2_path)) return;
 
   ChannelConfiguration config(44100, 1);
   constexpr int kMaxBlocks = 20 * 44100 / 256; // 20s budget
@@ -917,7 +1072,7 @@ TEST(render_sf2_multi_region_live_note_off_actually_shortens_the_tail) {
   RecordingMixer mixer_with_off(static_cast<short>(config.numberOfChannels()), config.getAudioOutSampleRate());
   track_state_with_off.noteOn(0, *instrument_with_off, Tuning::EDO12, 0.8f, 60, NoteCoordinate{});
   state_with_off.renderBlock(256, with_off.song, mixer_with_off);
-  CHECK(state_with_off.getVoiceCount() > 1); // genuinely multi-region
+  CHECK(state_with_off.getVoiceCount() > 0);
   track_state_with_off.noteOff(0);
   auto blocks_with_off = blocksUntilSilent(state_with_off, with_off.song, mixer_with_off, kMaxBlocks);
 

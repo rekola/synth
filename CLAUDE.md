@@ -130,6 +130,8 @@ ctest --test-dir build --output-on-failure
   the same `renderSongOffline()` as `--render` and asserts properties of the
   output (pan symmetry, channel isolation, no NaN/Inf) — how stereo/pan
   regressions get caught.
+- SF2 voice tests use a generated SoundFont (`tests/Sf2LayersFixture.h`), not
+  whatever font the machine has.
 - `tests/InteractiveUITests.cpp` drives the real `InteractiveUI` on
   `cellui::test::TestBackend` (no tty) and asserts on what it shows; a modal's
   checks run in `UIFixture::inModal()`.
