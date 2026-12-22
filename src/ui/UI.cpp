@@ -314,9 +314,7 @@ void UI::handleLaunchpadButtonEvent(const LaunchpadButtonEvent & ev) {
     // the very next dispatch either way, so it can never leak into a later,
     // unrelated command.
     auto track_ids = getController().getSong().getPlayableTrackIds();
-    // A selected group names no one track: the command then takes the whole selection, as from a key.
-    const bool group = getController().chordPlayer().isStack(getController().getSong().getCurrentTrackId());
-    getController().setPendingCommandTrack(group ? -1 : launchpad_manager_->resolveTrackId(device_id, track_ids, currentTrackIndex(getController().getSong(), track_ids)));
+    getController().setPendingCommandTrack(launchpad_manager_->resolveTrackId(device_id, track_ids, currentTrackIndex(getController().getSong(), track_ids)));
 
     // Pure per-device commands (octave/track-follow - no Song/Track access,
     // no keyboard/M-x equivalent) go through LaunchpadManager's own entry
