@@ -196,7 +196,7 @@ HeadlessUI::tick() {
     LaunchpadManager::LiveWindow live;
     live.track_ids = track_ids;
     launchpad_manager_->refresh(song, track_ids, controller.getPlaybackInfo(),
-      track_ids.empty() ? -1 : indexOfTrack(track_ids, song.getCurrentTrackId()), controller, live);
+                                track_ids.empty() ? -1 : currentTrackIndex(song, track_ids), controller, live);
   }
 }
 

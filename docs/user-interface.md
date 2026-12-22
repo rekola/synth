@@ -683,7 +683,22 @@ The keys write what they write at the widest cursor of one track (8 columns): a 
 Tenor, and with Shift the Tenor and the Alto. The Soprano is not played: its column only takes the Alto's closing note.
 Each column belongs to one track, and its note is written there and sounds on that track's instrument. Delete and note
 off act on the row in every column of the stack. The chord palette, hammer-ons, recording and a pair of Launchpads
-made with `group-launchpads` work on the stack as they do on one track.
+made with `group-launchpads` work on the stack as they do on one track. A MIDI keyboard plays the stack while nothing is
+written; with edit armed its note is written to, and sounds on, the first instrument track.
+
+Other commands on the group:
+
+| Command | On a group |
+|---|---|
+| mark, kill, copy | the stack's columns over the marked rows (the cursor's row with no mark); other tracks and columns are left |
+| yank | a stack's (or one track's) copied notes go into the stack's columns; whole-track and effect copies are refused |
+| `toggle-mute`, `toggle-solo`, `toggle-track-collapse` | every instrument track of the stack: on for all unless all were on |
+| `rename-track` | refused: rename the tracks one at a time |
+| `insert-row`, `remove-row`, `kill-row` | every track of the stack together, as one undo step; rows are not moved where the tracks' clips differ |
+| `launch-clip`, `launch-scene` | the scene the cursor is in; `launch-clip` launches that scene's clip of every track of the stack |
+
+Undo and redo of notes in the stack leave the group selected. On a Launchpad, the lights take a selected group as its
+first instrument track, and the next and previous track buttons step over the whole group.
 
 A stack plays only in the otonal, utonal and diamond scales. On a track inside a group the cursor is one column wide and
 a note key writes a single note.

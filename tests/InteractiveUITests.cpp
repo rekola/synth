@@ -8,7 +8,10 @@
 #include "InteractiveUIFixture.h"
 
 #include "../src/instruments/Oscillator.h"
+#include "../src/model/Clip.h"
+#include "../src/model/Group.h"
 #include "../src/model/InstrumentTrack.h"
+#include "../src/playback/ClipPlayer.h"
 #include "../src/ui/SongSettings.h"
 
 #include <filesystem>
@@ -1070,4 +1073,36 @@ TEST(caps_lock_in_the_pattern_editor_has_the_display_release_the_lock) {
   CHECK(f.terminal.info().focus != "pattern-editor");
   turn(cellui::Key::CapsLock);
   CHECK(f.terminal.capsLockReleases() == 1);
+}
+
+// With a group track selected, both launch commands act on the scene the cursor is in.
+TEST(terminal_ui_launch_from_a_group_uses_the_cursor_scene) {
+  for (const char * command : {"launch-scene", "launch-clip"}) {
+    UIFixture f;
+    auto & song = f.controller->getSong();
+    song.setScale(Scale::OTONAL);
+    auto group = std::make_unique<Group>();
+    std::vector<int> parts;
+    for (int i = 0; i < 2; i++) parts.push_back(group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId());
+    const int stack = song.addTrack(std::move(group)).getInternalId();
+    for (auto id : parts) {
+      for (int scene = 0; scene < 2; scene++) {
+        Clip clip(id);
+        clip.setLength(16);
+        clip.getLeafPattern().setNote(0, 0, Note(5 * 53, 100, 0));
+        song.addClip(std::move(clip));
+      }
+    }
+    f.ui->step();
+    f.otherWindow(); // to the pattern editor, or the outline
+    for (int i = 0; i < 3 && f.terminal.info().focus != "pattern-editor"; i++) f.otherWindow();
+    for (auto id : parts) f.controller->focusUndoneClip(id, 1, 0);
+    for (int i = 0; i < 6 && song.getCurrentTrackId() != stack; i++) f.press(cellui::Key::Left, kModCtrl);
+    CHECK(song.getCurrentTrackId() == stack);
+    f.execute(command);
+    for (auto id : parts) {
+      CHECK(f.controller->getClipPlayer().clipHighlight(id, 0) == ClipHighlight::NONE);
+      CHECK(f.controller->getClipPlayer().clipHighlight(id, 1) != ClipHighlight::NONE);
+    }
+  }
 }

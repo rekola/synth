@@ -136,6 +136,9 @@ class PatternEditor : public UIElement {
   // (getRootTrackIds()) for the Song::setCurrentTrackId() sync described
   // above, and this header only forward-declares Song.
   void setCursorTrack(int track_index);
+  // The stack of the selected group track: its tracks (empty where none is selected), and whether one is among them.
+  std::vector<int> selectedStack() const;
+  bool holdsInGroup(int track_id) const;
   // The edit step is the cursor's height in rows: one value, 1 to a bar.
   int getEditStepSize() const { return edit_step_size; }
   // The bar at the cursor, in rows.
@@ -500,6 +503,8 @@ private:
   // The stack groups whose first track is `index`, outermost first: the cursor stops on each just before it.
   std::vector<int> groupsBefore(const Song & song, const std::vector<int> & track_ids, int index) const;
   void selectGroup(int group_id);
+  void toggleOnCommandTracks(const std::function<bool(const Track &)> & is_on, const std::function<void(int)> & toggle);
+  void copyStackToClipboard(const PatternGrid & grid, const ChordStack & stack, const std::vector<int> & track_ids, int row_lo, int row_hi);
   // The track the cursor is on: the selected group, else the column's.
   int cursorTrackId(const std::vector<int> & track_ids, int index) const;
   // A note cell by a track's column; on a group track the column is one of its stack's, in a child.
@@ -801,6 +806,7 @@ private:
   int selection_start_pattern_ = 0, selection_start_row_ = 0, selection_start_track_ = 0;
   int selection_start_col_ = 0;
   SelectionScope selection_start_scope_ = SelectionScope::NOTE_COLUMN;
+  int selection_start_group_ = -1; // the group the mark was set on, -1 for a track
 
   // Last frame's effective selection (see getEffectiveSelectionBounds()) -
   // compared against this frame's via SelectionBounds::operator== to
@@ -971,6 +977,7 @@ private:
     int selection_start_pattern = 0, selection_start_row = 0, selection_start_track = 0;
     int selection_start_col = 0;
     SelectionScope selection_start_scope = SelectionScope::NOTE_COLUMN;
+    int selection_start_group = -1;
     SelectionBounds current_sel_bounds;
     int locator_screen_row = -1, locator_screen_col = -1;
     int track_name_screen_col = -1, track_name_screen_width = -1;

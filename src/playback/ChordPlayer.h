@@ -59,6 +59,8 @@ class ChordPlayer {
   // `release_reported`: a release will follow, else the note stops by itself.
   void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false, int bass_track_id = -1, bool shifted = false);
   bool holds(int key) const { return held_.count(key) != 0; }
+  // The (track, note column) pairs a held key sounds in.
+  std::vector<std::pair<int, int>> soundingCells(int key) const;
   void release(int key);
   // What a bass key and a chord key say on the status line. They are said together after a moment, so keys pressed almost at
   // once give one message, the chord's name over the bass (`refine` reads it again when the moment is up and says nothing if the
@@ -88,6 +90,8 @@ class ChordPlayer {
   int voiceStep(int track_id) const { return isStack(track_id) ? ChordStack::kVoiceStride : 1; }
 
  private:
+  // Whether `child_id`, a track of group `track_id`, is switched not to monitor: it stays silent under its group's keys.
+  bool silencedChild(int track_id, int child_id) const;
   struct Held {
     int track_id;
     int column;           // -1 for a body key: its notes are the body's

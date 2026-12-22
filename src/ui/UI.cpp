@@ -31,6 +31,7 @@
 #include "../model/InstrumentTrack.h"
 #include "../model/PercussionTrack.h"
 #include "../model/SampleTrack.h"
+#include "../model/ChordStack.h"
 #include "../model/Song.h"
 #include "../model/Note.h"
 #include "../model/TimeSignature.h"
@@ -143,6 +144,10 @@ int
 UI::indexOfTrack(const std::vector<int> & track_ids, int track_id) {
   auto it = std::find(track_ids.begin(), track_ids.end(), track_id);
   return it == track_ids.end() ? 0 : static_cast<int>(it - track_ids.begin());
+}
+
+int UI::currentTrackIndex(const Song & song, const std::vector<int> & track_ids) {
+  return indexOfTrack(track_ids, ChordStack::leadOf(song, song.getCurrentTrackId()));
 }
 
 bool
@@ -281,7 +286,7 @@ void UI::handleLaunchpadPadEvent(const LaunchpadPadEvent & ev) {
   // id, is still what it needs.
   auto track_ids = getController().getSong().getPlayableTrackIds();
   launchpad_manager_->handlePadEvent(ev, getController(),
-    indexOfTrack(track_ids, getController().getSong().getCurrentTrackId()), launchpadEditStepSize());
+                                     currentTrackIndex(getController().getSong(), track_ids), launchpadEditStepSize());
 }
 
 void UI::handleLaunchpadButtonEvent(const LaunchpadButtonEvent & ev) {
@@ -309,7 +314,9 @@ void UI::handleLaunchpadButtonEvent(const LaunchpadButtonEvent & ev) {
     // the very next dispatch either way, so it can never leak into a later,
     // unrelated command.
     auto track_ids = getController().getSong().getPlayableTrackIds();
-    getController().setPendingCommandTrack(launchpad_manager_->resolveTrackId(device_id, track_ids, indexOfTrack(track_ids, getController().getSong().getCurrentTrackId())));
+    // A selected group names no one track: the command then takes the whole selection, as from a key.
+    const bool group = getController().chordPlayer().isStack(getController().getSong().getCurrentTrackId());
+    getController().setPendingCommandTrack(group ? -1 : launchpad_manager_->resolveTrackId(device_id, track_ids, currentTrackIndex(getController().getSong(), track_ids)));
 
     // Pure per-device commands (octave/track-follow - no Song/Track access,
     // no keyboard/M-x equivalent) go through LaunchpadManager's own entry
@@ -321,7 +328,7 @@ void UI::handleLaunchpadButtonEvent(const LaunchpadButtonEvent & ev) {
     // PatternEditor unconditionally (see handleLaunchpadPadEvent above) -
     // these would otherwise silently no-op whenever some other window
     // happens to have focus.
-    bool handled = launchpad_manager_->handleCommand(*name, device_id, indexOfTrack(track_ids, getController().getSong().getCurrentTrackId()), static_cast<int>(track_ids.size()), getController());
+    bool handled = launchpad_manager_->handleCommand(*name, device_id, currentTrackIndex(getController().getSong(), track_ids), static_cast<int>(track_ids.size()), getController());
     if (!handled) handled = executeLaunchpadCommand(*name);
 
     getController().setPendingCommandTrack(-1);

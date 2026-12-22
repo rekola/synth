@@ -8,6 +8,8 @@
 #include "../src/model/ChordStack.h"
 #include "../src/model/Group.h"
 #include "../src/model/PercussionTrack.h"
+#include "../src/playback/MidiEvent.h"
+#include "../src/playback/MidiNoteInput.h"
 #include "../src/playback/PlaybackControlEvent.h"
 #include "../src/model/Clip.h"
 #include "../src/model/Hammer.h"
@@ -2939,11 +2941,22 @@ namespace {
 // The fresh song's track, then a group of `count` instrument tracks (a percussion track before the last, with `drums`), the
 // cursor on the group.
 struct StackFixture : ChordFixture {
-  explicit StackFixture(int count = 2, bool drums = false, Scale scale = Scale::OTONAL, bool armed = true, cellui::DisplayInfo display = {})
+  explicit StackFixture(int count = 2, bool drums = false, Scale scale = Scale::OTONAL, bool armed = true, cellui::DisplayInfo display = {},
+                        const std::string & layout = "")
       : ChordFixture(scale, {}, armed, std::move(display)) {
     chord_keys_shifted = false;
     auto group = std::make_unique<Group>();
-    for (int i = 0; i < count; i++) {
+    // A layout names the children in order: I an instrument, D a drum track, N a nested group with an instrument of its own.
+    for (char kind : layout) {
+      if (kind == 'I') parts.push_back(group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId());
+      if (kind == 'D') drum = group->addChild(std::make_unique<PercussionTrack>()).getInternalId();
+      if (kind == 'N') {
+        auto inner = std::make_unique<Group>();
+        nested = inner->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId();
+        group->addChild(std::move(inner));
+      }
+    }
+    for (int i = 0; layout.empty() && i < count; i++) {
       if (drums && i == count - 1) drum = group->addChild(std::make_unique<PercussionTrack>()).getInternalId();
       parts.push_back(group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId());
     }
@@ -2955,7 +2968,32 @@ struct StackFixture : ChordFixture {
   }
   int stack_id = -1;
   int drum = -1;
+  int nested = -1;
   std::vector<int> parts;
+
+  static StackFixture withLayout(const std::string & layout, bool armed = true) { return StackFixture(0, false, Scale::OTONAL, armed, {}, layout); }
+  void put(int id, int r, int column, int value) {
+    Song::Edit edit(controller->getSong(), "test note", Song::Edit::Kind::CONTENT);
+    auto target = resolveEditTarget(controller->getSong(), id, r);
+    target.pattern->setNote(target.effective_row, column, Note(value, 100, 0));
+  }
+  LeafTrack::Monitor monitorOf(int id) { return leaf(id).getMonitor(); }
+  const LeafTrack & leaf(int id) { return dynamic_cast<const LeafTrack &>(*controller->getSong().getMasterTrack().getChildByInternalId(id)); }
+  void midi(MidiEvent::Type type, int note = 60, int velocity = 100) {
+    static_cast<UI &>(*ui).handleMidiEvent(MidiEvent(type, static_cast<short>(note), static_cast<short>(velocity)));
+    ui->step();
+  }
+  // Every event queued since the last call, of the given type: (track, second parameter, third).
+  std::vector<std::array<int, 3>> events(PlaybackControlEvent::Type type) {
+    std::vector<std::array<int, 3>> out;
+    auto & queue = controller->getPlaybackEventQueue();
+    while (queue.hasEvents()) {
+      auto event = queue.pop();
+      auto * e = dynamic_cast<PlaybackControlEvent *>(event.get());
+      if (e && e->getType() == type) out.push_back({e->getParameter1(), e->getParameter2(), e->getParameter3()});
+    }
+    return out;
+  }
 
   V rowOf(int id, int r) {
     auto target = resolveEditTarget(controller->getSong(), id, r);
@@ -3195,4 +3233,187 @@ TEST(chord_stack_cursor_extent) {
   CHECK(group[1] == first[1]);
   CHECK(group[2] > second[1]);
   CHECK(first[2] - first[1] < 20);
+}
+
+TEST(chord_stack_armed_midi_note_goes_to_the_first_instrument_and_sounds) {
+  for (const char * layout : {"II", "DII", "INI"}) {
+    auto f = StackFixture::withLayout(layout);
+    f.sounded();
+    f.midi(MidiEvent::NOTE_ON);
+    CHECK(f.sounded() == std::vector<int>({f.parts[0]}));
+    CHECK(!f.rowOf(f.parts[0], 0).empty());
+    if (f.drum >= 0) CHECK(f.rowOf(f.drum, 0).empty());
+  }
+}
+
+TEST(chord_stack_disarmed_midi_pressure_reaches_the_children) {
+  auto f = StackFixture::withLayout("DII", false);
+  f.midi(MidiEvent::NOTE_ON);
+  f.advance(std::chrono::milliseconds(200));
+  f.events(PlaybackControlEvent::PLAY_NOTE);
+  f.midi(MidiEvent::CHANNEL_PRESSURE, 0, 90);
+  std::vector<int> pressed;
+  for (auto & e : f.events(PlaybackControlEvent::CHANNEL_PRESSURE)) pressed.push_back(e[0]);
+  CHECK(pressed == f.parts);
+  f.midi(MidiEvent::NOTE_PRESSURE, 60, 90);
+  auto notes = f.events(PlaybackControlEvent::NOTE_PRESSURE);
+  CHECK(!notes.empty());
+  for (auto & e : notes) CHECK(e[0] == f.parts[0] || e[0] == f.parts[1]);
+}
+
+TEST(chord_stack_recorded_pressure_is_never_written_to_the_group) {
+  auto f = StackFixture::withLayout("II", false);
+  MidiNoteInput input;
+  MidiNoteInput::Options options;
+  options.pressure_follows_transport = true;
+  auto resolve = [&](int id) { return resolveEditTarget(f.controller->getSong(), id, 0); };
+  input.handle(MidiEvent(MidiEvent::NOTE_ON, 60, 100), *f.controller, f.stack_id, options, resolve);
+  f.advance(std::chrono::milliseconds(200));
+  input.handle(MidiEvent(MidiEvent::NOTE_PRESSURE, 60, 90), *f.controller, f.stack_id, options, resolve);
+  CHECK(f.rowOf(f.stack_id, 0).empty());
+}
+
+// Every note written by an unshifted chord key sounds on the track it is written to.
+TEST(chord_stack_closing_note_sounds_where_it_is_written) {
+  for (int count = 2; count <= 4; count++) {
+    StackFixture f(count);
+    f.events(PlaybackControlEvent::PLAY_NOTE);
+    f.wait();
+    f.downPlain('q');
+    for (int i = 0; i < 10; i++) f.wait();
+    std::multiset<std::pair<int, int>> played, written;
+    for (auto & e : f.events(PlaybackControlEvent::PLAY_NOTE)) played.insert({e[0], e[2] - kC});
+    for (auto id : f.parts) {
+      for (int v : f.rowOf(id, 0)) {
+        if (v != -1) written.insert({id, v});
+      }
+    }
+    CHECK(!written.empty());
+    CHECK(played == written);
+    f.upPlain('q');
+  }
+}
+
+TEST(chord_stack_hammer_on_leaves_an_unmonitored_child_silent) {
+  StackFixture f(2);
+  f.controller->cycleTrackMonitor(f.parts[1]);
+  CHECK(f.monitorOf(f.parts[1]) == LeafTrack::Monitor::OFF);
+  f.wait();
+  f.downShift('q');
+  f.wait();
+  f.events(PlaybackControlEvent::GLIDE_NOTE);
+  f.downShift('r');
+  f.advance(std::chrono::milliseconds(200));
+  for (auto & e : f.events(PlaybackControlEvent::GLIDE_NOTE)) CHECK(e[0] != f.parts[1]);
+}
+
+TEST(chord_stack_kill_region_takes_only_the_stack_columns) {
+  auto f = StackFixture::withLayout("IDNI");
+  const int first = f.parts[0], second = f.parts[1];
+  f.controller->ensureNoteColumns(second, 7);
+  f.put(first, 0, 0, kC);
+  f.put(second, 0, 0, kC + 1);
+  f.put(second, 0, 6, kC + 2); // past the stack's columns
+  f.put(f.drum, 0, 0, 38);
+  f.put(f.nested, 0, 0, kC + 3);
+  f.execute("kill-region");
+  CHECK(f.rowOf(first, 0).empty());
+  CHECK(f.rowOf(second, 0) == V({-1, -1, -1, -1, -1, -1, 2}));
+  CHECK(!f.rowOf(f.drum, 0).empty());
+  CHECK(!f.rowOf(f.nested, 0).empty());
+  CHECK(f.controller->getSong().getCurrentTrackId() == f.stack_id);
+  f.execute("yank");
+  CHECK(f.rowOf(first, 0) == V({0}));
+  CHECK(f.rowOf(second, 0) == V({1, -1, -1, -1, -1, -1, 2}));
+}
+
+TEST(chord_stack_marked_region_is_the_stack_over_its_rows) {
+  auto f = StackFixture::withLayout("DII");
+  f.put(f.parts[0], 0, 1, kC);
+  f.put(f.parts[1], 1, 2, kC + 1);
+  f.put(f.drum, 1, 0, 38);
+  f.execute("set-mark");
+  f.press(cellui::Key::Down);
+  f.execute("kill-ring-save");
+  f.press(cellui::Key::Down);
+  f.execute("yank");
+  CHECK(f.rowOf(f.parts[0], 2) == V({-1, 0}));
+  CHECK(f.rowOf(f.parts[1], 3) == V({-1, -1, 1}));
+  CHECK(f.rowOf(f.drum, 3).empty());
+  f.press(cellui::Key::Up);
+  f.press(cellui::Key::Up);
+  f.press(cellui::Key::Up);
+  f.execute("set-mark");
+  f.press(cellui::Key::Down);
+  f.execute("exchange-point-and-mark");
+  CHECK(f.controller->getSong().getCurrentTrackId() == f.stack_id);
+  f.execute("kill-region");
+  CHECK(f.rowOf(f.parts[0], 0).empty());
+  CHECK(f.rowOf(f.parts[1], 1).empty());
+  CHECK(!f.rowOf(f.drum, 1).empty());
+}
+
+TEST(chord_stack_track_commands_act_on_every_child) {
+  auto f = StackFixture::withLayout("DINI");
+  auto all = [&](auto && state) { return state(f.parts[0]) && state(f.parts[1]); };
+  auto none = [&](auto && state) { return !state(f.drum) && !state(f.nested); };
+  auto muted = [&](int id) { return f.leaf(id).isMuted(); };
+  auto solo = [&](int id) { return f.leaf(id).isSolo(); };
+  auto collapsed = [&](int id) { return f.leaf(id).isCollapsed(); };
+  f.execute("toggle-mute");
+  CHECK(all(muted) && none(muted));
+  f.execute("toggle-mute");
+  CHECK(!muted(f.parts[0]) && !muted(f.parts[1]));
+  f.execute("toggle-solo");
+  CHECK(all(solo) && none(solo));
+  f.execute("toggle-solo");
+  f.execute("toggle-track-collapse");
+  CHECK(all(collapsed) && none(collapsed));
+  f.execute("toggle-track-collapse");
+  CHECK(!collapsed(f.parts[0]));
+  f.execute("rename-track");
+  CHECK(f.shows("group"));
+  f.type("x");
+  f.press(cellui::Key::Enter);
+  CHECK(f.leaf(f.parts[0]).getName().empty());
+}
+
+TEST(chord_stack_row_commands_keep_the_children_aligned) {
+  auto f = StackFixture::withLayout("DII");
+  f.put(f.parts[0], 0, 0, kC);
+  f.put(f.parts[1], 0, 0, kC + 1);
+  f.put(f.drum, 0, 0, 38);
+  f.execute("insert-row");
+  CHECK(f.rowOf(f.parts[0], 1) == V({0}));
+  CHECK(f.rowOf(f.parts[1], 1) == V({1}));
+  CHECK(!f.rowOf(f.drum, 0).empty());
+  f.execute("undo"); // one step
+  CHECK(f.rowOf(f.parts[0], 0) == V({0}));
+  CHECK(f.rowOf(f.parts[1], 0) == V({1}));
+  f.execute("insert-row");
+  f.execute("remove-row");
+  CHECK(f.rowOf(f.parts[0], 0) == V({0}));
+  CHECK(f.rowOf(f.parts[1], 0) == V({1}));
+  f.execute("kill-row");
+  CHECK(f.rowOf(f.parts[0], 0).empty());
+  CHECK(f.rowOf(f.parts[1], 0).empty());
+  CHECK(!f.rowOf(f.drum, 0).empty());
+  f.execute("yank");
+  CHECK(f.rowOf(f.parts[0], 0) == V({0}));
+  CHECK(f.rowOf(f.parts[1], 0) == V({1}));
+}
+
+TEST(chord_stack_undo_and_redo_keep_the_group_selected) {
+  for (char key : {'z', 'q'}) { // a cell in the first child's first column, and cells further on
+    auto f = StackFixture::withLayout("DII");
+    f.tap(key);
+    f.press(cellui::Key::Up);
+    for (const char * command : {"undo", "undo-redo"}) {
+      f.execute(command);
+      CHECK(f.controller->getSong().getCurrentTrackId() == f.stack_id);
+      f.put(f.parts[1], 5, 0, kC);
+      f.execute("kill-region"); // still the whole stack
+      CHECK(f.controller->getSong().getCurrentTrackId() == f.stack_id);
+    }
+  }
 }

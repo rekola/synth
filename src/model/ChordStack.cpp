@@ -24,6 +24,16 @@ std::optional<ChordStack> ChordStack::of(const Song & song, int track_id) {
   return stack;
 }
 
+int ChordStack::leadOf(const Song & song, int track_id) {
+  auto stack = of(song, track_id);
+  return stack ? stack->children_.front() : track_id;
+}
+
+bool ChordStack::holds(const Song & song, int group_id, int child_id) {
+  auto stack = of(song, group_id);
+  return stack && stack->columnsOf(child_id) > 0;
+}
+
 static const Track * parentGroup(const Track & track, int track_id) {
   for (auto & child : track.getChildren()) {
     if (child->getInternalId() == track_id) return track.getType() == TrackType::GROUP ? &track : nullptr;

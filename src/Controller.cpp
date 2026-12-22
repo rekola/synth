@@ -8,6 +8,7 @@
 #endif
 #include "util/Paths.h"
 
+#include "model/ChordStack.h"
 #include "model/PatternBlockOps.h"
 #include "model/Song.h"
 #include "model/TrackType.h"
@@ -263,7 +264,8 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
   // arrangement note or placement, but never while the song plays.
   auto follow = [this](Song & song) {
     auto place = song.lastUndoPlace();
-    if (place.track_id >= 0) song.setCurrentTrackId(place.track_id);
+    // A selected group stays selected for a change in its own stack.
+    if (place.track_id >= 0 && !ChordStack::holds(song, song.getCurrentTrackId(), place.track_id)) song.setCurrentTrackId(place.track_id);
     if (place.clip_index >= 0)
       focusUndoneClip(place.track_id, place.clip_index, place.row);
     else if (place.row >= 0 && !getPlaybackInfo().isPlaying()) setEditPosition(place.row);
@@ -1227,7 +1229,8 @@ Controller::isMonitoring(int track_id) const {
   // Auto (a note track's In counts as Auto): a sample track hears the input while it records or is armed; a
   // note track hears its notes while it is the live track.
   if (leaf_track->getType() == TrackType::SAMPLE) return isTrackArmed(track_id) || (isThresholdArmed() && track_id == getRecordingTrackId());
-  return getLiveTrackId() == track_id || getKeySplit().has(track_id);
+  const auto live = getLiveTrackId();
+  return live == track_id || (live && ChordStack::holds(*song, *live, track_id)) || getKeySplit().has(track_id);
 }
 
 void

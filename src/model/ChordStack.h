@@ -18,6 +18,10 @@ class ChordStack {
 
   // The stack of group track `track_id`; none where it is no group or has no pitched instrument among its children.
   static std::optional<ChordStack> of(const Song & song, int track_id);
+  // The track that stands for `track_id` where a single playing track is needed: a stack's first child, else itself.
+  static int leadOf(const Song & song, int track_id);
+  // Whether `child_id` plays registers of group `group_id`'s stack.
+  static bool holds(const Song & song, int group_id, int child_id);
   // The registers a track has in its group's stack, such as "B T"; empty outside one.
   static std::string registersIn(const Song & song, int track_id);
   // Whether the track is a direct child of a group.

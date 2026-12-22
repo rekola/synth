@@ -48,6 +48,12 @@ bool ChordPlayer::completes(int track_id) const {
   return tuning && *tuning != Tuning::PERCUSSION;
 }
 
+bool ChordPlayer::silencedChild(int track_id, int child_id) const {
+  if (child_id == track_id) return false;
+  auto child = dynamic_cast<const LeafTrack *>(controller_.getSong().getMasterTrack().getChildByInternalId(child_id));
+  return child && child->getMonitor() == LeafTrack::Monitor::OFF;
+}
+
 void ChordPlayer::sendNote(int track_id, int column, int note, int velocity) {
   auto & queue = controller_.getPlaybackEventQueue();
   if (track_id == kPreviewTrack) {
@@ -60,11 +66,7 @@ void ChordPlayer::sendNote(int track_id, int column, int note, int velocity) {
     return;
   }
   const auto cell = noteColumnOf(controller_.getSong(), track_id, column);
-  // A child switched not to monitor stays silent under its group's keys too.
-  if (cell.first != track_id) {
-    auto child = dynamic_cast<const LeafTrack *>(controller_.getSong().getMasterTrack().getChildByInternalId(cell.first));
-    if (child && child->getMonitor() == LeafTrack::Monitor::OFF) return;
-  }
+  if (silencedChild(track_id, cell.first)) return;
   queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller_.getCurrentSongName(), cell.first, cell.second, note, velocity));
 }
 
@@ -75,6 +77,7 @@ void ChordPlayer::glideNote(int track_id, int column, int note, int code) {
     return;
   }
   const auto cell = noteColumnOf(controller_.getSong(), track_id, column);
+  if (silencedChild(track_id, cell.first)) return; // the player would strike a silent column's glide as a note
   queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::GLIDE_NOTE, controller_.getCurrentSongName(), cell.first, cell.second, note, code, constants::DEFAULT_NOTE_ON_VELOCITY));
 }
 
@@ -346,6 +349,20 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     body_ = Body();
   }
   playArpeggio(arpeggio_.next);
+}
+
+std::vector<std::pair<int, int>> ChordPlayer::soundingCells(int key) const {
+  std::vector<std::pair<int, int>> cells;
+  auto it = held_.find(key);
+  if (it == held_.end()) return cells;
+  const auto & held = it->second;
+  auto add = [&](int track_id, int column) { cells.push_back(noteColumnOf(controller_.getSong(), track_id, column)); };
+  if (held.column >= 0 && !held.silent) add(held.track_id, held.column);
+  for (auto column : held.extra) add(held.track_id, column);
+  if (held.body && body_.key == key) {
+    for (auto column : body_.columns) add(body_.track_id, column);
+  }
+  return cells;
 }
 
 void ChordPlayer::release(int key) {

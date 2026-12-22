@@ -35,6 +35,7 @@
 #include "../util/Utf8.h"
 #include <charconv>
 #include "../util/constants.h"
+#include "../model/ChordStack.h"
 #include "../model/Color.h"
 #include <cellui/KeyStroke.h>
 #include "../playback/Player.h"
@@ -1001,13 +1002,16 @@ InteractiveUI::initializeWidgets() {
   commands_.define(cellui::Command{"launch-clip"}, [this]() {
     if (auto target = selectedClip()) return runClipAction(*target, ClipAction::LAUNCH);
     if (!pattern_editor_->isLiveMode()) return;
-    auto track_id = getController().getSong().getCurrentTrackId();
-    getController().getClipPlayer().triggerClip(track_id, pattern_editor_->getLiveScene(track_id));
+    auto & song = getController().getSong();
+    const auto current = song.getCurrentTrackId();
+    const int scene = pattern_editor_->getLiveScene(ChordStack::leadOf(song, current));
+    auto stack = ChordStack::of(song, current);
+    for (auto track_id : stack ? stack->children() : std::vector<int>{current}) getController().getClipPlayer().triggerClip(track_id, scene);
   });
   commands_.define(cellui::Command{"launch-scene"}, [this]() {
     if (!pattern_editor_->isLiveMode()) return;
     auto & song = getController().getSong();
-    getController().getClipPlayer().launchScene(pattern_editor_->getLiveScene(song.getCurrentTrackId()), song.getPlayableTrackIds());
+    getController().getClipPlayer().launchScene(pattern_editor_->getLiveScene(ChordStack::leadOf(song, song.getCurrentTrackId())), song.getPlayableTrackIds());
   });
   commands_.define(cellui::Command{"stop-all-clips"}, [this]() {
     getController().getClipPlayer().stopAllTracks();
@@ -1122,7 +1126,7 @@ InteractiveUI::initializeWidgets() {
     auto & song = getController().getSong();
     auto root_ids = pattern_editor_->trackIds(song);
     auto root = std::find(root_ids.begin(), root_ids.end(), track_id);
-    if (root != root_ids.end()) pattern_editor_->setCursorTrack(static_cast<int>(root - root_ids.begin()));
+    if (root != root_ids.end() && !pattern_editor_->holdsInGroup(track_id)) pattern_editor_->setCursorTrack(static_cast<int>(root - root_ids.begin()));
     auto playable = song.getPlayableTrackIds();
     auto column = std::find(playable.begin(), playable.end(), track_id);
     if (column != playable.end()) clip_grid_->setCursorTrackIndex(static_cast<int>(column - playable.begin()));
@@ -1493,7 +1497,7 @@ void InteractiveUI::tickControls() {
     LaunchpadManager::LiveWindow live;
     live.track_ids = arrangement_grid_->getVisibleTrackIds(song);
     launchpad_manager_->refresh(song, track_ids, getController().getPlaybackInfo(),
-      track_ids.empty() ? -1 : indexOfTrack(track_ids, song.getCurrentTrackId()), getController(), live);
+                                track_ids.empty() ? -1 : currentTrackIndex(song, track_ids), getController(), live);
   }
 }
 
@@ -1547,7 +1551,7 @@ InteractiveUI::viewChanged() {
     // own main widget.
     if (getView() == View::LIVE) {
       auto playable = getController().getSong().getPlayableTrackIds();
-      clip_grid_->setCursorTrackIndex(indexOfTrack(playable, getController().getSong().getCurrentTrackId()));
+      clip_grid_->setCursorTrackIndex(currentTrackIndex(getController().getSong(), playable));
       active_element_ = clip_grid_;
     } else {
       active_element_ = pattern_editor_;

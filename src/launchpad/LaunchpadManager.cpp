@@ -1,4 +1,5 @@
 #include "LaunchpadManager.h"
+#include "../model/ChordStack.h"
 #include "../model/Chords.h"
 #include "../model/SendFader.h"
 
@@ -1622,7 +1623,21 @@ LaunchpadManager::handleCommand(string_view name, int device_id, int fallback_tr
     // track_move_callback_'s own comment for why every connected
     // Launchpad, not just this one, follows the result.
     if (track_move_callback_) {
-      track_move_callback_(LaunchpadLayout::advanceTrackIndex(fallback_track_index, name == "pad-next-track" ? 1 : -1, num_tracks));
+      const int step = name == "pad-next-track" ? 1 : -1;
+      int from = fallback_track_index;
+      // A selected group is left whole: from its last track going on, from its first going back.
+      auto & song = controller.getSong();
+      const int current = song.getCurrentTrackId();
+      auto group = ChordStack::of(song, current) ? song.getMasterTrack().getChildByInternalId(current) : nullptr;
+      if (group) {
+        auto track_ids = song.getPlayableTrackIds();
+        for (int i = 0; i < static_cast<int>(track_ids.size()); i++) {
+          if (!group->getChildByInternalId(track_ids[static_cast<size_t>(i)])) continue;
+          from = i;
+          if (step < 0) break;
+        }
+      }
+      track_move_callback_(LaunchpadLayout::advanceTrackIndex(from, step, num_tracks));
     }
     return true;
   }
@@ -1800,8 +1815,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   }
   int track_id = track_ids[static_cast<size_t>(track_index)];
   // A selected group track is played as its chord stack.
-  const bool stack = controller.chordPlayer().isStack(song.getCurrentTrackId());
-  if (stack) track_id = song.getCurrentTrackId();
+  if (controller.chordPlayer().isStack(song.getCurrentTrackId())) track_id = song.getCurrentTrackId();
   // A drum clip open for editing (Controller::getFocusedClipTrackId(),
   // opened with shift + pad) pins every connected NOTES-grid device
   // to it, regardless of wherever the shared cursor itself has since
@@ -1809,6 +1823,11 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   // PatternEditor, ...) - editing stays open until CC95 or the same
   // gesture closes it, never merely by looking at a different track meanwhile.
   if (controller.getFocusedClipTrackId() >= 0) track_id = controller.getFocusedClipTrackId();
+
+  // A running clip take is on the armed track, which is the selected one, and decides what plays.
+  auto recording_track_ids = controller.getClipRecordingTrackIds();
+  // Read once the open clip has had its say: it takes the pads away from a selected group.
+  const bool stack = recording_track_ids.empty() && controller.chordPlayer().isStack(track_id);
 
   // CUSTOM has nothing built for it yet.
   if (grid_mode == GridMode::CUSTOM) return;
@@ -1854,8 +1873,6 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     }
   }
 
-  // A running clip take is on the armed track, which is the selected one, and decides what plays.
-  auto recording_track_ids = controller.getClipRecordingTrackIds();
   if (!recording_track_ids.empty()) track_id = recording_track_ids.front();
 
   // The step view's playing rows are the scale in order.

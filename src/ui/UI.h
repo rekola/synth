@@ -11,6 +11,8 @@
 #include <cellui/EventLoop.h>
 #include <cellui/ThreadPosts.h>
 
+class Song;
+
 #include <functional>
 #include <memory>
 #include <map>
@@ -57,6 +59,8 @@ private:
 // directly rather than InteractiveUI.
 class UI : public UIElement {
  public:
+  // Where the current track is in `track_ids`; a selected group counts as the first track of its chord stack.
+  static int currentTrackIndex(const Song & song, const std::vector<int> & track_ids);
   explicit UI() : logger_(this) { initializeCommands(); }
 
   // Where the visualization thread may draw the channel meter itself (null: it does not).

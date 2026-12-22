@@ -54,6 +54,42 @@ static SongScope songScopeOf(SelectionScope scope) {
 // needs the exact same addressable-track list/order to resolve a device's
 // assigned track to a track_id, without PatternEditor being involved.
 
+// The rows of a chord stack as one block of note columns, the children's side by side.
+static PatternBlock copyStackBlock(const PatternGrid & grid, const ChordStack & stack, int row_lo, int row_hi) {
+  PatternBlock block;
+  for (int row = row_lo; row <= row_hi; row++) {
+    PatternBlockCell cell;
+    cell.notes.resize(static_cast<size_t>(stack.columns()));
+    for (auto child : stack.children()) {
+      auto part = copyPatternBlockNotes(grid, row, row, child, 0, stack.columnsOf(child) - 1);
+      std::copy(part[0][0].notes.begin(), part[0][0].notes.end(), cell.notes.begin() + stack.firstColumn(child));
+    }
+    block.push_back({std::move(cell)});
+  }
+  return block;
+}
+
+static void clearStackBlock(PatternGrid & grid, const ChordStack & stack, int row_lo, int row_hi) {
+  for (auto child : stack.children()) clearPatternBlockNotes(grid, row_lo, row_hi, child, 0, stack.columnsOf(child) - 1);
+}
+
+// A block of note columns written over a stack's columns; what reaches past them is left out.
+static void pasteStackBlock(PatternGrid & grid, const ChordStack & stack, const PatternBlock & block, int num_rows, int target_row) {
+  for (auto child : stack.children()) {
+    const auto first = static_cast<size_t>(stack.firstColumn(child));
+    PatternBlock part;
+    for (auto & row : block) {
+      PatternBlockCell cell;
+      if (!row.empty() && row[0].notes.size() > first) {
+        const auto last = std::min(row[0].notes.size(), first + static_cast<size_t>(stack.columnsOf(child)));
+        cell.notes.assign(row[0].notes.begin() + static_cast<std::ptrdiff_t>(first), row[0].notes.begin() + static_cast<std::ptrdiff_t>(last));
+      }
+      part.push_back({std::move(cell)});
+    }
+    pastePatternBlockNotes(grid, part, num_rows, target_row, child, 0);
+  }
+}
+
 PatternEditor::PatternEditor(cellui::Plane & parent)
     : UIElement(parent),
       arrangement_source_(std::make_unique<ArrangementPatternSource>(getController())),
@@ -119,6 +155,9 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     selection_start_track_ = old_point_track;
     selection_start_col_ = old_point_col;
     selection_start_scope_ = old_point_scope;
+    const int old_point_group = group_id_;
+    selectGroup(selection_start_group_);
+    selection_start_group_ = old_point_group;
 
     getController().log("Mark and point exchanged");
   });
@@ -140,7 +179,12 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
 
     auto b = getEffectiveSelectionBounds(song, track_ids);
     clipboard_.scope = b.scope;
-    if (b.scope == SelectionScope::TRACK) {
+    if (b.scope == SelectionScope::STACK) {
+      if (auto stack = ChordStack::of(song, group_id_)) {
+        copyStackToClipboard(*grid, *stack, track_ids, b.row_lo, b.row_hi);
+        clearStackBlock(*grid, *stack, b.row_lo, b.row_hi);
+      }
+    } else if (b.scope == SelectionScope::TRACK) {
       clipboard_.cells = copyPatternBlock(*grid, b.row_lo, b.row_hi, track_ids, b.track_lo, b.track_hi);
       clipboard_.commands.clear();
       clipboard_.locators.clear();
@@ -180,7 +224,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     // move point to the start of the killed region, matching Emacs
     // kill-region, so an immediate yank restores it exactly in place
     source_->moveCursor(b.row_lo - point.row);
-    new_cursor.track = b.track_lo;
+    if (b.scope != SelectionScope::STACK) new_cursor.track = b.track_lo; // a group keeps its place
     if (b.scope == SelectionScope::TRACK || b.scope == SelectionScope::EVERYTHING) {
       // Only reset to the first column for a whole-track (or whole-row)
       // kill; a narrower kill (one or more note columns, or just the
@@ -235,7 +279,9 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
 
     auto b = getEffectiveSelectionBounds(song, track_ids);
     clipboard_.scope = b.scope;
-    if (b.scope == SelectionScope::TRACK) {
+    if (b.scope == SelectionScope::STACK) {
+      if (auto stack = ChordStack::of(song, group_id_)) copyStackToClipboard(*grid, *stack, track_ids, b.row_lo, b.row_hi);
+    } else if (b.scope == SelectionScope::TRACK) {
       clipboard_.cells = copyPatternBlock(*grid, b.row_lo, b.row_hi, track_ids, b.track_lo, b.track_hi);
       clipboard_.commands.clear();
       clipboard_.locators.clear();
@@ -289,7 +335,16 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
       // no notes (track_tunings is empty for them).
       // EVERYTHING always targets track 0 (see its own paste branch
       // below); every other scope targets current_cursor.track.
+      auto stack = ChordStack::of(song, group_id_);
+      if (stack && (clipboard_.scope == SelectionScope::TRACK || clipboard_.scope == SelectionScope::COMMAND)) {
+        getController().log("A group takes the notes of a chord stack only: yank this in a track");
+        return;
+      }
       auto target_track_start = clipboard_.scope == SelectionScope::EVERYTHING ? 0 : current_cursor.track;
+      if (stack && clipboard_.scope == SelectionScope::NOTE_COLUMN) {
+        auto lead = std::find(track_ids.begin(), track_ids.end(), stack->children().front());
+        target_track_start = static_cast<int>(lead - track_ids.begin());
+      }
       auto cells = clipboard_.cells;
       int converted_tracks = 0;
       for (size_t offset = 0; offset < clipboard_.track_tunings.size(); offset++) {
@@ -314,6 +369,9 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
       auto context_length = source_->blockLength(point.block);
       if (clipboard_.scope == SelectionScope::TRACK) {
         pastePatternBlock(*grid, cells, context_length, point.row, track_ids, current_cursor.track);
+      } else if (stack && clipboard_.scope == SelectionScope::NOTE_COLUMN) {
+        ensureColumns(group_id_, 0);
+        pasteStackBlock(*grid, *stack, cells, context_length, point.row);
       } else if (clipboard_.scope == SelectionScope::NOTE_COLUMN) {
         auto track_id = track_ids[static_cast<size_t>(current_cursor.track)];
         auto track_info = getTrackInfoFor(song, track_id);
@@ -358,6 +416,19 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     int row = point.row;
 
     Song::Edit edit(song, "cut row");
+    if (auto stack = ChordStack::of(song, group_id_)) {
+      bool stopped = false;
+      for (auto child : stack->children()) stopped = source_->stopInstance(child, point) || stopped;
+      if (stopped) {
+        getController().log("Clip stopped");
+        return;
+      }
+      auto grid = source_->editGrid(point, false);
+      copyStackToClipboard(*grid, *stack, track_ids, row, row);
+      clearStackBlock(*grid, *stack, row, row);
+      getController().log("Row killed");
+      return;
+    }
     // A placed clip's row is stopped, never cut from the pattern its instances share.
     if (source_->stopInstance(track_ids[static_cast<size_t>(current_cursor.track)], point)) {
       getController().log("Clip stopped");
@@ -417,6 +488,10 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     auto b = getEffectiveSelectionBounds(song, track_ids);
     if (isWholeSong(b.scope)) {
       transposeSong(song, songScopeOf(b.scope), true);
+    } else if (b.scope == SelectionScope::STACK) {
+      if (auto stack = ChordStack::of(song, group_id_)) {
+        for (auto child : stack->children()) transposePatternBlockNotes(*grid, b.row_lo, b.row_hi, child, 0, stack->columnsOf(child) - 1, true, is_percussion(child), &intonation);
+      }
     } else if (b.scope == SelectionScope::TRACK) {
       transposePatternBlock(*grid, b.row_lo, b.row_hi, track_ids, b.track_lo, b.track_hi, true, is_percussion, &intonation);
     } else if (b.scope == SelectionScope::NOTE_COLUMN) {
@@ -447,6 +522,10 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     auto b = getEffectiveSelectionBounds(song, track_ids);
     if (isWholeSong(b.scope)) {
       transposeSong(song, songScopeOf(b.scope), false);
+    } else if (b.scope == SelectionScope::STACK) {
+      if (auto stack = ChordStack::of(song, group_id_)) {
+        for (auto child : stack->children()) transposePatternBlockNotes(*grid, b.row_lo, b.row_hi, child, 0, stack->columnsOf(child) - 1, false, is_percussion(child), &intonation);
+      }
     } else if (b.scope == SelectionScope::TRACK) {
       transposePatternBlock(*grid, b.row_lo, b.row_hi, track_ids, b.track_lo, b.track_hi, false, is_percussion, &intonation);
     } else if (b.scope == SelectionScope::NOTE_COLUMN) {
@@ -471,6 +550,10 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     auto b = getEffectiveSelectionBounds(song, track_ids);
     if (isWholeSong(b.scope)) {
       humanizeSong(song, songScopeOf(b.scope), HumanizeAmount(), rng);
+    } else if (b.scope == SelectionScope::STACK) {
+      if (auto stack = ChordStack::of(song, group_id_)) {
+        for (auto child : stack->children()) humanizePatternBlockNotes(*grid, b.row_lo, b.row_hi, child, 0, stack->columnsOf(child) - 1, HumanizeAmount(), rng);
+      }
     } else if (b.scope == SelectionScope::TRACK) {
       humanizePatternBlock(*grid, b.row_lo, b.row_hi, track_ids, b.track_lo, b.track_hi, HumanizeAmount(), rng);
     } else if (b.scope == SelectionScope::NOTE_COLUMN) {
@@ -514,6 +597,15 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     auto b = getEffectiveSelectionBounds(song, track_ids);
     if (isWholeSong(b.scope)) {
       summary = applyJustIntonationToSong(song, songScopeOf(b.scope));
+    } else if (b.scope == SelectionScope::STACK) {
+      if (auto stack = ChordStack::of(song, group_id_)) {
+        for (auto child : stack->children()) {
+          auto part = applyJustIntonationBlockNotes(*grid, b.row_lo, b.row_hi, child, 0, stack->columnsOf(child) - 1, intonation, is_percussion(child));
+          summary.notes += part.notes;
+          summary.replaced += part.replaced;
+          summary.untuned += part.untuned;
+        }
+      }
     } else if (b.scope == SelectionScope::TRACK) {
       summary = applyJustIntonationBlock(*grid, b.row_lo, b.row_hi, track_ids, b.track_lo, b.track_hi, intonation, is_percussion);
     } else if (b.scope == SelectionScope::NOTE_COLUMN) {
@@ -539,6 +631,10 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     auto b = getEffectiveSelectionBounds(song, track_ids);
     if (isWholeSong(b.scope)) {
       cleared = clearTuningCorrectionsInSong(song, songScopeOf(b.scope));
+    } else if (b.scope == SelectionScope::STACK) {
+      if (auto stack = ChordStack::of(song, group_id_)) {
+        for (auto child : stack->children()) cleared += clearTuningCorrectionBlockNotes(*grid, b.row_lo, b.row_hi, child, 0, stack->columnsOf(child) - 1);
+      }
     } else if (b.scope == SelectionScope::TRACK) {
       cleared = clearTuningCorrectionBlock(*grid, b.row_lo, b.row_hi, track_ids, b.track_lo, b.track_hi);
     } else if (b.scope == SelectionScope::NOTE_COLUMN) {
@@ -593,18 +689,18 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // shared cursor's own track when nothing set it.
   commands_.define(cellui::Command{"toggle-mute"}, [this]() {
     auto & song = getController().getSong();
-    auto track_ids = trackIds(song);
-    if (track_ids.empty()) return;
-    auto track_id = getController().consumePendingCommandTrack(track_ids[static_cast<size_t>(current_cursor.track)]);
-    getController().toggleTrackMuted(track_id);
+    Song::Edit edit(song, "toggle mute", Song::Edit::Kind::STRUCTURE, Song::Edit::Origin::SYNC);
+    toggleOnCommandTracks([](const Track & track) {
+      auto leaf = dynamic_cast<const LeafTrack *>(&track);
+      return leaf && leaf->isMuted(); }, [this](int id) { getController().toggleTrackMuted(id); });
   });
 
   commands_.define(cellui::Command{"toggle-solo"}, [this]() {
     auto & song = getController().getSong();
-    auto track_ids = trackIds(song);
-    if (track_ids.empty()) return;
-    auto track_id = getController().consumePendingCommandTrack(track_ids[static_cast<size_t>(current_cursor.track)]);
-    getController().toggleTrackSolo(track_id);
+    Song::Edit edit(song, "toggle solo", Song::Edit::Kind::STRUCTURE, Song::Edit::Origin::SYNC);
+    toggleOnCommandTracks([](const Track & track) {
+      auto leaf = dynamic_cast<const LeafTrack *>(&track);
+      return leaf && leaf->isSolo(); }, [this](int id) { getController().toggleTrackSolo(id); });
   });
 
   // Unlike toggle-mute/toggle-solo above, applies to whatever track the
@@ -616,10 +712,8 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // Enter while the cursor sits on a collapsed track - see keyDown().
   commands_.define(cellui::Command{"toggle-track-collapse"}, [this]() {
     auto & song = getController().getSong();
-    auto track_ids = trackIds(song);
-    if (track_ids.empty()) return;
-    auto track_id = getController().consumePendingCommandTrack(track_ids[static_cast<size_t>(current_cursor.track)]);
-    getController().toggleTrackCollapsed(track_id);
+    Song::Edit edit(song, "toggle collapsed");
+    toggleOnCommandTracks([](const Track & track) { return track.isCollapsed(); }, [this](int id) { getController().toggleTrackCollapsed(id); });
   });
 
   // Opens the in-place editor for whatever track the cursor's column
@@ -796,6 +890,7 @@ void PatternEditor::setMarkAtPoint() {
   // the locator to select the whole row.
   selection_start_col_ = current_cursor.col;
   selection_start_scope_ = current_cursor.scope;
+  selection_start_group_ = group_id_;
   setSelectionActive(true);
 }
 
@@ -833,6 +928,10 @@ PatternEditor::focusLiveRow(int track_id, int scene, int row) {
     clipLengthChanged(track_id, scene, length);
   }
   if (!isLiveMode()) return;
+  if (holdsInGroup(track_id)) {
+    for (auto child : selectedStack()) scene_source_->setTrackPosition(child, {scene, std::max(row, 0)});
+    return;
+  }
   scene_source_->setCursorTrack(track_id);
   if (row < 0) {
     auto current = scene_source_->cursor();
@@ -1053,6 +1152,10 @@ PatternEditor::startLocatorEdit() {
 void
 PatternEditor::startTrackNameEdit() {
   if (inline_editor_.isOpen()) return;
+  if (group_id_ >= 0) {
+    getController().log("A group has no name to edit here: move into one of its tracks");
+    return;
+  }
 
   auto & song = getController().getSong();
   auto track_ids = trackIds(song);
@@ -1126,6 +1229,46 @@ PatternEditor::startTrackNameEdit() {
       target_song.editTrack(track_id, [&](Track & target) { target.setName(std::move(text)); });
     }
   });
+}
+
+// The one track a button named, the cursor's, or every track of a selected group's stack: they end up alike, on unless all were.
+void PatternEditor::toggleOnCommandTracks(const std::function<bool(const Track &)> & is_on, const std::function<void(int)> & toggle) {
+  auto & song = getController().getSong();
+  auto track_ids = trackIds(song);
+  const int named = getController().consumePendingCommandTrack(-1);
+  auto stack = ChordStack::of(song, group_id_);
+  if (named >= 0 || !stack) {
+    if (named >= 0)
+      toggle(named);
+    else if (!track_ids.empty())
+      toggle(track_ids[static_cast<size_t>(current_cursor.track)]);
+    return;
+  }
+  auto on = [&](int id) {
+    auto track = song.getMasterTrack().getChildByInternalId(id);
+    return track && is_on(*track);
+  };
+  const bool all = std::all_of(stack->children().begin(), stack->children().end(), on);
+  for (auto id : stack->children()) {
+    if (on(id) == all) toggle(id);
+  }
+}
+
+void PatternEditor::copyStackToClipboard(const PatternGrid & grid, const ChordStack & stack, const std::vector<int> & track_ids, int row_lo, int row_hi) {
+  auto & song = getController().getSong();
+  auto lead = static_cast<int>(std::find(track_ids.begin(), track_ids.end(), stack.children().front()) - track_ids.begin());
+  clipboard_.scope = SelectionScope::NOTE_COLUMN;
+  clipboard_.cells = copyStackBlock(grid, stack, row_lo, row_hi);
+  clipboard_.commands.clear();
+  clipboard_.locators.clear();
+  clipboard_.track_tunings = tuningsForTrackRange(song, track_ids, lead, lead);
+}
+
+bool PatternEditor::holdsInGroup(int track_id) const { return ChordStack::holds(getController().getSong(), group_id_, track_id); }
+
+std::vector<int> PatternEditor::selectedStack() const {
+  auto stack = ChordStack::of(getController().getSong(), group_id_);
+  return stack ? stack->children() : std::vector<int>();
 }
 
 void
@@ -1228,14 +1371,22 @@ PatternEditor::getEffectiveSelectionBounds(const Song & song, const vector<int> 
     return b;
   }
 
-  if (!has_mark && group_id_ >= 0) {
+  // Mark and point both on the selected group: the stack's own columns over those rows.
+  if (group_id_ >= 0 && (!has_mark || selection_start_group_ == group_id_)) {
     if (auto stack = ChordStack::of(song, group_id_)) {
+      const auto anchor = selectionAnchor();
+      b.track_lo = static_cast<int>(track_ids.size()) - 1;
+      b.track_hi = 0;
       for (auto child : stack->children()) {
         auto it = std::find(track_ids.begin(), track_ids.end(), child);
-        if (it != track_ids.end()) b.track_hi = std::max(b.track_hi, static_cast<int>(it - track_ids.begin()));
+        if (it == track_ids.end()) continue;
+        b.track_lo = std::min(b.track_lo, static_cast<int>(it - track_ids.begin()));
+        b.track_hi = std::max(b.track_hi, static_cast<int>(it - track_ids.begin()));
+        auto [first, last] = source_->sourceRows(child, anchor);
+        b.row_lo = max(b.row_lo, first);
+        b.row_hi = min(b.row_hi, last);
       }
-      b.scope = SelectionScope::TRACK;
-      clampToSources(b);
+      b.scope = SelectionScope::STACK;
       return b;
     }
   }
@@ -1485,6 +1636,8 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
     focus_cell_.reset();
     auto at = std::find(track_ids.begin(), track_ids.end(), place.track_id);
     auto cell_info = at == track_ids.end() ? track_info.end() : track_info.find(place.track_id);
+    // A change in the selected group's own stack leaves the cursor on the group.
+    if (holdsInGroup(place.track_id)) cell_info = track_info.end();
     if (cell_info != track_info.end()) {
       auto want = place.field == Song::Field::VELOCITY ? ColumnType::VELOCITY : place.field == Song::Field::DELAY ? ColumnType::DELAY
                 : place.field == Song::Field::COMMAND ? ColumnType::TRACK_FX : ColumnType::NOTE;
@@ -1838,8 +1991,8 @@ void PatternEditor::handleMidiEvent(const MidiEvent & ev) {
 
   MidiNoteInput::Options options;
   options.write = isEditArmed();
-  // Disarmed, a key on a group track plays its stack; written, it goes to the first child as a single note.
-  if (!options.write && group_id_ >= 0) track_id = group_id_;
+  // A key on a group track plays its stack; written, MidiNoteInput gives it to the stack's first track.
+  if (group_id_ >= 0) track_id = group_id_;
   options.pressure_follows_transport = source_->cursorFollowsTransport();
   // A cursor that neither follows the transport nor a playing clip's
   // playhead isn't on the transport's row, so its sub-row position says
@@ -1908,6 +2061,7 @@ PatternEditor::saveEditingState(const string & name) {
   state.selection_start_track = selection_start_track_;
   state.selection_start_col = selection_start_col_;
   state.selection_start_scope = selection_start_scope_;
+  state.selection_start_group = selection_start_group_;
   state.current_sel_bounds = current_sel_bounds_;
   state.locator_screen_row = locator_screen_row_;
   state.locator_screen_col = locator_screen_col_;
@@ -1935,6 +2089,7 @@ PatternEditor::loadEditingState(const string & name) {
   selection_start_track_ = state.selection_start_track;
   selection_start_col_ = state.selection_start_col;
   selection_start_scope_ = state.selection_start_scope;
+  selection_start_group_ = state.selection_start_group;
   current_sel_bounds_ = state.current_sel_bounds;
   locator_screen_row_ = state.locator_screen_row;
   locator_screen_col_ = state.locator_screen_col;
@@ -2131,6 +2286,7 @@ bool PatternEditor::handleMouse(int screen_y, int screen_x, bool release, bool d
     selection_start_track_ = mouse_anchor_.track;
     selection_start_col_ = mouse_anchor_.col;
     selection_start_scope_ = mouse_anchor_.scope;
+    selection_start_group_ = -1;
     setSelectionActive(true);
   }
   mouse_last_row_ = point.row;
@@ -4197,11 +4353,13 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
 	// COMMAND-scoped region (see getEffectiveSelectionBounds()) - set
 	// across the *whole* selected row range, not just column_highlighted's
 	// single row.
-	bool column_selected = column_scoped_selection &&
-	  ((sel_bounds.scope == SelectionScope::NOTE_COLUMN && !track_info.isTrackFxColumn(k) &&
-	    track_info.getNoteNumber(k) >= sel_bounds.note_lo && track_info.getNoteNumber(k) <= sel_bounds.note_hi) ||
-	   (sel_bounds.scope == SelectionScope::COMMAND && track_info.isTrackFxColumn(k)));
-	Color cur_fg = column_selected ? region_fg : fg;
+        bool column_selected = column_scoped_selection &&
+                               ((sel_bounds.scope == SelectionScope::NOTE_COLUMN && !track_info.isTrackFxColumn(k) &&
+                                 track_info.getNoteNumber(k) >= sel_bounds.note_lo && track_info.getNoteNumber(k) <= sel_bounds.note_hi) ||
+                                (sel_bounds.scope == SelectionScope::COMMAND && track_info.isTrackFxColumn(k)) ||
+                                (sel_bounds.scope == SelectionScope::STACK && cursor_stack && !track_info.isTrackFxColumn(k) &&
+                                 track_info.getNoteNumber(k) < cursor_stack->columnsOf(track_id)));
+        Color cur_fg = column_selected ? region_fg : fg;
 	Color cur_bg = column_selected ? region_bg : bg;
 	// A real selection (either scope) is a full, deliberate cue - cur_fg/
 	// cur_bg already resolve to the highlight color for it, in_selection's
@@ -4858,7 +5016,9 @@ void PatternEditor::clearAtCursor(bool whole, bool backward) {
   if (selection_active_) {
     const auto b = getEffectiveSelectionBounds(song, tracks);
     auto grid = source_->editGrid(selectionAnchor(), false);
-    if (b.scope == SelectionScope::NOTE_COLUMN)
+    if (b.scope == SelectionScope::STACK) {
+      if (auto stack = ChordStack::of(song, group_id_)) clearStackBlock(*grid, *stack, b.row_lo, b.row_hi);
+    } else if (b.scope == SelectionScope::NOTE_COLUMN)
       clearPatternBlockNotes(*grid, b.row_lo, b.row_hi, tracks[static_cast<size_t>(b.track_lo)], b.note_lo, b.note_hi);
     else if (b.scope == SelectionScope::COMMAND)
       clearPatternBlockCommand(*grid, b.row_lo, b.row_hi, tracks[static_cast<size_t>(b.track_lo)]);
@@ -4934,6 +5094,21 @@ void PatternEditor::shiftAtCursor(bool insert, bool column) {
   if (current_cursor.isOnLocator() || current_cursor.track < 0 ||
       current_cursor.track >= static_cast<int>(tracks.size())) return;
   int track_id = tracks[static_cast<size_t>(current_cursor.track)];
+  if (auto stack = column ? std::nullopt : ChordStack::of(song, group_id_)) {
+    // A stack's rows move together or not at all.
+    const auto point = source_->cursor();
+    const auto rows = source_->sourceRows(stack->children().front(), point);
+    for (auto child : stack->children()) {
+      if (source_->sourceRows(child, point) != rows || source_->trackAddress(child, point).row != source_->trackAddress(stack->children().front(), point).row) {
+        getController().log("The group's tracks have different clips here: move rows in each track");
+        return;
+      }
+    }
+    Song::Edit edit(song, insert ? "insert row" : "remove row");
+    for (auto child : stack->children()) source_->shiftRows(child, point, insert, std::nullopt);
+    row_edited = true;
+    return;
+  }
   std::optional<int> note_column;
   if (column) {
     auto info = getTrackInfoFor(song, track_id);
@@ -5384,6 +5559,15 @@ void PatternEditor::applyChordCompletion(bool released) {
       arpeggio_.values.push_back(value);
       arpeggio_.times.push_back(now + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(spread.seconds)));
       arpeggio_.velocities.push_back(ChordPlayer::velocityOf(spread.percent));
+      if (controller.chordPlayer().isStack(s.track_id)) {
+        for (size_t i = 0; i < upper.size(); i++) {
+          const int column = s.column + first_column + static_cast<int>(i);
+          if (upper[i] && upper[i]->value == value && std::find(arpeggio_.columns.begin(), arpeggio_.columns.end(), column) == arpeggio_.columns.end()) {
+            arpeggio_.columns.push_back(column);
+            break;
+          }
+        }
+      }
       last_time = std::max(last_time, arpeggio_.times.back());
     }
   }

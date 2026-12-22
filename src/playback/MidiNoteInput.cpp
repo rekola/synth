@@ -1,6 +1,7 @@
 #include "MidiNoteInput.h"
 
 #include "../Controller.h"
+#include "../model/ChordStack.h"
 #include "../model/Tuning.h"
 #include "../model/Note.h"
 #include "../model/PatternBlockOps.h"
@@ -51,11 +52,16 @@ MidiNoteInput::handle(const MidiEvent & ev, Controller & controller, int track_i
   auto & song = controller.getSong();
   auto buffer = controller.getCurrentSongName();
 
-  // Channel-wide, not tied to a note (ev.getNote() is unused).
+  // Channel-wide, not tied to a note (ev.getNote() is unused). A group track sounds nothing: its stack does.
   if (ev.getType() == MidiEvent::CHANNEL_PRESSURE) {
-    queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::CHANNEL_PRESSURE, buffer, track_id, ev.getVelocity()));
+    auto stack = ChordStack::of(song, track_id);
+    for (auto id : stack ? stack->children() : std::vector<int>{track_id}) {
+      queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::CHANNEL_PRESSURE, buffer, id, ev.getVelocity()));
+    }
     return false;
   }
+  // A note to be written goes to one track, never to a group.
+  if (options.write) track_id = ChordStack::leadOf(song, track_id);
 
   auto held_it = held_.find(ev.getNote());
   auto current_delay = options.delay;
@@ -66,7 +72,13 @@ MidiNoteInput::handle(const MidiEvent & ev, Controller & controller, int track_i
     // Released on the track it was played on, even if the selection moved.
     auto held = held_it->second;
     held_.erase(held_it);
-    controller.endNotePressure(held.track_id, held.column);
+    {
+      const auto cell = noteColumnOf(song, held.track_id, held.column);
+      controller.endNotePressure(cell.first, cell.second);
+      if (ChordStack::of(song, held.track_id)) {
+        for (auto [t, c] : controller.chordPlayer().soundingCells(kChordKeyBase + ev.getNote())) controller.endNotePressure(t, c);
+      }
+    }
     if (controller.chordPlayer().holds(kChordKeyBase + ev.getNote())) {
       controller.chordPlayer().release(kChordKeyBase + ev.getNote());
       return false;
@@ -87,7 +99,10 @@ MidiNoteInput::handle(const MidiEvent & ev, Controller & controller, int track_i
     // A repeated note-on for a held note retriggers its own voice slot.
     int column = held_it != held_.end() ? held_it->second.column : freeColumn(track_id);
     held_[ev.getNote()] = { column, track_id };
-    controller.endNotePressure(track_id, column);
+    {
+      const auto cell = noteColumnOf(song, track_id, column);
+      controller.endNotePressure(cell.first, cell.second);
+    }
     // Not written, with a wide chord width: the keys played together are completed to a chord.
     if (!options.write && track->getType() != TrackType::PERCUSSION_CONTROL && controller.chordPlayer().completes(track_id)) {
       controller.chordPlayer().press(kChordKeyBase + ev.getNote(), track_id, column, note_value, std::nullopt, true, false, -1, true); // no Shift on a MIDI key: its chord is the Alto
@@ -107,20 +122,29 @@ MidiNoteInput::handle(const MidiEvent & ev, Controller & controller, int track_i
 
   // NOTE_PRESSURE
   if (held_it == held_.end()) return false;
-  int column = held_it->second.column;
-  int held_track_id = held_it->second.track_id;
-  auto row = controller.getPlaybackInfo().getAbsolutePosition();
-  Controller::PressureWriter write_row;
-  if (options.pressure_follows_transport) {
-    write_row = [&controller, held_track_id, column](int r, short p) { controller.applyNotePressure(r, held_track_id, column, p, 0); };
+  const int held_track_id = held_it->second.track_id;
+  // A stack's note sounds in the children's columns, not in the group's.
+  std::vector<std::pair<int, int>> cells;
+  if (ChordStack::of(song, held_track_id) && controller.chordPlayer().holds(kChordKeyBase + ev.getNote())) {
+    cells = controller.chordPlayer().soundingCells(kChordKeyBase + ev.getNote());
+  } else {
+    cells.push_back(noteColumnOf(song, held_track_id, held_it->second.column));
   }
+  if (cells.empty()) return false;
+  auto row = controller.getPlaybackInfo().getAbsolutePosition();
   auto transport_row = [&controller]() {
     auto & info = controller.getPlaybackInfo();
     return info.isPlaying() ? info.getAbsolutePosition() : -1;
   };
   Song::Edit edit(song, "note pressure", Song::Edit::Kind::CONTENT);
-  auto pressure = controller.notePressure(row, held_track_id, column, static_cast<short>(velocity::from7(ev.getVelocity())), current_delay, write_row, transport_row);
-  queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::NOTE_PRESSURE, buffer, held_track_id, column, note_value, pressure));
+  for (auto [cell_track, cell_column] : cells) {
+    Controller::PressureWriter write_row;
+    if (options.pressure_follows_transport) {
+      write_row = [&controller, cell_track, cell_column](int r, short p) { controller.applyNotePressure(r, cell_track, cell_column, p, 0); };
+    }
+    auto pressure = controller.notePressure(row, cell_track, cell_column, static_cast<short>(velocity::from7(ev.getVelocity())), current_delay, write_row, transport_row);
+    queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::NOTE_PRESSURE, buffer, cell_track, cell_column, note_value, pressure));
+  }
   if (!options.pressure_follows_transport) {
     edit.discard();
     return false;
