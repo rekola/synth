@@ -256,7 +256,7 @@ The keys are commands (M-x lists them). The tree's: `tree-previous`/`tree-next`
 `outline-choose-target-track` (`t`), the last two on a Library rhythm only,
 and `outline-stop-preview` (Caps Lock, `` ` `` or `§`). On a Library instrument
 or a pool instrument every other key plays a note, so no bare letter other than
-these is bound. The button bar under the tree names each key from the keymap; the Stop button shows ⇪ (Caps Lock) in the window and the backtick in a terminal, which sends no Caps Lock key.
+these is bound. The button bar under the tree names each key from the keymap; the Stop button shows ⇪ (Caps Lock) where the display delivers that key (the window) and the backtick where it does not (a terminal sends no Caps Lock key), whatever the keymap.
 
 ## Moving a paused playhead
 

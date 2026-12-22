@@ -720,8 +720,8 @@ void OutlineView::defineCommands() {
 }
 
 std::string OutlineView::keyChip(const std::string & command, const std::string & fallback) const {
-  // Only the desktop keymap's window delivers Caps Lock; a terminal's chip shows the key that works there.
-  if (command == "outline-stop-preview" && keymapProfile() == cellui::KeymapProfile::DESKTOP) return std::string("[") + glyph::kCapsLock + "]";
+  // Where the display delivers Caps Lock the chip names it; elsewhere it shows the key that works there.
+  if (command == "outline-stop-preview" && getPlane().displayReportsCapsLock()) return std::string("[") + glyph::kCapsLock + "]";
   auto binding = command.rfind("tree-", 0) == 0 ? tree_.bindingFor(command) : bindingFor(command);
   return "[" + (binding.empty() ? fallback : binding) + "]";
 }
