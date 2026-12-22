@@ -100,8 +100,13 @@ struct SynthPalette {
 
   TrackPalette tracks = TrackPalette::modern();
 
-  // The border round the outline's key-hint panel.
+  // The bar a view's heading is written on.
+  Color heading_bg;
+  // The border and hatching of the outline's key-hint panel: quieter than a heading's bar.
   Color panel_border;
+  // The key chips of the outline's key-hint panel, by what the key does: go somewhere or add, play,
+  // stop or delete, choose, explain.
+  Color key_go_bg, key_play_bg, key_stop_bg, key_pick_bg, key_info_bg;
 
   Color command_column;
   // An effect command the engine doesn't accept (Command::isValid()).
@@ -166,7 +171,13 @@ struct SynthPalette {
     p.grid_beat_bg = t.surface_panel;
     p.grid_bar_fg = t.text_primary;
     p.grid_bar_bg = t.surface_raised;
-    p.panel_border = t.text_disabled; // the quietest text tone: a mid grey that shows on either theme
+    p.heading_bg = Color("#384047");
+    p.panel_border = Color("#22282d");
+    p.key_go_bg = Color("#1f5663");
+    p.key_play_bg = Color("#245a37");
+    p.key_stop_bg = Color("#662d2d");
+    p.key_pick_bg = Color("#473a6e");
+    p.key_info_bg = Color("#62501f");
     p.command_column = Color("#d4963c");
     p.invalid_command = Color("#e23532");
     p.mute = Color("#e8746a");
@@ -186,6 +197,13 @@ struct SynthPalette {
 
   static SynthPalette light(const cellui::Theme & t) {
     SynthPalette p = dark(t);
+    p.heading_bg = t.surface_raised;
+    p.panel_border = Color("#d2d4da");
+    p.key_go_bg = Color("#bfe4ee");
+    p.key_play_bg = Color("#c8e9cf");
+    p.key_stop_bg = Color("#f4cbc8");
+    p.key_pick_bg = Color("#ddd2f4");
+    p.key_info_bg = Color("#f3e1b2");
     p.grid_bar_bg = Color("#dde0e7");
     p.command_column = Color("#c76a00");
     p.invalid_command = Color("#d01f1f");
@@ -208,6 +226,9 @@ struct SynthPalette {
     auto c = [&](int i) { return cellui::ansi16Color(eight && i >= 8 ? (i == 8 ? 0 : i - 8) : i); };
     SynthPalette p = dark(t);
     p.tracks = eight ? TrackPalette::ansi8() : TrackPalette::ansi16();
+    p.heading_bg = t.surface_raised;
+    p.panel_border = t.text_disabled;
+    p.key_go_bg = p.key_play_bg = p.key_stop_bg = p.key_pick_bg = p.key_info_bg = t.button_bg;
     p.grid_beat_fg = t.text_primary;
     p.grid_beat_bg = t.surface_panel;
     p.command_column = c(3);

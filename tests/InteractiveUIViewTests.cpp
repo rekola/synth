@@ -3564,6 +3564,22 @@ TEST(the_real_loop_obeys_graphical_divisor_for_three_writers_fed_flat_out) {
 #endif
 
 // The outline's keys are commands of its own, reachable by name while it has the focus, and they describe themselves.
+TEST(outline_stop_chip_names_caps_lock_on_the_desktop_keymap_only) {
+  for (auto profile : { cellui::KeymapProfile::TERMINAL, cellui::KeymapProfile::DESKTOP }) {
+    cellui::DisplayInfo display;
+    display.keymap_profile = profile;
+    UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+    f.terminal.pushMouse(5, 6, cellui::Key::Button1);  // a click on a Song > Instruments row (whose bar has a Stop chip) gives the outline the focus (the desktop keymap has no key for that)
+    f.terminal.pushMouse(5, 6, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+    f.app->settle();
+    f.press(Key::Down);
+    f.press(Key::Up);  // back on the clicked row
+    const bool desktop = profile == cellui::KeymapProfile::DESKTOP;
+    CHECK((f.text().find("[⇪] Stop") != std::string::npos) == desktop);
+    CHECK((f.text().find("[`] Stop") != std::string::npos) == !desktop);
+  }
+}
+
 TEST(terminal_ui_outline_commands_are_listed_with_descriptions_and_bound) {
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
   for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();
