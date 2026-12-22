@@ -2349,7 +2349,7 @@ bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int p
   cellui::KeyDown e;
   e.key = key;
   e.release_reported = true; // a pad reports its release
-  e.timestamp = std::chrono::steady_clock::now();
+  e.timestamp = getController().now();
   pad_note_ = PadNote{note_value, velocity, ratio, root};
   bool taken = keyDown(e);
   pad_note_.reset();
@@ -5178,7 +5178,7 @@ void PatternEditor::applyChordCompletion(bool released) {
   if (!controller.isMonitoring(s.track_id)) return;
 
   // The body sounds at once, lowest first a few milliseconds apart; with more rows each as playback will play it.
-  auto now = std::chrono::steady_clock::now();
+  auto now = getController().now();
   arpeggio_ = Arpeggio();
   arpeggio_.track_id = s.track_id;
   arpeggio_.from_column = s.column + first_column;
@@ -5299,7 +5299,7 @@ bool PatternEditor::startHammerLine(HammerLine & line, bool bass, int track_id) 
   }
   if (base_key < 0 || s.given.empty()) return false;
   // Notes still to sound have their columns now.
-  if (arpeggio_.track_id == track_id && !arpeggio_.values.empty()) playArpeggio(std::chrono::steady_clock::now() + std::chrono::hours(1));
+  if (arpeggio_.track_id == track_id && !arpeggio_.values.empty()) playArpeggio(getController().now() + std::chrono::hours(1));
   line.shifted = s.shifted;
   auto ratio = s.ratios.find(s.given[0]);
   line.keys = {{base_key, s.given[0], ratio == s.ratios.end() ? std::nullopt : std::optional<std::size_t>(ratio->second)}};
@@ -5321,7 +5321,7 @@ bool PatternEditor::startHammerLine(HammerLine & line, bool bass, int track_id) 
 
 bool PatternEditor::hammerOn(int key, int track_id, int note, std::optional<std::size_t> ratio, bool bass, bool transport_owns_row) {
   HammerLine & line = bass ? hammer_bass_ : hammer_chord_;
-  hammerBackDue(std::chrono::steady_clock::now(), true);
+  hammerBackDue(getController().now(), true);
   if (!startHammerLine(line, bass, track_id)) return false;
   endAudition();
   ActiveKeyboardNote held{-1, getController().getPlaybackInfo().getAbsolutePosition(), track_id};
@@ -5489,7 +5489,7 @@ bool PatternEditor::releaseHammer(int key, bool transport_owns_row) {
       // Releasing an older key changes nothing; the newest, with one before it held, moves the notes back to it.
       // It waits a moment: all the keys let go at once make no hammer-off.
       if (newest) {
-        if (!line.back) line.back_due = std::chrono::steady_clock::now() + hammer::kReleaseTogether;
+        if (!line.back) line.back_due = getController().now() + hammer::kReleaseTogether;
         line.back_transport = transport_owns_row;
       }
       if (newest || line.back) line.back = line.keys.back();
@@ -5547,7 +5547,7 @@ void PatternEditor::tickControl() {
 }
 
 void PatternEditor::tickChordEntry() {
-  auto now = std::chrono::steady_clock::now();
+  auto now = getController().now();
   playArpeggio(now);
   hammerBackDue(now, false);
   if (audition_.active && now >= audition_.until) endAudition();
@@ -5885,7 +5885,7 @@ void PatternEditor::writePaletteChord() {
                                                                               constants::DEFAULT_NOTE_ON_VELOCITY));
     audition_.columns.push_back(column);
   }
-  audition_.until = std::chrono::steady_clock::now() + kAuditionTime;
+  audition_.until = getController().now() + kAuditionTime;
 }
 
 void PatternEditor::resizeChordPalette(int delta) {
