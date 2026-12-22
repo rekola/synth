@@ -167,5 +167,15 @@ if(Python3_Interpreter_FOUND)
   # No text-to-float conversion that consults the locale: use float_text::parse().
   add_test(NAME no_locale_numbers
 	   COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/check_no_locale_numbers.py)
+  # The real binary on pipes and a pty, as a person or a script uses it: commands in, plain text out (no test-only
+  # protocol). Linux only: the scripts have been run nowhere else, and the Windows jobs run their own smoke tests.
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET synth AND SYNTH_BUILD_INTERACTIVE)
+    foreach(script verify_dumb verify_headless)
+      add_test(NAME synth_pipe_${script}
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/e2e/${script}.py)
+      set_tests_properties(synth_pipe_${script} PROPERTIES
+        ENVIRONMENT "SYNTH_BINARY=$<TARGET_FILE:synth>" TIMEOUT 180)
+    endforeach()
+  endif()
 endif()
 
