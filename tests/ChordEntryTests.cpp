@@ -62,13 +62,10 @@ struct ChordFixture : UIFixture {
   // The key reader's clock, for the Escape deadline.
   // The one clock of the fixture: the key reader's, the keys' timestamps and the editor's timers. It moves only
   // when a test says so, so nothing waits in real time.
-  cellui::KeyReader::Clock::time_point clock_now = cellui::KeyReader::Clock::now();
-  void fakeClock() {
-    app->keyReader().now = [this] { return clock_now; };
-    controller->setClock([this] { return clock_now; });
-  }
+  std::shared_ptr<cellui::ManualClock> clock = std::make_shared<cellui::ManualClock>();
+  void fakeClock() { app->setClock(clock); }
   void advance(std::chrono::milliseconds time) {
-    clock_now += time;
+    clock->advance(time);
     ui->step();
   }
   // As cellui::keyInput(), stamped with the fixture's time as the display stamps a key when it reads it.
@@ -80,7 +77,7 @@ struct ChordFixture : UIFixture {
       id += 'a' - 'A';
       if (!ctrl) shift = true;
     }
-    return cellui::Input(id, -1, -1, mods & cellui::kModAlt, shift, ctrl, mods & (cellui::kModMeta | cellui::kModSuper), kind, key, clock_now);
+    return cellui::Input(id, -1, -1, mods & cellui::kModAlt, shift, ctrl, mods & (cellui::kModMeta | cellui::kModSuper), kind, key, clock->now());
   }
   void pushStamped(int key, unsigned mods, cellui::Input::Kind kind) { terminal.push(cellui::BackendEvent::makeInput(stamped(key, mods, kind))); }
   void arm() {
@@ -95,7 +92,7 @@ struct ChordFixture : UIFixture {
   }
   // Long enough for a pending Escape to stand alone.
   void settleEscape() {
-    clock_now += std::chrono::milliseconds(1000);
+    clock->advance(std::chrono::milliseconds(1000));
     ui->step();
   }
 

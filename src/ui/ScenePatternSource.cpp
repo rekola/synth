@@ -208,7 +208,7 @@ ScenePatternSource::setPlayheads(std::unordered_map<int, Playhead> playheads) {
     moved[track_id] = rows;
     if (old.scene == playhead.scene && old.looping && playhead.looping && playhead.elapsed > old.elapsed &&
         playhead.elapsed / loopLength(track_id, playhead.scene) != old.elapsed / loopLength(track_id, playhead.scene)) {
-      pass_changed_[track_id] = std::chrono::steady_clock::now();
+      pass_changed_[track_id] = clock_();
     }
     if (track_id == cursor_track_id_) cursor_jump = between - rows;
   }
@@ -406,7 +406,7 @@ float
 ScenePatternSource::fadeProgress(int track_id) const {
   auto it = pass_changed_.find(track_id);
   if (it == pass_changed_.end() || reduced_motion_) return 1.0f;
-  auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - it->second);
+  auto elapsed = std::chrono::duration<float>(clock_() - it->second);
   return std::min(1.0f, elapsed / std::chrono::duration<float>(kPassFade));
 }
 

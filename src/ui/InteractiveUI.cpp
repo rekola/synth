@@ -473,6 +473,8 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   applyProfile();
   // The root plane is the application's; this widget draws on a plane of its own over all of it.
   app_.uiContext()->setAppContext(controller);
+  // The editors read the time through the controller: the display's UI time, so a stepped program has one clock.
+  controller->setClock([this] { return app_.now(); });
   setPlane(root_plane_.createChild());
   resize(app_.rows(), app_.cols());
   app_.setInputHook([this](const cellui::Input & input) {

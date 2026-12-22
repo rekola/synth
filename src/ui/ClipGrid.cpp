@@ -41,7 +41,7 @@ asLeafTrack(const Song & song, int track_id) {
 // color right now (0..1): playing and recording pulse smoothly, queued
 // states flash on and off - the terminal's stand-in for the Launchpad's own
 // hardware-animated pulse/flash.
-float statePulse(ClipHighlight state, bool reduced_motion) {
+float statePulse(ClipHighlight state, bool reduced_motion, std::chrono::steady_clock::time_point at) {
   // With motion off the slot holds a steady shade: full for running, half for
   // queued, whose glyph already tells them apart.
   if (reduced_motion) {
@@ -58,7 +58,7 @@ float statePulse(ClipHighlight state, bool reduced_motion) {
     }
   }
   using Clock = std::chrono::steady_clock;
-  auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
+  auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(at.time_since_epoch()).count();
   switch (state) {
   case ClipHighlight::PLAYING:
   case ClipHighlight::RECORDING: {
@@ -996,9 +996,9 @@ bool ClipGrid::wheel(const cellui::Wheel & e) {
   if (!sideways && dialWheel(e.row, e.col, e.dy > 0, e.mods.shift)) return true;
   int direction = sideways ? (e.dx > 0 ? 1 : -1) : (e.dy > 0 ? -1 : 1);
   if (sideways || e.mods.shift)
-    scroll_x_ += direction * wheel_acceleration_x_.step(kWheelCells);
+    scroll_x_ += direction * wheel_acceleration_x_.step(kWheelCells, uiNow());
   else
-    scroll_row_ += direction * wheel_acceleration_.step(kWheelRows);
+    scroll_row_ += direction * wheel_acceleration_.step(kWheelRows, uiNow());
   view_detached_ = true;
   return true;
 }
@@ -1110,7 +1110,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   row_axis_.setExtent(physicalRowCount(), visible_rows);
   row_axis_.scrollTo(scroll_row_);
   {
-    auto tick_now = std::chrono::steady_clock::now();
+    auto tick_now = uiNow();
     scroll_dt_ = std::min(0.1, std::chrono::duration<double>(tick_now - last_scroll_tick_).count());
     row_axis_.tick(scroll_dt_);
     last_scroll_tick_ = tick_now;
@@ -1136,10 +1136,10 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   auto focused_clip_id = getController().getFocusedClip();
 
   // How focused the grid is, eased: the cursor fades in and out with it.
-  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reducedMotion());
+  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reducedMotion(), uiNow());
   // One more frame after it ends draws the final state.
-  bool fading = fades_.active() || focus_fade_drawn_;
-  focus_fade_drawn_ = fades_.active();
+  bool fading = fades_.active(uiNow()) || focus_fade_drawn_;
+  focus_fade_drawn_ = fades_.active(uiNow());
   fades_.sweep();
   auto new_version = song.getMajorVersion();
   bool editor_redraw = inline_editor_.consumeRedrawRequest();
@@ -1184,7 +1184,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   // The meters, in steps of what they can draw (negative while clipping) - only a change they
   // could show redraws.
   auto & playback_info = getController().getPlaybackInfo();
-  auto now = std::chrono::steady_clock::now();
+  auto now = uiNow();
   auto elapsed = std::chrono::duration<float>(now - last_meter_update_).count();
   auto meter_dt = std::min(elapsed, 0.25f);
   last_meter_update_ = now;
@@ -1471,7 +1471,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
           Color bright = red ? styles.clip_recording_color : styles.clip_playing_color;
           Color dark = bright.blend(0.6f, Color(0, 0, 0));
           row_bg = state == ClipHighlight::PAUSED ? styles.clip_paused_color
-                                                  : dark.blend(statePulse(state, styles.reducedMotion()), bright);
+                                                  : dark.blend(statePulse(state, styles.reducedMotion(), uiNow()), bright);
         }
         if (is_cursor_cell && !has_real_clip) {
           row_fg = row_fg.blend(focus_, styles.highlight_fg_color);
