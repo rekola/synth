@@ -9,12 +9,10 @@ jobs:
   # Real cross-architecture coverage (separate CPU family entirely, not
   # just a different x86-64 feature level) - GitHub's own hosted arm64
   # Linux runner. Left at CMakeLists.txt's own default -march=native
-  # rather than pinned to a fixed ARM baseline: no ARM golden-render hash
-  # is captured (tests/RenderTests.cpp's own SYNTH_MARCH-gated check skips
-  # its exact-hash assertions on anything other than "x86-64-v2" - see the
-  # Linux x86-64 workflow), so there's nothing here that needs cross-run
-  # bit-exactness the way that job does - only "does this build and pass
-  # on real ARM hardware at all."
+  # rather than pinned to a fixed ARM baseline: the exact golden-render
+  # hashes are asserted only by the Linux x86-64 job (tests/RenderTests.cpp
+  # compares excerpts within a tolerance everywhere else), so nothing here
+  # needs cross-run bit-exactness.
   build-and-test:
     runs-on: ubuntu-24.04-arm
 

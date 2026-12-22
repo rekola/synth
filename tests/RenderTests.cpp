@@ -24,6 +24,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <format>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -2109,63 +2111,153 @@ TEST(render_pattern_shorter_than_song_repeats) {
   CHECK(windowedRms(result, 0, 0.41f, 0.46f) < 1e-4f);   // rows 6-7: off again
 }
 
-// Golden-render regression test - hashes raw output samples for fixtures
-// that exercise every HashField-derived randomization site (the oscillator array's
-// unison/detune jitter and pattern note start-phase -
-// ambisonic_envelopefilter_array.xml; TapeDegradation's
-// per-instance seed plus the per-sample hiss/dropout/click stream that
-// seed drives - tape_degradation_all_presets.xml). Not a claim that
-// these specific hash values are "correct" in any musical sense, just
-// that they're what this exact build deterministically produces - this
-// test's job is to catch an *accidental* change: a stray call reordered,
-// a miscomputed coordinate, or a reintroduced rand()/non-portable
-// <random> distribution landing back in the render path.
+// Golden-render regression tests, over fixtures that exercise every
+// HashField-derived randomization site: the oscillator array's unison/detune
+// jitter and pattern note start phases
+// (ambisonic_envelopefilter_array.xml), and TapeDegradation's per-instance
+// seed with the per-sample hiss/dropout/click streams it drives
+// (tape_degradation_all_presets.xml). The values are not "correct" in a
+// musical sense, only what the render deterministically produces; a change
+// shows an accidental one (a reordered draw, a wrong coordinate, a new seed).
 //
-// Bit-exact output isn't claimed across every possible build - -ffast-math
-// permits reassociation that can vary by compiler/optimization level, and
-// even a fixed, portable -march target (CMakeLists.txt's SYNTH_MARCH) only
-// pins *which instructions get used*, not identical results across
-// genuinely different CPU architectures (x86-64 vs ARM's FPUs don't
-// promise bit-identical rounding for the same portable C++ source, no
-// matter how "portable" that source is). So the constants below are only
-// meaningful, and only checked, against one specific canonical
-// configuration - "SYNTH_MARCH=x86-64-v2" (what CI pins) - matched via the
-// SYNTH_MARCH compile definition (tests/CMakeLists.txt). Any other build
-// (a local dev build's default -march=native, a future ARM CI job, ...)
-// skips the exact-hash assertions below - still renders and checks
-// finiteness, just doesn't expect to match a hash computed on different
-// hardware. Update the constants (rebuild with -DSYNTH_MARCH=x86-64-v2 to
-// reproduce them) in the same commit as any change that legitimately
-// alters one of these fixtures' rendered output.
+// Two levels, since bit-exact output depends on the toolchain: -ffast-math
+// lets each compiler reassociate differently, and one ULP of difference is
+// enough to change every later bit - the tape fixture's low cut, a float
+// biquad close to z = 1, turns it into round-off noise around -69 dB.
 //
-TEST(render_golden_hash_catches_randomization_regressions) {
-  bool canonical_arch = std::string(SYNTH_MARCH) == "x86-64-v2";
-#ifdef _WIN32
-  // The Windows toolchain (MSYS2) is rolling: its compiler and C library
-  // change under a fixed -march, and the output differs from the Linux one
-  // in the last bits. The cause is not isolated yet; the renders are still
-  // checked for finiteness.
-  canonical_arch = false;
-#endif
+//  - Exact hashes: only in the canonical configuration below. CI's Linux
+//    x86-64 job sets SYNTH_REQUIRE_CANONICAL_GOLDEN, which makes the test
+//    fail when its build is not that one, so an image or flag change cannot
+//    switch the comparison off unnoticed.
+//  - Excerpts within a tolerance: every build. Short windows where toolchains
+//    stay within about 1e-6 of the canonical render, while another seed,
+//    phase or draw order moves the samples by far more.
+//
+// A change that legitimately alters these renders updates both, from the
+// canonical configuration.
+namespace {
 
+// Canonical: Ubuntu 26.04's GCC 15 and glibc 2.43 on x86-64, a Release build
+// with -march=x86-64-v2 and fast math, without sanitizers.
+constexpr bool isCanonicalGoldenBuild(std::string_view march) {
+#if defined(__linux__) && defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__) && defined(__GLIBC__) && defined(__FAST_MATH__) && defined(__OPTIMIZE__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+  return __GNUC__ == 15 && __GLIBC__ == 2 && __GLIBC_MINOR__ == 43 && march == "x86-64-v2";
+#else
+  (void)march;
+  return false;
+#endif
+}
+
+struct GoldenRenders {
+  OfflineRenderResult envelope, tape;
+};
+
+GoldenRenders renderGoldenFixtures() {
   ChannelConfiguration config(44100, 1);
+  auto envelope = loadFixture("ambisonic_envelopefilter_array.xml");
+  auto tape = loadFixture("tape_degradation_all_presets.xml");
+  CHECK(envelope.ok && tape.ok);
+  return {renderSongOffline(envelope.song, config, MixerType::AMBISONIC_STEREO), renderSongOffline(tape.song, config)};
+}
+
+// clang-format off
+// Interleaved stereo frames from frame 2000.
+constexpr float kEnvelopeExcerpt[] = {
+  0.536454797f, 0.190738395f, 0.554551482f, 0.205989212f, 0.572648048f, 0.221240044f,
+  0.590744674f, 0.23649089f, 0.608841419f, 0.251741797f, 0.626937926f, 0.266992509f,
+  0.645034552f, 0.282243401f, 0.663131237f, 0.297494292f, 0.681227803f, 0.312745094f,
+  0.699324489f, 0.327995896f, 0.701573431f, 0.327399075f, 0.683222413f, 0.306202292f,
+  0.677829623f, 0.297963649f, 0.696130633f, 0.313418955f, 0.718471885f, 0.332914352f,
+  0.737400889f, 0.348997593f, 0.754908383f, 0.363659322f, 0.772735596f, 0.378640682f,
+  0.790882349f, 0.39394173f, 0.809037566f, 0.409251094f, 0.827137113f, 0.424504846f,
+  0.845223784f, 0.439745784f, 0.863318026f, 0.454994142f, 0.0564913601f, 0.0324255973f,
+  0.0745886937f, 0.0476771221f, 0.0926852971f, 0.0629278868f, 0.110781699f, 0.078178525f,
+  0.12887837f, 0.0934294015f, 0.131127298f, 0.0928325728f, 0.112776294f, 0.071635738f,
+  0.107383415f, 0.0633970797f, 0.125684619f, 0.0788525045f,
+};
+// The same render from frame 8820, late enough for the members' slow pitch
+// drift to have moved their phases.
+constexpr float kEnvelopeLateExcerpt[] = {
+  -0.679994583f, -0.218992427f, -0.662072718f, -0.203888819f, -0.644150853f, -0.188785225f,
+  -0.62622875f, -0.173681408f, -0.608306706f, -0.158577621f, -0.590384543f, -0.143473759f,
+  -0.57246238f, -0.128369883f, -0.554540098f, -0.113265954f, -0.536617815f, -0.0981619433f,
+  -0.518695533f, -0.0830579028f, -0.500773013f, -0.0679538175f, -0.482850581f, -0.0528497025f,
+  -0.464928061f, -0.0377455205f, -0.44700554f, -0.0226413347f, -0.4290829f, -0.00753706181f,
+  -0.411160231f, 0.00756722596f, -0.393237501f, 0.0226715859f, -0.375314713f, 0.0377759486f,
+  -0.357391953f, 0.0528804101f, -0.339469045f, 0.067984879f, -0.321546137f, 0.0830893591f,
+  -0.30362317f, 0.0981938913f, -0.285700142f, 0.113298498f, -0.267777026f, 0.128403157f,
+  -0.249853924f, 0.143507868f, -0.231930718f, 0.158612579f, -0.214007467f, 0.17371735f,
+  -0.196084216f, 0.18882218f, -0.178160921f, 0.20392704f, -0.160237491f, 0.219031915f,
+  -0.142314032f, 0.234136879f, -0.124390528f, 0.249241874f,
+};
+// Interleaved stereo frames from frame 132300.
+constexpr float kTapeExcerpt[] = {
+  -0.000644029351f, -0.000644029351f, -0.00128892402f, -0.00128892402f, -0.00152663188f, -0.00152663188f,
+  -0.00157238368f, -0.00157238368f, -0.00195412291f, -0.00195412291f, -0.0025098226f, -0.0025098226f,
+  -0.00257601216f, -0.00257601216f, -0.00255379337f, -0.00255379337f, -0.00249234121f, -0.00249234121f,
+  -0.00272250175f, -0.00272250175f, -0.00373967015f, -0.00373967015f, -0.00464897789f, -0.00464897789f,
+  -0.00417177659f, -0.00417177659f, -0.00282743992f, -0.00282743992f, -0.00272548944f, -0.00272548944f,
+  -0.00369497808f, -0.00369497808f, -0.00446463982f, -0.00446463982f, -0.00551885553f, -0.00551885553f,
+  -0.00638628006f, -0.00638628006f, -0.0057204999f, -0.0057204999f, -0.00422214577f, -0.00422214577f,
+  -0.00263967807f, -0.00263967807f, -0.00100363081f, -0.00100363081f, 9.92212372e-05f, 9.92212372e-05f,
+  8.24270974e-05f, 8.24270974e-05f, -0.000801955233f, -0.000801955233f, -0.00139194308f, -0.00139194308f,
+  -0.00166477822f, -0.00166477822f, -0.00242764899f, -0.00242764899f, -0.00312881311f, -0.00312881311f,
+  -0.00243577245f, -0.00243577245f, -0.00120615226f, -0.00120615226f,
+};
+// clang-format on
+
+// Above the spread between toolchains and architectures, far below the signal
+// in any window (peaks 0.86, 0.68 and 0.006).
+constexpr float kExcerptTolerance = 2e-5f;
+
+template <size_t N>
+void checkExcerpt(const char * name, const OfflineRenderResult & result, size_t start_frame, const float (&expected)[N]) {
+  const size_t start = start_frame * static_cast<size_t>(result.channels);
+  CHECK(start + N <= result.interleaved.size());
+  if (start + N > result.interleaved.size()) return;
+  float worst = 0.0f;
+  for (size_t i = 0; i < N; i++) worst = std::max(worst, std::fabs(result.interleaved[start + i] - expected[i]));
+  if (worst > kExcerptTolerance) std::fputs(std::format("golden excerpt of {}: off by {}\n", name, worst).c_str(), stderr);
+  CHECK(worst <= kExcerptTolerance);
+}
+
+} // namespace
+
+TEST(render_golden_hash_catches_randomization_regressions) {
+  const bool canonical = isCanonicalGoldenBuild(SYNTH_MARCH);
+  const char * required = std::getenv("SYNTH_REQUIRE_CANONICAL_GOLDEN");
+  if (required && *required) CHECK(canonical);
+  if (!canonical) {
+    std::printf("  SKIP exact hashes: not the canonical golden build (the excerpt test still runs)\n");
+    return;
+  }
   // A mismatch says what the render hashed to, so the constant can be updated from a CI log.
   auto checkHash = [](const char * name, uint64_t actual, uint64_t expected) {
-    if (actual != expected) fprintf(stderr, "golden hash of %s: got 0x%016llxull\n", name, static_cast<unsigned long long>(actual));
+    if (actual != expected) std::fprintf(stderr, "golden hash of %s: got 0x%016llxull\n", name, static_cast<unsigned long long>(actual));
     CHECK(actual == expected);
   };
+  auto renders = renderGoldenFixtures();
+  checkHash("notemultiplier", hashSamples(renders.envelope), 0x10a2b5bd45a678ccull);
+  checkHash("tape", hashSamples(renders.tape), 0x10002807457b71fdull);
+}
 
-  auto notemultiplier = loadFixture("ambisonic_envelopefilter_array.xml");
-  CHECK(notemultiplier.ok);
-  auto notemultiplier_result = renderSongOffline(notemultiplier.song, config, MixerType::AMBISONIC_STEREO);
-  CHECK(!hasNonFiniteSample(notemultiplier_result));
-  if (canonical_arch) checkHash("notemultiplier", hashSamples(notemultiplier_result), 0x10a2b5bd45a678ccull);
+TEST(render_golden_excerpts_match_in_every_build) {
+  auto renders = renderGoldenFixtures();
+  CHECK(!hasNonFiniteSample(renders.envelope));
+  CHECK(!hasNonFiniteSample(renders.tape));
+  checkExcerpt("envelope start", renders.envelope, 2000, kEnvelopeExcerpt);
+  checkExcerpt("envelope end of hold", renders.envelope, 8820, kEnvelopeLateExcerpt);
+  // Past every note's envelope: only the tapes' own seeded noise is left.
+  checkExcerpt("tape", renders.tape, 3 * 44100, kTapeExcerpt);
+}
 
-  auto tape = loadFixture("tape_degradation_all_presets.xml");
-  CHECK(tape.ok);
-  auto tape_result = renderSongOffline(tape.song, config);
-  CHECK(!hasNonFiniteSample(tape_result));
-  if (canonical_arch) checkHash("tape", hashSamples(tape_result), 0x10002807457b71fdull);
+// Rendering the same song again, in a process that has since made other
+// objects, gives the same bits.
+TEST(render_golden_fixtures_are_deterministic) {
+  auto first = renderGoldenFixtures();
+  auto second = renderGoldenFixtures();
+  CHECK(hashSamples(first.envelope) == hashSamples(second.envelope));
+  CHECK(hashSamples(first.tape) == hashSamples(second.tape));
 }
 
 // The master's Send Main is the song's volume: half of it halves the

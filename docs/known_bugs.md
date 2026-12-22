@@ -72,6 +72,14 @@ Found 2026-07-11, not yet fixed.
   fixed; the two directions are freezing rendering entirely while stopped,
   or re-syncing envelopes to the playhead on restart.
 
+- **The tape effect's low cut adds rounding noise.** `TapeDegradation`'s
+  `low_cut` is a single-precision `Biquad` highpass near 20 Hz, whose poles
+  sit next to z=1: measured against a double-precision copy of the same
+  filter, its output is off by about -69 dB. It is also where the last-bit
+  differences between builds grow from inaudible to about -66 dB in a tape
+  render. Not fixed; a double-precision state or a different filter form
+  would change the sound of existing songs and the golden renders.
+
 - **Rendered output isn't bit-exact across genuinely different builds**
   (compiler version, optimization level, or CPU architecture), only across
   repeated runs of one fixed build. `-ffast-math` (`CMakeLists.txt`)
