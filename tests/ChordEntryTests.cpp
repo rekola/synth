@@ -22,7 +22,7 @@ using namespace terminal_ui_test;
 namespace {
 
 const int kC = 5 * 53; // C-4 in 53-EDO
-// Steps of 53-EDO above C; the otonal keys are z C, x D♯, c E, v F, b G, n A, m A♯↑.
+// Steps of 53-EDO above C; the otonal keys are z C, x D♯, c E, v F, n G, m A, comma A♯↑.
 enum Step { C = 0,
             Ds = 12,
             E = 17,
@@ -284,11 +284,11 @@ TEST(chord_entry_root_held_joins_the_chord_on_its_row) {
   CHECK(f.row(0)[0] == C - 2 * 53);
   CHECK(f.row(1).empty());
   // A chord over a different root of its notes is not turned over it: the root first, the chord as it is, a note at the root's pitch once.
-  f.down('b');
+  f.down('n');
   f.down('q');
   f.wait();
   f.up('q');
-  f.up('b');
+  f.up('n');
   CHECK(f.row(1) == (V{G - 2 * 53, -1, -1, C, E, G, Asu, 53 + C})); // the bass has its own column, the Tenor's are empty: the chord is whole
 }
 
@@ -301,8 +301,8 @@ TEST(chord_entry_at_three_columns_names_the_triad) {
   CHECK(f.triad(0) == (V{C, E, G}));
   f.wait(); // the status line settles a moment after the keys
   CHECK(f.shows("C major"));
-  f.down('y');
-  f.up('y');
+  f.down('u');
+  f.up('u');
   // A has no run of three: the triad it is the root of, A minor.
   CHECK(f.triad(1) == (V{A, 53, 53 + E}));
   f.wait();
@@ -453,8 +453,8 @@ TEST(chord_palette_size_changes_without_the_cursor) {
 TEST(chord_palette_writes_a_short_chord_and_empties_the_rest) {
   ChordFixture f;
   f.widen(3);
-  f.down('y');
-  f.up('y');
+  f.down('u');
+  f.up('u');
   CHECK(f.alto(0) == (V{A, 53 + E, 53 + 29, 53 + 48})); // A 7sus2
   f.meta('/');
   f.press(cellui::Key::Down);
@@ -754,9 +754,9 @@ TEST(chord_entry_at_eight_columns_writes_the_alto_and_its_closing_note) {
     // F♯↑ has no fifth in the scale: the Alto is the chord it has.
     ChordFixture f;
     f.widen(4);
-    f.down('5');
+    f.down('t');
     f.wait();
-    f.up('5');
+    f.up('t');
     CHECK(trimmed(f.chordRow(0)) == (V{26, 38, 43, 69, 79}));
     CHECK(!f.shows("with octave"));
   }
@@ -883,9 +883,9 @@ TEST(a_subharmonic_chord_is_entered_by_its_top_note) {
   {
     ChordFixture f(Scale::UTONAL);
     f.widen(3);
-    f.down('t'); // G
+    f.down('y'); // G
     f.wait();
-    f.up('t');
+    f.up('y');
     CHECK(f.alto(0) == lowered(V{84, 67, 53, 41})); // G4 E♭4 C4 B𝄫3
   }
   {
@@ -941,7 +941,7 @@ std::vector<int> startedNotes(ChordFixture & f) {
 TEST(a_line_of_single_notes_in_utonal_gives_chords_whose_top_notes_are_the_notes) {
   ChordFixture f(Scale::UTONAL);
   f.widen(3);
-  for (char key : std::string("qut")) { // C, B𝄫, G
+  for (char key : std::string("qiy")) { // C, B𝄫, G
     f.down(key);
     f.wait();
     f.up(key);
@@ -958,9 +958,9 @@ TEST(a_key_writes_the_chord_its_note_names) {
   {
     ChordFixture f(Scale::OTONAL);
     f.widen(3);
-    f.down('u'); // A♯↑
+    f.down('i'); // A♯↑
     f.wait();
-    f.up('u');
+    f.up('i');
     CHECK(f.alto(0) == lowered(V{53 + 43, 53 + 26, 53 + 12, 53}));
   }
   {
@@ -1458,7 +1458,7 @@ TEST(escape_then_a_letter_is_meta_and_takes_the_arming_back) {
 TEST(unarmed_chord_over_a_held_root_is_not_turned_over_it) {
   ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
   f.widen(3);
-  auto events = soundOf(f, "bq");
+  auto events = soundOf(f, "nq");
   CHECK(soundingAfter(events) == (V{G - 2 * 53, C, E, G, Asu, 53 + C})); // the bass, the whole chord and the closing note
   auto played = playedValues(events);
   CHECK(std::count(played.begin(), played.end(), G) == 1);
@@ -1515,11 +1515,11 @@ TEST(chord_over_its_own_root_keeps_the_root) {
 TEST(chord_over_a_root_outside_it_is_a_slash_chord) {
   ChordFixture f(Scale::UTONAL);
   f.widen(5);
-  f.down('n'); // A♭
-  f.down('t'); // G
+  f.down('m'); // A♭
+  f.down('y'); // G
   f.wait();
-  f.up('t');
-  f.up('n');
+  f.up('y');
+  f.up('m');
   auto row = f.row(0);
   CHECK(row[0] == 36 - 2 * 53); // A♭ is the bass, the lowest note
   // The bass committed to its kind: the chord of G that has A♭ as its fundamental, read from G.
@@ -1731,12 +1731,12 @@ TEST(a_bass_that_fits_no_chord_of_the_key_plays_only_the_two_notes) {
   for (bool armed : {false, true}) {
     ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, armed);
     f.widen(3);
-    auto events = soundOf(f, "fy"); // the root F♭, then the chord key A
+    auto events = soundOf(f, "gu");                  // the root F♭, then the chord key A
     CHECK(sorted(playedValues(events)).size() == 2); // the bass and the key
     CHECK(f.shows("No chord over the bass F♭ with A"));
     if (armed) {
-      f.up('y');
-      f.up('f');
+      f.up('u');
+      f.up('g');
       auto row = f.row(0);
       CHECK(std::count_if(row.begin(), row.end(), [](int v) { return v != -1; }) == 2);
     }
@@ -1917,9 +1917,9 @@ TEST(the_levels_are_written_in_their_columns_and_the_scales_lacks_stay_empty) {
       f.up('w');
       CHECK(trimmed(f.chordRow(0)) == (V{Ds, 29, 43, 55, 65}));
       // F♯↑ owns a 7♯9: its Alto.
-      f.down('5');
+      f.down('t');
       f.wait();
-      f.up('5');
+      f.up('t');
       CHECK(trimmed(f.chordRow(1)) == (V{26, 38, 43, 69, 79}));
     }
     // What is written sounds.
@@ -2086,9 +2086,9 @@ TEST(several_bass_keys_held_are_hammered_one_row_each) {
   f.widen(3);
   f.down('x'); // D♯
   f.down('z'); // C
-  f.down('b'); // G
+  f.down('n'); // G
   f.wait();
-  f.up('b');
+  f.up('n');
   f.wait();
   f.up('x');
   f.up('z');
@@ -2260,7 +2260,7 @@ TEST(shift_moves_each_key_up_a_register) {
   CHECK(entered(f, {'V', 'q'}, 6) == (V{-1, F - 53, C, C, E, G, Asu, 53 + C}));
   CHECK(f.shows("C harmonic seventh / F"));
   // A key with no fifth in the scale: its Alto is the chord it has.
-  CHECK(entered(f, {'5'}, 7) == (V{-1, -1, -1, kFsharpUp, 38, 43, 69, 53 + kFsharpUp}));
+  CHECK(entered(f, {'t'}, 7) == (V{-1, -1, -1, kFsharpUp, 38, 43, 69, 53 + kFsharpUp}));
   CHECK(f.shows("F♯↑ 7♯9"));
 }
 
@@ -2352,7 +2352,7 @@ TEST(a_chord_key_writes_its_register_and_the_closing_note_at_every_width) {
   for (auto & [steps, row] : cases) {
     ChordFixture f;
     f.widen(steps);
-    CHECK(entered(f, {steps == 1 ? 'q' : 'y'}) == row);
+    CHECK(entered(f, {steps == 1 ? 'q' : 'u'}) == row);
   }
 }
 
@@ -2369,10 +2369,10 @@ TEST(shift_works_on_any_layout_where_the_display_says_which_key_it_is) {
   {
     ChordFixture f;
     f.widen(4);
-    f.pushShifted('%', '5', cellui::Input::Kind::PRESS); // F♯↑'s key
+    f.pushShifted('%', '5', cellui::Input::Kind::PRESS); // F♭'s key
     f.wait();
     f.pushShifted('%', '5', cellui::Input::Kind::RELEASE);
-    CHECK(trimmed(f.row(0)) == (V{-1, -1, -1, kFsharpUp, 38, 43, 69, 53 + kFsharpUp}));
+    CHECK(trimmed(f.row(0)) == (V{-1, -1, -1, 19, 9, 0, -22, 72}));
   }
   {
     // A terminal that reports no unshifted key: Shift with a digit is no note.
