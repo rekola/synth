@@ -662,6 +662,13 @@ void OutlineView::defineCommands() {
   define("outline-preview-rhythm", "Loop the rhythm under the cursor", DetailsAction::PREVIEW);
   define("outline-choose-target-track", "Choose the track a library rhythm is added to", DetailsAction::TOGGLE_TARGET_PICKER);
   define("outline-stop-preview", "Stop the outline's previews", DetailsAction::STOP);
+  // The tree's own commands, so M-x reaches them while the outline has the focus (its keys stay the tree's).
+  for (auto & name : tree_.commandNames("tree-")) {
+    commands_.define(Command{name}, [this, name] {
+      tree_.executeCommand(name);
+      tree_.render();
+    });
+  }
   keymap_.bind(Shortcut{"?"}, Command{"outline-info"});
   keymap_.bind(Shortcut{"Delete"}, Command{"outline-delete-row"});
   keymap_.bind(Shortcut{"Backspace"}, Command{"outline-delete-row"});

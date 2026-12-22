@@ -3576,6 +3576,12 @@ TEST(terminal_ui_outline_commands_are_listed_with_descriptions_and_bound) {
     CHECK(std::find(names.begin(), names.end(), name) != names.end());
     CHECK(!commandDescription(name).empty());
   }
+  auto trees = f.controller->commandCompletions("tree-");
+  CHECK(std::find(trees.begin(), trees.end(), "tree-next") != trees.end());
+  for (auto & name : trees) CHECK(!commandDescription(name).empty());
+  // M-x reaches them: the cursor moves.
+  for (int i = 0; i < 3; i++) f.execute("tree-next");  // down to a pool instrument, whose bar offers Delete
+  CHECK(f.text().find("Delete") != std::string::npos);
   // The button bar names the key from the keymap.
   for (int i = 0; i < 400 && f.text().find("Preview") == std::string::npos; i++) f.press(Key::Down);
   CHECK(f.text().find("Preview") != std::string::npos);
