@@ -1,4 +1,5 @@
 #include "../playback/KeyboardNotes.h"
+#include "Glyphs.h"
 #include "OutlineView.h"
 
 #include "../Controller.h"
@@ -314,8 +315,8 @@ OutlineView::renderButtonBar(const StyleProvider & styles) {
   for (auto & button : placeButtons((*cursorRow()))) {
     // Every button's own text is "[Key] Label" - only the "[Key]" part
     // gets the colored chip, so it reads as the pressable key rather than
-    // coloring the whole label. All button labels are plain ASCII, so a
-    // byte-index find of ']' is safe here.
+    // coloring the whole label. A label may hold a
+    // multibyte glyph, but ']' is ASCII, so a byte-index find of it is safe.
     auto bracket_end = button.text.find(']');
     auto key_part = bracket_end != string::npos ? button.text.substr(0, bracket_end + 1) : string();
     auto rest_part = button.text.substr(key_part.size());
@@ -693,6 +694,8 @@ void OutlineView::defineCommands() {
 }
 
 std::string OutlineView::keyChip(const std::string & command, const std::string & fallback) const {
+  // Only the desktop keymap's window delivers Caps Lock; a terminal's chip shows the key that works there.
+  if (command == "outline-stop-preview" && keymapProfile() == cellui::KeymapProfile::DESKTOP) return std::string("[") + glyph::kCapsLock + "]";
   auto binding = command.rfind("tree-", 0) == 0 ? tree_.bindingFor(command) : bindingFor(command);
   return "[" + (binding.empty() ? fallback : binding) + "]";
 }

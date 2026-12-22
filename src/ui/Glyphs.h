@@ -17,6 +17,9 @@ namespace glyph {
   inline constexpr const char * kCollapsed = "▸";
   inline constexpr const char * kExpanded = "◂";
 
+  // The Caps Lock key, where a display reports it (the window).
+  inline constexpr const char * kCapsLock = "⇪";
+
   inline constexpr const char * kLoop = "↻";
   inline constexpr const char * kEdited = "✎";
   inline constexpr const char * kDiamond = "◆";
