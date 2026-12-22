@@ -3,6 +3,7 @@
 #include "../src/Controller.h"
 #include "../src/launchpad/LaunchpadManager.h"
 #include "../src/launchpad/LaunchpadPadEvent.h"
+#include "../src/model/Group.h"
 #include "../src/model/InstrumentTrack.h"
 
 #include <algorithm>
@@ -237,4 +238,40 @@ TEST(grouped_launchpads_play_roots_and_chords_on_the_two_selected_tracks) {
   controller.chordPlayer().tick();
   auto chord = tracks_started();
   CHECK(chord.size() == 1 && chord.count(chords) == 1 && chord[chords] >= 4);
+}
+
+// With a group track selected, a grouped pair plays its chord stack: the root device the Bass, the chord device the Alto.
+TEST(grouped_launchpads_play_the_stack_of_the_selected_group_track) {
+  ChannelConfiguration config{44100, 1};
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  controller.getSong().setScale(Scale::OTONAL);
+  controller.getSong().setBorrowedChords(false);
+  auto group = std::make_unique<Group>();
+  const int bass = group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  const int upper = group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  const int stack = controller.getSong().addTrack(std::move(group)).getInternalId();
+  controller.getSong().setCurrentTrackId(stack);
+  LaunchpadManager manager;
+  manager.handleRawButton(96, 0, controller);
+  manager.handleRawButton(96, 1, controller);
+  manager.groupDevices(0, 1);
+  auto tracks_started = [&] {
+    std::map<int, int> by_track;
+    auto & queue = controller.getPlaybackEventQueue();
+    while (queue.hasEvents()) {
+      auto event = queue.pop();
+      if (event && event->getType() == PlaybackControlEvent::PLAY_NOTE) by_track[event->getParameter1()]++;
+    }
+    return by_track;
+  };
+  tracks_started();
+  manager.handlePadEvent(LaunchpadPadEvent(0, 4, 0, LaunchpadPadEvent::PRESS, 100, LaunchpadProtocol::Model::MINI_MK3), controller, 0, 1);
+  auto root = tracks_started();
+  CHECK(root.size() == 1 && root[bass] == 1);
+  manager.handlePadEvent(LaunchpadPadEvent(1, 4, 0, LaunchpadPadEvent::PRESS, 100, LaunchpadProtocol::Model::MINI_MK3), controller, 0, 1);
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  controller.chordPlayer().tick();
+  auto chord = tracks_started();
+  CHECK(chord.size() == 1 && chord[upper] >= 4);
 }

@@ -5,6 +5,10 @@
 #include <set>
 
 #include "../src/model/ArrangementOps.h"
+#include "../src/model/ChordStack.h"
+#include "../src/model/Group.h"
+#include "../src/model/PercussionTrack.h"
+#include "../src/playback/PlaybackControlEvent.h"
 #include "../src/model/Clip.h"
 #include "../src/model/Hammer.h"
 #include "../src/model/LeafTrack.h"
@@ -42,8 +46,8 @@ int keyFor(const char * name, Scale scale = Scale::OTONAL) {
 
 // The pattern editor of a fresh song in the arrangement, on its first track.
 struct ChordFixture : UIFixture {
-  explicit ChordFixture(Scale scale = Scale::OTONAL, std::optional<cellui::KeymapProfile> keymap = {}, bool armed = true)
-      : UIFixture("", UI::View::ARRANGEMENT, {}, keymap) {
+  explicit ChordFixture(Scale scale = Scale::OTONAL, std::optional<cellui::KeymapProfile> keymap = {}, bool armed = true, cellui::DisplayInfo display = {})
+      : UIFixture("", UI::View::ARRANGEMENT, std::move(display), keymap) {
     // By name: the key for it is the terminal keymap's.
     for (int i = 0; i < 4 && terminal.info().focus != "pattern-editor"; i++) {
       controller->sendCommand("other-window");
@@ -2926,4 +2930,269 @@ TEST(the_sub_cursor_of_a_wide_cursor_moves_over_every_column_it_spans) {
   f.execute("clear-cursor");
   CHECK(f.row(0) == (V{-1, -1, -1, -1, 4}));
   CHECK(f.row(1) == (V{0, 1, 2, 3, 4}));
+}
+
+// ---- Chord entry on a group track ----
+
+namespace {
+
+// The fresh song's track, then a group of `count` instrument tracks (a percussion track before the last, with `drums`), the
+// cursor on the group.
+struct StackFixture : ChordFixture {
+  explicit StackFixture(int count = 2, bool drums = false, Scale scale = Scale::OTONAL, bool armed = true, cellui::DisplayInfo display = {})
+      : ChordFixture(scale, {}, armed, std::move(display)) {
+    chord_keys_shifted = false;
+    auto group = std::make_unique<Group>();
+    for (int i = 0; i < count; i++) {
+      if (drums && i == count - 1) drum = group->addChild(std::make_unique<PercussionTrack>()).getInternalId();
+      parts.push_back(group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId());
+    }
+    stack_id = controller->getSong().addTrack(std::move(group)).getInternalId();
+    ui->step();
+    press(cellui::Key::Right, kModCtrl); // the fresh song's percussion track
+    press(cellui::Key::Right, kModCtrl);
+    CHECK(controller->getSong().getCurrentTrackId() == stack_id);
+  }
+  int stack_id = -1;
+  int drum = -1;
+  std::vector<int> parts;
+
+  V rowOf(int id, int r) {
+    auto target = resolveEditTarget(controller->getSong(), id, r);
+    V out;
+    for (auto & note : target.pattern->getNotes(target.effective_row)) out.push_back(note.isDefined() ? (note.isOff() ? -999 : note.getValue() - kC) : -1);
+    return trimmed(out);
+  }
+  // The row as the stack's columns: the Bass, two of the Tenor, the Alto, the Soprano and its closing note.
+  V stackRow(int r) {
+    auto stack = ChordStack::of(controller->getSong(), stack_id);
+    V out;
+    if (!stack) return out;
+    for (auto id : parts) {
+      auto row = rowOf(id, r);
+      row.resize(static_cast<std::size_t>(stack->columnsOf(id)), -1);
+      out.insert(out.end(), row.begin(), row.end());
+    }
+    return trimmed(out);
+  }
+  // A key held alone and let go; the cursor goes a row down.
+  void tap(char key) {
+    wait();
+    downPlain(key);
+    upPlain(key);
+  }
+  void tapShifted(char key) {
+    wait();
+    downShift(key);
+    upShift(key);
+  }
+  std::string registers(int i) {
+    auto stack = ChordStack::of(controller->getSong(), stack_id);
+    return stack ? stack->registersOf(parts[static_cast<std::size_t>(i)]) : "";
+  }
+  // The tracks the notes played since the last call sounded on.
+  std::vector<int> sounded() {
+    std::vector<int> out;
+    auto & queue = controller->getPlaybackEventQueue();
+    while (queue.hasEvents()) {
+      auto event = queue.pop();
+      auto * note = dynamic_cast<PlaybackControlEvent *>(event.get());
+      if (note && note->getType() == PlaybackControlEvent::PLAY_NOTE) out.push_back(note->getParameter1());
+    }
+    return out;
+  }
+};
+
+} // namespace
+
+TEST(chord_stack_registers_are_shared_by_the_number_of_tracks) {
+  const std::vector<std::vector<const char *>> expected = {{"B T A S"}, {"B T", "A S"}, {"B", "T", "A S"}, {"B", "T", "A", "S"}};
+  for (int count = 1; count <= 4; count++) {
+    StackFixture f(count);
+    for (int i = 0; i < count; i++) CHECK(f.registers(i) == expected[static_cast<std::size_t>(count - 1)][static_cast<std::size_t>(i)]);
+  }
+}
+
+TEST(chord_stack_split_follows_a_track_added_to_the_group) {
+  StackFixture f(2);
+  auto added = f.controller->getSong().addTrack(std::make_unique<InstrumentTrack>(0), f.parts.back()).getInternalId();
+  f.parts.push_back(added);
+  CHECK(f.registers(0) == "B");
+  CHECK(f.registers(1) == "T");
+  CHECK(f.registers(2) == "A S");
+}
+
+// The same keys give the same notes in the stack's columns as at the widest cursor of one track, however the tracks share them.
+TEST(chord_stack_keys_write_what_the_wide_cursor_writes_for_every_split) {
+  auto keys = [](auto & f) {
+    for (auto [key, shift] : {std::pair{'z', false}, {'z', true}, {'q', false}, {'q', true}}) {
+      f.wait();
+      if (shift) {
+        f.downShift(key);
+        f.upShift(key);
+      } else {
+        f.downPlain(key);
+        f.upPlain(key);
+      }
+    }
+  };
+  ChordFixture wide;
+  wide.chord_keys_shifted = false;
+  wide.widen(3);
+  keys(wide);
+  for (int count = 1; count <= 4; count++) {
+    StackFixture f(count);
+    keys(f);
+    for (int r = 0; r < 4; r++) CHECK(f.stackRow(r) == trimmed(wide.row(r)));
+  }
+}
+
+TEST(chord_stack_bass_and_tenor_unshifted_tenor_and_alto_shifted) {
+  StackFixture f(2);
+  f.tap('z'); // the Bass
+  CHECK(f.rowOf(f.parts[0], 0) == V({-106}));
+  CHECK(f.rowOf(f.parts[1], 0).empty());
+  f.tapShifted('z'); // the Tenor alone, and its closing note in the Alto's first column
+  CHECK(f.rowOf(f.parts[0], 1) == V({-1, -53, -22}));
+  CHECK(f.rowOf(f.parts[1], 1) == V({0}));
+  f.wait();
+  CHECK(f.shows("C harmonic fifth"));
+  f.tapShifted('q'); // the Alto and its closing note
+  CHECK(f.rowOf(f.parts[0], 2).empty());
+  CHECK(f.rowOf(f.parts[1], 2) == V({C, E, G, Asu, 53}));
+  f.wait();
+  CHECK(f.shows("C harmonic seventh"));
+}
+
+TEST(chord_stack_bass_held_under_a_chord) {
+  StackFixture f(2);
+  f.wait();
+  f.downShift('v'); // bass F, held
+  f.downShift('q');
+  f.upShift('q');
+  f.upShift('v');
+  CHECK(f.rowOf(f.parts[0], 0) == V({-1, F - 53, 0}));
+  CHECK(f.rowOf(f.parts[1], 0) == V({C, E, G, Asu, 53}));
+  f.wait();
+  CHECK(f.shows("C harmonic seventh / F"));
+}
+
+// The Soprano is not played: a fourth track gets the Alto's closing note only.
+TEST(chord_stack_notes_sound_on_the_track_they_are_written_to) {
+  StackFixture f(4);
+  f.sounded();
+  f.downPlain('z');
+  CHECK(f.sounded() == V({f.parts[0]}));
+  f.downShift('q');
+  f.advance(std::chrono::milliseconds(100));
+  CHECK(f.sounded() == V({f.parts[2], f.parts[2], f.parts[2], f.parts[2], f.parts[3]}));
+  f.upShift('q');
+  f.upPlain('z');
+}
+
+TEST(chord_stack_plays_disarmed_on_its_tracks_and_writes_nothing) {
+  StackFixture f(2, false, Scale::OTONAL, false);
+  f.sounded();
+  f.downPlain('z');
+  f.downShift('q');
+  f.advance(std::chrono::milliseconds(100));
+  CHECK(f.sounded() == V({f.parts[0], f.parts[1], f.parts[1], f.parts[1], f.parts[1], f.parts[1]}));
+  f.upShift('q');
+  f.upPlain('z');
+  CHECK(f.stackRow(0).empty());
+}
+
+TEST(chord_stack_skips_a_drum_track) {
+  StackFixture f(2, true);
+  CHECK(f.registers(0) == "B T");
+  CHECK(f.registers(1) == "A S");
+  f.tapShifted('q');
+  CHECK(f.rowOf(f.drum, 0).empty());
+  CHECK(f.rowOf(f.parts[1], 0) == V({C, E, G, Asu, 53}));
+}
+
+// The group's cursor is every column of the stack; in one of its tracks it is one note column, and a key writes one note.
+TEST(chord_stack_cursor_covers_the_stack_and_one_column_in_a_track) {
+  StackFixture f(2);
+  f.tapShifted('z');
+  f.press(cellui::Key::Up);
+  f.press(cellui::Key::Delete);
+  CHECK(f.stackRow(0).empty());
+
+  f.press(cellui::Key::Right, kModCtrl); // into the first track
+  CHECK(f.controller->getSong().getCurrentTrackId() == f.parts[0]);
+  const int row = 1;
+  f.press(cellui::Key::Down);
+  f.tap('q');
+  CHECK(f.rowOf(f.parts[0], row) == V({C}));
+  CHECK(f.rowOf(f.parts[1], row).empty());
+  f.execute("widen-cursor");
+  CHECK(f.shows("one column wide"));
+
+  f.press(cellui::Key::Left, kModCtrl); // back on the group, and past it
+  CHECK(f.controller->getSong().getCurrentTrackId() == f.stack_id);
+  f.press(cellui::Key::Left, kModCtrl); // the percussion track before the group
+  f.press(cellui::Key::Left, kModCtrl);
+  CHECK(f.controller->getSong().getCurrentTrackId() == f.track_id);
+}
+
+TEST(chord_stack_hammer_on_writes_in_the_same_tracks) {
+  StackFixture f(2);
+  f.wait();
+  f.downShift('q');
+  f.wait();
+  f.downShift('r'); // chord F over a held chord C
+  CHECK(!f.rowOf(f.parts[1], 1).empty());
+  CHECK(f.rowOf(f.parts[0], 1).empty());
+  f.upShift('r');
+  f.upShift('q');
+}
+
+TEST(chord_stack_needs_a_scale_with_chords) {
+  StackFixture f(2, false, Scale::MAJOR);
+  f.sounded();
+  f.tap('z');
+  CHECK(f.shows("otonal, utonal or diamond"));
+  CHECK(f.sounded().empty());
+  CHECK(f.stackRow(0).empty());
+}
+
+// The song a new start opens has a percussion track and a stack of three.
+TEST(chord_stack_in_the_welcome_song) {
+  Song song;
+  InstrumentProvider provider;
+  CHECK(song.open(std::string(TESTS_FIXTURES_DIR) + "/../../songs/welcome.xml", provider));
+  std::optional<ChordStack> stack;
+  for (auto & child : song.getMasterTrack().getChildren()) {
+    if (auto found = ChordStack::of(song, child->getInternalId())) stack = found;
+  }
+  CHECK(stack && stack->children().size() == 3);
+  CHECK(chords::hasChords(song.getScale()));
+}
+
+// The cursor's box on a group is over the columns of all its tracks, as high as the edit step; in a track it is one column.
+TEST(chord_stack_cursor_extent) {
+  cellui::DisplayInfo display;
+  display.cell_borders = true;
+  StackFixture f(2, false, Scale::OTONAL, true, display);
+  f.execute("edit-step-increase");
+  auto box = [&]() {
+    std::set<int> rows, cols;
+    for (auto & border : f.terminal.info().borders) {
+      rows.insert(border.row);
+      cols.insert(border.col);
+    }
+    if (rows.empty()) return V{0, 0, 0};
+    return V{static_cast<int>(rows.size()), *cols.begin(), *cols.rbegin()};
+  };
+  const auto group = box();
+  f.press(cellui::Key::Right, kModCtrl); // into the first track
+  const auto first = box();
+  f.press(cellui::Key::Right, kModCtrl);
+  const auto second = box();
+  CHECK(group[0] == 2);
+  CHECK(first[0] == 2);
+  CHECK(group[1] == first[1]);
+  CHECK(group[2] > second[1]);
+  CHECK(first[2] - first[1] < 20);
 }

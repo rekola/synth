@@ -1799,6 +1799,9 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     track_ids = song.getPlayableTrackIds();
   }
   int track_id = track_ids[static_cast<size_t>(track_index)];
+  // A selected group track is played as its chord stack.
+  const bool stack = controller.chordPlayer().isStack(song.getCurrentTrackId());
+  if (stack) track_id = song.getCurrentTrackId();
   // A drum clip open for editing (Controller::getFocusedClipTrackId(),
   // opened with shift + pad) pins every connected NOTES-grid device
   // to it, regardless of wherever the shared cursor itself has since
@@ -1867,7 +1870,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   // Nothing recording and no clip open for step editing: a pad enters its note in the pattern editor
   // when that has the input and is armed, at its cursor like a typed key, and the editor sounds it.
   if (ev.getKind() == LaunchpadPadEvent::PRESS && recording_track_ids.empty() &&
-      controller.getFocusedClipTrackId() < 0 && !controller.isArrangementRecordArmed()) {
+      controller.getFocusedClipTrackId() < 0 && (stack || !controller.isArrangementRecordArmed())) {
     auto velocity7 = LaunchpadProtocol::getModelInfo(ev.getModel()).velocity_sensitive ? ev.getVelocity() : 100;
     // The pad's gamut note, so a chord is built on its ratio: the scale's own, or the other side's for a pad out of the scale.
     std::optional<std::size_t> ratio;
@@ -1889,6 +1892,8 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
       return;
     }
   }
+
+  if (stack) return; // a group track holds no notes of its own
 
   auto current_delay = info.getCurrentDelay();
   auto & event_queue = controller.getPlaybackEventQueue();

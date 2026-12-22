@@ -1,6 +1,7 @@
 #ifndef _PATTERNEDITOR_H_
 #define _PATTERNEDITOR_H_
 
+#include "../model/ChordStack.h"
 #include "UIElement.h"
 #include "GridPosition.h"
 #include "../model/Song.h"
@@ -101,6 +102,12 @@ class PatternEditor : public UIElement {
   int getCursorWidth() const { return cursorWidth(); }
   // The chord width is the controller's, not the editor's: any source of notes plays chords of it.
   int cursorWidth() const;
+  // The width chords are made at on a track (ChordPlayer::widthOf()).
+  int widthOn(int track_id) const;
+  // The columns the cursor covers: all of a chord stack on its group track.
+  int cursorColumnCount() const;
+  // The group track the cursor is on, or -1; its stack is then what note keys enter into.
+  int cursorGroup() const { return group_id_; }
 
   // Aborts the locator/track-name editor without committing anything -
   // used by StatusLine so opening M-x takes focus away from it rather than
@@ -487,6 +494,24 @@ private:
   // The track the cursor is in: its empty note columns at the right end go
   // when the cursor leaves it.
   int columns_track_id_ = -1;
+  // A group track has no column: the cursor's track is then its first child's, and this names the group.
+  int group_id_ = -1;
+  int shown_group_ = -1;
+  // The stack groups whose first track is `index`, outermost first: the cursor stops on each just before it.
+  std::vector<int> groupsBefore(const Song & song, const std::vector<int> & track_ids, int index) const;
+  void selectGroup(int group_id);
+  // The track the cursor is on: the selected group, else the column's.
+  int cursorTrackId(const std::vector<int> & track_ids, int index) const;
+  // A note cell by a track's column; on a group track the column is one of its stack's, in a child.
+  struct NoteCell {
+    EditTarget target;
+    int column;
+  };
+  NoteCell noteCell(int track_id, RowAddress row, int column);
+  Note noteAt(int track_id, RowAddress row, int column);
+  void setNoteAt(int track_id, RowAddress row, int column, const Note & note);
+  // Gives a track (or each child of a stack) the note columns up to `columns`.
+  void ensureColumns(int track_id, int columns);
   void syncNoteColumns(const Song & song);
 
   // One entry with a cursor wider than a column: a body key, completed at once to a chord of
@@ -554,7 +579,8 @@ private:
   void hammerTo(HammerLine & line, bool bass, const HammerKey & target, bool transport_owns_row);
   // Makes the hammer-off that waited for the other keys' release.
   // The width a chord key writes at: its Tenor without Shift, with Shift the Alto, each as far as the cursor reaches.
-  int chordKeyWidth(bool shifted) const;
+  int chordKeyWidth(int track_id, bool shifted) const;
+  void writeReleaseOff(int row, int track_id, int column, int delay);
   void hammerBackDue(std::chrono::steady_clock::time_point now, bool force);
   bool hammerBackWaiting() const { return hammer_bass_.back || hammer_chord_.back; }
   // A release of a key of a line: true where it was one and the line has dealt with it.
@@ -581,6 +607,7 @@ private:
     int from_column = 0;
     bool audition = false;    // after the keys were released: the audition ends the notes
     std::vector<int> values;  // still to sound, rising
+    std::vector<int> columns; // on a stack, the column each one is written in
     std::vector<int> velocities; // each one's, where they are spread (with `times`)
     std::chrono::steady_clock::time_point next;
     std::chrono::steady_clock::duration interval{}; // the gap before the note last played

@@ -661,6 +661,33 @@ scale, and when no chord of the degree exists, which the status line says (the n
 Other scales have no chords: the cursor widens all the same, and notes
 played together are written side by side as they are played.
 
+### Chords on a group track
+
+A group track turns chord entry into the entry of a **stack**: its pitched instrument tracks, in their order in the
+group, are the instruments that play the chord's registers. Drum tracks and nested groups in the group are skipped, and
+only the first four instrument tracks count. How the registers are shared depends only on how many there are, so adding,
+removing or reordering the tracks changes it:
+
+| Instruments | First | Second | Third | Fourth |
+|---|---|---|---|---|
+| 1 | B T A S | | | |
+| 2 | B T | A S | | |
+| 3 | B | T | A S | |
+| 4 | B | T | A | S |
+
+Each track's heading shows its registers. To reach the group, move left or right by tracks: it is a stop just before its
+first track. A click on the group's heading selects it too.
+
+On the group the cursor covers every column of the stack and is as high as the edit step, and nothing changes its width.
+The keys write what they write at the widest cursor of one track (8 columns): a bass key the Bass, a chord key the
+Tenor, and with Shift the Tenor and the Alto. The Soprano is not played: its column only takes the Alto's closing note.
+Each column belongs to one track, and its note is written there and sounds on that track's instrument. Delete and note
+off act on the row in every column of the stack. The chord palette, hammer-ons, recording and a pair of Launchpads
+made with `group-launchpads` work on the stack as they do on one track.
+
+A stack plays only in the otonal, utonal and diamond scales. On a track inside a group the cursor is one column wide and
+a note key writes a single note.
+
 ### Hammer-on and hammer-off
 
 A note key pressed while another key of the same kind is held is a *hammer-on*: a bass key under a held bass key, or a chord key under a held chord key, in every register. A chord key under only a bass key is no hammer; it is ordinary two-handed entry. Letting go of the newest held key of a kind while an older one is still held is a *hammer-off*: the notes go back to the older key's. Letting go of an older key while a newer one is held changes nothing.

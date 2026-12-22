@@ -48,7 +48,7 @@ jobs:
       - name: Render songs
         run: |
           mkdir -p rendered
-          for song in demo3 welcome; do
+          for song in demo3 trance_test; do
             ./build/synth --render "rendered/$song.wav" "songs/$song.xml"
             # A WAV header alone is 44+ bytes; a real render is far larger.
             size=$(stat -f %z "rendered/$song.wav")

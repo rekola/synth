@@ -258,6 +258,11 @@ covers a command, a key, a pad and autoplay alike.
 
 ## Chord cursor and chord entry
 
+- A group track with pitched instrument children is a chord stack (`model/ChordStack.h`). It has no column: the cursor
+  sits on its first track's column with `group_id_` set, and is a stop before that track. The stack's columns are those
+  of the width-8 cursor, so entry code works in (group, column) and every cell and sound goes through
+  `noteColumnOf()` (`noteAt()`/`setNoteAt()`, `ChordPlayer::sendNote()`). A grouped track's cursor is one column.
+
 - The cursor has a width of 1, 4, 7, 8 or 11 note columns (widening stops at 8) (`chords::kCursorWidths`; any other takes the next down:
   `cursorWidthOrBelow()`; `widen-cursor`/`narrow-cursor` step through them), drawn across them and clipped where the
   track ends; with no mark the region is that span. The width is not the

@@ -167,6 +167,7 @@ add_library(synth_engine STATIC
 	src/model/PatternBlockOps.cpp
 	src/model/JustIntonation.cpp
 	src/model/Chords.cpp
+	src/model/ChordStack.cpp
 	src/model/PatternGrid.cpp
 	src/model/ArrangementOps.cpp
 	src/model/SeekIndex.cpp
