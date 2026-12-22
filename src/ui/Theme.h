@@ -100,6 +100,10 @@ struct SynthPalette {
 
   TrackPalette tracks = TrackPalette::modern();
 
+  // The outline's surface, and the border round its key-hint panel.
+  Color outline_bg;
+  Color panel_border;
+
   Color command_column;
   // An effect command the engine doesn't accept (Command::isValid()).
   Color invalid_command;
@@ -131,6 +135,8 @@ struct SynthPalette {
     p.grid_beat_bg = Color("#232323");
     p.grid_bar_fg = Color("#ffffff");
     p.grid_bar_bg = Color("#323232");
+    p.outline_bg = Color("#22292e");
+    p.panel_border = Color("#000000");
     p.command_column = Color("#c67610");
     p.invalid_command = Color("#ff3c3c");
     p.text_on_track = Color("#ffffff");
@@ -163,6 +169,7 @@ struct SynthPalette {
     p.grid_beat_bg = t.surface_panel;
     p.grid_bar_fg = t.text_primary;
     p.grid_bar_bg = t.surface_raised;
+    p.outline_bg = Color("#22292e");
     p.command_column = Color("#d4963c");
     p.invalid_command = Color("#e23532");
     p.mute = Color("#e8746a");
@@ -183,6 +190,7 @@ struct SynthPalette {
   static SynthPalette light(const cellui::Theme & t) {
     SynthPalette p = dark(t);
     p.grid_bar_bg = Color("#dde0e7");
+    p.outline_bg = Color("#fbfcfe");
     p.command_column = Color("#c76a00");
     p.invalid_command = Color("#d01f1f");
     p.mute = Color("#ff3b30");
@@ -206,6 +214,7 @@ struct SynthPalette {
     p.tracks = eight ? TrackPalette::ansi8() : TrackPalette::ansi16();
     p.grid_beat_fg = t.text_primary;
     p.grid_beat_bg = t.surface_panel;
+    p.outline_bg = t.surface_base; // the 16 colours have no shade between the terminal's own and bright black
     p.command_column = c(3);
     p.text_on_track = c(0);
     p.data_fx = light ? c(5) : c(13);
