@@ -9,7 +9,7 @@
 #include <vector>
 
 // The channel meter's state, no drawing: a bar for each channel with its own smoothing and peak marker. The UI
-// thread's ChannelMeter holds one, and so does the drawer on the visualization thread (MeterSlotSink).
+// drawer on the visualization thread (MeterSlotSink) holds one.
 class ChannelLevels {
  public:
   // The channels there is room for: order-3 ambisonic plus AuxA/AuxB.

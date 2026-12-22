@@ -513,14 +513,11 @@ TEST(channel_meter_retains_a_pending_peak_across_a_measurement_mode_change) {
   CHECK(levels.readings(1)[0].peak == 1.0f);
 }
 
-TEST(paused_scope_panel_stays_readable_when_resized_and_meter_shows_a_retained_peak) {
+TEST(paused_scope_panel_stays_readable_when_resized) {
   cellui::StyleProvider styles;
   cellui::CellBuffer cells(10, 40);
   cellui::SurfacePlane root(cells, styles);
   ScopePanel panel(root, "Spectrum");
-  auto charts = cellui::test::TestBackend().createCharts();
-  ChannelMeter meter(panel.contentPlane(), *charts);
-  panel.fit(meter);
   panel.resize(6, 36).move(1, 0);
   panel.setPaused(true);
   root.refresh();
@@ -530,20 +527,8 @@ TEST(paused_scope_panel_stays_readable_when_resized_and_meter_shows_a_retained_p
   CHECK(cells.toPlainText().find("Paused") != std::string::npos);
   panel.resize(6, 36);
   panel.setPaused(false);
-  meter.setMeterBudget(true);
-  meter.clear("MA");
-  root.refresh();
-  auto before = cells;
-  meter.feed({1.0f, 0.0f});
-  meter.feed({0.0f, 0.0f});
-  meter.show("MA");
   root.refresh();
   CHECK(cells.toPlainText().find("Paused") == std::string::npos);
-  bool changed = false;
-  for (int row = 2; row < 7; row++)
-    for (int col = 0; col < 9; col++)
-      changed |= !(cells.at(row, col) == before.at(row, col));
-  CHECK(changed);
 }
 
 TEST(track_meter_intervals_preserve_a_clip_and_peak_across_snapshots_for_both_views) {

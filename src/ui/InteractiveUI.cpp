@@ -16,7 +16,6 @@
 #include "PatternEditor.h"
 #include "ArrangementGrid.h"
 #include "ClipGrid.h"
-#include "ChannelMeter.h"
 #include "SpectrumCurve.h"
 #include <cellui/LineChart.h>
 #include "OutlineView.h"
@@ -556,14 +555,10 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   spectrum_panel_ = std::make_shared<ScopePanel>(getPlane(), "Spectrum");
   heatmap_panel_ = std::make_shared<ScopePanel>(getPlane(), "DirAC");
   level_panel_ = std::make_shared<ScopePanel>(getPlane(), "Level");
-  chart_ = std::make_shared<cellui::LineChart>(spectrum_panel_->contentPlane(), charts_);
-  spectrum_panel_->fit(*chart_);
-  volume_meter_ = std::make_shared<ChannelMeter>(level_panel_->contentPlane(), charts_);
-  level_panel_->fit(*volume_meter_);
-  meter_slot_ = cellui::ImageSlot(level_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, static_cast<int>(ChannelMeter::kMaxChannels / 2), app_.frameRequester());
+  meter_slot_ = cellui::ImageSlot(level_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, static_cast<int>(ChannelLevels::kMaxChannels / 2), app_.frameRequester());
   // A dialog's blurred backdrop over the picture would be remade for every new one: the picture stays while it is up.
   meter_slot_.setPauseUnderBackdrop(true);
-  meter_cell_slot_ = cellui::CellSlot(level_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, static_cast<int>(ChannelMeter::kMaxChannels / 2), app_.frameRequester());
+  meter_cell_slot_ = cellui::CellSlot(level_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, static_cast<int>(ChannelLevels::kMaxChannels / 2), app_.frameRequester());
   meter_sink_ = std::make_shared<MeterSlotSink>(meter_slot_.writer(), meter_cell_slot_.writer(), backend_.createCharts());
   spectrum_slot_ = cellui::ImageSlot(spectrum_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   spectrum_slot_.setPauseUnderBackdrop(true);
@@ -573,18 +568,7 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   heatmap_slot_.setPauseUnderBackdrop(true);
   heatmap_cell_slot_ = cellui::CellSlot(heatmap_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   heatmap_sink_ = std::make_shared<HeatmapSlotSink>(heatmap_slot_.writer(), heatmap_cell_slot_.writer(), backend_.createCharts());
-  heatmap_ = charts_.heatmap(heatmap_panel_->contentPlane(), DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
-  heatmap_panel_->fit(*heatmap_);
   for (auto * panel : {spectrum_panel_.get(), heatmap_panel_.get(), level_panel_.get()}) panel->setVisible(false);
-
-  // The heatmap's axis extremes, written over the grid: elevation at the top
-  // and bottom edges, azimuth at the left and right edges.
-  heatmap_->setLabels({
-      {0.5f, 1.0f, "+90", 0.5f, 1.0f},
-      {0.5f, 0.0f, "-90", 0.5f, 0.0f},
-      {0.0f, 0.5f, "-180", 0.0f, 0.5f},
-      {1.0f, 0.5f, "+180", 1.0f, 0.5f},
-  });
 
   initializeWidgets();
 
@@ -691,9 +675,7 @@ void InteractiveUI::requestAutonomousFrame() {
 }
 
 void InteractiveUI::applyProfile() {
-  bool was_direct = profile_.direct_meters;
   profile_ = profileFor(app_.renderingBudget().quality);
-  if (was_direct != profile_.direct_meters) last_loudness_.clear();
   // Basic pointer motion is needed for tooltips and hit testing at all qualities.
   backend_.setPointerDetail(true, profile_.quality.pointer_shapes);
   if (pattern_editor_) {
@@ -704,12 +686,9 @@ void InteractiveUI::applyProfile() {
   if (clip_grid_) clip_grid_->setMeterBudget(profile_.direct_meters,
         &track_meter_intervals_);
   if (arrangement_grid_) arrangement_grid_->setPageScroll(profile_.page_scroll);
-  if (volume_meter_) {
-    volume_meter_->setMeterBudget(profile_.direct_meters);
-  }
   if (meter_sink_) meter_sink_->setDirect(profile_.direct_meters);
   updateMeterSlot();
-  if (chart_ && heatmap_) updateScopeActivity(true);
+  if (spectrum_sink_ && heatmap_sink_) updateScopeActivity(true);
   force_next_render_ = true;
 }
 
@@ -1291,7 +1270,7 @@ InteractiveUI::layout() {
   // meter, side by side. The band has a fixed height; the grid scrolls its
   // tracks within it.
   constexpr int scope_rows = kScopeHeight + 1;
-  constexpr int kMeterWidth = static_cast<int>(ChannelMeter::kMaxChannels / 2);
+  constexpr int kMeterWidth = static_cast<int>(ChannelLevels::kMaxChannels / 2);
   constexpr int kSpectrumWidth = 36;
   int column_x = cols - kSpectrumWidth - 1 - kHeatmapWidth - 1 - kMeterWidth;
   int heatmap_x = column_x + kSpectrumWidth + 1;
@@ -1302,8 +1281,6 @@ InteractiveUI::layout() {
 
   // A panel is its title and its scope on one plane: placed, sized and shown as a whole.
   const int panel_rows = ScopePanel::kContentRow + kScopeHeight;
-  chart_->setVisible(true);  // (a slot hides it below)
-  heatmap_->setVisible(true);
   if (getView() == View::ARRANGEMENT) {
     spectrum_panel_->setVisible(show_scopes);
     heatmap_panel_->setVisible(show_scopes);
@@ -1409,7 +1386,6 @@ InteractiveUI::renderComponents(bool refresh) {
     blankScopes();
     render = true;
   }
-  if (drawPendingScopes()) render = true;
   if (meter_buffer_ != getController().getCurrentSongName()) {
     track_meter_intervals_.clear();
     meter_buffer_ = getController().getCurrentSongName();
@@ -1939,10 +1915,6 @@ void InteractiveUI::handlePlaybackEvent(const PlaybackEvent & ev) {
 void
 InteractiveUI::blankScopes() {
   scopes_stale_ = false;
-  chart_->clear();
-  heatmap_->setGrid(std::vector<float>(DiracAnalyzer::kGridSize, 0.0f), std::vector<float>(DiracAnalyzer::kGridSize, 0.0f));
-  heatmap_->commit();
-  volume_meter_->clear(last_meter_label_);
   meter_slot_.clear();
   meter_cell_slot_.clear();
   meter_sink_->reset();
@@ -1952,15 +1924,6 @@ InteractiveUI::blankScopes() {
   heatmap_slot_.clear();
   heatmap_cell_slot_.clear();
   heatmap_sink_->reset();
-  last_fft_.clear();
-  last_brightness_.clear();
-  last_saturation_.clear();
-  last_loudness_.clear();
-  fft_pending_ = grid_pending_ = meter_pending_ = false;
-  spectrum_refresh_.reset();
-  heatmap_refresh_.reset();
-  dirac_running_max_ = 0.0f;
-  spectrum_blank_ = dirac_blank_ = true;
 }
 
 void InteractiveUI::updateMeterSlot() {
@@ -1988,32 +1951,19 @@ void InteractiveUI::updateMeterSlot() {
 }
 
 void InteractiveUI::clearSpectrum() {
-  chart_->clear();
   spectrum_slot_.clear();
   spectrum_cell_slot_.clear();
   spectrum_sink_->reset();
-  last_fft_.clear();
-  fft_pending_ = false;
-  spectrum_refresh_.reset();
-  spectrum_blank_ = true;
 }
 
 void InteractiveUI::clearHeatmap() {
-  heatmap_->setGrid(std::vector<float>(DiracAnalyzer::kGridSize, 0.0f), std::vector<float>(DiracAnalyzer::kGridSize, 0.0f));
-  heatmap_->commit();
   heatmap_slot_.clear();
   heatmap_cell_slot_.clear();
   heatmap_sink_->reset();
-  last_brightness_.clear();
-  last_saturation_.clear();
-  grid_pending_ = false;
-  heatmap_refresh_.reset();
-  dirac_running_max_ = 0.0f;
-  dirac_blank_ = true;
 }
 
 void InteractiveUI::updateScopeActivity(bool layout_changed) {
-  if (!chart_ || !heatmap_ || !spectrum_sink_ || !heatmap_sink_) return;
+  if (!spectrum_sink_ || !heatmap_sink_) return;
   // A menu/dialog owns the pointer. A scope cannot become live through it.
   if (profile_.scopes == ScopeMode::HOVER && (anyModalOpen() || activeModal() || app_.commandPaletteOpen() || (menu_ && menu_->isOpen())))
     pointer_position_.reset();
@@ -2030,8 +1980,6 @@ void InteractiveUI::updateScopeActivity(bool layout_changed) {
   if (!changed && !layout_changed) return;
   spectrum_sink_->setUpdatePeriod(profile_.scope_period);
   heatmap_sink_->setUpdatePeriod(profile_.scope_period);
-  spectrum_refresh_.setPeriod(profile_.scope_period);
-  heatmap_refresh_.setPeriod(profile_.scope_period);
   if (spectrum != spectrum_live_) {
     spectrum_sink_->setLive(false);
     spectrum_slot_.setAllowed(false);
@@ -2056,26 +2004,23 @@ void InteractiveUI::updateScopeActivity(bool layout_changed) {
 void InteractiveUI::updateHeatmapSlot() {
   if (!heatmap_sink_) return;
   if (scopes_on_screen_) {
-    auto [row, col] = heatmap_->getPosition();
-    auto [rows, cols] = heatmap_->getDim();
-    heatmap_slot_.setRect(row, col, rows, cols);
-    heatmap_cell_slot_.setRect(row, col, rows, cols);
+    const auto [rows, cols] = heatmap_panel_->getDim();
+    heatmap_slot_.setRect(ScopePanel::kContentRow, 0, std::max(0, rows - ScopePanel::kContentRow), cols);
+    heatmap_cell_slot_.setRect(ScopePanel::kContentRow, 0, std::max(0, rows - ScopePanel::kContentRow), cols);
   }
   heatmap_sink_->setLive(heatmap_live_);
   const bool pictures = heatmap_slot_.geometry().cell_width > 0;
   const bool picture_live = heatmap_live_ && pictures, cell_live = heatmap_live_ && !pictures && heatmap_cell_slot_.open();
   if (heatmap_slot_.allowed() != picture_live) heatmap_slot_.setAllowed(picture_live);
   if (heatmap_cell_slot_.allowed() != cell_live) heatmap_cell_slot_.setAllowed(cell_live);
-  heatmap_->setVisible(heatmap_live_ && !heatmapOnSlot());
 }
 
 void InteractiveUI::updateSpectrumSlot() {
   if (!spectrum_sink_) return;
   if (scopes_on_screen_) {
-    auto [row, col] = chart_->getPosition();
-    auto [rows, cols] = chart_->getDim();
-    spectrum_slot_.setRect(row, col, rows, cols);
-    spectrum_cell_slot_.setRect(row, col, rows, cols);
+    const auto [rows, cols] = spectrum_panel_->getDim();
+    spectrum_slot_.setRect(ScopePanel::kContentRow, 0, std::max(0, rows - ScopePanel::kContentRow), cols);
+    spectrum_cell_slot_.setRect(ScopePanel::kContentRow, 0, std::max(0, rows - ScopePanel::kContentRow), cols);
   }
   spectrum_sink_->setLive(spectrum_live_);
   // The picture slot where the display has pictures, else the cell slot.
@@ -2083,165 +2028,10 @@ void InteractiveUI::updateSpectrumSlot() {
   const bool picture_live = spectrum_live_ && pictures, cell_live = spectrum_live_ && !pictures && spectrum_cell_slot_.open();
   if (spectrum_slot_.allowed() != picture_live) spectrum_slot_.setAllowed(picture_live);
   if (spectrum_cell_slot_.allowed() != cell_live) spectrum_cell_slot_.setAllowed(cell_live);
-  chart_->setVisible(spectrum_live_ && !spectrumOnSlot());
 }
 
-bool InteractiveUI::drawPendingScopes() {
-  bool drawn = false;
-  if (meter_pending_) {
-    meter_pending_ = false;
-    volume_meter_->show(last_meter_label_);
-    drawn = true;
-    statCount("scope:meter");
-  }
-  const auto now = ScopeRefresh::Clock::now();
-  if (fft_pending_ && spectrum_refresh_.due(now)) {
-    fft_pending_ = false;
-    spectrum_refresh_.completed(now);
-    if (chart_->setValues(spectrum_curve::values(pending_fft_, pending_fft_hz_, std::max<size_t>(static_cast<size_t>(2 * std::max(chart_->getDim().second, 0)), 8)))) {
-      drawn = true;
-      statCount("scope:spectrum");
-    }
-  }
-  if (grid_pending_ && heatmap_refresh_.due(now)) {
-    grid_pending_ = false;
-    heatmap_refresh_.completed(now);
-    heatmap_->setGrid(pending_brightness_, pending_saturation_);
-    heatmap_->commit();
-    drawn = true;
-    statCount("scope:heatmap");
-  }
-  return drawn;
-}
-
-void InteractiveUI::handleVisualizationResultEvent(const VisualizationResultEvent & ev) {
-  StatTimer timer("us:results");
-  // Every result is applied, none skipped: the spectrum and the DirAC grid
-  // come in only some of them, so dropping one that has a newer event behind
-  // it would drop that update and make the scope stutter.
-  bool changed = false;
-  // Scopes that are off screen aren't updated at all.
-  if (scopes_on_screen_) {
-    if (scopes_stale_) {
-      blankScopes();
-      changed = true;
-    }
-    last_meter_label_ = ev.getMeterLabel();
-    // Raw, pre-mixdown per-channel levels (ambisonic bus, then always
-    // AuxA/AuxB last - see VisualizationThread.cpp) rather than the final
-    // decoded L/R output.
-    // A reading equal to the last still has to go in while the bars fall.
-    if (getView() == View::ARRANGEMENT && !meterOnSlot() && (ev.getChannelLoudness() != last_loudness_ || !volume_meter_->atRest())) {
-      last_loudness_ = ev.getChannelLoudness();
-      volume_meter_->feed(ev.getChannelLoudness());
-      meter_pending_ = true;
-      changed = true;
-    }
-
-    if (spectrum_live_ && !spectrumOnSlot() && !ev.getFFT().empty() && ev.getFFT() != last_fft_) {
-      last_fft_ = ev.getFFT();
-      // Everything under the curve's range draws as an empty curve: painted once, then left alone.
-      bool silent = *std::max_element(last_fft_.begin(), last_fft_.end()) < -spectrum_curve::kRangeDb;
-      if (!silent || !spectrum_blank_) {
-        pending_fft_ = last_fft_;
-        pending_fft_hz_ = ev.getFFTBinHz();
-        fft_pending_ = true;
-        changed |= spectrum_refresh_.due(ScopeRefresh::Clock::now());
-      }
-      spectrum_blank_ = silent;
-    }
-
-    if (heatmap_live_ && !heatmapOnSlot() && ev.hasDiracGrid()) {
-      // displayed[cell] = the grid's own
-      // directional energy plus the per-band diffuse haze, spread
-      // uniformly across every cell (one shared scalar summed from all 8
-      // bands, not a separate per-band-per-cell splat).
-      auto & grid = ev.getDiracGrid();
-      auto & diffuse_energy = ev.getDiracDiffuseEnergy();
-      float diffuse_sum = 0.0f;
-      for (auto e : diffuse_energy) diffuse_sum += e;
-      float local_diffuse = diffuse_sum / static_cast<float>(DiracAnalyzer::kGridSize);
-
-      std::array<float, DiracAnalyzer::kGridSize> displayed;
-      float frame_max = 0.0f;
-      for (size_t i = 0; i < DiracAnalyzer::kGridSize; i++) {
-        displayed[i] = grid[i] + local_diffuse;
-        if (displayed[i] > frame_max) frame_max = displayed[i];
-      }
-
-      // No direction to show: the empty grid, painted once and then left alone.
-      if (frame_max < DiracAnalyzer::kDisplayFloor) {
-        dirac_running_max_ = 0.0f;
-        if (!dirac_blank_) {
-          dirac_blank_ = true;
-          last_brightness_.clear();
-          last_saturation_.clear();
-          pending_brightness_.assign(DiracAnalyzer::kGridSize, 0.0f);
-          pending_saturation_.assign(DiracAnalyzer::kGridSize, 0.0f);
-          grid_pending_ = true;
-          changed |= heatmap_refresh_.due(ScopeRefresh::Clock::now());
-        }
-      } else {
-        dirac_blank_ = false;
-        // Auto-scaling brightness reference, tracked across events rather
-        // than derived fresh each time: jumps up immediately on a new peak
-        // (so a loud transient doesn't clip the display), decays slowly
-        // otherwise (~2s time constant at this event's ~86Hz delivery
-        // rate) so a quiet passage
-        // doesn't suddenly wash the whole grid out to full brightness the
-        // instant a loud part ends.
-        if (frame_max > dirac_running_max_)
-          dirac_running_max_ = frame_max;
-        else
-          dirac_running_max_ += (frame_max - dirac_running_max_) * 0.0058f;
-
-        // log1p applied to the *ratio* to dirac_running_max_ (not to the raw
-        // absolute displayed[i]/dirac_running_max_ values themselves) - taking
-        // log1p of an un-normalized absolute magnitude made the compression
-        // severity (and so the perceived fade time of a decaying cell) scale
-        // with how loud the audio was: log1pf(displayed)/log1pf(max) only
-        // approaches 0 once displayed drops below O(1) in absolute terms, so a
-        // louder passage (larger running_max, in arbitrary energy units) left
-        // a decayed cell sitting at a substantial fraction of full brightness
-        // long after its energy had genuinely fallen away - e.g. at 1% of
-        // peak it could still read ~35% bright. Normalizing to a ratio first
-        // ties the curve to *relative* loudness instead, so "decayed to 1% of
-        // peak" always maps to roughly the same low brightness regardless of
-        // the absolute scale - kRatioCompression trades off shadow detail
-        // against how quickly a decaying cell now visibly reads as "gone".
-        constexpr float kRatioCompression = 16.0f;
-        float log_max = log1pf(kRatioCompression);
-        std::vector<float> brightness(DiracAnalyzer::kGridSize), saturation(DiracAnalyzer::kGridSize);
-        for (size_t i = 0; i < DiracAnalyzer::kGridSize; i++) {
-          float ratio = dirac_running_max_ > 0.0f ? displayed[i] / dirac_running_max_ : 0.0f;
-          brightness[i] = log1pf(kRatioCompression * ratio) / log_max;
-          if (brightness[i] > 1.0f) brightness[i] = 1.0f;
-          saturation[i] = displayed[i] > 1e-12f ? grid[i] / displayed[i] : 0.0f;
-        }
-        // Compared at 1/512 and redrawn only when a cell has moved by 4 of those from what is shown (about
-        // two colour levels): the gain that follows a decaying level keeps nudging every cell otherwise.
-        auto quantize = [](const std::vector<float> & v) { std::vector<int> q(v.size()); for (size_t i = 0; i < v.size(); i++) q[i] = static_cast<int>(v[i] * 512.0f + 0.5f); return q; };
-        auto quantized_brightness = quantize(brightness), quantized_saturation = quantize(saturation);
-        auto moved = [](const std::vector<int> & a, const std::vector<int> & b) {
-          if (a.size() != b.size()) return true;
-          for (size_t i = 0; i < a.size(); i++)
-            if (std::abs(a[i] - b[i]) >= 4) return true;
-          return false;
-        };
-        if (moved(quantized_brightness, last_brightness_) || moved(quantized_saturation, last_saturation_)) {
-          last_brightness_ = std::move(quantized_brightness);
-          last_saturation_ = std::move(quantized_saturation);
-          pending_brightness_ = std::move(brightness);
-          pending_saturation_ = std::move(saturation);
-          grid_pending_ = true;
-          changed |= heatmap_refresh_.due(ScopeRefresh::Clock::now());
-        }
-      }
-    }
-  }
-
-  if (changed) requestAutonomousFrame();
-}
+// The scopes are drawn by the visualization thread through their slots (the sinks), so a result needs nothing here.
+void InteractiveUI::handleVisualizationResultEvent(const VisualizationResultEvent &) {}
 
 void InteractiveUI::handleMidiEvent(const MidiEvent & ev) {
   pattern_editor_->handleMidiEvent(ev);
@@ -2534,10 +2324,6 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
       tickControls();
       next_controls = Clock::now() + controlInterval();
     }
-    // The slotless fallback may have a pending update deferred by the scope
-    // paint limit. Wake once it is due even if analysis has gone silent.
-    if ((fft_pending_ && spectrum_refresh_.due(now)) || (grid_pending_ && heatmap_refresh_.due(now)))
-      app_.requestAutonomousFrame();
     if (other_wake) {
       // MIDI/Launchpad/stderr changes are just as urgent as display input.
       backend_.requestFrame();
