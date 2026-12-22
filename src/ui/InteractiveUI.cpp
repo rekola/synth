@@ -253,7 +253,6 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
                         {"Double Clip Length", "double-clip-length"},
                         {"Halve Clip Length", "halve-clip-length"},
                         {"Toggle Stop Button", "toggle-stop-button"},
-                        {"Rename Clip...", "rename-clip"},
                     }},
       // Song-wide settings.
       {"Song", 's', {
@@ -983,7 +982,6 @@ InteractiveUI::initializeWidgets() {
   });
 
   commands_.define(cellui::Command{"clip-properties"}, [this]() { showClipProperties(); });
-  commands_.define(cellui::Command{"rename-clip"}, [this]() { showClipProperties(); });
   commands_.define(cellui::Command{"set-clip-length"}, [this]() { showClipProperties(true); });
   commands_.define(cellui::Command{"double-clip-length"}, [this]() { scaleClipLength(true); });
   commands_.define(cellui::Command{"halve-clip-length"}, [this]() { scaleClipLength(false); });
