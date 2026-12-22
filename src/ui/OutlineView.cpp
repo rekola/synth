@@ -298,39 +298,61 @@ void
 OutlineView::renderButtonBar(const StyleProvider & styles) {
   auto cols = getDim().second;
 
-  // The tree's surface, set apart by a border.
-  string blank(static_cast<size_t>(cols), ' ');
-  setFgColor(styles.window_fg_color);
-  setBgColor(styles.window_bg_color);
-  for (int row = 0; row < getDim().first; row++) putstr(row, 0, blank); // the panel: swapped in while it is drawn
+  // The tree's surface, set apart by a border, hatched where nothing is written. The panel is swapped in while it
+  // is drawn.
+  erase();
+  getPlane().setHatch(cellui::Hatch{styles.panel_border_color, styles.window_bg_color});
   getPlane().setBorder(styles.panel_border_color, kBarBorderWidth);
+
+  // Every button's own text is "[Key] Label": the "[Key]" part is a coloured chip, so it reads as the pressable
+  // key, and the space after it is left unwritten, so the hatching runs between the two. Button labels are
+  // plain ASCII, so a byte-index find of ']' is safe here.
+  auto draw_button = [&](int row, int col, const string & text, const cellui::Color & chip_bg) {
+    auto bracket_end = text.find(']');
+    auto key_part = bracket_end != string::npos ? text.substr(0, bracket_end + 1) : string();
+    auto rest_part = text.substr(key_part.size());
+    setFgColor(styles.button_fg_color);
+    setBgColor(chip_bg);
+    putstr(row, col, key_part);
+    auto gap = std::min(rest_part.find_first_not_of(' '), rest_part.size());
+    setFgColor(styles.window_fg_color);
+    setBgColor(styles.window_bg_color);
+    putstr(row, col + Utf8::displayWidth(key_part) + static_cast<int>(gap), rest_part.substr(gap));
+  };
 
   // Before focus, show the available navigation commands rather than
   // pretending that a row has been selected.
   if (!cursorRow()) {
-    putstr(0, kBarPadding, Utf8::truncateToWidth(keyChip("tree-next", "Down") + " Navigate", std::max(0, cols - 2 * kBarPadding)));
+    draw_button(0, kBarPadding, Utf8::truncateToWidth(keyChip("tree-next", "Down") + " Navigate", std::max(0, cols - 2 * kBarPadding)),
+                styles.key_go_bg_color);
     return;
   }
   for (auto & button : placeButtons((*cursorRow()))) {
-    // Every button's own text is "[Key] Label" - only the "[Key]" part
-    // gets the colored chip, so it reads as the pressable key rather than
-    // coloring the whole label. All button labels are plain ASCII, so a
-    // byte-index find of ']' is safe here.
-    auto bracket_end = button.text.find(']');
-    auto key_part = bracket_end != string::npos ? button.text.substr(0, bracket_end + 1) : string();
-    auto rest_part = button.text.substr(key_part.size());
     if (pressed_.action == button.action) {
       setFgColor(styles.button_fg_color);
       setBgColor(styles.button_pressed_bg_color);
       putstr(button.row, kBarPadding + button.x, button.text);
       continue;
     }
-    setFgColor(styles.button_fg_color);
-    setBgColor(styles.button_bg_color);
-    putstr(button.row, kBarPadding + button.x, key_part);
-    setFgColor(styles.window_fg_color);
-    setBgColor(styles.window_bg_color);
-    putstr(button.row, kBarPadding + button.x + Utf8::displayWidth(key_part), rest_part);
+    const cellui::Color * chip_bg = &styles.key_info_bg_color;
+    switch (button.action) {
+      case DetailsAction::ADD_TO_SONG:
+        chip_bg = &styles.key_go_bg_color;
+        break;
+      case DetailsAction::PREVIEW:
+        chip_bg = &styles.key_play_bg_color;
+        break;
+      case DetailsAction::STOP:
+      case DetailsAction::DELETE:
+        chip_bg = &styles.key_stop_bg_color;
+        break;
+      case DetailsAction::TOGGLE_TARGET_PICKER:
+        chip_bg = &styles.key_pick_bg_color;
+        break;
+      case DetailsAction::TOGGLE_INFO:
+        break;
+    }
+    draw_button(button.row, kBarPadding + button.x, button.text, *chip_bg);
   }
 }
 
