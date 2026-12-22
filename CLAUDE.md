@@ -130,6 +130,14 @@ ctest --test-dir build --output-on-failure
   the same `renderSongOffline()` as `--render` and asserts properties of the
   output (pan symmetry, channel isolation, no NaN/Inf) — how stereo/pan
   regressions get caught.
+- Golden renders: the exact hashes are asserted only in one canonical build
+  (`isCanonicalGoldenBuild()` in `RenderTests.cpp`), which the Linux x86-64
+  CI job requires with `SYNTH_REQUIRE_CANONICAL_GOLDEN=1`; bring the
+  predicate and the values up to date together when that runner's compiler
+  or C library changes. Every other build compares excerpts of the same
+  renders within a tolerance and checks that repeated renders are identical.
+- SF2 voice tests use a generated SoundFont (`tests/Sf2LayersFixture.h`), not
+  whatever font the machine has.
 - `tests/InteractiveUITests.cpp` drives the real `InteractiveUI` on
   `cellui::test::TestBackend` (no tty) and asserts on what it shows; a modal's
   checks run in `UIFixture::inModal()`.

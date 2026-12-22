@@ -833,24 +833,25 @@ the keys `ö` and `ä`. In an otonal or utonal song all eighteen notes of the sc
 are on keys, in two layouts that run in parallel: each key holds an otonal note or the utonal note nearest to it in pitch (neither is the other reversed; spellings as in
 [extended-diamond.md](extended-diamond.md)). The keys of the `q` row and the number row play a note with its
 chord at a wide cursor; the bottom row and the home row play roots alone (below). The number row is
-staggered, so a key on it sits between two keys of the `q` row, and the note on it
-lies between theirs. The `q` row has only core notes: the seven of the 7-note step of the scale on
-`q w e r t y u`, then the tonic and two more notes an octave up on `i o p`.
+staggered, so a key on it sits between two keys of the `q` row. The `q` row has the core and the tritone:
+the seven notes of the 7-note step of the scale with the tritone between F and G on `q w e r t y u i`, then
+the tonic and the next note of the row an octave up on `o p`. The number row has the other ten notes in rising
+order on `1` to `0`, then the first of them an octave up on `+`.
 
 | Key | `q` | `w` | `e` | `r` | `t` | `y` | `u` | `i` | `o` | `p` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| otonal | C | D♯ | E | F | G | A | A♯↑ | C′ | D♯′ | E′ |
-| utonal | C | E𝄫 | E♭ | F | G | A♭ | B𝄫 | C′ | E𝄫′ | E♭′ |
+| otonal | C | D♯ | E | F | F♯↑ | G | A | A♯↑ | C′ | D♯′ |
+| utonal | C | E𝄫 | E♭ | F | G♭↓ | G | A♭ | B𝄫 | C′ | E𝄫′ |
 
 | Key | `1` | `2` | `3` | `4` | `5` | `6` | `7` | `8` | `9` | `0` | `+` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| otonal | D𝄫 | D♭↓ | D | F♭ | F♯↑ | G𝄪 | B♭ | B | B♯ | D𝄪′ | F𝄪′ |
-| utonal | D𝄫 | D♭↓ | D↓ | G𝄫 | G♭↓ | A♭↑ | B♭↓ | B | B♯ | G♯ | F𝄫′ |
+| otonal | D𝄫 | D♭↓ | D | D𝄪 | F♭ | F𝄪 | G𝄪 | B♭ | B | B♯ | D𝄫′ |
+| utonal | D𝄫 | D♭↓ | D↓ | F𝄫 | G𝄫 | G♯ | A♭↑ | B♭↓ | B | B♯ | D𝄫′ |
 
-Each note on the number row lies near its own pitch (D♭↓ and B in particular).
-The tritone (otonal F♯↑, utonal G♭↓) is `5`, between `r` and `t`, in both scales. The dead key `´` plays nothing.
+Each note on the number row is at, or one key from, its place between the notes of the `q` row.
+The tritone (otonal F♯↑, utonal G♭↓) is `t`, between `r` and `y`, in both scales. The dead key `´` plays nothing.
 A note with no chord of its own gets an inversion of a seventh chord with that note as its root.
-C, F, G are the same ratios in both scales. D𝄫, D♭↓, B and B♯ are the same name and the same 53-EDO key in both, and stand for a different ratio in each: D♭↓ is 15/14 in otonal and 16/15 in utonal.
+C, F, G are the same ratios in both scales. D𝄫, D♭↓, B and B♯ (on `1`, `2`, `9` and `0`) are the same name and the same 53-EDO key in both, and stand for a different ratio in each: D♭↓ is 15/14 in otonal and 16/15 in utonal.
 
 **Root keys.** The bottom row `z x c v b n m , . -` plays the roots of `q w e r t y u i o p`, and the home row
 `a s d f g h j k l ö ä` the roots of `1 2 3 4 5 6 7 8 9 0 +`, each the note of the chord key it lies under. A root is never completed to a chord at a wide cursor, so a left hand can play the root and a

@@ -1870,10 +1870,9 @@ TEST(terminal_ui_arrangement_grid_locator_names_may_be_wide) {
 
 namespace {
 
-// What the visualization thread does with an analysis: the result event for the UI thread and the readings for
-// the sinks, which draw on a slot of their own (cells where the display has no pictures).
+// What the visualization thread does with an analysis: the readings go to the sinks, which draw on a slot of
+// their own (cells where the display has no pictures).
 void deliverScopes(UIFixture & f, const VisualizationResultEvent & ev) {
-  f.ui->handleVisualizationResultEvent(ev);
   if (auto spectrum = f.ui->spectrumSink(); spectrum && !ev.getFFT().empty()) spectrum->fft(ev.getFFT(), ev.getFFTBinHz());
   if (auto dirac = f.ui->diracSink(); dirac && ev.hasDiracGrid()) dirac->grid(ev.getDiracGrid(), ev.getDiracDiffuseEnergy());
 }
@@ -2342,17 +2341,13 @@ TEST(the_spectrum_slot_draws_a_held_back_analysis_on_the_next_flush) {
   CHECK(!sink.pendingForTest());
 }
 
-// Result events leave the spectrum to the slot, and a slot whose scopes are off screen takes nothing.
+// A slot whose scopes are off screen takes nothing.
 TEST(the_spectrum_slot_is_left_the_spectrum_and_follows_the_scopes_off_screen) {
   UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
   auto & sink = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
   sink.fft(flatSpectrum(-10.0f), 50.0f);
   f.ui->step();
   size_t shown = placedPictures(f);
-  VisualizationResultEvent ev;
-  ev.setFFT(flatSpectrum(-30.0f, -20.0f), 50.0f);
-  ev.setChannelLoudness({0.0f});
-  f.ui->handleVisualizationResultEvent(ev);  // the cell chart is not fed
   f.ui->step();
   CHECK(placedPictures(f) == shown);
   f.execute("toggle-scopes");  // off screen: the picture goes and a late writer is refused
@@ -2636,10 +2631,6 @@ TEST(the_heatmap_slot_is_left_the_heatmap_and_follows_the_scopes_off_screen) {
   sink.grid(hotCell(100, 50.0f), kNoDiffuse);
   f.ui->step();
   size_t shown = placedPictures(f);
-  VisualizationResultEvent ev;
-  ev.setDiracGrid(hotCell(700, 80.0f), kNoDiffuse);
-  ev.setChannelLoudness({0.0f});
-  f.ui->handleVisualizationResultEvent(ev);  // the cell heatmap is not fed
   f.ui->step();
   CHECK(placedPictures(f) == shown);
   f.execute("toggle-scopes");
@@ -3576,6 +3567,12 @@ TEST(terminal_ui_outline_commands_are_listed_with_descriptions_and_bound) {
     CHECK(std::find(names.begin(), names.end(), name) != names.end());
     CHECK(!commandDescription(name).empty());
   }
+  auto trees = f.controller->commandCompletions("tree-");
+  CHECK(std::find(trees.begin(), trees.end(), "tree-next") != trees.end());
+  for (auto & name : trees) CHECK(!commandDescription(name).empty());
+  // M-x reaches them: the cursor moves.
+  for (int i = 0; i < 3; i++) f.execute("tree-next");  // down to a pool instrument, whose bar offers Delete
+  CHECK(f.text().find("Delete") != std::string::npos);
   // The button bar names the key from the keymap.
   for (int i = 0; i < 400 && f.text().find("Preview") == std::string::npos; i++) f.press(Key::Down);
   CHECK(f.text().find("Preview") != std::string::npos);

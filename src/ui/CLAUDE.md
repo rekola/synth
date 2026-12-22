@@ -455,9 +455,9 @@ covers a command, a key, a pad and autoplay alike.
   a clip until a snapshot has reported it (`TrackState::snapshotTrackInfo()`, `SongState::takeMasterClipping()`),
   and whoever owns a meter's state holds the lamp lit for `ClipHold::kHoldSeconds` after the last clip it was
   told of. The clip grid draws it in the meter's own column, in the Sends group's last row, above the meter's
-  bar (`ClipLamp.h`, one per track); the scope row's `ChannelMeter` has none; the pattern editor's heading has no room
+  bar (`ClipLamp.h`, one per track); the scope row's channel meter has none; the pattern editor's heading has no room
   and shows the held clip on the track's status dot;
-  the pattern editor's track meters and the scope row's `ChannelMeter`
+  the pattern editor's track meters and the scope row's channel meter
   (`getChannelLoudness()`, per-channel RMS) share it, and the master's reads
   the master track's `TrackInfo`.
 - **Context menus**: a right press (`MouseDown` button 3) makes the widget under it the active one and opens a menu where
@@ -523,9 +523,10 @@ covers a command, a key, a pad and autoplay alike.
   The quality profile selects direct interval measurements rather than smoothed ballistics
   independently of that transport; graphical meters always remain pictures. Headless keeps no meter. The spectrum and the heatmap do the same (below): each has a `CellSlot` over the same rectangle for a display with no pictures,
   and its sink draws with the backend's renderer on a private `CellCanvas` plane and publishes the grid, so no scope is drawn on the UI thread by a result event where its slot is allowed.
+  No scope is drawn on the UI thread: the three widgets that did (a line chart, the heatmap, `ChannelMeter`) are gone, the panels' content planes hold only the slots, and `handleVisualizationResultEvent()` has nothing to do (the event is still posted).
   The spectrum is on a slot the same way (`SpectrumSlotSink`, `SpectrumSink`, `UI::spectrumSink()`, `updateSpectrumSlot()`): the slot lies over the
   spectrum chart's rectangle in either view and the cell chart under it is hidden; the sink draws `spectrum_curve::values()` through the trace painter from the writer snapshot,
-  keeps the UI path's skips (an unchanged analysis, a curve no pixel of which moved, silence painted once and never before a sound) and is flushed every audio block so
+  keeps these skips (an unchanged analysis, a curve no pixel of which moved, silence painted once and never before a sound) and is flushed every audio block so
   an analysis the rate held back is drawn without waiting for the next. The slot opts in to pausing under a backdrop. No sink has a rate: a writer draws only while `wanted()`, which is false from a publish until the compositor
   has loaded that picture, so it draws at most one picture for each frame composed, at whatever rate the backend presents frames (the graphical cadence
   or transport pacer applies to the autonomous frame requests), while `accepting()` keeps the readings current (the meter's smoothing, the last analysis, the heatmap's reference) so the next picture is of the newest data, up to one frame interval old (67 ms at 15 Hz).
@@ -533,7 +534,7 @@ covers a command, a key, a pad and autoplay alike.
   ratio, quantised at 1/512 and taken when a cell moved by 4), paints the empty grid once under `kDisplayFloor` and never before a sound, and each publish is a whole new picture
   (`heatmap_image::renderPicture()` with the four axis labels; float where the display takes them). Its figures: about 0.35 ms to make (the first, with canvas text start-up, up to 10 ms), 248x80 px
   for 31x5 cells at 8x16 px, 79 KB as 8-bit and 317 KB as float.
-- **Scopes**: the channel meter's legend (`ChannelMeter`) is the sparkline's own label (`SparklineLook::label`), written over the bars on the bottom row and not a row of its own; the backend decides how the chart is drawn.
+- **Scopes**: the channel meter's legend is the sparkline's own label (`SparklineLook::label`), written over the bars on the bottom row and not a row of its own; the backend decides how the chart is drawn.
   The spectrum is a `cellui::LineChart` fed by
   `spectrum_curve::values()` (`ui/SpectrumCurve.h`: dBFS bins on a log axis,
   80 dB range); it, the DirAC heatmap and the level meter sit side by side in Arrangement view's top band
