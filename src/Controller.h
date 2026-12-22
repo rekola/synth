@@ -643,8 +643,8 @@ class Controller {
   const ClipPlayer & getClipPlayer() const { return clip_player_; }
 
   // Audio thread -> VisualizationThread only (see VisualizationThread.h) -
-  // carries raw AudioBlockEvents, never anything UI-facing; results come
-  // back the other way via postToUI() (VisualizationResultEvent).
+  // carries raw AudioBlockEvents, never anything UI-facing; the thread
+  // hands its results to the sinks it is given.
   MessageQueue<AudioBlockEvent> & getVisualizationQueue() { return visualization_queue; }
 
   // Plain overwrite - used by togglePlaying()/moveEditPosition()/

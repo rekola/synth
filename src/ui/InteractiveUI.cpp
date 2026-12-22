@@ -48,7 +48,6 @@
 #include "../playback/ThresholdRecordingTriggeredEvent.h"
 #include "../playback/PlaybackControlEvent.h"
 #include "../playback/AudioBlockEvent.h"
-#include "../playback/VisualizationResultEvent.h"
 #include "../playback/VisualizationThread.h"
 #include "../bus/BusEffectRegistry.h"
 
@@ -2032,7 +2031,6 @@ void InteractiveUI::updateSpectrumSlot() {
 }
 
 // The scopes are drawn by the visualization thread through their slots (the sinks), so a result needs nothing here.
-void InteractiveUI::handleVisualizationResultEvent(const VisualizationResultEvent &) {}
 
 void InteractiveUI::handleMidiEvent(const MidiEvent & ev) {
   pattern_editor_->handleMidiEvent(ev);

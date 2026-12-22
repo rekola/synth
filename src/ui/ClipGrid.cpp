@@ -352,7 +352,7 @@ ClipGrid::startClipRename(const Song & song, const std::vector<int> & track_ids)
   auto clip = clips[static_cast<size_t>(clip_row)];
   bool is_edited_clip = track_clip_source_ && track_clip_source_(track_id) == clip_row;
   auto trailing = std::max(2, 2 * ((is_edited_clip ? 1 : 0) + (clip.isLooping() ? 1 : 0)));
-  auto prefix_width = 4 + static_cast<int>(std::to_string(clip_row + 1).size()) + 1; // marker + two-cell play + "N "
+  auto prefix_width = 3 + static_cast<int>(std::to_string(clip_row + 1).size()) + 1; // marker + two-cell play + "N "
   auto name_area_end = kColWidth - trailing;
   auto edit_width = std::max(name_area_end - prefix_width, 1);
 
@@ -392,7 +392,7 @@ void ClipGrid::startSceneRename() {
   auto width = min(kSceneFieldWidth, cols);
   cellui::InlineEditor::Field field;
   field.row = row;
-  field.col = clamp(column_x + 4, 0, max(0, cols - width));
+  field.col = clamp(column_x + 3, 0, max(0, cols - width));
   field.width = width;
   field.initial_text = getController().getSong().getSceneName(scene);
   renaming_track_id_.reset();
@@ -482,7 +482,7 @@ ClipGrid::hitTest(int screen_y, int screen_x, int num_tracks) const {
   auto physical = rowAtCell(y - 1);
   if (physical < clip_rows) {
     hit.logical_row = physical + 1;
-    hit.launch = cell % (kColWidth + 1) < 4; // marker, two-cell launch control and trailing space
+    hit.launch = cell % (kColWidth + 1) < 3; // marker and two-cell launch control
   } else if (physical >= clip_rows + kSendsTop && physical <= clip_rows + kSendsBottom) {
     // Anywhere in the group picks a dial: the left half is A's, the rest B's.
     hit.logical_row = clip_rows + 1;
@@ -707,12 +707,12 @@ void ClipGrid::putClipSlot(cellui::Plane & plane, int y, int x, const string & t
   plane.putstr(y, x, text.substr(0, 1));
   // Match the WIDE Spinner arrow: a centered proportional triangle in a
   // two-cell button. The first cell is the edit-focus marker, while the
-  // following two are the launch/stop control and the fourth is spacing.
+  // following two are the launch/stop control; the name follows directly.
   if (text.size() > 1) {
     const bool stop = text[1] == 'S';
     putButtonGlyph(plane, y, x, stop ? glyph::kStop : glyph::kPlay);
   }
-  if (!label.empty() && x + 4 >= 0) plane.putText(y, x + 4, label_cols, label, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS, cellui::TextFace{500}});
+  if (!label.empty() && x + 3 >= 0) plane.putText(y, x + 3, label_cols, label, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS, cellui::TextFace{500}});
   if (looping) plane.putstr(y, x + kColWidth - 2, glyph::kLoop);
   if (edited) plane.putstr(y, x + kColWidth - (looping ? 4 : 2), glyph::kEdited);
 }
@@ -770,7 +770,7 @@ void ClipGrid::startClipDrag(const cellui::MouseMove & e) {
   ghost_ = std::make_unique<cellui::DragGhost>(overlayParent(), 1, kColWidth, grab_y, grab_x, [name, looping, track_color](cellui::Plane & plane, int y, int x, bool) {
     // The same wherever it is; the pointer says whether it can land.
     clip_card::lift(plane, plane.getStyles());
-    putClipSlot(plane, y, x, " P", name, kColWidth - 4 - std::max(2, looping ? 2 : 0), looping, false, ::synthStyles(plane).clip_text_color, track_color);
+    putClipSlot(plane, y, x, " P", name, kColWidth - 3 - std::max(2, looping ? 2 : 0), looping, false, ::synthStyles(plane).clip_text_color, track_color);
   });
   ghost_->moveTo(e.y, e.x);
 }
@@ -1423,7 +1423,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
           // Icons pack against the right edge (loop rightmost), two columns
           // each: they may render two cells wide.
           auto trailing = std::max(2, 2 * ((is_edited_clip ? 1 : 0) + (clip.isLooping() ? 1 : 0)));
-          auto clip_name_width = kColWidth - 4 - trailing; // marker + two-cell play + space + trailing columns
+          auto clip_name_width = kColWidth - 3 - trailing; // marker + two-cell play + trailing columns
           clip_label = name;
           label_cols = clip_name_width;
           text = marker + string("P");
@@ -1494,7 +1494,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
           row_bg = structure.getBaselineInfo(track_id).getColor(styles.tracks).blend(0.5f, styles.grid_bg_color);
           text = " P";
           clip_label = drag_label_;
-          label_cols = kColWidth - 4 - std::max(2, drag_looping_ ? 2 : 0);
+          label_cols = kColWidth - 3 - std::max(2, drag_looping_ ? 2 : 0);
         }
         // A clip stands on the grid like a card. The cursor stands as high,
         // so no clip's shadow falls on it, but casts none of its own.
@@ -1616,14 +1616,14 @@ ClipGrid::renderMasterColumn(const StyleProvider & styles, int x, int rows, bool
       auto signature = song.getSceneTimeSignature(physical_row);
       auto tempo_text = tempo > 0 ? " " + std::string(glyph::kQuarterNote) + std::to_string(tempo) : std::string();
       if (signature.isSet()) tempo_text += " " + std::to_string(signature.numerator) + "/" + std::to_string(signature.denominator);
-      auto name_width = kColWidth - 4 - Utf8::displayWidth(tempo_text);
+      auto name_width = kColWidth - 3 - Utf8::displayWidth(tempo_text);
       // The cursor above the clips' shadows, as on a track's slots.
       if (is_cursor_cell) body_plane.setLift(styles.theme.elevation.card, false, false);
       // The name in the display's proportional face, cut to its box; the tempo and signature follow it.
-      body_plane.putstr(y, x, Utf8::padToWidth("    " + string(static_cast<size_t>(std::max(0, name_width)), ' ') + tempo_text, kColWidth));
+      body_plane.putstr(y, x, Utf8::padToWidth("   " + string(static_cast<size_t>(std::max(0, name_width)), ' ') + tempo_text, kColWidth));
       auto scene_name = song.getSceneName(physical_row);
-      if (!scene_name.empty() && name_width > 0 && x + 4 >= 0)
-        body_plane.putText(y, x + 4, name_width, scene_name, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS, cellui::TextFace{500}});
+      if (!scene_name.empty() && name_width > 0 && x + 3 >= 0)
+        body_plane.putText(y, x + 3, name_width, scene_name, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS, cellui::TextFace{500}});
       auto state = scene_state(physical_row);
       if (state == ClipHighlight::PLAYING || state == ClipHighlight::QUEUED || state == ClipHighlight::PAUSED) {
         body_plane.setFgColor(state == ClipHighlight::PAUSED ? styles.clip_paused_color : styles.clip_playing_color);
@@ -1648,7 +1648,7 @@ ClipGrid::renderMasterColumn(const StyleProvider & styles, int x, int rows, bool
     } else if (offset == kDirectionValue) {
       // The master has no position; its second addressable row stops
       // every track instead.
-      text = "    Stop all"; // the label where a slot's name starts
+      text = "   Stop all"; // the label where a slot's name starts
       stop_all = true;
     }
     body_plane.setFgColor(fg);

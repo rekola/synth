@@ -12,7 +12,6 @@
 #include "../src/model/ArrangementOps.h"
 #include "../src/model/LeafTrack.h"
 #include "../src/ui/CommandDescriptions.h"
-#include "../src/playback/VisualizationResultEvent.h"
 #include "../src/ui/SpectrumSlotSink.h"
 #include "../src/ui/HeatmapSlotSink.h"
 #ifndef _WIN32
@@ -735,7 +734,7 @@ TEST(clip_grid_scroll_obeys_motion_preference_and_quality_not_cadence) {
   CHECK(f.line(1) != header);
 
   f.ui->setReducedMotion(false);
-  setQuality(cellui::QualityLevel::REDUCED);
+  setQuality(cellui::QualityLevel::LOW);
   CHECK(f.app->styles().reducedMotion());
   CHECK(!f.app->styles().reduced_motion); // quality did not overwrite the user preference
   header = f.line(1);
@@ -1870,11 +1869,19 @@ TEST(terminal_ui_arrangement_grid_locator_names_may_be_wide) {
 
 namespace {
 
-// What the visualization thread does with an analysis: the readings go to the sinks, which draw on a slot of
-// their own (cells where the display has no pictures).
-void deliverScopes(UIFixture & f, const VisualizationResultEvent & ev) {
-  if (auto spectrum = f.ui->spectrumSink(); spectrum && !ev.getFFT().empty()) spectrum->fft(ev.getFFT(), ev.getFFTBinHz());
-  if (auto dirac = f.ui->diracSink(); dirac && ev.hasDiracGrid()) dirac->grid(ev.getDiracGrid(), ev.getDiracDiffuseEnergy());
+// One analysis as the visualization thread gives it: a spectrum and a DirAC grid (empty: none).
+struct ScopeReading {
+  std::vector<float> fft;
+  float bin_hz = 0.0f;
+  bool has_grid = false;
+  std::array<float, DiracAnalyzer::kGridSize> grid{};
+  std::array<float, DiracAnalyzer::kNumBands> diffuse{};
+};
+
+// The readings go to the sinks, which draw on a slot of their own (cells where the display has no pictures).
+void deliverScopes(UIFixture & f, const ScopeReading & ev) {
+  if (auto spectrum = f.ui->spectrumSink(); spectrum && !ev.fft.empty()) spectrum->fft(ev.fft, ev.bin_hz);
+  if (auto dirac = f.ui->diracSink(); dirac && ev.has_grid) dirac->grid(ev.grid, ev.diffuse);
 }
 
 }  // namespace
@@ -1882,9 +1889,9 @@ void deliverScopes(UIFixture & f, const VisualizationResultEvent & ev) {
 TEST(a_scope_result_with_a_spectrum_is_drawn) {
   UIFixture f("", UI::View::ARRANGEMENT);
   auto blank = f.text();
-  VisualizationResultEvent ev;
-  ev.setFFT(std::vector<float>(512, -6.0f), 50.0f);
-  ev.setChannelLoudness({0.0f});
+  ScopeReading ev;
+  ev.fft.assign(512, -6.0f);
+  ev.bin_hz = 50.0f;
   deliverScopes(f, ev);
   f.ui->step();
   CHECK(f.text() != blank);
@@ -1893,14 +1900,13 @@ TEST(a_scope_result_with_a_spectrum_is_drawn) {
 namespace {
 
 // A scope result: a spectrum and a DirAC grid, both scaled by `level` (0: nothing), with a little jitter.
-VisualizationResultEvent scopeResult(float level, int jitter) {
-  VisualizationResultEvent ev;
+ScopeReading scopeResult(float level, int jitter) {
+  ScopeReading ev;
   float db = level > 0.0f ? -6.0f + 20.0f * std::log10(level) : -100.0f;
-  ev.setFFT(std::vector<float>(512, db + 0.01f * static_cast<float>(jitter % 3)), 50.0f);
-  std::array<float, DiracAnalyzer::kGridSize> grid{};
-  grid[10] = 100.0f * level * (1.0f + 0.01f * static_cast<float>(jitter % 3));
-  ev.setDiracGrid(grid, std::array<float, DiracAnalyzer::kNumBands>{});
-  ev.setChannelLoudness({0.0f});
+  ev.fft.assign(512, db + 0.01f * static_cast<float>(jitter % 3));
+  ev.bin_hz = 50.0f;
+  ev.grid[10] = 100.0f * level * (1.0f + 0.01f * static_cast<float>(jitter % 3));
+  ev.has_grid = true;
   return ev;
 }
 
@@ -3558,6 +3564,22 @@ TEST(the_real_loop_obeys_graphical_divisor_for_three_writers_fed_flat_out) {
 #endif
 
 // The outline's keys are commands of its own, reachable by name while it has the focus, and they describe themselves.
+TEST(outline_stop_chip_names_caps_lock_on_the_desktop_keymap_only) {
+  for (auto profile : { cellui::KeymapProfile::TERMINAL, cellui::KeymapProfile::DESKTOP }) {
+    cellui::DisplayInfo display;
+    display.keymap_profile = profile;
+    UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+    f.terminal.pushMouse(5, 6, cellui::Key::Button1);  // a click on a Song > Instruments row (whose bar has a Stop chip) gives the outline the focus (the desktop keymap has no key for that)
+    f.terminal.pushMouse(5, 6, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+    f.app->settle();
+    f.press(Key::Down);
+    f.press(Key::Up);  // back on the clicked row
+    const bool desktop = profile == cellui::KeymapProfile::DESKTOP;
+    CHECK((f.text().find("[⇪] Stop") != std::string::npos) == desktop);
+    CHECK((f.text().find("[`] Stop") != std::string::npos) == !desktop);
+  }
+}
+
 TEST(terminal_ui_outline_commands_are_listed_with_descriptions_and_bound) {
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
   for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();

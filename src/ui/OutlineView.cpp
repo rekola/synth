@@ -1,4 +1,5 @@
 #include "../playback/KeyboardNotes.h"
+#include "Glyphs.h"
 #include "OutlineView.h"
 
 #include "../Controller.h"
@@ -65,9 +66,16 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
     getPlane().moveToTop();
     overlay_ = getPlane().createChild();
     overlay_->makeTransparent();
+    bar_ = getPlane().createChild();
+    bar_->setCornerRadius(kBarCornerRadius);
   }
   placeChild(*overlay_, 0, 0);
   if (overlay_->getDim() != getDim()) overlay_->resize(getDim().first, getDim().second);
+  bar_->setVisible(buttonBarRows() > 0);
+  if (buttonBarRows() > 0) {
+    placeChild(*bar_, buttonBarTop(), 0);
+    if (bar_->getDim() != std::pair{buttonBarRows(), getDim().second}) bar_->resize(buttonBarRows(), getDim().second);
+  }
   auto tree_rows = treeRows();
   tree_.resize(tree_rows, getDim().second).placeIn(getPlane(), kTreeTop, 0);
   if (tree_rows != tree_area_rows_ && tree_.cursor() >= 0) tree_.setCursor(tree_.cursor());
@@ -94,8 +102,12 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
     swapPlane(overlay_, false);  // not owned: it must not take the tree's pointer events
     erase();
     renderHeading(styles);
-    renderButtonBar(styles);
     swapPlane(overlay_, false);
+    if (buttonBarRows() > 0) {
+      swapPlane(bar_, false);
+      renderButtonBar(styles);
+      swapPlane(bar_, false);
+    }
     renderInfoPopup(styles);
     need_refresh = true;
   }
@@ -263,7 +275,7 @@ OutlineView::infoMarkdown(const outline_row_s & row) const {
 
 vector<OutlineView::ButtonPlacement>
 OutlineView::placeButtons(const outline_row_s & row) const {
-  auto cols = getDim().second;
+  auto cols = std::max(0, getDim().second - 2 * kBarPadding);
   vector<pair<DetailsAction, string>> buttons;
   for (auto & line : buildDetailsLines(row)) buttons.push_back({ line.action, line.text });
   if (!infoMarkdown(row).empty()) buttons.push_back({ DetailsAction::TOGGLE_INFO, keyChip("outline-info", "?") + " Info" });
@@ -286,40 +298,40 @@ OutlineView::placeButtons(const outline_row_s & row) const {
 void
 OutlineView::renderButtonBar(const StyleProvider & styles) {
   auto cols = getDim().second;
-  auto top = buttonBarTop();
 
-  // The rows under the tree, on a panel color so it reads as separate from it.
+  // The tree's surface, set apart by a border.
   string blank(static_cast<size_t>(cols), ' ');
   setFgColor(styles.window_fg_color);
-  setBgColor(styles.window_accent_bg_color);
-  for (int row = 0; row < buttonBarRows(); row++) putstr(top + row, 0, blank);
+  setBgColor(styles.window_bg_color);
+  for (int row = 0; row < getDim().first; row++) putstr(row, 0, blank); // the panel: swapped in while it is drawn
+  getPlane().setBorder(styles.panel_border_color, kBarBorderWidth);
 
   // Before focus, show the available navigation commands rather than
   // pretending that a row has been selected.
   if (!cursorRow()) {
-    putstr(top, 0, Utf8::truncateToWidth(keyChip("tree-next", "Down") + " Navigate", cols));
+    putstr(0, kBarPadding, Utf8::truncateToWidth(keyChip("tree-next", "Down") + " Navigate", std::max(0, cols - 2 * kBarPadding)));
     return;
   }
   for (auto & button : placeButtons((*cursorRow()))) {
     // Every button's own text is "[Key] Label" - only the "[Key]" part
     // gets the colored chip, so it reads as the pressable key rather than
-    // coloring the whole label. All button labels are plain ASCII, so a
-    // byte-index find of ']' is safe here.
+    // coloring the whole label. A label may hold a
+    // multibyte glyph, but ']' is ASCII, so a byte-index find of it is safe.
     auto bracket_end = button.text.find(']');
     auto key_part = bracket_end != string::npos ? button.text.substr(0, bracket_end + 1) : string();
     auto rest_part = button.text.substr(key_part.size());
     if (pressed_.action == button.action) {
       setFgColor(styles.button_fg_color);
       setBgColor(styles.button_pressed_bg_color);
-      putstr(top + button.row, button.x, button.text);
+      putstr(button.row, kBarPadding + button.x, button.text);
       continue;
     }
     setFgColor(styles.button_fg_color);
     setBgColor(styles.button_bg_color);
-    putstr(top + button.row, button.x, key_part);
+    putstr(button.row, kBarPadding + button.x, key_part);
     setFgColor(styles.window_fg_color);
-    setBgColor(styles.window_accent_bg_color);
-    putstr(top + button.row, button.x + Utf8::displayWidth(key_part), rest_part);
+    setBgColor(styles.window_bg_color);
+    putstr(button.row, kBarPadding + button.x + Utf8::displayWidth(key_part), rest_part);
   }
 }
 
@@ -609,7 +621,8 @@ OutlineView::hitTest(int screen_y, int screen_x) const {
   if (bar_row >= 0 && cursorRow()) {
     // The exact same placements renderButtonBar() just drew.
     for (auto & button : placeButtons((*cursorRow()))) {
-      if (button.row == bar_row && x >= button.x && x < button.x + Utf8::displayWidth(button.text)) {
+      auto left = kBarPadding + button.x;
+      if (button.row == bar_row && x >= left && x < left + Utf8::displayWidth(button.text)) {
         target.action = button.action;
         break;
       }
@@ -681,6 +694,8 @@ void OutlineView::defineCommands() {
 }
 
 std::string OutlineView::keyChip(const std::string & command, const std::string & fallback) const {
+  // Only the desktop keymap's window delivers Caps Lock; a terminal's chip shows the key that works there.
+  if (command == "outline-stop-preview" && keymapProfile() == cellui::KeymapProfile::DESKTOP) return std::string("[") + glyph::kCapsLock + "]";
   auto binding = command.rfind("tree-", 0) == 0 ? tree_.bindingFor(command) : bindingFor(command);
   return "[" + (binding.empty() ? fallback : binding) + "]";
 }

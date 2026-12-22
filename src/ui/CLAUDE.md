@@ -397,7 +397,7 @@ covers a command, a key, a pad and autoplay alike.
   (`toggle-scopes`).
 - **Live View**: `ClipGrid` (per-track clip slots, Sends, Direction) with
   `OutlineView` as a narrow panel on its left (`toggle-outline`; a button
-  bar in three fixed rows under its tree; details in a `?` popup) above
+  bar in three fixed rows under its tree, a panel on a plane of its own with a rounded border (windows only; a terminal draws no plane border) on the tree's own surface; details in a `?` popup) above
   `PatternEditor`; no scope row. The outline's tree is cellui's `Tree`
   (rows, chevrons, collapse by path, cursor, scrolling), non-focusable because `OutlineView` holds the focus: it
   builds its rows from the song and the library, passes the tree the keys and the wheel (the tree takes its own pointer; its navigation is `tree-*` commands in the tree's own keymap), has its own `outline-*` commands (info, delete-row, preview-rhythm, choose-target-track, stop-preview; the note keys stay by hand after them), and
@@ -528,7 +528,7 @@ covers a command, a key, a pad and autoplay alike.
   The quality profile selects direct interval measurements rather than smoothed ballistics
   independently of that transport; graphical meters always remain pictures. Headless keeps no meter. The spectrum and the heatmap do the same (below): each has a `CellSlot` over the same rectangle for a display with no pictures,
   and its sink draws with the backend's renderer on a private `CellCanvas` plane and publishes the grid, so no scope is drawn on the UI thread by a result event where its slot is allowed.
-  No scope is drawn on the UI thread: the three widgets that did (a line chart, the heatmap, `ChannelMeter`) are gone, the panels' content planes hold only the slots, and `handleVisualizationResultEvent()` has nothing to do (the event is still posted).
+  No scope is drawn on the UI thread: the three widgets that did (a line chart, the heatmap, `ChannelMeter`) are gone, the panels' content planes hold only the slots, and the visualization thread posts nothing to the UI.
   The spectrum is on a slot the same way (`SpectrumSlotSink`, `SpectrumSink`, `UI::spectrumSink()`, `updateSpectrumSlot()`): the slot lies over the
   spectrum chart's rectangle in either view and the cell chart under it is hidden; the sink draws `spectrum_curve::values()` through the trace painter from the writer snapshot,
   keeps these skips (an unchanged analysis, a curve no pixel of which moved, silence painted once and never before a sound) and is flushed every audio block so

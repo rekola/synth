@@ -100,6 +100,9 @@ struct SynthPalette {
 
   TrackPalette tracks = TrackPalette::modern();
 
+  // The border round the outline's key-hint panel.
+  Color panel_border;
+
   Color command_column;
   // An effect command the engine doesn't accept (Command::isValid()).
   Color invalid_command;
@@ -163,6 +166,7 @@ struct SynthPalette {
     p.grid_beat_bg = t.surface_panel;
     p.grid_bar_fg = t.text_primary;
     p.grid_bar_bg = t.surface_raised;
+    p.panel_border = t.text_disabled; // the quietest text tone: a mid grey that shows on either theme
     p.command_column = Color("#d4963c");
     p.invalid_command = Color("#e23532");
     p.mute = Color("#e8746a");
