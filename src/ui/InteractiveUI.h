@@ -4,7 +4,6 @@
 #include <cellui/LinkStatus.h>
 #include <optional>
 #include "PerformanceProfile.h"
-#include "ScopeRefresh.h"
 #include <cellui/ChoiceModal.h>
 #include <cellui/InfoModal.h>
 #include <cellui/InputDispatcher.h>
@@ -39,7 +38,7 @@ class StatusLine;
 #include "ScopePanel.h"
 #include <cellui/LineChart.h>
 #include <cellui/HeatmapChart.h>
-#include "ChannelMeter.h"
+#include "ChannelLevels.h"
 #include "TrackMeterIntervals.h"
 class InfoLine;
 class TransportButton;
@@ -195,8 +194,6 @@ class InteractiveUI : public UI {
   cellui::SurfacePlane & root_plane_;
 
   std::shared_ptr<cellui::UIMenu> menu_;
-  std::shared_ptr<cellui::LineChart> chart_;
-  std::shared_ptr<ChannelMeter> volume_meter_;
   // The visualization thread publishes the meter through one of these slots
   // (MeterSlotSink.h), according to the display's geometry.
   cellui::ImageSlot meter_slot_;
@@ -210,7 +207,6 @@ class InteractiveUI : public UI {
   cellui::CellSlot heatmap_cell_slot_;
   std::shared_ptr<HeatmapSlotSink> heatmap_sink_;
   int meter_row_ = 0, meter_col_ = 0, meter_rows_ = 0, meter_cols_ = 0;
-  std::shared_ptr<cellui::HeatmapChart> heatmap_;
   // The scopes in the versions this terminal shows.
   const cellui::Charts & charts_;
   TrackMeterIntervals track_meter_intervals_;
@@ -219,25 +215,6 @@ class InteractiveUI : public UI {
 
   StyleProvider & styles_;
 
-  // Auto-scaling brightness reference for the DirAC heatmap - see
-  // handleVisualizationResultEvent()'s own comment on why this needs to
-  // persist across events rather than being derived fresh each time.
-  float dirac_running_max_ = 0.0f;
-  // The spectrum and the DirAC grid show their empty state; below the display floor they paint it once and
-  // then ask for no more frames until a value crosses the floor upward.
-  bool spectrum_blank_ = true, dirac_blank_ = true;
-  // What the scopes last drew, and when anything last moved: a silent,
-  // unchanged display needs no redraw (a pixel blit is the costly part).
-  std::vector<float> last_fft_, last_loudness_;
-  std::vector<int> last_brightness_, last_saturation_;
-  // Scope data waiting for the next frame: a result updates the smoothing and
-  // keeps the newest of each kind, and the frame draws it once.
-  std::vector<float> pending_fft_, pending_brightness_, pending_saturation_;
-  float pending_fft_hz_ = 0.0f;
-  bool fft_pending_ = false, grid_pending_ = false, meter_pending_ = false;
-  ScopeRefresh spectrum_refresh_, heatmap_refresh_;
-  // Draws what waits; whether it drew anything.
-  bool drawPendingScopes();
   std::vector<uint64_t> last_playback_parts_; // SYNTH_UI_STATS only
   uint64_t last_playback_signature_ = 0;      // of the last playback snapshot that was drawn
 
@@ -277,15 +254,11 @@ class InteractiveUI : public UI {
   void clearSpectrum();
   void clearHeatmap();
   bool scopes_visible_ = true;
-  // The meter is shown by its slot (the display has pictures), so result events leave it alone.
-  bool meterOnSlot() const { return (meter_slot_.open() && meter_slot_.allowed() && meter_slot_.geometry().cell_width > 0) || (meter_cell_slot_.open() && meter_cell_slot_.allowed()); }
   // What the slot and its drawer may do now: from the view, the link's profile and the hold after it went off.
   void updateMeterSlot();
-  // The same for the spectrum, whose slot lies over its chart's rectangle in either view.
-  bool spectrumOnSlot() const { return (spectrum_slot_.open() && spectrum_slot_.allowed() && spectrum_slot_.geometry().cell_width > 0) || (spectrum_cell_slot_.open() && spectrum_cell_slot_.allowed()); }
+  // The same for the spectrum, whose slot lies over its panel's content in either view.
   void updateSpectrumSlot();
   // The same for the heatmap.
-  bool heatmapOnSlot() const { return (heatmap_slot_.open() && heatmap_slot_.allowed() && heatmap_slot_.geometry().cell_width > 0) || (heatmap_cell_slot_.open() && heatmap_cell_slot_.allowed()); }
   void updateHeatmapSlot();
   // Whether the spectrum/heatmap are on screen, as of the last layout().
   bool scopes_on_screen_ = true;
@@ -293,7 +266,6 @@ class InteractiveUI : public UI {
   // they were hidden, and a silent analysis sends nothing more to replace
   // it, so the next result starts them empty.
   bool scopes_stale_ = false;
-  std::string last_meter_label_; // the legend of the last result, for blanking
   void blankScopes();
   // What syncLiveView() last left both widgets showing.
   int synced_track_id_ = -1, laid_out_clip_grid_height_ = -1;
