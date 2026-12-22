@@ -305,8 +305,8 @@ OutlineView::renderButtonBar(const StyleProvider & styles) {
   getPlane().setBorder(styles.panel_border_color, kBarBorderWidth);
 
   // Every button's own text is "[Key] Label": the "[Key]" part is a coloured chip, so it reads as the pressable
-  // key, and the space after it is left unwritten, so the hatching runs between the two. Button labels are
-  // plain ASCII, so a byte-index find of ']' is safe here.
+  // key. The label is written word by word, so the hatching runs through its spaces too. Button labels are plain
+  // ASCII, so a byte-index find of ']' is safe.
   auto draw_button = [&](int row, int col, const string & text, const cellui::Color & chip_bg) {
     auto bracket_end = text.find(']');
     auto key_part = bracket_end != string::npos ? text.substr(0, bracket_end + 1) : string();
@@ -314,10 +314,14 @@ OutlineView::renderButtonBar(const StyleProvider & styles) {
     setFgColor(styles.button_fg_color);
     setBgColor(chip_bg);
     putstr(row, col, key_part);
-    auto gap = std::min(rest_part.find_first_not_of(' '), rest_part.size());
     setFgColor(styles.window_fg_color);
     setBgColor(styles.window_bg_color);
-    putstr(row, col + Utf8::displayWidth(key_part) + static_cast<int>(gap), rest_part.substr(gap));
+    auto rest_col = col + Utf8::displayWidth(key_part);
+    for (size_t start = rest_part.find_first_not_of(' '); start != string::npos;) {
+      auto end = std::min(rest_part.find(' ', start), rest_part.size());
+      putstr(row, rest_col + Utf8::displayWidth(rest_part.substr(0, start)), rest_part.substr(start, end - start));
+      start = rest_part.find_first_not_of(' ', end);
+    }
   };
 
   // Before focus, show the available navigation commands rather than
