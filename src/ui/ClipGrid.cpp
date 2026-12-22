@@ -705,7 +705,7 @@ void ClipGrid::putClipSlot(cellui::Plane & plane, int y, int x, const string & t
   // following two are the launch/stop control and the fourth is spacing.
   if (text.size() > 1) {
     const bool stop = text[1] == 'S';
-    plane.putText(y, x + 1, 2, stop ? "■" : "▷", cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::CLIP, cellui::TextFace{}, cellui::TextAlign::CENTER});
+    plane.putText(y, x + 1, 2, stop ? "◻" : "▷", cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::CLIP, cellui::TextFace{}, cellui::TextAlign::CENTER});
   }
   if (!label.empty() && x + 4 >= 0) plane.putText(y, x + 4, label_cols, label, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS, cellui::TextFace{500}});
   if (looping) plane.putstr(y, x + kColWidth - 2, "↻");
