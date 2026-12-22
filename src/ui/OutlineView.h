@@ -249,7 +249,7 @@ class OutlineView : public UIElement {
 
   static constexpr int kButtonBarRows = 3;
   static constexpr int kBarPadding = 1; // columns between the panel's border and its text
-  static constexpr double kBarCornerRadius = 10.0, kBarBorderWidth = 2.0; // pixels at 96 dpi
+  static constexpr double kBarCornerRadius = 10.0, kBarBorderWidth = 1.0; // pixels at 96 dpi
   // The one heading that starts closed: the library's instruments are hundreds.
   static constexpr const char * kCollapsedByDefault = "/Library/Instruments";
   static constexpr int kInfoPopupWidth = 40;
