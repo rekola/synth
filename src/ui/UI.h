@@ -34,7 +34,6 @@ class LaunchpadChannelPressureEvent;
 class LaunchpadPadEvent;
 class LaunchpadButtonEvent;
 class MidiEvent;
-class VisualizationResultEvent;
 class UI;
 class MeterSink;
 class SpectrumSink;
@@ -166,9 +165,8 @@ class UI : public UIElement {
   virtual void handlePlaybackEvent(const PlaybackEvent & ev) = 0;
   void handleLaunchpadPadEvent(const LaunchpadPadEvent & ev);
   void handleLaunchpadButtonEvent(const LaunchpadButtonEvent & ev);
-  // MIDI input and analysis results: what each backend does with them.
+  // MIDI input: what each backend does with it.
   virtual void handleMidiEvent(const MidiEvent & ev) = 0;
-  virtual void handleVisualizationResultEvent(const VisualizationResultEvent & ev) = 0;
   // Events the UI thread read itself (MIDI, Launchpad) go to the same
   // handlers as the posted ones.
   void deliver(const MidiEvent & ev) { postToRoot(ev); }

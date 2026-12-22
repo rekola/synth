@@ -12,7 +12,6 @@
 #include "../src/model/ArrangementOps.h"
 #include "../src/model/LeafTrack.h"
 #include "../src/ui/CommandDescriptions.h"
-#include "../src/playback/VisualizationResultEvent.h"
 #include "../src/ui/SpectrumSlotSink.h"
 #include "../src/ui/HeatmapSlotSink.h"
 #ifndef _WIN32
@@ -1870,11 +1869,19 @@ TEST(terminal_ui_arrangement_grid_locator_names_may_be_wide) {
 
 namespace {
 
-// What the visualization thread does with an analysis: the readings go to the sinks, which draw on a slot of
-// their own (cells where the display has no pictures).
-void deliverScopes(UIFixture & f, const VisualizationResultEvent & ev) {
-  if (auto spectrum = f.ui->spectrumSink(); spectrum && !ev.getFFT().empty()) spectrum->fft(ev.getFFT(), ev.getFFTBinHz());
-  if (auto dirac = f.ui->diracSink(); dirac && ev.hasDiracGrid()) dirac->grid(ev.getDiracGrid(), ev.getDiracDiffuseEnergy());
+// One analysis as the visualization thread gives it: a spectrum and a DirAC grid (empty: none).
+struct ScopeReading {
+  std::vector<float> fft;
+  float bin_hz = 0.0f;
+  bool has_grid = false;
+  std::array<float, DiracAnalyzer::kGridSize> grid{};
+  std::array<float, DiracAnalyzer::kNumBands> diffuse{};
+};
+
+// The readings go to the sinks, which draw on a slot of their own (cells where the display has no pictures).
+void deliverScopes(UIFixture & f, const ScopeReading & ev) {
+  if (auto spectrum = f.ui->spectrumSink(); spectrum && !ev.fft.empty()) spectrum->fft(ev.fft, ev.bin_hz);
+  if (auto dirac = f.ui->diracSink(); dirac && ev.has_grid) dirac->grid(ev.grid, ev.diffuse);
 }
 
 }  // namespace
@@ -1882,9 +1889,9 @@ void deliverScopes(UIFixture & f, const VisualizationResultEvent & ev) {
 TEST(a_scope_result_with_a_spectrum_is_drawn) {
   UIFixture f("", UI::View::ARRANGEMENT);
   auto blank = f.text();
-  VisualizationResultEvent ev;
-  ev.setFFT(std::vector<float>(512, -6.0f), 50.0f);
-  ev.setChannelLoudness({0.0f});
+  ScopeReading ev;
+  ev.fft.assign(512, -6.0f);
+  ev.bin_hz = 50.0f;
   deliverScopes(f, ev);
   f.ui->step();
   CHECK(f.text() != blank);
@@ -1893,14 +1900,13 @@ TEST(a_scope_result_with_a_spectrum_is_drawn) {
 namespace {
 
 // A scope result: a spectrum and a DirAC grid, both scaled by `level` (0: nothing), with a little jitter.
-VisualizationResultEvent scopeResult(float level, int jitter) {
-  VisualizationResultEvent ev;
+ScopeReading scopeResult(float level, int jitter) {
+  ScopeReading ev;
   float db = level > 0.0f ? -6.0f + 20.0f * std::log10(level) : -100.0f;
-  ev.setFFT(std::vector<float>(512, db + 0.01f * static_cast<float>(jitter % 3)), 50.0f);
-  std::array<float, DiracAnalyzer::kGridSize> grid{};
-  grid[10] = 100.0f * level * (1.0f + 0.01f * static_cast<float>(jitter % 3));
-  ev.setDiracGrid(grid, std::array<float, DiracAnalyzer::kNumBands>{});
-  ev.setChannelLoudness({0.0f});
+  ev.fft.assign(512, db + 0.01f * static_cast<float>(jitter % 3));
+  ev.bin_hz = 50.0f;
+  ev.grid[10] = 100.0f * level * (1.0f + 0.01f * static_cast<float>(jitter % 3));
+  ev.has_grid = true;
   return ev;
 }
 

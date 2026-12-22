@@ -523,7 +523,7 @@ covers a command, a key, a pad and autoplay alike.
   The quality profile selects direct interval measurements rather than smoothed ballistics
   independently of that transport; graphical meters always remain pictures. Headless keeps no meter. The spectrum and the heatmap do the same (below): each has a `CellSlot` over the same rectangle for a display with no pictures,
   and its sink draws with the backend's renderer on a private `CellCanvas` plane and publishes the grid, so no scope is drawn on the UI thread by a result event where its slot is allowed.
-  No scope is drawn on the UI thread: the three widgets that did (a line chart, the heatmap, `ChannelMeter`) are gone, the panels' content planes hold only the slots, and `handleVisualizationResultEvent()` has nothing to do (the event is still posted).
+  No scope is drawn on the UI thread: the three widgets that did (a line chart, the heatmap, `ChannelMeter`) are gone, the panels' content planes hold only the slots, and the visualization thread posts nothing to the UI.
   The spectrum is on a slot the same way (`SpectrumSlotSink`, `SpectrumSink`, `UI::spectrumSink()`, `updateSpectrumSlot()`): the slot lies over the
   spectrum chart's rectangle in either view and the cell chart under it is hidden; the sink draws `spectrum_curve::values()` through the trace painter from the writer snapshot,
   keeps these skips (an unchanged analysis, a curve no pixel of which moved, silence painted once and never before a sound) and is flushed every audio block so

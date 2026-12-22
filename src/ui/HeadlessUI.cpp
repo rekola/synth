@@ -10,7 +10,6 @@
 #include "../audio/AudioAPI.h"
 #include "../playback/LogEvent.h"
 #include "../playback/MidiEvent.h"
-#include "../playback/VisualizationResultEvent.h"
 #include "../playback/PlaybackControlEvent.h"
 #include "../playback/PlaybackEvent.h"
 #include "../playback/ClipPlayer.h"

@@ -42,7 +42,6 @@ class HeadlessUI : public UI {
   // Plays incoming MIDI live on the current track; while arrangement recording is
   // armed and the transport plays, also records it at the playhead.
   void handleMidiEvent(const MidiEvent & ev) override;
-  void handleVisualizationResultEvent(const VisualizationResultEvent &) override {}
 
  protected:
   void startUI(AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad_io) override;
