@@ -1,3 +1,4 @@
+#include "Glyphs.h"
 #include "ClipGrid.h"
 #include "ContextMenu.h"
 
@@ -381,7 +382,7 @@ void ClipGrid::startSceneRename() {
   auto column_x = columnX(cursor_track_index_);
   if (row < 1 || row >= getDim().first || column_x < 0) return;
 
-  // The editable span follows the " ▸ " launch glyph. Typing "90 BPM" or
+  // The editable span follows the launch button. Typing "90 BPM" or
   // "3/4" sets the scene's tempo or time signature (shown at the right of
   // the slot), "0 BPM" or "0/4" clears it; a name without one leaves it alone.
   // The field is wider than the slot, since "Waltz 3/4 90 BPM" doesn't fit
@@ -391,7 +392,7 @@ void ClipGrid::startSceneRename() {
   auto width = min(kSceneFieldWidth, cols);
   cellui::InlineEditor::Field field;
   field.row = row;
-  field.col = clamp(column_x + 3, 0, max(0, cols - width));
+  field.col = clamp(column_x + 4, 0, max(0, cols - width));
   field.width = width;
   field.initial_text = getController().getSong().getSceneName(scene);
   renaming_track_id_.reset();
@@ -691,6 +692,10 @@ void ClipGrid::startRename() {
 // The editors: a rename or a dial being typed into takes every key.
 bool ClipGrid::keyUp(const cellui::KeyUp &) { return isReaderActive(); }
 
+void ClipGrid::putButtonGlyph(cellui::Plane & plane, int y, int x, const char * glyph) {
+  plane.putText(y, x + 1, 2, glyph, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::CLIP, cellui::TextFace{}, cellui::TextAlign::CENTER});
+}
+
 // The body of a clip slot: the icon text, the name in the display's own face
 // (in a window a proportional one) cut to `label_cols`, and the loop and
 // edited icons packed against the right edge.
@@ -705,11 +710,11 @@ void ClipGrid::putClipSlot(cellui::Plane & plane, int y, int x, const string & t
   // following two are the launch/stop control and the fourth is spacing.
   if (text.size() > 1) {
     const bool stop = text[1] == 'S';
-    plane.putText(y, x + 1, 2, stop ? "■" : "▷", cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::CLIP, cellui::TextFace{}, cellui::TextAlign::CENTER});
+    putButtonGlyph(plane, y, x, stop ? glyph::kStop : glyph::kPlay);
   }
   if (!label.empty() && x + 4 >= 0) plane.putText(y, x + 4, label_cols, label, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS, cellui::TextFace{500}});
-  if (looping) plane.putstr(y, x + kColWidth - 2, "↻");
-  if (edited) plane.putstr(y, x + kColWidth - (looping ? 4 : 2), "✎");
+  if (looping) plane.putstr(y, x + kColWidth - 2, glyph::kLoop);
+  if (edited) plane.putstr(y, x + kColWidth - (looping ? 4 : 2), glyph::kEdited);
 }
 
 std::optional<std::pair<int, int>> ClipGrid::clipSlotAt(int row, int col) const {
@@ -805,7 +810,7 @@ void ClipGrid::startTrackDrag(const DragCandidate & candidate, const cellui::Mou
     plane.putText(y, x + chip_width, kColWidth - chip_width, label, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS});
     if (chip_width > 0) {
       plane.setFgColor(chip);
-      plane.putstr(y, x, "▌");
+      plane.putstr(y, x, glyph::kLeftHalfBlock);
     }
   });
   ghost_->moveTo(e.y, e.x);
@@ -1324,7 +1329,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
     }
     if (chip_width > 0) {
       header_plane.setFgColor(styles.trackChipColor(structure.getBaselineInfo(track_id).color_ordinal_));
-      header_plane.putstr(0, x, "▌");
+      header_plane.putstr(0, x, glyph::kLeftHalfBlock);
     }
     bool muted = leaf && leaf->isMuted();
     bool solo = leaf && leaf->isSolo();
@@ -1333,7 +1338,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
     // the arrangement; otherwise they're left to the header's own blank.
     if (getController().getClipPlayer().isTakenOver(track_id)) {
       header_plane.setFgColor(styles.clip_override_color);
-      header_plane.putstr(0, x + name_width, "◆");
+      header_plane.putstr(0, x + name_width, glyph::kDiamond);
     }
     // Two selected tracks play together: R for the one the root keys play, C the chord keys.
     if (split.has(track_id)) {
@@ -1445,17 +1450,17 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
         // a take is queued or recording). The glyph's shape tells queued
         // from running; the slot's background below also pulses/flashes.
         auto state = clipState(track_index, static_cast<int>(clip_row));
-        const char * glyph = nullptr;
+        const char * state_glyph = nullptr;
         Color glyph_fg = row_fg;
         switch (state) {
         case ClipHighlight::NONE: break;
-        case ClipHighlight::PLAYING: glyph = "▷"; glyph_fg = styles.clip_playing_color; break;
-        case ClipHighlight::PAUSED: glyph = "▷"; glyph_fg = styles.clip_paused_color; break;
-        case ClipHighlight::QUEUED: glyph = "▷"; glyph_fg = styles.clip_playing_color; break;
-        case ClipHighlight::ARMED_EMPTY: glyph = "○"; glyph_fg = styles.clip_armed_color; break;
-        case ClipHighlight::RECORD_QUEUED: glyph = "○"; glyph_fg = styles.clip_recording_color; break;
-        case ClipHighlight::RECORDING: glyph = "●"; glyph_fg = styles.clip_recording_color; break;
-        case ClipHighlight::RECORD_STOPPING: glyph = "●"; glyph_fg = styles.clip_armed_color; break;
+        case ClipHighlight::PLAYING: state_glyph = glyph::kPlay; glyph_fg = styles.clip_playing_color; break;
+        case ClipHighlight::PAUSED: state_glyph = glyph::kPlay; glyph_fg = styles.clip_paused_color; break;
+        case ClipHighlight::QUEUED: state_glyph = glyph::kPlay; glyph_fg = styles.clip_playing_color; break;
+        case ClipHighlight::ARMED_EMPTY: state_glyph = glyph::kRecordArmed; glyph_fg = styles.clip_armed_color; break;
+        case ClipHighlight::RECORD_QUEUED: state_glyph = glyph::kRecordArmed; glyph_fg = styles.clip_recording_color; break;
+        case ClipHighlight::RECORDING: state_glyph = glyph::kRecording; glyph_fg = styles.clip_recording_color; break;
+        case ClipHighlight::RECORD_STOPPING: state_glyph = glyph::kRecording; glyph_fg = styles.clip_armed_color; break;
         }
         // The slot takes the state color, pulsing or flashing between its
         // dark and bright shade like the Launchpad pad (before the cursor/
@@ -1495,9 +1500,9 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
         // so no clip's shadow falls on it, but casts none of its own.
         clip_card::lift(body_plane, styles, is_cursor_cell);
         putClipSlot(body_plane, y, x, text, clip_label, label_cols, previewed ? drag_looping_ : has_real_clip && clips[clip_row].isLooping(), is_edited_clip && !previewed, row_fg, row_bg);
-        if (glyph) {
+        if (state_glyph) {
           body_plane.setFgColor(glyph_fg);
-          body_plane.putText(y, x + 1, 2, glyph, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::CLIP, cellui::TextFace{}, cellui::TextAlign::CENTER});
+          putButtonGlyph(body_plane, y, x, state_glyph);
         }
         clip_card::flat(body_plane);
         continue;
@@ -1609,21 +1614,21 @@ ClipGrid::renderMasterColumn(const StyleProvider & styles, int x, int rows, bool
       body_plane.setBgColor(bg);
       auto tempo = song.getSceneTempo(physical_row);
       auto signature = song.getSceneTimeSignature(physical_row);
-      auto tempo_text = tempo > 0 ? " ♩" + std::to_string(tempo) : std::string();
+      auto tempo_text = tempo > 0 ? " " + std::string(glyph::kQuarterNote) + std::to_string(tempo) : std::string();
       if (signature.isSet()) tempo_text += " " + std::to_string(signature.numerator) + "/" + std::to_string(signature.denominator);
-      auto name_width = kColWidth - 3 - Utf8::displayWidth(tempo_text);
+      auto name_width = kColWidth - 4 - Utf8::displayWidth(tempo_text);
       // The cursor above the clips' shadows, as on a track's slots.
       if (is_cursor_cell) body_plane.setLift(styles.theme.elevation.card, false, false);
       // The name in the display's proportional face, cut to its box; the tempo and signature follow it.
-      body_plane.putstr(y, x, Utf8::padToWidth(" ▸ " + string(static_cast<size_t>(std::max(0, name_width)), ' ') + tempo_text, kColWidth));
+      body_plane.putstr(y, x, Utf8::padToWidth("    " + string(static_cast<size_t>(std::max(0, name_width)), ' ') + tempo_text, kColWidth));
       auto scene_name = song.getSceneName(physical_row);
-      if (!scene_name.empty() && name_width > 0 && x + 3 >= 0)
-        body_plane.putText(y, x + 3, name_width, scene_name, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS, cellui::TextFace{500}});
+      if (!scene_name.empty() && name_width > 0 && x + 4 >= 0)
+        body_plane.putText(y, x + 4, name_width, scene_name, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS, cellui::TextFace{500}});
       auto state = scene_state(physical_row);
       if (state == ClipHighlight::PLAYING || state == ClipHighlight::QUEUED || state == ClipHighlight::PAUSED) {
         body_plane.setFgColor(state == ClipHighlight::PAUSED ? styles.clip_paused_color : styles.clip_playing_color);
-        body_plane.putstr(y, x + 1, state == ClipHighlight::QUEUED ? "▹" : "▸");
       }
+      putButtonGlyph(body_plane, y, x, glyph::kPlay);
       body_plane.setLift(0);
       continue;
     }
@@ -1636,17 +1641,20 @@ ClipGrid::renderMasterColumn(const StyleProvider & styles, int x, int rows, bool
       continue;
     }
     std::string text;
+    bool stop_all = false;
     if (offset == kSendsDivider || offset == kMainDivider || offset == kDirectionDivider) {
       text = dividerLine(offset);
       fg = styles.window_border_color;
     } else if (offset == kDirectionValue) {
       // The master has no position; its second addressable row stops
       // every track instead.
-      text = " ⏹ Stop all";
+      text = "    Stop all"; // the label where a slot's name starts
+      stop_all = true;
     }
     body_plane.setFgColor(fg);
     body_plane.setBgColor(bg);
     body_plane.putstr(y, x, Utf8::padToWidth(text, kColWidth));
+    if (stop_all) putButtonGlyph(body_plane, y, x, glyph::kStop);
   }
 
   renderDials(styles, x, rows, num_tracks, master.getInternalId(), master.getSends());
@@ -1668,7 +1676,7 @@ void ClipGrid::putDivider(cellui::Plane & plane, const StyleProvider & styles, i
 std::string ClipGrid::dividerLine(int offset) const {
   if (offset == kMainDivider) {
     std::string rule;
-    for (int i = 0; i < kColWidth; i++) rule += "─";
+    for (int i = 0; i < kColWidth; i++) rule += glyph::kHorizontalLine;
     return rule;
   }
   return std::string(static_cast<size_t>(kColWidth), ' ');

@@ -82,7 +82,7 @@ print(clip_grid_text)
 # The grid has no divider between tracks, so a row's cells are told apart
 # by screen column: the header row ("T0 ... T1 ... Master") gives each
 # track's first column (cell columns, since a wide glyph shifts string
-# indices). "▸" (ClipGrid.cpp's populated-clip icon) in a track's span
+# indices). The populated-clip icon in a track's span
 # means a populated clip.
 def cells(y):
     buf = scr.screen.buffer[y]
@@ -98,9 +98,9 @@ if header_y is not None:
         row = cells(y)
         if "Sends" in row:
             break
-        if "▸" in row[:x1]:
+        if vk.CLIP_GLYPH in row[:x1]:
             track0_populated.append(row)
-        if "▸" in row[x1:xm]:
+        if vk.CLIP_GLYPH in row[x1:xm]:
             track1_populated.append(row)
 check("the clip grid header was found", header_y is not None, clip_grid_text)
 

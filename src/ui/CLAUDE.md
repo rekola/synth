@@ -427,7 +427,7 @@ covers a command, a key, a pad and autoplay alike.
   bus's two returns (sends are every `Track`'s, stored and set the same way).
 - Each clip slot shows its state as its Launchpad pad does
   (`ClipPlayer::clipHighlight()`, the one source for both): a glyph in the
-  icon's place — green ▸ playing / ▹ queued, dim ▸ paused, red ● recording /
+  icon's place — green ▷ playing or queued, dim ▷ paused, red ● recording /
   ○ queued to record, dim red ○ armed-empty or ● take stopping — and the slot
   background pulses like the pad (`statePulse()`: smooth over a second for
   playing/recording, a 250 ms flash for queued), so shape tells queued from

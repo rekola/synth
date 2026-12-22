@@ -89,17 +89,17 @@ print(clip_grid_text)
 lines = clip_grid_text.splitlines()
 
 # The clip rows this track's own column occupies, found by their own
-# leading glyph (ClipGrid.cpp's own " ⏹"/"▸" icons) as the row's very
+# leading glyph (harness.STOP_GLYPH/CLIP_GLYPH) as the row's very
 # first non-space character - not by a fixed row/column offset (the exact
 # screen position depends on window layout), and not by a plain substring
-# search either: the status line's own octave stepper "◂ 4 ▸" also contains "▸".
-empty_lines = [l for l in lines if l.strip().startswith("⏹")]
+# search either, which could match text elsewhere on the screen.
+empty_lines = [l for l in lines if l.strip().startswith(vk.STOP_GLYPH)]
 check("row 0 (an empty filler backfilled by Song::ensureClipAt()) shows the plain empty-slot icon",
       len(empty_lines) > 0, clip_grid_text)
 check("exactly 7 of the 8 displayed rows are empty (ClipGrid pads the display to 8 regardless of the underlying clip list's own real length)",
       len(empty_lines) == 7, empty_lines)
 
-populated_lines = [l for l in lines if l.strip().startswith("▸")]
+populated_lines = [l for l in lines if l.strip().startswith(vk.CLIP_GLYPH)]
 check("exactly one row shows a real, populated clip (not two, and not zero)",
       len(populated_lines) == 1, populated_lines)
 

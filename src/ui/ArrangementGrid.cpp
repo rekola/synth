@@ -1,3 +1,4 @@
+#include "Glyphs.h"
 #include "ArrangementGrid.h"
 #include <cellui/InputDispatcher.h>
 
@@ -296,7 +297,7 @@ void ArrangementGrid::startTrackDrag(const DragCandidate & candidate, const cell
     plane.setLift(st.theme.elevation.card);
     plane.setFgColor(color);
     plane.setBgColor(st.window_bg_color);
-    plane.putstr(y, x, "▌");
+    plane.putstr(y, x, glyph::kLeftHalfBlock);
     plane.setFgColor(st.window_fg_color);
     plane.putstr(y, x + 1, cellui::utf8::padToWidth(cellui::utf8::truncateToWidth(label, kNameWidth - 2), kNameWidth - 1));
   });
@@ -756,7 +757,7 @@ ArrangementGrid::render(const StyleProvider & styles, bool refresh, bool focused
     slot += (slot.empty() ? "" : " ") + text;
   };
   for (auto & [locator_row, name] : locators) add_header(locator_row, "›" + name);
-  for (auto & [change_row, bpm] : song.getTempoChanges()) add_header(change_row, "♩" + to_string(bpm));
+  for (auto & [change_row, bpm] : song.getTempoChanges()) add_header(change_row, std::string(glyph::kQuarterNote) + to_string(bpm));
   for (auto & [change_row, signature] : song.getSignatureChanges()) add_header(change_row, signature.toString());
   vector<pair<int, string>> locator_texts;
   for (auto & [locator_bar, text] : header_by_bar) {
@@ -813,11 +814,11 @@ ArrangementGrid::render(const StyleProvider & styles, bool refresh, bool focused
                               : styles.window_bg_color;
     setFgColor(color);
     setBgColor(name_bg);
-    putstr(y, 0, "▌");
+    putstr(y, 0, glyph::kLeftHalfBlock);
     bool disabled = std::find(taken_over.begin(), taken_over.end(), track_id) != taken_over.end();
     if (disabled) {
       setFgColor(styles.window_border_color);
-      putstr(y, 0, "▌");
+      putstr(y, 0, glyph::kLeftHalfBlock);
     }
     setFgColor(lifted || disabled ? styles.window_border_color : styles.window_fg_color);
     putstr(y, 1, cellui::utf8::padToWidth(cellui::utf8::truncateToWidth(labels[track_id], kNameWidth - 2), kNameWidth - 1));

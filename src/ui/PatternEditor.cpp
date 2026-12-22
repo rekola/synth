@@ -1,3 +1,4 @@
+#include "Glyphs.h"
 #include "../playback/KeyboardNotes.h"
 #include "PatternEditor.h"
 #include "../model/Hammer.h"
@@ -3332,7 +3333,7 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
       // The groove between boxes is a whole cell of the window, carrying the body's divider line up through the heading.
       setFgColor(styles.window_border_color);
       setBgColor(styles.window_bg_color);
-      putstr(row, col, "│");
+      putstr(row, col, glyph::kVerticalLine);
     };
     // The per-track sparkline next to a leaf's instrument name - a single
     // vertical cell, filling bottom-up in the right part of the cell (flush
@@ -3479,7 +3480,7 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 	      // status indicator (contrast the faint Mute/Solo OFF glyphs
 	      // just below, or the ancestor row's own activity dot).
 	      setFgColor(heading_fg);
-	      putstr(heading_height - 2 - level, current_pos + chip_width, is_collapsed ? "▸" : "◂ ");
+	      putstr(heading_height - 2 - level, current_pos + chip_width, is_collapsed ? std::string(glyph::kCollapsed) : std::string(glyph::kExpanded) + " ");
 	    }
             // In the display's own face where it has one, cut with an ellipsis.
             putText(heading_height - 2 - level, name_pos, text_width, name, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS});
@@ -3514,9 +3515,9 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 	      setFgColor(styles.trackChipColor(vis_info->color_ordinal_));
 	      setBgColor(segment_color(track));
               setLift(styles.theme.elevation.raised);
-              putstr(heading_height - 2 - level, current_pos, "▌");
+              putstr(heading_height - 2 - level, current_pos, glyph::kLeftHalfBlock);
               setLift(styles.theme.elevation.raised, true);
-              putstr(heading_height - 2 - level + 1, current_pos, "▌");
+              putstr(heading_height - 2 - level + 1, current_pos, glyph::kLeftHalfBlock);
 	    }
 
 	    // Half brightness for PercussionTrack's fixed "(percussion)" label -
@@ -3604,7 +3605,7 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 	    // bar's own M/S glyphs).
 	    setFgColor(styles.theme.text_primary);
 	    putstr(heading_height - 2 - level, current_pos, std::string(static_cast<size_t>(margin), ' '));
-	    putstr(heading_height - 2 - level, current_pos + margin, track->isCollapsed() ? "▸ " : "◂ ");
+	    putstr(heading_height - 2 - level, current_pos + margin, std::string(track->isCollapsed() ? glyph::kCollapsed : glyph::kExpanded) + " ");
 	    putstr(heading_height - 2 - level, current_pos + margin + 2, name);
 
 	    if (show_dot) {
@@ -3897,7 +3898,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
       setFgColor(styles.window_border_color);
       setBgColor(styles.window_bg_color);
 	
-      putstr(display_row, current_pos + row_digits_ + 2, "│");
+      putstr(display_row, current_pos + row_digits_ + 2, glyph::kVerticalLine);
 	
       current_pos += gutterWidth();
     } else {
@@ -3917,7 +3918,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
           putstr(display_row, current_pos, string(static_cast<size_t>(blank), ' '));
           current_pos += blank;
           setFgColor(styles.window_border_color);
-          putstr(display_row, current_pos, "│");
+          putstr(display_row, current_pos, glyph::kVerticalLine);
           current_pos++;
           continue;
         }
@@ -4244,7 +4245,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
 	    // renderWaveformRow()'s own identical marks, drawn only where its
 	    // own coverage is already ~0 for the same reason).
 	    setFgColor(styles.window_border_color);
-	    putstr(display_row, current_pos + width / 2, "│");
+	    putstr(display_row, current_pos + width / 2, glyph::kVerticalLine);
 	    // The two 0.5-amplitude lines read as secondary to the 0-amplitude
 	    // one above - half its opacity (blended toward cell_bg, the same
 	    // way a half-opacity layer would read against whatever's under
@@ -4253,8 +4254,8 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
 	    // actually here to tint with (that's the whole reason this branch
 	    // runs at all).
 	    setFgColor(cell_bg.blend(0.5f, styles.window_border_color));
-	    putstr(display_row, current_pos + width / 4, "│");
-	    putstr(display_row, current_pos + 3 * width / 4, "│");
+	    putstr(display_row, current_pos + width / 4, glyph::kVerticalLine);
+	    putstr(display_row, current_pos + 3 * width / 4, glyph::kVerticalLine);
 	    setFgColor(cell_fg);
 	  }
 	  // No separate leading-row digit drawn here - this track's own
@@ -4438,7 +4439,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
 	if (is_continuation_row) {
 	  setFgColor(in_selection ? bg : tintForPlayhead(bg));
 	  setBgColor(in_selection ? bg : tintForPlayhead(track_base_bg));
-	  putstr(display_row, current_pos, "▌");
+	  putstr(display_row, current_pos, glyph::kLeftHalfBlock);
 	} else {
 	  Color id_fg = in_selection ? fg : tintForPlayhead(fg);
 	  string id_glyph = " ";
@@ -4502,7 +4503,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
 	// breaking it one character early.
 	setFgColor(divider_selected ? bg : tintForRow(is_continuation_row ? divider_base_bg : bg));
 	setBgColor(right_bg);
-	putstr(display_row, current_pos, "▌");
+	putstr(display_row, current_pos, glyph::kLeftHalfBlock);
       } else {
 	// row_base_bg, not the plain flat window_bg_color - a "│" still
 	// shows the row's own bar/beat-accent highlight (same as every
@@ -4512,7 +4513,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
 	// above.
 	setFgColor(styles.window_border_color);
 	setBgColor(divider_selected ? bg : tintForRow(divider_base_bg));
-	putstr(display_row, current_pos, "│");
+	putstr(display_row, current_pos, glyph::kVerticalLine);
       }
       current_pos++;
     }

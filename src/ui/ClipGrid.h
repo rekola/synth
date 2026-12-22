@@ -365,6 +365,8 @@ class ClipGrid : public UIElement {
   bool trackDrop(const cellui::Drop & e);
   std::string trackLabel(int track_id, bool editing = false) const;
   std::optional<int> track_drag_source_, track_drop_target_;
+  // A launch or stop glyph centred in the two cells after a slot's marker.
+  static void putButtonGlyph(cellui::Plane & plane, int y, int x, const char * glyph);
   static void putClipSlot(cellui::Plane & plane, int y, int x, const std::string & text, const std::string & label, int label_cols,
                           bool looping, bool edited, Color fg, Color bg);
   // The (track column, clip index) of the clip slot at a cell, on a real track.
