@@ -248,6 +248,8 @@ Things that are easy to get wrong without the scoped files loaded:
   that keeps breaking, such as the `PatternEditor` heading; test behaviour
   (what a key, a click or a song change does) as usual.
 - Every colour lives in `StyleProvider`, so one colour is one constant.
+- Every interface symbol lives in `ui/Glyphs.h`; draw with its constant, not a
+  literal (note names and accidentals are model data, not interface symbols).
 - Comments: keep them short (a one-liner covers most cases). Don't point at
   something outside the code to explain the code - state the reasoning
   directly instead of citing: a `plans/*.md` file (deleted once done),

@@ -107,6 +107,11 @@ def is_playing(scr):
     return bool(info_lines) and "▸" in info_lines[-1].split("voices:")[0]
 
 
+# The clip grid's slot glyphs (src/ui/Glyphs.h): a clip's launch button and an
+# empty slot's stop button.
+CLIP_GLYPH = "▷"  # glyph::kPlay
+STOP_GLYPH = "◻"  # glyph::kStop
+
 _ROW_RE = re.compile(r"^([0-9a-f]{2})\s")
 
 

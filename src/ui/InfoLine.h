@@ -1,6 +1,7 @@
 #ifndef _INFOLINE_H_
 #define _INFOLINE_H_
 
+#include "Glyphs.h"
 #include "UIElement.h"
 #include "../Controller.h"
 #include "../state/SongState.h"
@@ -46,7 +47,7 @@ class InfoLine : public UIElement {
     auto is_playing = info.isPlaying();
     // The tempo and time signature in force at the position: the playing
     // tempo while the transport runs, else the arrangement's at the row.
-    auto tempo_text = fmt::format("♩{} {}", is_playing ? info.getTempo() : song.getArrangementTempoAt(new_position), song.getBarsAt(new_position).signature.toString());
+    auto tempo_text = fmt::format("{}{} {}", glyph::kQuarterNote, is_playing ? info.getTempo() : song.getArrangementTempoAt(new_position), song.getBarsAt(new_position).signature.toString());
     auto modified = getController().hasUnsavedChanges();
     // A file system question: asked again only when the buffer or its saved state changes.
     if (buffer_name != read_only_name_ || modified != current_modified_) {

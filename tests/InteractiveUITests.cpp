@@ -1,4 +1,5 @@
 #include <cellui/TestBackend.h>
+#include "ui/Glyphs.h"
 #include "TestFramework.h"
 #include "../src/ui/PerformanceProfile.h"
 #include "../src/ui/ScopeRefresh.h"
@@ -95,7 +96,7 @@ TEST(terminal_ui_clip_grid_stop_button_is_removed_and_restored) {
   auto has_stop = [&] {
     std::string slot;
     for (int c = 30; c < 48; c++) slot += f.terminal.frame().at(2, c).text;
-    return slot.find("\xE2\x97\xBB") != std::string::npos;
+    return slot.find(glyph::kStop) != std::string::npos;
   };
   CHECK(has_stop());
   f.press(cellui::Key::Delete);
