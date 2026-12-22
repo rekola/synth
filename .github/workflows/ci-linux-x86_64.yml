@@ -61,8 +61,13 @@ jobs:
       - name: Build
         run: cmake --build build -j"$(nproc)"
 
+      # This job is the canonical golden-render configuration
+      # (tests/RenderTests.cpp): the variable fails the test if the build
+      # stops being it, instead of the exact hashes going unchecked.
       - name: Test
         run: ctest --test-dir build --output-on-failure
+        env:
+          SYNTH_REQUIRE_CANONICAL_GOLDEN: "1"
 
       - name: Lists --ui vulkan
         run: ./build/synth --help | grep -q "vulkan"

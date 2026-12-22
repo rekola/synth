@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<song temperament="12edo" tempo="120" timeSignature="1/16" volume="1.0">
+  <instruments>
+    <instrument id="i1" from="native:SynthTest Layers"/>
+  </instruments>
+  <tracks>
+    <track id="0" instrument="i1"/>
+  </tracks>
+  <arrangement>
+    <pattern track="0">
+      <note row="0" velocity="201" value="C-4" />
+    </pattern>
+  </arrangement>
+</song>

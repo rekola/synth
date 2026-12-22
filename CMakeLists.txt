@@ -373,7 +373,6 @@ if(SYNTH_BUILD_INTERACTIVE)
     target_sources(synth_ui PRIVATE
       src/ui/ClipProperties.cpp
       src/ui/InteractiveUI.cpp
-      src/ui/ChannelMeter.cpp
       src/ui/MeterSlotSink.cpp
       src/ui/SpectrumSlotSink.cpp
       src/ui/HeatmapSlotSink.cpp
