@@ -99,6 +99,10 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
   // picker committing a choice, the popup opening or closing) or the view
   // changed.
   if (render_all || cursor_changed || details_dirty_) {
+    // The surface under the tree and the panel: it is what shows outside the panel's rounded corners.
+    setBgColor(styles.outline_bg_color);
+    string blank(static_cast<size_t>(getDim().second), ' ');
+    for (int row = kTreeTop; row < getDim().first; row++) putstr(row, 0, blank);
     swapPlane(overlay_, false);  // not owned: it must not take the tree's pointer events
     erase();
     renderHeading(styles);
