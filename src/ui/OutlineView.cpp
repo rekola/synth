@@ -304,7 +304,7 @@ OutlineView::renderButtonBar(const StyleProvider & styles) {
   setFgColor(styles.window_fg_color);
   setBgColor(styles.outline_bg_color);
   for (int row = 0; row < getDim().first; row++) putstr(row, 0, blank); // the panel: swapped in while it is drawn
-  getPlane().setBorder(styles.panel_border_color, kBarBorderWidth); // the panel: swapped in while it is drawn
+  getPlane().setBorder(styles.panel_border_color, kBarBorderWidth);
 
   // Before focus, show the available navigation commands rather than
   // pretending that a row has been selected.
