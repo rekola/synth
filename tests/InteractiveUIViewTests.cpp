@@ -734,7 +734,7 @@ TEST(clip_grid_scroll_obeys_motion_preference_and_quality_not_cadence) {
   CHECK(f.line(1) != header);
 
   f.ui->setReducedMotion(false);
-  setQuality(cellui::QualityLevel::REDUCED);
+  setQuality(cellui::QualityLevel::LOW);
   CHECK(f.app->styles().reducedMotion());
   CHECK(!f.app->styles().reduced_motion); // quality did not overwrite the user preference
   header = f.line(1);
