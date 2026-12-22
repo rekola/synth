@@ -49,8 +49,9 @@ for terminals that cannot be addressed: teleprinters, `TERM=dumb`, Emacs
 empty or `dumb`, the terminfo entry has no cursor addressing or is hardcopy, or
 stdin or stdout is not a tty; `--ui dumb` asks for it on any terminal, and so does `CELLUI_PLATFORM=dumb`. Each line
 is a command name (any unambiguous start of it) and nothing else yet: every
-command M-x lists runs, and `help`, `quit`, `version` and `info` are the
-prompt's own. Replies are plain ASCII, wrapped to `COLUMNS` (else the terminfo
+command M-x lists runs, and `help`, `version` and `info` are the
+prompt's own. `quit` is `save-buffers-kill-terminal`: with unsaved changes it needs
+`quit yes`. Replies are plain ASCII, wrapped to `COLUMNS` (else the terminfo
 width, else 72); status lines still go to stderr. The end of input, Ctrl-C and
 SIGTERM quit. The song and the Launchpad keep running while it waits for a line.
 `find-file FILE` opens a song in a new buffer (or switches to it if it is open already); a name with no file starts a new one, as in Emacs, and a save writes it. `play` and `pause` start and pause the transport (saying one twice is harmless), and `launch-scene-1`, `launch-scene-2`, ... launch each scene at the next bar, in any view. Commands that need a screen or a prompt of their own do not work yet.

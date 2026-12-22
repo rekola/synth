@@ -705,7 +705,7 @@ UI::initializeCommands() {
            if (yes(answer)) kill();
          }});
   });
-  commands_.defineWithArgs(cellui::Command{"save-buffers-kill-terminal"}, "", [this, yes](const std::string & confirmation) {
+  auto quit = [this, yes](const std::string & confirmation) {
     if (!getController().hasAnyUnsavedChanges() || yes(confirmation)) {
       requestClose();
       return;
@@ -714,7 +714,10 @@ UI::initializeCommands() {
          "Unsaved changes in one or more buffers - discard and quit? (y/n) ", "", false, {}, [this, yes](const std::string & answer) {
            if (yes(answer)) requestClose();
          }});
-  });
+  };
+  commands_.defineWithArgs(cellui::Command{"save-buffers-kill-terminal"}, "", quit);
+  // The toolkit has a quit of its own, which leaves without asking: this takes its place.
+  commands_.defineWithArgs(cellui::Command{"quit"}, "", quit);
   // The song's time signature, which the arrangement counts its bars in. Starts as the current one, so Enter alone
   // changes nothing.
   auto setSignature = [this](const std::string & typed) {

@@ -60,11 +60,11 @@ with tempfile.TemporaryDirectory() as tmp:
     check(">" not in out, "no prompt when stdin is not a tty")
 
     rc, out, err = session([("toggle-playing\n", 1.5)], "--null-audio")
-    check(rc == 0 and out == "ok\n", "a command runs and says ok: %r" % out)
+    check(rc == 0 and out == "ok\nok\n", "a command runs and says ok, and so does the quit after it: %r" % out)
     check("Playing" in err, "status lines stay on stderr, the engine saying where the transport went: %r" % err[-200:])
 
     rc, out, err = session([("play\n", 1.0), ("play\n", 0.3), ("pause\n", 1.0), ("launch-scene-2\n", 1.0)], "--null-audio")
-    check(out == "ok\nok\nok\nok\n", "play, pause and a scene's launch command run at the prompt: %r" % out)
+    check(out == "ok\nok\nok\nok\nok\n", "play, pause and a scene's launch command run at the prompt: %r" % out)
     check(err.count("Playing") == 2 and err.count("Paused") == 1 and "Stopped" not in err and "Scene 2 queued" in err,
           "the transport is reported once for each change, by the engine (a second play changes nothing): %r" % err[-300:])
     # A question's answer is the command's reply, on stdout (not a status line on stderr), piped or not.

@@ -1071,3 +1071,18 @@ TEST(caps_lock_in_the_pattern_editor_has_the_display_release_the_lock) {
   turn(cellui::Key::CapsLock);
   CHECK(f.terminal.capsLockReleases() == 1);
 }
+
+TEST(terminal_ui_quit_asks_before_leaving_unsaved_changes) {
+  UIFixture clean;
+  clean.app->execute("quit");
+  CHECK(clean.ui->shouldClose());
+
+  UIFixture dirty;
+  {
+    Song::Edit edit(dirty.controller->getSong(), "set time signature");
+    dirty.controller->getSong().setTimeSignature(*TimeSignature::parse("3/4"));
+  }
+  CHECK(dirty.controller->hasAnyUnsavedChanges());
+  dirty.app->execute("quit");
+  CHECK(!dirty.ui->shouldClose());
+}
