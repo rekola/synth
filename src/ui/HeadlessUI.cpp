@@ -143,8 +143,8 @@ void HeadlessUI::handleMidiEvent(const MidiEvent & ev) {
 }
 
 void HeadlessUI::handlePlaybackEvent(const PlaybackEvent & ev) {
-  getController().receivePlaybackSnapshot(ev.getBufferName(), ev.getInfo());
   noteTransport(ev);
+  getController().receivePlaybackSnapshot(ev.getBufferName(), ev.getInfo());
   if (ev.getBufferName() != getController().getCurrentSongName()) return;
 
   // Same ordering requirement as the terminal backend: row-advance work

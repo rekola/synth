@@ -1851,8 +1851,9 @@ void InteractiveUI::handlePlaybackEvent(const PlaybackEvent & ev) {
   // receivePlaybackSnapshot()'s own comment: this snapshot's own
   // edit-position fields can be stale relative to a more recent local
   // moveEditPosition()/setEditPosition() prediction.
-  getController().receivePlaybackSnapshot(ev.getBufferName(), ev.getInfo());
+  // The transport report first: a warning in the same snapshot must stay the last message.
   noteTransport(ev);
+  getController().receivePlaybackSnapshot(ev.getBufferName(), ev.getInfo());
 
   // Every remaining reaction below (auto-record row-sweep, redraw) is only
   // meaningful for whichever buffer is currently being looked at/edited -
