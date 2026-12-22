@@ -382,18 +382,14 @@ void ClipGrid::startSceneRename() {
   auto column_x = columnX(cursor_track_index_);
   if (row < 1 || row >= getDim().first || column_x < 0) return;
 
-  // The editable span follows the launch button. Typing "90 BPM" or
-  // "3/4" sets the scene's tempo or time signature (shown at the right of
-  // the slot), "0 BPM" or "0/4" clears it; a name without one leaves it alone.
-  // The field is wider than the slot, since "Waltz 3/4 90 BPM" doesn't fit
-  // in it and the reader keeps only what fits.
-  constexpr int kSceneFieldWidth = 32;
-  auto cols = getDim().second;
-  auto width = min(kSceneFieldWidth, cols);
+  // The editable span follows the launch button and ends with the column;
+  // longer text scrolls in it. Typing "90 BPM" or "3/4" sets the scene's
+  // tempo or time signature (shown at the right of the slot), "0 BPM" or
+  // "0/4" clears it; a name without one leaves it alone.
   cellui::InlineEditor::Field field;
   field.row = row;
-  field.col = clamp(column_x + 4, 0, max(0, cols - width));
-  field.width = width;
+  field.col = column_x + 4;
+  field.width = max(1, min(kColWidth - 4, getDim().second - field.col));
   field.initial_text = getController().getSong().getSceneName(scene);
   renaming_track_id_.reset();
   inline_editor_.open(field, [this, scene](std::string text) {
