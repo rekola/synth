@@ -66,7 +66,7 @@ class ArrangementGrid : public UIElement {
   // The view jumps a page of bars when the cursor or the playhead leaves it, instead of a bar at a time.
   void setPageScroll(bool page) { page_scroll_ = page; }
   // The focus level is still easing: the loop keeps drawing frames.
-  bool isAnimating() const { return fades_.active() || focus_fade_drawn_; }
+  bool isAnimating() const { return fades_.active(uiNow()) || focus_fade_drawn_; }
 
   ArrangementGrid(cellui::Plane & parent);
 

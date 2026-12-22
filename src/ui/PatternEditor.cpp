@@ -56,6 +56,7 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     : UIElement(parent),
       arrangement_source_(std::make_unique<ArrangementPatternSource>(getController())),
       scene_source_(std::make_unique<ScenePatternSource>(getController())) {
+  scene_source_->setClock([this] { return uiNow(); });
   source_ = arrangement_source_.get();
   setCapsLockKey(true); // note-off
   auto handled = [](bool taken) { return taken ? cellui::Handled::yes : cellui::Handled::no; };
@@ -1439,7 +1440,7 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
       flash_row_seconds_ = info.getRowSeconds();
       stopped_since_.reset();
     } else {
-      auto now = std::chrono::steady_clock::now();
+      auto now = uiNow();
       if (was_playing_) stopped_since_ = now;
       if (stopped_since_) {
         stopped_seconds_ = std::chrono::duration<double>(now - *stopped_since_).count();
@@ -1514,7 +1515,7 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
     // Live View's columns each scroll by themselves, below.
     const bool animate = getPlane().smoothScroll() && !styles.reducedMotion();
     bool smooth = animate && !isLiveMode();
-    auto now = std::chrono::steady_clock::now();
+    auto now = uiNow();
     double seconds = std::min(0.1, std::chrono::duration<double>(now - row_anim_tick_).count());
     row_anim_tick_ = now;
     RowAddress top{ view_block_, new_row };
@@ -1637,10 +1638,10 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
   if (scene_source_) scene_source_->setReducedMotion(styles.reducedMotion());
   bool fading = isLiveMode() && scene_source_->isFading();
   // How focused the widget is, eased: its cursor fades between the focused and unfocused look.
-  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reducedMotion());
+  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reducedMotion(), uiNow());
   // One more frame after it ends draws the final state.
-  bool focus_fading = fades_.active() || focus_fade_drawn_;
-  focus_fade_drawn_ = fades_.active();
+  bool focus_fading = fades_.active(uiNow()) || focus_fade_drawn_;
+  focus_fade_drawn_ = fades_.active(uiNow());
   fades_.sweep();
   if (focus_fading) force_full_redraw_ = true;
   if (fading || fading_drawn_) force_full_redraw_ = true;
@@ -1784,7 +1785,7 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
 bool PatternEditor::updateMeters(const PlaybackInfo & info, const std::vector<int> & track_ids) {
   const int levels = charts_ ? charts_->sparklineSteps(getPlane(), 1) : 1;
   bool changed = false;
-  auto now = std::chrono::steady_clock::now();
+  auto now = uiNow();
   for (auto track_id : track_ids) {
     auto & smoothing = meter_smoothing_[track_id];
     auto elapsed = std::chrono::duration<float>(now - smoothing.last_update).count();
@@ -1970,7 +1971,7 @@ bool PatternEditor::handleMouse(int screen_y, int screen_x, bool release, bool d
   if (drag && isLiveMode() && scene_source_->anyPlaying()) return true;
   bool past_edge = drag && x >= 0 && x < cols && (y < heading_height || y >= rows);
   if (past_edge) {
-    auto now = std::chrono::steady_clock::now();
+    auto now = uiNow();
     if (now - drag_scroll_time_ < kDragScrollInterval) return true;
     drag_scroll_time_ = now;
     auto & info = getController().getPlaybackInfo();
@@ -2180,7 +2181,7 @@ bool PatternEditor::wheel(const cellui::Wheel & e) {
   if (sideways || e.mods.shift)
     scrollViewTracks(direction);
   else
-    scrollView(direction * wheel_acceleration_.step(kWheelRows));
+    scrollView(direction * wheel_acceleration_.step(kWheelRows, uiNow()));
   return true;
 }
 
@@ -6030,7 +6031,7 @@ void PatternEditor::renderChordPalette() {
   palette.list_rows = list_rows;
   palette.panel_cols = cols;
   // The list follows its scroll position with an animation where the display scrolls smoothly.
-  auto now = std::chrono::steady_clock::now();
+  auto now = uiNow();
   double seconds = palette.last_tick == std::chrono::steady_clock::time_point() ? 0.0 : std::min(0.1, std::chrono::duration<double>(now - palette.last_tick).count());
   palette.last_tick = now;
   palette.window.setSmooth(getPlane().smoothScroll() && !styles.reducedMotion());
