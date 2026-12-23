@@ -155,6 +155,7 @@ ctest --test-dir build --output-on-failure
   code isn't uniformly formatted; a file with unstaged changes aborts the
   commit), then runs clang-tidy (`.clang-tidy`, `bugprone-*`) on staged
   `.cpp`, reading `build/compile_commands.json`.
+- `SYNTH_TEST_TIMES=1 tests/synth_tests [filter]` prints each test's wall time and the ten slowest to stderr.
 - `-DSYNTH_ENABLE_SANITIZERS=ON` builds with ASan+UBSan.
 - `SYNTH_VERIFY_CONTENT=1` makes the UI report a song write that bypassed
   `Song::Edit`; `SYNTH_VERIFY_DOCUMENT=1` replays every transaction to check
