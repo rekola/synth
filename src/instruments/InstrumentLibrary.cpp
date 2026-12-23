@@ -1,6 +1,7 @@
 #include "InstrumentLibrary.h"
 
 #include "InstrumentProvider.h"
+#include "GenericInstrument.h"
 #include "PadSynth.h"
 #include "Additive.h"
 #include "FM.h"
@@ -384,24 +385,14 @@ void registerLibraryInstruments(InstrumentProvider & provider) {
   }
 }
 
-namespace {
-
-// A reasonable middle-register note: the reference note, A4.
-int centerNoteFor(Tuning tuning) { return referenceNoteFor(tuning); }
-}
-
 void prewarmInstrumentTree(const Track & track, const ChannelConfiguration & config, Tuning tuning, int note_value) {
   if (auto * padsynth = dynamic_cast<const PadSynth *>(&track)) {
     padsynth->prewarm(config, tuning, note_value);
   }
+  if (auto * generic = dynamic_cast<const GenericInstrument *>(&track)) {
+    if (const Track * concrete = generic->getConcreteInstrument()) prewarmInstrumentTree(*concrete, config, tuning, note_value);
+  }
   for (auto & child : track.getChildren()) {
     prewarmInstrumentTree(*child, config, tuning, note_value);
-  }
-}
-
-void prewarmLibraryInstruments(InstrumentProvider & provider, const ChannelConfiguration & config, Tuning tuning) {
-  int note_value = centerNoteFor(tuning);
-  for (auto & entry : provider.getTaxonomyPaths()) {
-    if (entry.second) prewarmInstrumentTree(*entry.second, config, tuning, note_value);
   }
 }

@@ -124,7 +124,7 @@ Controller-level and per-widget commands. Not migrated: `StatusLine`. Every comm
 A command whose input is a line of text (`find-file`, `save-buffer-as`, `select-named-buffer`, `set-time-signature`,
 `set-launch-quantization`, `set-bus-effect-a/b`, and `kill-buffer`/`save-buffers-kill-terminal` whose input is
 a confirmation) is still one command, defined in `UI::initializeCommands()` with `defineWithArgs()`: given its input
-as the argument (the line prompt of `--ui dumb` types it after the name) it does the work, and with none it calls the
+as the argument (the line prompt of `--ui line` types it after the name) it does the work, and with none it calls the
 virtual `UI::ask()` with a `Question` (prompt, starting text, completion, what to do with the answer), which the
 interactive UI shows at its status-line prompt and any other UI turns into "needs ...". The dumb prompt reaches them
 through the `CommandSource`'s `accepts_args`/`execute_with_args`.
@@ -397,7 +397,7 @@ covers a command, a key, a pad and autoplay alike.
   (`toggle-scopes`).
 - **Live View**: `ClipGrid` (per-track clip slots, Sends, Direction) with
   `OutlineView` as a narrow panel on its left (`toggle-outline`; a button
-  bar in three fixed rows under its tree, a panel on a plane of its own with a rounded border (windows only; a terminal draws no plane border) on the tree's own surface; details in a `?` popup) above
+  bar in three fixed rows under its tree, a panel on a plane of its own on the tree's own surface, with a rounded border (windows and kitty) and a diagonal hatch in the cells no key hint is written to (every display with pictures); details in a `?` popup) above
   `PatternEditor`; no scope row. The outline's tree is cellui's `Tree`
   (rows, chevrons, collapse by path, cursor, scrolling), non-focusable because `OutlineView` holds the focus: it
   builds its rows from the song and the library, passes the tree the keys and the wheel (the tree takes its own pointer; its navigation is `tree-*` commands in the tree's own keymap), has its own `outline-*` commands (info, delete-row, preview-rhythm, choose-target-track, stop-preview; the note keys stay by hand after them), and

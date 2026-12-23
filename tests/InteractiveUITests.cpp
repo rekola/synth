@@ -1106,3 +1106,18 @@ TEST(terminal_ui_launch_from_a_group_uses_the_cursor_scene) {
     }
   }
 }
+
+TEST(terminal_ui_quit_asks_before_leaving_unsaved_changes) {
+  UIFixture clean;
+  clean.app->execute("quit");
+  CHECK(clean.ui->shouldClose());
+
+  UIFixture dirty;
+  {
+    Song::Edit edit(dirty.controller->getSong(), "set time signature");
+    dirty.controller->getSong().setTimeSignature(*TimeSignature::parse("3/4"));
+  }
+  CHECK(dirty.controller->hasAnyUnsavedChanges());
+  dirty.app->execute("quit");
+  CHECK(!dirty.ui->shouldClose());
+}

@@ -254,7 +254,6 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
                         {"Double Clip Length", "double-clip-length"},
                         {"Halve Clip Length", "halve-clip-length"},
                         {"Toggle Stop Button", "toggle-stop-button"},
-                        {"Rename Clip...", "rename-clip"},
                     }},
       // Song-wide settings.
       {"Song", 's', {
@@ -474,6 +473,8 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   applyProfile();
   // The root plane is the application's; this widget draws on a plane of its own over all of it.
   app_.uiContext()->setAppContext(controller);
+  // The editors read the time through the controller: the display's UI time, so a stepped program has one clock.
+  controller->setClock([this] { return app_.now(); });
   setPlane(root_plane_.createChild());
   resize(app_.rows(), app_.cols());
   app_.setInputHook([this](const cellui::Input & input) {
@@ -984,7 +985,6 @@ InteractiveUI::initializeWidgets() {
   });
 
   commands_.define(cellui::Command{"clip-properties"}, [this]() { showClipProperties(); });
-  commands_.define(cellui::Command{"rename-clip"}, [this]() { showClipProperties(); });
   commands_.define(cellui::Command{"set-clip-length"}, [this]() { showClipProperties(true); });
   commands_.define(cellui::Command{"double-clip-length"}, [this]() { scaleClipLength(true); });
   commands_.define(cellui::Command{"halve-clip-length"}, [this]() { scaleClipLength(false); });

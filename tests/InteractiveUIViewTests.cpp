@@ -190,6 +190,17 @@ TEST(terminal_ui_emacs_keybindings_reach_their_commands) {
   CHECK(patternLine(f, "01") == row01);
 }
 
+// Ctrl+Right through every track, the ones with only an effect column included, and on to the locator, which Enter edits.
+TEST(terminal_ui_cursor_crosses_tracks_without_note_columns_to_the_locator) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT);
+  f.otherWindow();
+  for (int i = 0; i < 20; i++) f.press(Key::Right, cellui::kModCtrl);
+  f.press(Key::Enter);
+  f.type("hello note");
+  f.press(Key::Enter);
+  CHECK(f.text().find("hello note") != std::string::npos);
+}
+
 // C-x C-c asks before discarding a dirty buffer, and then quits.
 TEST(terminal_ui_quit_asks_about_a_dirty_buffer_then_ends_the_ui) {
   UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT);
@@ -3559,20 +3570,28 @@ TEST(the_real_loop_obeys_graphical_divisor_for_three_writers_fed_flat_out) {
 }
 #endif
 
-// The outline's keys are commands of its own, reachable by name while it has the focus, and they describe themselves.
-TEST(outline_stop_chip_names_caps_lock_on_the_desktop_keymap_only) {
-  for (auto profile : { cellui::KeymapProfile::TERMINAL, cellui::KeymapProfile::DESKTOP }) {
+// The Stop chip names Caps Lock where the display delivers it and the backtick where not, on every row that has one, whatever the keymap.
+TEST(outline_stop_chip_follows_whether_the_display_delivers_caps_lock) {
+  using cellui::KeymapProfile;
+  for (auto [reports, profile] : { std::pair{ true, KeymapProfile::TERMINAL }, std::pair{ false, KeymapProfile::DESKTOP },
+                                   std::pair{ true, KeymapProfile::DESKTOP }, std::pair{ false, KeymapProfile::TERMINAL } }) {
     cellui::DisplayInfo display;
     display.keymap_profile = profile;
+    display.caps_lock_key = reports;
     UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
-    f.terminal.pushMouse(5, 6, cellui::Key::Button1);  // a click on a Song > Instruments row (whose bar has a Stop chip) gives the outline the focus (the desktop keymap has no key for that)
+    auto chipsRight = [&] {
+      return (f.text().find("[⇪] Stop") != std::string::npos) == reports && (f.text().find("[`] Stop") != std::string::npos) == !reports;
+    };
+    f.terminal.pushMouse(5, 6, cellui::Key::Button1);  // a click on a Song > Instruments row gives the outline the focus (the desktop keymap has no key for that)
     f.terminal.pushMouse(5, 6, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
     f.app->settle();
     f.press(Key::Down);
     f.press(Key::Up);  // back on the clicked row
-    const bool desktop = profile == cellui::KeymapProfile::DESKTOP;
-    CHECK((f.text().find("[⇪] Stop") != std::string::npos) == desktop);
-    CHECK((f.text().find("[`] Stop") != std::string::npos) == !desktop);
+    CHECK(chipsRight());
+    // A Library > Rhythms row, whose bar has Preview as well.
+    for (int i = 0; i < 400 && f.text().find("Preview") == std::string::npos; i++) f.press(Key::Down);
+    CHECK(f.text().find("Preview") != std::string::npos);
+    CHECK(chipsRight());
   }
 }
 

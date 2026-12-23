@@ -128,7 +128,7 @@ ArrangementGrid::ArrangementGrid(cellui::Plane & parent) : UIElement(parent) {
     bool sideways = e.dx != 0;
     int direction = sideways ? (e.dx > 0 ? 1 : -1) : (e.dy > 0 ? -1 : 1);
     bool along_bars = sideways || !e.mods.shift;
-    viewport_.wheel(direction, along_bars, along_bars ? wheel_acceleration_.step(kWheelBars) : 1);
+    viewport_.wheel(direction, along_bars, along_bars ? wheel_acceleration_.step(kWheelBars, uiNow()) : 1);
     return cellui::Handled::yes;
   }));
 }
@@ -632,10 +632,10 @@ ArrangementGrid::render(const StyleProvider & styles, bool refresh, bool focused
                                cursor_track_index_ != current_cursor_track_index_)) viewport_.attach();
   auto follow_cursor = !playback_info.isPlaying() && focused && !viewport_.detached();
   // How focused the widget is, eased: its cursor fades between the focused and unfocused look.
-  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reducedMotion());
+  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reducedMotion(), uiNow());
   // One more frame after it ends draws the final state.
-  bool focus_fading = fades_.active() || focus_fade_drawn_;
-  focus_fade_drawn_ = fades_.active();
+  bool focus_fading = fades_.active(uiNow()) || focus_fade_drawn_;
+  focus_fade_drawn_ = fades_.active(uiNow());
   fades_.sweep();
   ensureCursorVisible(bar_count, visible_tracks, visible_cols, num_tracks, follow_cursor);
 
@@ -658,7 +658,7 @@ ArrangementGrid::render(const StyleProvider & styles, bool refresh, bool focused
     if (getController().getClipPlayer().isTakenOver(id)) taken_over.push_back(id);
   {
     // The view follows where it was scrolled to.
-    auto now = std::chrono::steady_clock::now();
+    auto now = uiNow();
     viewport_.tick(std::min(0.1, std::chrono::duration<double>(now - last_tick_).count()));
     last_tick_ = now;
   }

@@ -112,7 +112,7 @@ class ClipGrid : public UIElement {
   // A bare Escape closes an open editor at once.
   bool wantsBareEscape() const override { return isReaderActive(); }
   // The focus level is still easing: the loop keeps drawing frames.
-  bool isAnimating() const { return fades_.active() || focus_fade_drawn_; }
+  bool isAnimating() const { return fades_.active(uiNow()) || focus_fade_drawn_; }
   // The view is still easing toward where it was scrolled to.
   bool scrolling() const { return row_axis_.animating() || col_axis_.animating(); }
   void cancelReaderEdit() {

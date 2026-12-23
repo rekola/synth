@@ -6,6 +6,11 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    permissions:
+      pull-requests: read
+    uses: ./.github/workflows/changes.yml
+
   # Real cross-architecture coverage (separate CPU family entirely, not
   # just a different x86-64 feature level) - GitHub's own hosted arm64
   # Linux runner. Left at CMakeLists.txt's own default -march=native
@@ -14,6 +19,8 @@ jobs:
   # compares excerpts within a tolerance everywhere else), so nothing here
   # needs cross-run bit-exactness.
   build-and-test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04-arm
 
     steps:
