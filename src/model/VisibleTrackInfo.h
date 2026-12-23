@@ -115,6 +115,7 @@ public:
       return ColumnType::TRACK_FX;
     } else {
       auto n = (has_note_column_ ? 1 : 0) + num_velocity_columns_ + (has_delay_column_ ? 1 : 0) + (has_local_fx_column_ ? 1 : 0);
+      if (n <= 0) return ColumnType::UNKNOWN;
       k = k % n;
 
       if (has_note_column_) {
@@ -146,7 +147,7 @@ public:
   
   int getNoteNumber(int k) const {
     auto n = (has_note_column_ ? 1 : 0) + num_velocity_columns_ + (has_delay_column_ ? 1 : 0) + (has_local_fx_column_ ? 1 : 0);
-    return k / n;
+    return n > 0 ? k / n : 0; // an effect or group track has no note columns
   }
 
   // The [lo, hi] (inclusive) column range sharing k's own note number - its
