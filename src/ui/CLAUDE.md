@@ -395,7 +395,7 @@ covers a command, a key, a pad and autoplay alike.
   bar in three fixed rows under its tree, a panel on a plane of its own on the tree's own surface, with a rounded border (windows and kitty) and a diagonal hatch in the cells no key hint is written to (every display with pictures); details in a `?` popup) above
   `PatternEditor`; no scope row. The outline's tree is cellui's `Tree`
   (rows, chevrons, collapse by path, cursor, scrolling), non-focusable because `OutlineView` holds the focus: it
-  builds its rows from the song and the library, passes the tree the keys and the wheel (the tree takes its own pointer; its navigation is `tree-*` commands in the tree's own keymap), has its own `outline-*` commands (info, delete-row, preview-rhythm, choose-target-track, stop-preview; the note keys stay by hand after them), and
+  builds its rows from the song and the library, passes the tree the keys and the wheel (the tree takes its own pointer; its navigation is `tree-*` commands in the tree's own keymap), has its own `outline-*` commands (info, delete-row, add-effect, move-up/-down, promote/demote, preview-rhythm, choose-target-track, stop-preview; the note keys stay by hand after them), and
   draws the heading above it, the button bar under it and the popup over it (Library > Instruments
   starts closed). The clip grid and pattern editor share the
   current track; the clip grid marks the clip the editor is on with a pencil
@@ -508,7 +508,7 @@ covers a command, a key, a pad and autoplay alike.
   grid's name): a candidate on a press there, a ghost of the header, the source
   dim, and the target marked (tint and an arrow to the side it lands on); any
   cell of a column or row is a target if `Song::canMoveTrack()` (siblings only);
-  a drop is `Song::moveTrack()` (the document's `moveChild`, one undo step) and
+  a drop is `Song::moveTrack()` (the document's `moveChild`, one undo step; the outline's rows, `TrackDrag` too, drop with `Song::reparentTrack()`, in and out of effects and groups, from capture handlers ahead of the tree's own pointer handling) and
   makes the moved track the current one, which the grids' cursors follow.
   `ClipCard.h` is how a clip looks on a grid wherever one shows (slot, block,
   ghost): a card lifted off the grid so the display lights and shadows it.

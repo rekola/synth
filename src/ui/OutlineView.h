@@ -1,6 +1,7 @@
 #ifndef _OUTLINEVIEW_H_
 #define _OUTLINEVIEW_H_
 
+#include <cellui/DragDrop.h>
 #include <cellui/InfoDialog.h>
 #include <cellui/InputDispatcher.h>
 #include <cellui/InputEvents.h>
@@ -18,6 +19,9 @@
 
 #include "StyleProvider.h"
 #include <cellui/Tree.h>
+
+class SongStructure;
+class Track;
 
 // What a row's own default action(s) - Key::Enter/Key::Delete, and what
 // renderButtonBar() shows for it - target. SECTION covers every plain
@@ -46,7 +50,17 @@ struct outline_row_s {
 // target-track picker - a real floating ncselector plane (see
 // OutlineView::openTargetPicker()), not another Details panel line, so
 // picking one of its candidates never reaches here at all.
-enum class DetailsAction { DELETE, ADD_TO_SONG, PREVIEW, STOP, TOGGLE_TARGET_PICKER, TOGGLE_INFO };
+enum class DetailsAction { DELETE,
+                           ADD_EFFECT,
+                           MOVE_UP,
+                           MOVE_DOWN,
+                           PROMOTE,
+                           DEMOTE,
+                           ADD_TO_SONG,
+                           PREVIEW,
+                           STOP,
+                           TOGGLE_TARGET_PICKER,
+                           TOGGLE_INFO };
 
 struct DetailsLine {
   std::string text;
@@ -88,8 +102,17 @@ struct DetailsLine {
 // openTargetPicker()'s own comment - 't' or a click opens it as a real
 // floating plane over this one, a candidate picked by clicking it or
 // Enter) - Song::addClip(). Key::Delete/Key::Backspace on a Track or pool
-// Instruments row removes it outright - no Clone yet (that wants real
-// undo scaffolding first, not a one-off here).
+// Instruments row removes it outright, except that an effect is taken away
+// from around its tracks, which stay.
+//
+// Song > Tracks is the whole track tree: a group's or an effect's row has the
+// tracks in it under it. "outline-add-effect" puts a chosen effect around the
+// row's track (or group, or effect); "outline-move-up"/"-down" move a track or
+// a pool instrument among its siblings, "outline-promote"/"-demote" a track
+// out of and into a group or effect, with everything in it, as Emacs's org
+// mode moves a subtree. The pointer drags the same rows: onto a group or an
+// effect puts the track in it, onto any other track takes that one's place,
+// onto the Tracks heading puts it last at the top. Each is one undo step.
 class OutlineView : public UIElement {
  public:
   // The view or the cursor is still easing: the loop keeps drawing frames.
@@ -110,6 +133,7 @@ class OutlineView : public UIElement {
     connections_.push_back(on<cellui::MouseDown>([this](const cellui::MouseDown & e, cellui::EventContext &) { return e.button == 1 && mouseDown(e.row, e.col) ? cellui::Handled::yes : cellui::Handled::no; }));
     connections_.push_back(on<cellui::MouseMove>([this](const cellui::MouseMove & e, cellui::EventContext &) { return (e.buttons & 1) && mouseDown(e.row, e.col) ? cellui::Handled::yes : cellui::Handled::no; }));
     connections_.push_back(on<cellui::MouseUp>([this](const cellui::MouseUp & e, cellui::EventContext &) { return e.button == 1 && mouseUp(e.row, e.col) ? cellui::Handled::yes : cellui::Handled::no; }));
+    connectDragging();
     connections_.push_back(on<cellui::Wheel>([this](const cellui::Wheel & e, cellui::EventContext &) { return wheel(e) ? cellui::Handled::yes : cellui::Handled::no; }));
   }
 
@@ -189,7 +213,7 @@ class OutlineView : public UIElement {
   void defineCommands();
   // The key text of a button chip: the command's binding, or `fallback` where it has none.
   std::string keyChip(const std::string & command, const std::string & fallback) const;
-  // Whether a key bound to a command is the command's here: p and t are note keys on instrument rows.
+  // Whether a key bound to a command is the command's here: p, t and e are note keys on instrument rows.
   bool commandKeyApplies(const cellui::KeyDown & e) const;
   // Key::Enter on a Library > Instruments row - see this class's own
   // header comment. A no-op on any other row (delegates to
@@ -197,14 +221,13 @@ class OutlineView : public UIElement {
   void addSelectedLibraryInstrumentToPool();
   // Key::Enter on a Library > Rhythms row - see this class's own header
   // comment. Targets resolveTargetTrackId()'s own current choice - an
-  // existing PercussionTrack (root tracks only, matching this view's own
-  // shallow Tracks listing) picked via the row's own inline target
+  // existing PercussionTrack picked via the row's own inline target
   // picker, or a freshly created one if that resolves to
   // kNewTrackTargetId (the default with no existing PercussionTrack, or
   // an explicit "New track" pick) - and adds a new Clip there seeded from
   // the template's own hits. A no-op on any other row.
   void addSelectedLibraryRhythmToSong();
-  // Every root PercussionTrack currently in data_ (TRACK rows only, not
+  // Every PercussionTrack currently in data_ (TRACK rows only, not
   // the underlying Song - all_'s own labels are already the exact
   // "T<N> name" text the tree itself shows, so the picker's candidate
   // list reads identically) - resolveTargetTrackId()/openTargetPicker()'s
@@ -222,6 +245,32 @@ class OutlineView : public UIElement {
   // for that id shows as its label - see compatibleTargetTrackRows()'s own
   // comment on why that's the exact text to reuse here.
   std::string targetTrackLabel(int track_id) const;
+  // Asks for an effect and puts it around the cursor's row's track.
+  void openEffectPicker();
+  // Moves the cursor's row's object by one place among its siblings.
+  void moveSelectedRow(int delta);
+  // A track out of its parent, to the place after it / into the group or effect just before it.
+  void promoteSelectedRow();
+  void demoteSelectedRow();
+  // Puts the cursor on the row of `kind` with `ref_id`, opening what it is under.
+  void selectRow(OutlineRowKind kind, int ref_id);
+  void appendTrackRows(const Track & parent, const SongStructure & structure, int level);
+
+  // The tree takes its own pointer events, so these see them first (capture) and turn a press that moves into a drag.
+  void connectDragging();
+  // The row in all_ at a screen position, or -1.
+  int sourceRowAt(int screen_y, int screen_x) const;
+  bool startRowDrag(const cellui::MouseMove & e);
+  // Where in the track tree a drop on a row puts a track.
+  struct TrackPlace {
+    int parent_id, index;
+  };
+  std::optional<TrackPlace> trackDropPlace(int track_id, int source_row) const;
+  bool acceptsDrop(const cellui::DragPayload & payload, int source_row) const;
+  bool dragOver(const cellui::DragOver & e);
+  bool drop(const cellui::Drop & e);
+  void showDropTarget(int shown_row);
+
   // Asks for the target track in a modal list ("New track" last), made only
   // for the question.
   void openTargetPicker();
@@ -307,6 +356,13 @@ class OutlineView : public UIElement {
   bool details_dirty_ = false;
   cellui::InfoDialog info_popup_;
   int screen_rows_ = 24, screen_cols_ = 80;
+  // A press on a row that can be dragged, until it moves enough or is released.
+  struct DragCandidate {
+    int source_row;
+    float y, x;
+  };
+  std::optional<DragCandidate> drag_candidate_;
+  std::unique_ptr<cellui::DragGhost> ghost_;
   std::vector<cellui::Connection> connections_;
   Chooser choose_;
   bool info_open_ = false;

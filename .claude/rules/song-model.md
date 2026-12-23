@@ -79,8 +79,9 @@ paths:
   (and their ancestors) are rebuilt. **A `Track` reference is good only until
   that track is edited** — look it up again by internal id. Change a track
   with `Song::editTrack(id, fn)` (`fn` runs on a scratch copy); add, remove,
-  reorder with `addTrack()`/`removeTrack()`/`addInstrument()`/
-  `removeInstrument()`/`setBusSlotKind()`; never build a track's sub-tracks
+  reorder with `addTrack()`/`removeTrack()`/`moveTrack()`/`reparentTrack()`/
+  `wrapTrack()`/`unwrapTrack()` (an effect put around a track, or taken away)/
+  `addInstrument()`/`removeInstrument()`/`moveInstrument()`/`setBusSlotKind()`; never build a track's sub-tracks
   after adding it.
 - The audio thread never reads the live arrangement, clips or tracks: it
   reads `PlaybackContent` (`model/PlaybackContent.h`), an immutable copy with
