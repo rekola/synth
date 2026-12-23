@@ -4,7 +4,7 @@ A third view that shows the effects as a rack of hardware-like units. Phase 1:
 the shared send bus's two effects. Phase 2: the effects in the track tree.
 Every effect has a panel designed for it, with its name and its important
 parameters. Nothing here is built yet; `effects-rack-mock.html` is a mock of the
-four bus panels that can be operated.
+four bus panels that can be operated: a direction, not a specification.
 
 "Checked" below means read in the code; nothing was run.
 
@@ -64,6 +64,10 @@ The command `toggle-view` no longer toggles: rename it `next-view`, and add
 `previous-view` and `rack-view`. `--view rack` too. Terminals must be checked
 for delivering Shift+Tab as Tab with Shift.
 
+So neither key moves the focus between a panel's controls, which is what cellui
+does with a Tab nobody took. In the rack Left and Right do that, through the same
+focus order.
+
 About 30 places test the view, many as "Arrangement, else Live". Replace them
 with a `switch`, or with a question about what is meant
 (`showsClipGrid()`), before adding the third value.
@@ -111,7 +115,12 @@ One frame, one body per effect. The frame (title row, ⏻, name, preset, menu,
 return) is the same everywhere, so the hand always finds it. Everything inside
 is the effect's own: layout, plate, controls' look, lettering and graph.
 
-A `RackPanel` subclass per effect lays its controls out by parameter name from
+**A panel is composed of widgets and nothing else.** It places cellui widgets on
+a coloured plane, gives them values and colours, and listens to them. It draws no
+picture, loads none, and has no drawing code of its own: every graph below is a
+general widget fed with numbers. It never asks what the display can do.
+
+A `RackPanel` subclass per effect lays its widgets out by parameter name from
 the descriptors. An effect with no subclass yet gets a plain generated panel,
 which is also phase 2's starting point.
 
@@ -145,7 +154,7 @@ Time is a stepper over useful fractions of a row, with free typing, since
 
 ### Granular: violet, a modern digital module
 
-Black screen, small flat knobs, a big lit FREEZE button.
+Dark screen, small flat knobs, a big lit FREEZE button.
 
     ┌ last 5 s ─────────────────────────┐ ┌ direction ─┐
     │  ▁▂▅▃▂▁▁▃▆▅▃▁▁  ▒▒▒▓▓█▓▓▒▒▒  ▁▂▃  │ │    ░▒░     │ ╔════════╗
@@ -160,9 +169,8 @@ engine raises it to keep the grains overlapping.
 
 ### Haze: burnt orange, a valve saturator
 
-Cream lettering, one oversized Drive knob, a glowing window whose light follows
-the drive. The graph is the transfer curve; under it a filter line whose ends
-are the two cut-offs.
+Cream lettering and one oversized Drive knob. The graph is the transfer curve;
+beside it a filter line whose ends are the two cut-offs.
 
     ┌ curve ──────┐   ╭──────╮   [Tanh|Asym|Soft|Fold]
     │        ╭─── │   │   ╱  │    Bias   Tilt   Trim   Diffuse   Level
@@ -173,32 +181,35 @@ are the two cut-offs.
 ### Colour
 
 - New `SynthPalette` entries per panel: plate, ink, accent, screen. Dark and
-  light themes each have a set; the 16- and 8-colour themes use a palette entry
-  for the accent and the terminal's own background for the plate.
+  light themes each have a set.
 - Playing green and recording red are never a panel's colour. Haze's orange must
   be kept apart from `clip_override`, and the hues from the track colours.
-- A picture covers the text under it in cellui, so a plate cannot be one big
-  picture with text on it. A plate is a plane (colour, border, rounded corners,
-  elevation), and the drawn detail (knobs, graphs, screens, screws, vents) is
-  pictures in cells with no text. Names and values stay cell text, so they are
-  sharp and work in a terminal.
-- With no pictures, a knob is a small arc of characters or a bar with its value,
-  and a graph is braille or blocks. Colour and layout still tell the panels
-  apart.
+- A plate is a plane: colour, border, rounded corners, elevation. What sets a
+  panel apart is its colours, which widgets it has, their sizes and their
+  arrangement. No screws, vents or other decoration.
 
-`effects-rack-mock.html` has all four panels in both themes, and without
-pictures. Its lettering is the system's own font, as in cellui, so nothing in it
-depends on a font the program would not have. Settle the looks there before any
-panel code.
+`effects-rack-mock.html` shows the direction, in both themes. It is not a
+specification: the first version is expected to look bad, and is improved in the
+widgets, where every panel gains from it.
 
 ## New widgets, in cellui
 
 All are focusable widgets with semantics, a disabled state, a tooltip, and a
-look passed in (`ControlSkin`: colours, cap shape, pointer, tick marks). They
-know nothing of effects.
+look passed in (`ControlSkin`: colours and a few choices such as cap shape and
+tick marks). They know nothing of effects.
+
+**Each widget degrades by itself.** It draws what the display allows, in the
+space it was given, and the application neither knows nor plans for it. Where a
+widget cannot show or let one change everything it holds, it shows a short
+reading of it and opens a popup with the rest on Enter or a click. The popup is
+the widget's own, in cellui, and sets the same values through the same signals,
+so the panel cannot tell the difference. For example, without pictures
+`PolarPad` reads "0° ± 60°" and its popup has the two values as fields;
+`CurveView` draws its line in characters and its popup has a field for each
+handle's values. The same happens when a widget is given too little room.
 
 **`ValueControl`** is the shared base: the value, its `ValueScale`, drag, wheel,
-arrows, fine, typed entry, reset, and turn begin/end for undo. Each widget below
+arrows, fine, typed entry, reset, turn begin/end for undo, and the popup. Each widget below
 adds only its picture and geometry. `Dial` gets its gestures from here
 later, so there is one implementation; not needed for phase 1.
 
@@ -214,17 +225,17 @@ seconds), dB with an off position, or steps; bipolar or not; unit and precision
 | `PowerButton` | the round on/off button with the power symbol, lit while on; a standard cellui widget with a fixed look, so on/off is the same everywhere | every unit |
 | `LatchButton` | a labelled button that stays down and lights | Freeze |
 | `Stepper` | a value in a window with arrows; from `Spinner`'s compact form if it fits | delay time |
-| `CurveView` | a curve with draggable handles, each tied to one or two values | decay, transfer, band; later EQ, compressor, envelope |
+| `CurveView` | a curve from points it is given, with draggable handles, each tied to one or two values | decay, transfer, band; later EQ, compressor, envelope |
 | `PolarPad` | direction by angle and a second value by radius, plus marks | granular; shows the delay's taps |
-| `RangeBar` | two ends dragged alone or together | granular scan; later filter min/max |
+| `RangeBar` | two ends dragged alone or together, over an optional waveform it is given | granular scan; later filter min/max |
 | `LevelBar` | a meter; gain reduction runs downward | phase 2 |
 
 `DropDown`, `PopupMenu` and `DragGhost` exist. `PowerButton` is a toggle to
-semantics (`Role::CheckBox`, `Action::Toggle`), draws a picture where there are
-pictures and ⏻ or ○ in cells elsewhere, and shows its state by shape as well as
-colour.
+semantics (`Role::CheckBox`, `Action::Toggle`), and shows its state
+by shape as well as colour.
 
-Knob pictures go through `drawSharedImageAt()`. A finely turned knob has many
+`Knob` draws itself with canvas and shows the result with `drawSharedImageAt()`,
+as `Dial` does. A finely turned knob has many
 positions, so its angle is rounded to what a pixel can show, and the cache of
 shared pictures needs a limit or it grows with every drag.
 
@@ -343,7 +354,7 @@ Effects inside instruments, which have a state per note, are not part of this.
 | Chorus | blue | Rate, Depth, Delay, Mix; Voices as lamps |
 | Phaser | magenta | notches over the sweep; Rate, Min/Max, Feedback, Mix, Stages |
 | Distortion | yellow | pedal: Type, Drive, Param (named by the type), curve |
-| Tape | walnut and cream | reels, preset large; Wow, Flutter, Saturation, Hiss, Dropouts, Rolloff, Mix; the other 25 or so under "More" |
+| Tape | walnut and cream | preset large; Wow, Flutter, Saturation, Hiss, Dropouts, Rolloff, Mix; the other 25 or so under "More" |
 
 ## Order of work
 
@@ -352,15 +363,15 @@ Each step can be merged alone.
 1. synth: tests for the two suspected faults (undo of a bus change, Haze during
    a drag), then the content-driven bus update, `editBusEffect()`, `enabled` and
    the click-free changes.
-2. Settle the looks on the mock.
-3. synth: descriptors and their test.
-4. cellui: `ValueScale`, `ValueControl`, `Knob`, `Fader`, `PowerButton`,
-   `LatchButton`, `SegmentedControl`, each in the gallery. Bump the pin.
-5. synth: third view, view ring, frame, generated panels, all actions. Usable
-   here, if plain.
-6. cellui `CurveView`, `PolarPad`, `RangeBar`; then the four panels: Reverb,
-   Delay, Haze, Granular.
-7. Phase 2: read-only track racks, live settings, wrap/unwrap, the panels a few
+2. synth: descriptors and their test.
+3. cellui: `ValueScale`, `ValueControl`, `Knob`, `Fader`, `PowerButton`,
+   `LatchButton`, `SegmentedControl`, each in the gallery with its popup and its form without
+   pictures. Bump the pin.
+4. synth: third view, view ring, frame, generated panels, all actions. Usable
+   here, and expected to look bad.
+5. cellui `CurveView`, `PolarPad`, `RangeBar`; then the four panels: Reverb,
+   Delay, Haze, Granular. Looks are improved from here on, in the widgets.
+6. Phase 2: read-only track racks, live settings, wrap/unwrap, the panels a few
    at a time.
 
 ## Tests and docs
@@ -369,24 +380,25 @@ Each step can be merged alone.
   compare), one drag is one undo step, undo restores the sound, add, switch,
   remove and off, a save and load round trip, view ring and focus, no heap use on
   the audio thread (`RtHeapTests`).
-- e2e: the rack in a terminal without pictures.
+- How a widget degrades, and that its popup sets the same value, is tested in
+  cellui, once per widget. synth tests nothing about pictures.
 - Update `docs/user-interface.md`, `docs/bus_effects.md` (it says there is no live
   control), `docs/glossary.md` (rack, unit, panel), `--help`,
   `CommandDescriptions.cpp`, `src/ui/CLAUDE.md` and cellui's `CLAUDE.md`.
 
 ## Not in this plan
 
-More than two bus slots, effects inside instruments, user presets, A/B compare, automation or a Launchpad
-page for effect parameters. The descriptors are what the last two would need.
+More than two bus slots, effects inside instruments, user presets, A/B compare,
+automation or a Launchpad page for effect parameters. The descriptors are what
+the last two would need.
 
 ## Decided
 
-- Tab goes round the three views, Shift+Tab goes back.
+- Tab goes round the three views, Shift+Tab goes back; neither moves the focus
+  inside a panel.
+- Panels are composed of widgets only; each widget degrades by itself, with a
+  popup for what it cannot show.
 - Units are stacked.
 - Track effects can be changed while notes are held, without cutting them.
 - Phase 2 is track effects only, not effects inside instruments.
 - The on/off button is a standard cellui widget.
-
-## To decide
-
-- The four panels' looks and colours, on the mock.

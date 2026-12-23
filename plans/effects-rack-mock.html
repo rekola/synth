@@ -22,7 +22,6 @@ button,select{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--acc,var(--accent));outline-offset:2px;border-radius:4px}
 header{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;padding:12px 16px;background:var(--panel)}
 h1{font-size:19px;margin:0;flex:1 1 200px}
-h2{font-size:17px;margin:28px 0 8px}
 .seg{display:inline-flex;gap:2px}
 .seg button{min-height:36px;padding:0 12px;border:1px solid var(--edge,var(--line));background:none;color:var(--ink2,var(--text2));cursor:pointer}
 .seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}
@@ -30,8 +29,7 @@ h2{font-size:17px;margin:28px 0 8px}
 main{max-width:1240px;margin:0 auto;padding:16px}
 p{max-width:76ch;color:var(--text2);margin:6px 0}
 .unit{display:grid;grid-template-columns:34px minmax(0,1fr) 74px;background:var(--plate);color:var(--ink);border:1px solid var(--edge);border-radius:8px;margin-bottom:10px;box-shadow:0 4px 10px #0004,inset 0 1px 0 #fff2}
-.ear{display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:10px 0;border-right:1px solid var(--edge);font-weight:700;color:var(--ink2)}
-.ear i{width:10px;height:10px;border-radius:50%;background:linear-gradient(135deg,#0006 45%,var(--ink2) 46% 54%,#0006 55%)}
+.ear{display:flex;flex-direction:column;justify-content:center;align-items:center;padding:10px 0;border-right:1px solid var(--edge);font-weight:700;color:var(--ink2)}
 .top{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:7px 14px;border-bottom:1px solid var(--edge)}
 .pw{width:36px;height:36px;padding:0;border:0;background:none;cursor:pointer}
 select{background:none;border:0;min-height:36px;cursor:pointer;padding:0 4px;border-radius:4px}
@@ -56,10 +54,6 @@ option{background:var(--panel);color:var(--text)}
 .frz[aria-pressed=true]{background:#d9f3ff;color:#0d2c4a;border-color:#fff;box-shadow:0 0 22px #9fdcff}
 .dl .seg button{border-radius:3px}
 .cap{font-size:13px;color:var(--ink2)}
-.bp{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:10px}
-.tty{background:var(--panel);font:14px/1.45 ui-monospace,Menlo,Consolas,"DejaVu Sans Mono",monospace;padding:0 0 8px;overflow-x:auto;white-space:pre;margin:0;border-left:0}
-.tty div{padding:0 1ch}.tty .h{background:var(--plate);color:var(--ink);font-weight:700;margin-bottom:4px}
-.tty em{font-style:normal;color:var(--acc)}.tty s{text-decoration:none;color:var(--line)}
 @media(min-width:900px){.body>.row,.body>.col{flex:1}.body .row{justify-content:space-around}.body>.col>.row:first-child{justify-content:flex-start;gap:12px 32px}}
 @media(max-width:620px){.seg{flex-wrap:wrap}.unit{grid-template-columns:26px minmax(0,1fr) 54px}.body{padding:10px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -68,11 +62,8 @@ option{background:var(--panel);color:var(--text)}
 <div class="seg" id="mode" aria-label="What is shown"><button aria-pressed="true" id="m-all">All four panels</button><button aria-pressed="false" id="m-rack">As a rack</button></div>
 <div class="seg" id="theme" aria-label="Theme"><button id="t-dark" aria-pressed="true">Dark</button><button id="t-light" aria-pressed="false">Light</button></div></header>
 <main>
-<p>Drag a control up or down, or use the wheel or arrow keys; Shift is finer and a double-click resets. The points in the graphs can be dragged too. It makes no sound, and the graphs are sketches of what the settings do.</p>
+<p>Drag a control up or down, or use the wheel or arrow keys; Shift is finer and a double-click resets. The points in the graphs can be dragged too. Everything on a panel is a widget on a coloured plate. It makes no sound, and the graphs are sketches of what the settings do.</p>
 <div id="rack"></div>
-<h2>With no pictures</h2>
-<p>The same settings in a terminal that has only characters. Colour and names still tell the units apart.</p>
-<div class="bp" id="tty"></div>
 </main>
 <script>{
 const $=(s,e=document)=>e.querySelector(s),cl=(v,a,b)=>Math.min(b,Math.max(a,v));
@@ -95,7 +86,7 @@ const load=(fx,name)=>Object.fromEntries(Object.keys(fx.p).map((k,i)=>[k,fx.pre[
 for(const f of Object.values(FX)){f.preset=Object.keys(f.pre)[0];f.s=load(f,f.preset);f.on=true;f.subs=[]}
 const toF=([,a,b,m],v)=>cl(m=='log'?Math.log(v/a)/Math.log(b/a):m=='sq'?Math.sqrt((v-a)/(b-a)):(v-a)/(b-a),0,1);
 const toV=([,a,b,m],f)=>m=='log'?a*(b/a)**f:m=='sq'?a+(b-a)*f*f:a+(b-a)*f;
-const put=(f,k,v)=>{f.s[k]=v;ping(f)},ping=f=>{for(const u of f.subs)u();tty()};
+const put=(f,k,v)=>{f.s[k]=v;ping(f)},ping=f=>{for(const u of f.subs)u()};
 const sub=(f,u)=>{f.subs.push(u);u()};
 const P=(cx,cy,r,a)=>{a=(a-90)*Math.PI/180;return(cx+r*Math.cos(a)).toFixed(1)+' '+(cy+r*Math.sin(a)).toFixed(1)};
 const arc=(c,r,a,b)=>`M${P(c,c,r,a)}A${r} ${r} 0 ${Math.abs(b-a)>180?1:0} ${b>a?1:0} ${P(c,c,r,b)}`;
@@ -143,16 +134,15 @@ delay(f){const S=170,c=S/2;
 granular(f){const W=360,H=104,X=t=>10+(1-t/5)*(W-20),S=104;
  const wave=Array.from({length:110},(_,i)=>.12+.8*Math.abs(Math.sin(i*.31)*Math.sin(i*.083+1)*Math.cos(i*.017)));
  const fz=document.createElement('button');fz.className='frz';fz.textContent='Freeze';fz.onclick=()=>put(f,'frz',f.s.frz?0:1);sub(f,()=>fz.setAttribute('aria-pressed',!!f.s.frz));
- return[box('col',box('row',screen(f,W,H,s=>{const x0=X(Math.min(5,s.pos+s.jit)),x1=X(s.pos),m=46;let o=wave.map((v,i)=>{const x=10+i*(W-20)/110,i0=x>=x0-2&&x<=x1+2;return`<path d="M${x} ${m-v*34}V${m+v*34}" stroke="var(--${i0?'acc':'edge'})" stroke-width="2"/>`}).join('');
-   for(let i=0;i<14;i++){const u=(i*.618)%1,w=cl(s.grain/5000*(W-20),2,40);o+=`<rect x="${x0+(x1-x0)*u-w/2}" y="${10+(i*29)%66}" width="${w}" height="5" rx="2.5" fill="var(--ink)" opacity=".8"/>`}
+ return[box('col',box('row',screen(f,W,H,s=>{const x0=X(Math.min(5,s.pos+s.jit)),x1=X(s.pos),m=44;let o=wave.map((v,i)=>{const x=10+i*(W-20)/110,i0=x>=x0-2&&x<=x1+2;return`<path d="M${x} ${m-v*34}V${m+v*34}" stroke="var(--${i0?'acc':'edge'})" stroke-width="2"/>`}).join('');
    return o+`<rect x="${x0-3}" y="4" width="${x1-x0+6}" height="80" rx="3" fill="none" stroke="var(--acc)" stroke-width="2"/>`+txt(10,H-5,'5 s ago')+txt(W-10,H-5,s.frz?'held':'now','end')},([x])=>{put(f,'pos',cl((1-(x-10)/(W-20))*5,0,5));return 1}),
   screen(f,S,S,s=>{const c=S/2,r=42,a=s.spread;const w=a>=179?`<circle cx="${c}" cy="${c}" r="${r}" fill="var(--acc)" opacity=".4"/>`:`<path d="M${c} ${c}L${P(c,c,r,s.az-a)}A${r} ${r} 0 ${a>90?1:0} 1 ${P(c,c,r,s.az+a)}Z" fill="var(--acc)" opacity=".4"/>`,[x,y]=P(c,c,8+34*a/180,s.az).split(' ');return`<circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="var(--edge)" stroke-width="1.5"/>`+w+`<circle cx="${c}" cy="${c}" r="4" fill="var(--ink)"/>`+dot(x,y)},([x,y])=>{const dx=x-S/2,dy=y-S/2;f.s.spread=cl((Math.hypot(dx,dy)-8)/34*180,0,180);put(f,'az',Math.atan2(dx,-dy)*180/Math.PI);return 1}),fz),
   box('row',...['grain','dens','jit','pitch','amp','spread','elev','wet'].map(k=>knob(f,k,17))))]},
 haze(f){const S=150,W=300,H=74,X=h=>10+Math.log(h/20)/Math.log(1000)*(W-20),F=x=>20*1000**cl((x-10)/(W-20),0,1);
  const shp=(x,s)=>{let y=x+s.bias*BIAS;if(s.shape=='Tanh')return Math.tanh(y);if(s.shape=='Asym')return y>=0?Math.tanh(1.6*y)/1.6:Math.tanh(2.4*y)/1.6;if(s.shape=='Soft'){y=cl(y,-1,1);y-=y**3/3;return 1.5*y-.5*y**3}while(Math.abs(y)>1)y=y>1?2-y:-2-y;return y};
  const mag=(h,s)=>{const a=h/s.lo,b=h/s.hi;return 20*Math.log10(a*a/Math.sqrt(1+a**4)/Math.sqrt(1+b**4)+1e-6)+s.tilt/2*Math.tanh(Math.log2(h/800)/1.5)};
- return[screen(f,S,S,s=>{const g=10**(s.drive/20),q=s.drive/36;let d='';for(let i=0;i<=120;i++){const x=-1+i/60;d+=(i?'L':'M')+(S/2+x*66).toFixed(1)+' '+(S/2-shp(x*g*.6,s)*60).toFixed(1)}
-   return`<defs><radialGradient id="glow${f.uid=(f.uid||0)}"><stop offset="0" stop-color="#ff9a3d" stop-opacity="${.15+.75*q}"/><stop offset="1" stop-color="#ff6a00" stop-opacity="0"/></radialGradient></defs><rect width="${S}" height="${S}" fill="url(#glow0)"/><path d="M${S/2} 8V${S-8}M8 ${S/2}H${S-8}" stroke="var(--edge)" stroke-width=".8"/><path d="${d}" fill="none" stroke="var(--acc)" stroke-width="3" stroke-linejoin="round"/>`}),
+ return[screen(f,S,S,s=>{const g=10**(s.drive/20);let d='';for(let i=0;i<=120;i++){const x=-1+i/60;d+=(i?'L':'M')+(S/2+x*66).toFixed(1)+' '+(S/2-shp(x*g*.6,s)*60).toFixed(1)}
+   return`<path d="M${S/2} 8V${S-8}M8 ${S/2}H${S-8}" stroke="var(--edge)" stroke-width=".8"/><path d="${d}" fill="none" stroke="var(--acc)" stroke-width="3" stroke-linejoin="round"/>`}),
  knob(f,'drive',54),
  box('col',box('row',seg(f,'shape',['Tanh','Asym','Soft','Fold']),box('row',box('cap','Pre-delay'),seg(f,'pd',['1/256','1/128','1/64']))),
   box('row',screen(f,W,H,s=>{let d='';for(let x=10;x<=W-10;x+=3)d+=(x>10?'L':'M')+x+' '+cl(26-mag(F(x),s)*1.5,4,H-20).toFixed(1);return`<path d="${d}V${H-18}H10Z" fill="var(--acc)" opacity=".25"/><path d="${d}" fill="none" stroke="var(--acc)" stroke-width="2.5"/>`+dot(X(s.lo),30)+dot(X(s.hi),30)+txt(10,H-4,hz(s.lo))+txt(W-10,H-4,hz(s.hi),'end')},
@@ -162,7 +152,7 @@ const BIAS=1.5;
 const ret={A:.8,B:.7,to:.3};
 function unit(id,slot,swap){const f=FX[id],u=document.createElement('section');u.className='unit '+f.c;u.setAttribute('aria-label',f.name);
  for(const v of['plate','ink','ink2','acc','scr','edge'])u.style.setProperty('--'+v,`var(--${f.c}-${v})`);
- u.innerHTML=`<div class="ear"><i></i>${slot}<i></i></div><div><div class="top"><button class="pw" aria-label="${f.name} on"></button></div><div class="body"></div></div><div class="ret"><span>Return</span><svg width="50" viewBox="0 0 50 130" preserveAspectRatio="xMidYMid meet"></svg><span class="rv"></span></div>`;
+ u.innerHTML=`<div class="ear">${slot}</div><div><div class="top"><button class="pw" aria-label="${f.name} on"></button></div><div class="body"></div></div><div class="ret"><span>Return</span><svg width="50" viewBox="0 0 50 130" preserveAspectRatio="xMidYMid meet"></svg><span class="rv"></span></div>`;
  const top=$('.top',u),pw=$('.pw',u);
  const mk=(cls,label,opts,cur,fn)=>{const s=document.createElement('select');s.className=cls;s.setAttribute('aria-label',label);for(const o of opts)s.add(new Option(o[1],o[0]));s.value=cur;s.onchange=()=>fn(s.value);return s};
  top.append(mk('name','Effect',Object.entries(FX).map(([k,v])=>[k,v.name]),id,v=>swap(v)));
@@ -183,11 +173,7 @@ function FX_TO(f){const e=box('row');e.style.cssText='gap:8px;cursor:ns-resize;t
 let mode='all';const slots=['reverb','delay'],all=['reverb','delay','granular','haze'];
 function build(){for(const f of Object.values(FX))f.subs=[];const r=$('#rack');r.replaceChildren();
  if(mode=='all')all.forEach((id,i)=>r.append(unit(id,'',v=>{const j=all.indexOf(v);[all[i],all[j]]=[all[j],all[i]];build()})));
- else slots.forEach((id,i)=>r.append(unit(id,'AB'[i],v=>{if(slots[1-i]==v)slots[1-i]=id;slots[i]=v;build()})));tty()}
-function tty(){$('#tty').innerHTML=Object.values(FX).map(f=>{const c=v=>`--${v}:var(--${f.c}-${v})`;let o=`<div class="h">${f.on?'⏻':'○'} ${f.name.padEnd(14)}${f.preset}</div>`;
- for(const[k,d]of Object.entries(f.p)){if(!d){if(typeof f.s[k]=='string')o+=`<div>${({mode:'Pattern',shape:'Shape',pd:'Pre-delay'})[k].padEnd(10)} ${f.s[k]}</div>`;continue}
-  const n=Math.round(toF(d,f.s[k])*12);o+=`<div>${d[0].padEnd(10)} <em>${'━'.repeat(n)}</em><s>${'─'.repeat(12-n)}</s> ${d[4](f.s[k],f.s)}</div>`}
- return`<div class="tty" style="${['plate','ink','acc'].map(c).join(';')}">${o}</div>`}).join('')}
+ else slots.forEach((id,i)=>r.append(unit(id,'AB'[i],v=>{if(slots[1-i]==v)slots[1-i]=id;slots[i]=v;build()})))}
 const pick=(ids,fn)=>ids.forEach(i=>$('#'+i).onclick=()=>{ids.forEach(j=>$('#'+j).setAttribute('aria-pressed',i==j));fn(i)});
 pick(['m-all','m-rack'],i=>{mode=i=='m-all'?'all':'rack';build()});
 pick(['t-dark','t-light'],i=>document.documentElement.dataset.theme=i.slice(2));
