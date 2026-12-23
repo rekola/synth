@@ -6,6 +6,11 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    permissions:
+      pull-requests: read
+    uses: ./.github/workflows/changes.yml
+
   # x86-64-v2 (not native): the runner CPU isn't guaranteed to be the same
   # physical/virtual machine build to build, so a build tuned for exactly
   # this run's own CPU (the CMakeLists.txt default, -march=native) would
@@ -20,6 +25,8 @@ jobs:
   # changed, purely because the new optimizer made a different choice
   # somewhere the C++ left one open.
   build-and-test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-26.04
 
     steps:
