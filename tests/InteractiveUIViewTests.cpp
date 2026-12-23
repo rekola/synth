@@ -190,6 +190,17 @@ TEST(terminal_ui_emacs_keybindings_reach_their_commands) {
   CHECK(patternLine(f, "01") == row01);
 }
 
+// Ctrl+Right through every track, the ones with only an effect column included, and on to the locator, which Enter edits.
+TEST(terminal_ui_cursor_crosses_tracks_without_note_columns_to_the_locator) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT);
+  f.otherWindow();
+  for (int i = 0; i < 20; i++) f.press(Key::Right, cellui::kModCtrl);
+  f.press(Key::Enter);
+  f.type("hello note");
+  f.press(Key::Enter);
+  CHECK(f.text().find("hello note") != std::string::npos);
+}
+
 // C-x C-c asks before discarding a dirty buffer, and then quits.
 TEST(terminal_ui_quit_asks_about_a_dirty_buffer_then_ends_the_ui) {
   UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT);
