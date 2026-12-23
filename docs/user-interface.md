@@ -215,6 +215,18 @@ They act on the clip under the cursor.
   them). A track moves only among those in its own group, or at the top
   level. It stays the current track. Escape puts it back.
 
+### Track status (Live View)
+
+The row under a track's clips shows, from the left:
+
+- **The input it monitors:** 🎹 on a note track whose live notes are heard, 🎤
+  on an audio track whose input is heard. With Monitor on Auto that is the
+  selected note track, or an armed audio track; `cycle-monitor` changes it.
+- **The clip it plays:** for a looping clip, which pass it is on, a circle that
+  fills by quarters and the loop's length in beats (`3 ◑ 16`); for a one-shot, a
+  bar that fills up and the time left in minutes and seconds. The bar is dim and
+  both hold still while the transport is paused; nothing shows during a new take.
+
 ### Clip properties (Live View)
 
 Click a clip's body to select it. Click its launch icon or press Enter with

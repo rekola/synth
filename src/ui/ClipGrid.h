@@ -7,6 +7,7 @@
 #include "LevelMeter.h"
 #include "TrackMeterIntervals.h"
 #include "TrackDrag.h"
+#include "TrackStatus.h"
 
 #include <cellui/Dial.h>
 #include <cellui/DragDrop.h>
@@ -50,7 +51,7 @@ class Song;
 // for a slot with none - always all of them, not just however many clips
 // happen to exist, so every track's own row axis is identical and a
 // track can never "run out" mid-column the way a data-sized row count
-// would), then two further sections - Send levels
+// would), then a row of the track's status (TrackStatus), then two further sections - Send levels
 // (Main/A/B, in dB) and ambisonic direction (azimuth/elevation/distance)
 // - each its own fixed slice of the shared row axis, separated by a plain
 // divider row. Every column shares this one row axis so same-numbered
@@ -195,14 +196,14 @@ class ClipGrid : public UIElement {
   // regardless of scroll_row_ - see ensureCursorVisible()'s own handling
   // of a negative cursor_physical) - the layout this class always draws:
   // the header, clipRowCount() clip rows, then (as offsets from there,
-  // SendsDirectionRow) a divider and the four rows of the Sends group (the
+  // SendsDirectionRow) the track's status and the four rows of the Sends group (the
   // A dial on its first three, the B dial on its last three, one row lower,
   // the caption above B), a divider, the three rows of the Main dial, a
   // divider, and the Direction label and value. A group is one cursor stop, standing on its
   // last row (physicalFor()); the dividers and the Direction label are
-  // decorative.
+  // decorative, and so is the status row.
   enum SendsDirectionRow {
-    kSendsDivider,
+    kStatus,
     kSendsTop,
     kSendsBTop,
     kSendsMiddle,
@@ -261,6 +262,8 @@ class ClipGrid : public UIElement {
   cellui::Fades fades_;
   bool focus_fade_drawn_ = false;
   std::vector<ClipHighlight> current_clip_states_;
+  // The visible tracks' status rows at the last redraw, by drawn column - a change redraws.
+  std::vector<TrackStatus> current_statuses_;
 
   std::function<void(int track_id, int clip_index)> select_callback_;
   std::function<void(int track_id, int clip_index)> trigger_callback_;
@@ -327,6 +330,10 @@ class ClipGrid : public UIElement {
   // its background, and the Sends caption.
   std::string dividerLine(int offset) const;
   void putDialGroupRow(const StyleProvider & styles, int y, int x, int offset);
+  TrackStatus trackStatus(int track_id, const std::unordered_map<int, ClipPlayer::Playhead> & playheads) const;
+  // A track's status row: the input it monitors at the left, its clip's
+  // progress after it.
+  void putStatusRow(const StyleProvider & styles, int y, int x, const TrackStatus & status);
   // A column's level meter and peak marker in its last cell, over
   // whichever of its kMeterRows rows are on screen.
   void renderMeter(const StyleProvider & styles, int x, int rows, int track_id);

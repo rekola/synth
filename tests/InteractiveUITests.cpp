@@ -4,6 +4,7 @@
 #include "../src/ui/PerformanceProfile.h"
 #include "../src/ui/ScopeRefresh.h"
 #include "../src/ui/LevelMeter.h"
+#include "../src/ui/TrackStatus.h"
 
 #include "InteractiveUIFixture.h"
 
@@ -105,6 +106,62 @@ TEST(terminal_ui_clip_grid_stop_button_is_removed_and_restored) {
   CHECK(!has_stop());
   f.execute("toggle-stop-button");
   CHECK(has_stop());
+}
+
+// The row under a track's clips shows what input the track monitors, and stops
+// when the monitor is turned off.
+TEST(terminal_ui_clip_grid_status_shows_the_monitored_input) {
+  auto count = [](const std::string & text, const char * symbol) {
+    size_t n = 0;
+    for (size_t at = text.find(symbol); at != std::string::npos; at = text.find(symbol, at + 1)) n++;
+    return n;
+  };
+  UIFixture notes(fixture("terminal_ui_live.xml"), UI::View::LIVE);
+  notes.press(cellui::Key::Down); // selects the track, which live notes then play
+  CHECK(count(notes.text(), glyph::kKeyboard) == 1);
+  CHECK(count(notes.text(), glyph::kMicrophone) == 0);
+  notes.press('i');
+  CHECK(count(notes.text(), glyph::kKeyboard) == 0);
+
+  // Auto on an audio track waits for it to be armed; In always hears the input.
+  UIFixture audio(fixture("sample_track_clip.xml"), UI::View::LIVE);
+  CHECK(count(audio.text(), glyph::kMicrophone) == 0);
+  audio.press('i');
+  CHECK(count(audio.text(), glyph::kMicrophone) == 1);
+  CHECK(count(audio.text(), glyph::kKeyboard) == 0);
+}
+
+TEST(track_status_tells_a_loop_from_a_one_shot) {
+  ClipPlayer::Playhead head;
+  head.clip_index = 0;
+  head.looping = true;
+  head.row = 8;
+  head.elapsed = 40; // the third pass of 16 rows
+  TrackStatus loop;
+  loop.setPlayback(head, 16, 4, 0.125f);
+  CHECK(loop.text == std::string("  3 ") + glyph::kPies[2] + " 4");
+  CHECK(loop.bar_eighths < 0);
+
+  TrackStatus uneven;
+  uneven.setPlayback(head, 18, 4, 0.125f);
+  CHECK(uneven.text.ends_with(" 4.5"));
+
+  head.looping = false;
+  head.elapsed = head.row;
+  TrackStatus one_shot;
+  one_shot.setPlayback(head, 16 + 512, 4, 0.125f); // 520 rows left
+  CHECK(one_shot.text == "1:05");
+  CHECK(one_shot.bar_eighths == 0);
+  TrackStatus half;
+  half.setPlayback(head, 16, 4, 0.125f);
+  CHECK(half.text == "0:01");
+  CHECK(half.bar_eighths == TrackStatus::kBarCols * 4);
+
+  // A one-shot that has ended, and a take, which is of no length yet.
+  head.row = head.elapsed = -1;
+  TrackStatus ended;
+  ended.setPlayback(head, 16, 4, 0.125f);
+  CHECK(ended == TrackStatus());
 }
 
 // Left/Right on the Sends row walk the cursor between the A and B dials, and

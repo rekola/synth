@@ -432,6 +432,10 @@ covers a command, a key, a pad and autoplay alike.
   background pulses like the pad (`statePulse()`: smooth over a second for
   playing/recording, a 250 ms flash for queued), so shape tells queued from
   running without motion.
+- The row under the clips (`kStatus`) is the track's status (`TrackStatus.h`): 🎹 or 🎤 while
+  `Controller::isMonitoring()` (never the Monitor setting alone), then the playing clip's progress from
+  `ClipPlayer::playheads()`: pass, pie and beats for a loop, a bar and the time left for a one-shot. It is the
+  live-sequencer convention; the cursor skips it and the master column leaves it blank.
 - **Sends** are `cellui::Dial`s (`Dial.h`) in identical 5x3 slots: A and B in
   a 4-row Sends group, Main centred in a 3-row group of its own
   (`SendsDirectionRow`). The pointer is the send's dB over the arc

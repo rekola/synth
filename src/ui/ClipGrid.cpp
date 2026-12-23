@@ -1173,8 +1173,12 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   }
   std::vector<int> track_clips;
   for (auto track_id : track_ids) track_clips.push_back(track_clip_source_ ? track_clip_source_(track_id) : -1);
-  bool clip_states_changed = clip_states != current_clip_states_ || track_clips != current_track_clips_;
+  std::vector<TrackStatus> statuses;
+  const auto playheads = getController().getClipPlayer().playheads();
+  for (auto vc = 0; vc < drawn_cols && first_col_ + vc < num_tracks; vc++) statuses.push_back(trackStatus(track_ids[static_cast<size_t>(first_col_ + vc)], playheads));
+  bool clip_states_changed = clip_states != current_clip_states_ || statuses != current_statuses_ || track_clips != current_track_clips_;
   current_clip_states_ = std::move(clip_states);
+  current_statuses_ = std::move(statuses);
   current_track_clips_ = std::move(track_clips);
 
   // The meters, in steps of what they can draw (negative while clipping) - only a change they
@@ -1365,6 +1369,10 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
         putDialGroupRow(styles, y, x, physical_row - clip_rows);
         continue;
       }
+      if (physical_row == clip_rows + kStatus) {
+        putStatusRow(styles, y, x, current_statuses_[static_cast<size_t>(vc)]);
+        continue;
+      }
 
       // A clip row's own trailing repeat glyph (U+21BB) renders wider in
       // this terminal than this codebase's own width tools (Utf8::
@@ -1506,8 +1514,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
 
       string text;
       Color fg = styles.window_fg_color, bg = styles.grid_bg_color;
-      bool is_divider = physical_row == clip_rows + kSendsDivider || physical_row == clip_rows + kMainDivider ||
-                        physical_row == clip_rows + kDirectionDivider;
+      bool is_divider = physical_row == clip_rows + kMainDivider || physical_row == clip_rows + kDirectionDivider;
 
       if (is_divider) {
         text = dividerLine(physical_row - clip_rows);
@@ -1638,7 +1645,7 @@ ClipGrid::renderMasterColumn(const StyleProvider & styles, int x, int rows, bool
     }
     std::string text;
     bool stop_all = false;
-    if (offset == kSendsDivider || offset == kMainDivider || offset == kDirectionDivider) {
+    if (offset == kStatus || offset == kMainDivider || offset == kDirectionDivider) {
       text = dividerLine(offset);
       fg = styles.window_border_color;
     } else if (offset == kDirectionValue) {
@@ -1676,6 +1683,41 @@ std::string ClipGrid::dividerLine(int offset) const {
     return rule;
   }
   return std::string(static_cast<size_t>(kColWidth), ' ');
+}
+
+TrackStatus ClipGrid::trackStatus(int track_id, const std::unordered_map<int, ClipPlayer::Playhead> & playheads) const {
+  TrackStatus status;
+  const Song & song = getController().getSong();
+  auto leaf = asLeafTrack(song, track_id);
+  if (leaf && getController().isMonitoring(track_id)) status.input = leaf->getType() == TrackType::SAMPLE ? TrackStatus::Input::AUDIO : TrackStatus::Input::KEYS;
+  auto it = playheads.find(track_id);
+  auto clips = song.getClips(track_id);
+  if (it != playheads.end() && it->second.clip_index >= 0 && it->second.clip_index < static_cast<int>(clips.size())) {
+    auto & info = getController().getPlaybackInfo();
+    auto tempo = std::max(1, info.isPlaying() ? static_cast<int>(info.getTempo()) : static_cast<int>(song.getArrangementTempoAt(info.getAbsolutePosition())));
+    // A row is a sixteenth note.
+    status.setPlayback(it->second, clips[static_cast<size_t>(it->second.clip_index)].getLength(), song.getRunningTimeSignature().rowsPerBeat(), 60.0f / 4.0f / static_cast<float>(tempo));
+    status.paused = !info.isPlaying();
+  }
+  return status;
+}
+
+void ClipGrid::putStatusRow(const StyleProvider & styles, int y, int x, const TrackStatus & status) {
+  auto & plane = body();
+  plane.setFgColor(styles.window_fg_color);
+  plane.setBgColor(styles.grid_bg_color);
+  plane.putstr(y, x, std::string(static_cast<size_t>(kColWidth), ' '));
+  if (auto input = status.inputGlyph()) plane.putstr(y, x + 1, input);
+  int text_x = x + 4;
+  if (status.bar_eighths >= 0) {
+    plane.setFgColor(status.paused ? styles.clip_paused_color : styles.clip_playing_color);
+    plane.setBgColor(styles.grid_bg_color.blend(0.15f, Color(255, 255, 255)));
+    plane.putstr(y, text_x, status.bar());
+    plane.setBgColor(styles.grid_bg_color);
+    text_x += TrackStatus::kBarCols + 1;
+  }
+  plane.setFgColor(styles.window_fg_color);
+  plane.putstr(y, text_x, Utf8::truncateToWidth(status.text, x + kColWidth - text_x));
 }
 
 void ClipGrid::putDialGroupRow(const StyleProvider & styles, int y, int x, int offset) {

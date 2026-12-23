@@ -25,6 +25,14 @@ namespace glyph {
   inline constexpr const char * kDiamond = "◆";
   inline constexpr const char * kQuarterNote = "♩";
 
+  // The input a track monitors: notes or audio.
+  inline constexpr const char * kKeyboard = "🎹";
+  inline constexpr const char * kMicrophone = "🎤";
+  // How far a loop has got, by quarters.
+  inline constexpr const char * kPies[] = {"○", "◔", "◑", "◕"};
+  // A cell filled from the left, by eighths.
+  inline constexpr const char * kLeftBlocks[] = {" ", "▏", "▎", "▍", "▌", "▋", "▊", "▉", "█"};
+
   inline constexpr const char * kLeftHalfBlock = "▌";
   inline constexpr const char * kVerticalLine = "│";
   inline constexpr const char * kHorizontalLine = "─";
