@@ -801,6 +801,35 @@ C), and the status line says so. A drum note yanked onto a pitched track, or
 the other way round, is refused.
 `undo` takes any of these back. Not on the Launchpad.
 
+## Equalizer
+
+`edit-equalizer` (M-x) opens the editor of the equalizer on the current track:
+the innermost `<equalizer>` that wraps it. The title names every track it is
+on. A track with none says so; an equalizer is still added in the song's XML
+(`docs/effects.md`). The box shows the combined response from 20 Hz to 20 kHz,
++-24 dB, with a numbered marker for each of the eight bands, and each band's
+type, frequency, gain and Q under it. Edits are heard at once, also while the
+song plays.
+
+| Key | Does |
+|---|---|
+| Left / Right, 1-8, Home / End | select a band |
+| Up / Down (Shift: 3 dB steps) | gain, 0.5 dB steps |
+| Shift + Left / Right | frequency, a twelfth of an octave |
+| `[` / `]` | Q |
+| `t` / `T` | next / previous filter type |
+| Space | band on / off |
+| `r` | reset the band |
+| `undo`, `undo-redo` by their single keys | as outside the dialog |
+| Enter, Escape, `q`, C-g | close |
+
+A click in the plot selects the nearest band and leaves it as it is; a drag
+moves it by as much as the pointer moves (frequency across, gain up and down)
+and is one undo step, which Escape during the drag takes back. The wheel
+changes the selected band's Q (Shift: gain). A click in the table selects a
+band; on the selected one, a click on its number switches it on or off and one
+on its type steps it. A click outside closes the editor.
+
 ## Humanize
 
 `humanize-region` (M-x or the Edit menu, no key binding) loosens the region's

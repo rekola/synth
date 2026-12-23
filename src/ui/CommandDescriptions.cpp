@@ -100,6 +100,7 @@ commandDescription(std::string_view name) {
       {"set-bus-effect-a", "Choose the effect in the send bus's slot A"},
       {"set-bus-effect-b", "Choose the effect in the send bus's slot B"},
       {"set-mark", "Start a selection at the cursor"},
+      {"edit-equalizer", "Edit the equalizer on the current track"},
       {"song-settings", "Show the song's key, scale, tuning, time signature, launch quantization and tempo on one page"},
       {"set-song-key", "Set the song's key"},
       {"set-song-scale", "Set the song's scale"},

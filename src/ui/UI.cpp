@@ -498,6 +498,12 @@ UI::initializeCommands() {
   // InteractiveUI::initializeWidgets()).
   // Every song-wide setting on one page; the commands below set each alone.
   commands_.define(cellui::Command{"song-settings"}, [this]() { showSongSettings(); });
+  commands_.define(cellui::Command{"edit-equalizer"}, [this]() {
+    if (int id = getController().findEqualizerFor(getController().getSong().getCurrentTrackId()))
+      showEffectSettings(id);
+    else
+      reply("There is no equalizer on the current track");
+  });
   commands_.define(cellui::Command{"about"}, [this]() { showInfoDialog(kAboutTitle, kAboutMarkdown); });
 
   // The device pickers list what is available right now (read fresh each

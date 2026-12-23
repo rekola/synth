@@ -85,6 +85,7 @@ class InteractiveUI : public UI {
   void showChoiceDialog(const std::string & title, std::vector<std::string> labels, int current,
                         std::function<void(int)> on_choose) override;
   void showSongSettings() override;
+  void showEffectSettings(int effect_id) override;
   void showContextMenu(const struct OpenContextMenu & request);
 
   // Checks the active element's registry before UI's own (mirrors Emacs

@@ -1161,7 +1161,9 @@ class SongState : public TrackState {
     auto phase_start = phase_times_ ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
     auto context_of = [&](int track_id) -> RenderContext & {
       render_profile::current = track_id; // for the benchmark's split of a track's time
-      return contextFor(track_id);
+      auto & context = contextFor(track_id);
+      context.setTracks(content.tracks.get());
+      return context;
     };
     auto data = buffered_ ? renderBuffered(frames, content.tracks) : renderChildren(frames, *content.tracks->pool, context_of, getChannelConfiguration());
     master_flags_since_snapshot_ |= data.flags();
@@ -2014,10 +2016,11 @@ private:
     for (auto & [id, context] : track_contexts_) context.setScheduleLead(render_ahead_ - aheadOf(id));
   }
 
-  AudioBuffer renderFed(TrackState & child, int id, int frames, const InstrumentPool & pool) {
+  AudioBuffer renderFed(TrackState & child, int id, int frames, const CompiledTracks & tracks) {
     auto & context = feedRenderContext(id);
+    context.setTracks(&tracks);
     render_profile::current = id;
-    auto data = child.render(frames, pool, context);
+    auto data = child.render(frames, *tracks.pool, context);
     context.updateFrameOffset(-frames);
     return data;
   }
@@ -2074,6 +2077,7 @@ private:
       if (job_ops)
         for (auto & op : *job_ops) op(*context);
       context->takeQueuedFrom(*entries);
+      context->setTracks(tracks.get());
       auto data = track->render(frames, pool, *context);
       context->updateFrameOffset(-frames);
       auto summary = track->summarize(id);
@@ -2241,7 +2245,7 @@ private:
       if (auto queue = control_queues_.find(id); queue != control_queues_.end()) drainControls(*queue->second, *child, pool);
       if (ahead == 0 && target == 0) {
         const auto began = std::chrono::steady_clock::now();
-        heard.push_back(renderFed(*child, id, frames, pool));
+        heard.push_back(renderFed(*child, id, frames, *tracks));
         summaryFor(id).publish(child->summarize(id));
         realtime_block_ns_ += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - began).count();
         realtime_in_block_++;
@@ -2263,7 +2267,7 @@ private:
       const auto began = std::chrono::steady_clock::now();
       for (int done = 0; done < total;) {
         const int n = std::min(frames, total - done);
-        fifo.push(play_position_ + ahead + done, renderFed(*child, id, n, pool), epoch_);
+        fifo.push(play_position_ + ahead + done, renderFed(*child, id, n, *tracks), epoch_);
         done += n;
       }
       if (ahead == 0 || target == 0) { // moving to or from the playhead: the callback's own work

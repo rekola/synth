@@ -1,5 +1,6 @@
 #include "SongSettings.h"
 #include "ContextMenu.h"
+#include "EqualizerDialog.h"
 #include <cellui/PopupMenu.h>
 #include <cellui/FormModal.h>
 #include "InteractiveUI.h"
@@ -1793,6 +1794,42 @@ void InteractiveUI::showSongSettings() {
   force_next_render_ = true;
   // Applied once the dialog is gone: it reports on the status line.
   if (accepted) reply(songsettings::apply(song, values));
+}
+
+void InteractiveUI::showEffectSettings(int effect_id) {
+  auto & song = getController().getSong();
+  auto effect = song.getMasterTrack().getChildByInternalId(effect_id);
+  if (!effect) return;
+  if (!dynamic_cast<const Equalizer *>(effect)) {
+    setStatus(effect->getDisplayName() + ": no settings to show yet");
+    return;
+  }
+  // Named by the tracks it is on.
+  std::string title;
+  SongStructure structure(song);
+  std::function<void(const Track &)> name = [&](const Track & track) {
+    if (auto ordinal = structure.getBaselineInfo(track.getInternalId()).color_ordinal_; ordinal >= 0) {
+      title += (title.empty() ? "Equalizer: T" : ", T") + std::to_string(ordinal);
+      if (!track.getName().empty()) title += " " + track.getName();
+    }
+    for (auto & child : track.getChildren()) name(*child);
+  };
+  name(*effect);
+  {
+    redraw_requested_ = true;
+    backend_.requestFrame();
+    // The song's undo works on the open dialog, by its own keys.
+    auto history = [this](const cellui::KeyDown & e) {
+      auto stroke = cellui::KeyStroke::pack(e.key, e.mods);
+      auto command = app_.keymap().lookup(stroke, uiContext()->keymapProfile());
+      if (!command || (command->name != "undo" && command->name != "undo-redo")) return false;
+      executeCommand(command->name);
+      return true;
+    };
+    EqualizerDialog dialog(*this, getPlane(), eventLoop(), charts_, getController(), effect_id, title.empty() ? "Equalizer" : title, history);
+    dialog.showModal();
+  }
+  force_next_render_ = true;
 }
 
 void InteractiveUI::showContextMenu(const OpenContextMenu & request) {
