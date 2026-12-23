@@ -17,6 +17,7 @@
 #include "../util/constants.h"
 #include "../util/Utf8.h"
 #include <cellui/Markdown.h>
+#include "ContextMenu.h"
 #include "StyleProvider.h"
 
 #include <algorithm>
@@ -54,6 +55,20 @@ pair<const Track *, int> parentOf(const Track & track, int id) {
     if (auto found = parentOf(*children[i], id); found.first) return found;
   }
   return {nullptr, -1};
+}
+
+// The group or effect the track is in, null at the top.
+const Track * containerOf(const Track & master, int id) {
+  auto parent = parentOf(master, id).first;
+  return parent != &master ? parent : nullptr;
+}
+
+// The group or effect just before the track among its siblings, or null.
+const Track * containerAbove(const Track & master, int id) {
+  auto [parent, index] = parentOf(master, id);
+  if (!parent || index < 1) return nullptr;
+  auto & above = parent->getChild(index - 1);
+  return holdsTracks(above) ? &above : nullptr;
 }
 
 } // namespace
@@ -367,7 +382,6 @@ OutlineView::renderButtonBar(const StyleProvider & styles) {
     const cellui::Color * chip_bg = &styles.key_info_bg_color;
     switch (button.action) {
       case DetailsAction::ADD_TO_SONG:
-      case DetailsAction::ADD_EFFECT:
         chip_bg = &styles.key_go_bg_color;
         break;
       case DetailsAction::PREVIEW:
@@ -381,6 +395,7 @@ OutlineView::renderButtonBar(const StyleProvider & styles) {
         chip_bg = &styles.key_pick_bg_color;
         break;
       case DetailsAction::TOGGLE_INFO:
+      case DetailsAction::ADD_EFFECT:
       case DetailsAction::MOVE_UP:
       case DetailsAction::MOVE_DOWN:
       case DetailsAction::PROMOTE:
@@ -433,9 +448,6 @@ OutlineView::buildDetailsLines(const outline_row_s & row) const {
   switch (row.kind) {
   case OutlineRowKind::TRACK:
     lines.push_back({keyChip("outline-delete-row", "Del") + (row.type == TrackType::EFFECT ? " Remove" : " Delete"), DetailsAction::DELETE});
-    lines.push_back({keyChip("outline-add-effect", "e") + " Effect", DetailsAction::ADD_EFFECT});
-    lines.push_back({keyChip("outline-move-up", "Up") + " Up", DetailsAction::MOVE_UP});
-    lines.push_back({keyChip("outline-move-down", "Down") + " Down", DetailsAction::MOVE_DOWN});
     break;
   case OutlineRowKind::POOL_INSTRUMENT:
     lines.push_back({ keyChip("outline-delete-row", "Del") + " Delete", DetailsAction::DELETE });
@@ -500,12 +512,8 @@ OutlineView::resolveTargetTrackId() const {
 
 string
 OutlineView::targetTrackLabel(int track_id) const {
-  if (track_id != kNewTrackTargetId) {
-    for (auto & candidate : all_) {
-      if (candidate.kind == OutlineRowKind::TRACK && candidate.ref_id == track_id) return candidate.label;
-    }
-  }
-  return "New track";
+  auto label = track_id != kNewTrackTargetId ? rowLabel(track_id) : string();
+  return label.empty() ? "New track" : label;
 }
 
 void
@@ -632,7 +640,7 @@ void OutlineView::promoteSelectedRow() {
   if (!cursorRow() || cursorRow()->kind != OutlineRowKind::TRACK) return;
   auto id = cursorRow()->ref_id;
   auto & song = getController().getSong();
-  auto parent = parentOf(song.getMasterTrack(), id).first;
+  auto parent = containerOf(song.getMasterTrack(), id);
   if (!parent) return;
   auto [above, index] = parentOf(song.getMasterTrack(), parent->getInternalId());
   if (above && song.reparentTrack(id, above->getInternalId(), index + 1)) selectRow(OutlineRowKind::TRACK, id);
@@ -642,12 +650,76 @@ void OutlineView::demoteSelectedRow() {
   if (!cursorRow() || cursorRow()->kind != OutlineRowKind::TRACK) return;
   auto id = cursorRow()->ref_id;
   auto & song = getController().getSong();
-  auto [parent, index] = parentOf(song.getMasterTrack(), id);
-  if (!parent || index < 1) return;
-  auto & into = parent->getChild(index - 1);
-  if (!holdsTracks(into)) return;
-  auto count = static_cast<int>(into.getChildren().size());
-  if (song.reparentTrack(id, into.getInternalId(), count)) selectRow(OutlineRowKind::TRACK, id);
+  auto into = containerAbove(song.getMasterTrack(), id);
+  if (!into) return;
+  auto count = static_cast<int>(into->getChildren().size());
+  if (song.reparentTrack(id, into->getInternalId(), count)) selectRow(OutlineRowKind::TRACK, id);
+}
+
+bool OutlineView::openContextMenu(int screen_y, int screen_x) {
+  if (!cursorRow()) return false;
+  using Item = ContextMenuItem;
+  auto row = *cursorRow();
+  auto & song = getController().getSong();
+  OpenContextMenu menu{{}, screen_y, screen_x};
+  auto & items = menu.items;
+  auto add_moves = [&items](int index, int count) {
+    items.push_back(Item::named("Move Up", "outline-move-up"));
+    items.back().enabled = index > 0;
+    items.push_back(Item::named("Move Down", "outline-move-down"));
+    items.back().enabled = index + 1 < count;
+  };
+  switch (row.kind) {
+    case OutlineRowKind::TRACK: {
+      auto & master = song.getMasterTrack();
+      auto [parent, index] = parentOf(master, row.ref_id);
+      if (!parent) return false;
+      items = {Item::named("Add Effect...", "outline-add-effect"), Item::line()};
+      add_moves(index, static_cast<int>(parent->getChildren().size()));
+      if (auto container = containerOf(master, row.ref_id)) items.push_back(Item::named("Move Out of " + rowLabel(container->getInternalId()), "outline-promote"));
+      if (auto container = containerAbove(master, row.ref_id)) items.push_back(Item::named("Move Into " + rowLabel(container->getInternalId()), "outline-demote"));
+      items.push_back(Item::line());
+      items.push_back(Item::named(row.type == TrackType::EFFECT ? "Remove Effect" : row.type == TrackType::GROUP ? "Delete Group" : "Delete Track", "outline-delete-row"));
+      break;
+    }
+    case OutlineRowKind::POOL_INSTRUMENT:
+      add_moves(row.ref_id, static_cast<int>(song.getInstrumentPool().getInstruments().size()));
+      items.push_back(Item::line());
+      items.push_back(Item::named("Delete Instrument", "outline-delete-row"));
+      break;
+    case OutlineRowKind::LIBRARY_INSTRUMENT:
+      items = {{"Add to Song", [this] { runDetailsAction(DetailsAction::ADD_TO_SONG); }}};
+      break;
+    case OutlineRowKind::LIBRARY_RHYTHM:
+      items = {{"Add to Song", [this] { runDetailsAction(DetailsAction::ADD_TO_SONG); }},
+               Item::named("Target: " + targetTrackLabel(resolveTargetTrackId()) + "...", "outline-choose-target-track"),
+               Item::line(),
+               Item::named("Preview", "outline-preview-rhythm"),
+               Item::named("Stop Preview", "outline-stop-preview")};
+      break;
+    case OutlineRowKind::SECTION:
+      return false;
+  }
+  if (!infoMarkdown(row).empty()) {
+    items.push_back(Item::line());
+    items.push_back(Item::named("Details", "outline-info"));
+  }
+  postToRoot(std::move(menu));
+  return true;
+}
+
+void OutlineView::openContextMenuAtCursor() {
+  auto [top, left] = screenPosition();
+  for (int y = top + kTreeTop; y < top + getDim().first; y++) {
+    if (tree_.view().rowAt(y, left) != tree_.cursor()) continue;
+    openContextMenu(y, left + kMenuIndent);
+    return;
+  }
+}
+
+string OutlineView::rowLabel(int track_id) const {
+  auto found = find_if(all_.begin(), all_.end(), [&](const outline_row_s & row) { return row.kind == OutlineRowKind::TRACK && row.ref_id == track_id; });
+  return found != all_.end() ? found->label : string();
 }
 
 void OutlineView::selectRow(OutlineRowKind kind, int ref_id) {
@@ -680,6 +752,14 @@ void OutlineView::connectDragging() {
   using cellui::Phase;
   connections_.push_back(on<cellui::MouseDown>([this](const cellui::MouseDown & e, EventContext &) {
     drag_candidate_.reset();
+    if (e.button == 3) {
+      // The menu is about the row under the pointer, so the cursor goes there.
+      auto shown = info_open_ ? -1 : tree_.view().rowAt(e.row, e.col);
+      if (shown < 0) return Handled::no;
+      tree_.setCursor(shown);
+      details_dirty_ = true;
+      return openContextMenu(e.row, e.col) ? Handled::yes : Handled::no;
+    }
     auto source = e.button == 1 && !info_open_ ? sourceRowAt(e.row, e.col) : -1;
     if (source >= 0) {
       auto kind = all_[static_cast<size_t>(source)].kind;
@@ -951,6 +1031,7 @@ void OutlineView::defineCommands() {
   define("outline-preview-rhythm", "Loop the rhythm under the cursor", DetailsAction::PREVIEW);
   define("outline-choose-target-track", "Choose the track a library rhythm is added to", DetailsAction::TOGGLE_TARGET_PICKER);
   define("outline-stop-preview", "Stop the outline's previews", DetailsAction::STOP);
+  commands_.define(Command{"outline-context-menu"}, "Open the menu of the outline row", [this] { openContextMenuAtCursor(); });
   // The tree's own commands, so M-x reaches them while the outline has the focus (its keys stay the tree's).
   for (auto & name : tree_.commandNames("tree-")) {
     commands_.define(Command{name}, [this, name] {
@@ -961,11 +1042,9 @@ void OutlineView::defineCommands() {
   keymap_.bind(Shortcut{"?"}, Command{"outline-info"});
   keymap_.bind(Shortcut{"Delete"}, Command{"outline-delete-row"});
   keymap_.bind(Shortcut{"Backspace"}, Command{"outline-delete-row"});
-  keymap_.bind(Shortcut{"e"}, Command{"outline-add-effect"});
+  keymap_.bind(Shortcut{.terminal = "S-F10", .desktop = "Shift+F10"}, Command{"outline-context-menu"});
   keymap_.bind(Shortcut{.terminal = "M-Up", .desktop = "Alt+Up"}, Command{"outline-move-up"});
   keymap_.bind(Shortcut{.terminal = "M-Down", .desktop = "Alt+Down"}, Command{"outline-move-down"});
-  keymap_.bind(Shortcut{.terminal = "M-Left", .desktop = "Alt+Left"}, Command{"outline-promote"});
-  keymap_.bind(Shortcut{.terminal = "M-Right", .desktop = "Alt+Right"}, Command{"outline-demote"});
   keymap_.bind(Shortcut{"p"}, Command{"outline-preview-rhythm"});
   keymap_.bind(Shortcut{"t"}, Command{"outline-choose-target-track"});
   keymap_.bind(Shortcut{"CapsLock"}, Command{"outline-stop-preview"});
@@ -983,7 +1062,6 @@ std::string OutlineView::keyChip(const std::string & command, const std::string 
 
 bool OutlineView::commandKeyApplies(const cellui::KeyDown & e) const {
   if (e.mods.ctrl || e.mods.alt || e.mods.meta) return true;
-  if (e.key == 'e') return cursorRow() && cursorRow()->kind == OutlineRowKind::TRACK;
   if (e.key != 'p' && e.key != 't') return true;
   return cursorRow() && (*cursorRow()).kind == OutlineRowKind::LIBRARY_RHYTHM;
 }
@@ -996,8 +1074,8 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
     return true;
   }
 
-  // A held p, t or e does not repeat its command.
-  if (e.repeat && !e.mods.ctrl && (e.key == 'p' || e.key == 't' || e.key == 'e') && commandKeyApplies(e)) return true;
+  // A held p or t does not repeat its command.
+  if (e.repeat && !e.mods.ctrl && (e.key == 'p' || e.key == 't') && commandKeyApplies(e)) return true;
   if (commandKeyApplies(e) && dispatchCommand(e.key, e.mods)) return true;
   if (tree_.keyDown(e)) return true;
   if (cursorRow() &&

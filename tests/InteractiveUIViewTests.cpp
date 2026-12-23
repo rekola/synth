@@ -3606,7 +3606,7 @@ TEST(terminal_ui_outline_commands_are_listed_with_descriptions_and_bound) {
   for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();
   CHECK(f.terminal.info().focus == "outline-view");
   auto names = f.controller->commandCompletions("outline-");
-  for (auto name : {"outline-info", "outline-delete-row", "outline-add-effect", "outline-move-up", "outline-move-down", "outline-promote", "outline-demote", "outline-preview-rhythm", "outline-choose-target-track", "outline-stop-preview"}) {
+  for (auto name : {"outline-info", "outline-delete-row", "outline-context-menu", "outline-add-effect", "outline-move-up", "outline-move-down", "outline-promote", "outline-demote", "outline-preview-rhythm", "outline-choose-target-track", "outline-stop-preview"}) {
     CHECK(std::find(names.begin(), names.end(), name) != names.end());
     CHECK(!commandDescription(name).empty());
   }
@@ -3657,14 +3657,47 @@ struct OutlineFixture : UIFixture {
     terminal.pushMouse(to, 10, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
     ui->step();
   }
-  // Puts the effect at `index` of the list around the row under the cursor.
-  void addEffect(int index) {
-    inModal([this, index] {
+  // Opens the menu of the row that names `word` and runs `body` in it.
+  void menu(const std::string & word, std::function<void()> body) {
+    auto y = rowOf(word);
+    CHECK(y >= 0);
+    inModal([this, y, body = std::move(body)] {
+      terminal.pushMouse(y, 10, cellui::Key::Button3, 0, cellui::Input::Kind::RELEASE); // the menu stays up
       ui->step();
-      for (int i = 0; i < index; i++) press(Key::Down);
-      press(Key::Enter);
+      body();
     });
-    type("e");
+    terminal.pushMouse(y, 10, cellui::Key::Button3);
+    ui->step();
+    CHECK(!modal_body); // it opened
+  }
+  // Clicks an item of the open menu; what it opens runs `then`.
+  void pick(const std::string & label, std::function<void()> then = nullptr) {
+    auto all = lines();
+    for (size_t y = 0; y < all.size(); y++) {
+      auto at = all[y].find(label);
+      if (at == std::string::npos) continue;
+      if (then) inModal(std::move(then));
+      auto x = cellui::utf8::displayWidth(all[y].substr(0, at));
+      terminal.pushMouse(static_cast<int>(y), x, cellui::Key::Button1);
+      ui->step();
+      terminal.pushMouse(static_cast<int>(y), x, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+      ui->step();
+      return;
+    }
+    CHECK(!"no such item");
+  }
+  void choose(const std::string & word, const std::string & label) {
+    menu(word, [this, label] { pick(label); });
+  }
+  // Puts the effect at `index` of the list around the row that names `word`.
+  void addEffect(const std::string & word, int index) {
+    menu(word, [this, index] {
+      pick("Add Effect...", [this, index] {
+        ui->step();
+        for (int i = 0; i < index; i++) press(Key::Down);
+        press(Key::Enter);
+      });
+    });
   }
   const Track & root(size_t index) { return *song().getMasterTrack().getChildren()[index]; }
 };
@@ -3674,8 +3707,7 @@ struct OutlineFixture : UIFixture {
 TEST(outline_adds_an_effect_around_the_track_and_takes_it_away_again) {
   OutlineFixture f;
   auto tracks = f.song().getPlayableTrackIds();
-  f.click("T0");
-  f.addEffect(2);
+  f.addEffect("T0", 2);
   CHECK(std::string(f.root(0).getElementName()) == "chorus");
   CHECK(f.root(0).getChildren()[0]->getInternalId() == tracks[0]);
   CHECK(f.rowOf("Chorus") >= 0);
@@ -3690,13 +3722,13 @@ TEST(outline_adds_an_effect_around_the_track_and_takes_it_away_again) {
 
 TEST(outline_effect_list_cancelled_changes_nothing) {
   OutlineFixture f;
-  f.click("T0");
   auto version = f.song().getMajorVersion();
-  f.inModal([&] {
-    f.ui->step();
-    f.ctrl('g');
+  f.menu("T0", [&] {
+    f.pick("Add Effect...", [&] {
+      f.ui->step();
+      f.ctrl('g');
+    });
   });
-  f.type("e");
   CHECK(f.song().getMajorVersion() == version);
 }
 
@@ -3718,19 +3750,66 @@ TEST(outline_moves_a_track_with_the_keys_and_the_cursor_goes_along) {
 TEST(outline_moves_a_track_into_the_effect_above_it_and_out_again) {
   OutlineFixture f;
   auto ids = f.song().getPlayableTrackIds();
-  f.click("T0");
-  f.addEffect(0);
+  f.addEffect("T0", 0);
   auto effect = f.root(0).getInternalId();
   f.press(Key::Left); // closed: moving into it opens it
-  f.click("T1");
-  f.press(Key::Right, kModAlt);
+  f.choose("T1", "Move Into Low-pass filter");
   CHECK(f.root(0).getChildren().size() == 2);
   CHECK(f.root(0).getChildren()[1]->getInternalId() == ids[1]);
   CHECK(f.rowOf("T1") >= 0);
-  f.press(Key::Left, kModAlt); // the cursor followed it, so this is the same track
+  f.choose("T1", "Move Out of Low-pass filter");
   CHECK(f.root(0).getInternalId() == effect);
   CHECK(f.root(0).getChildren().size() == 1);
   CHECK(f.root(1).getInternalId() == ids[1]);
+}
+
+TEST(outline_menu_offers_what_the_row_can_do) {
+  OutlineFixture f;
+  auto offers = [&](const std::string & label) { return f.text().find(label) != std::string::npos; };
+  f.menu("T0", [&] {
+    CHECK(offers("Delete Track"));
+    CHECK(!offers("Move Into")); // nothing above it holds tracks
+    CHECK(!offers("Move Out of"));
+    f.press(Key::Escape);
+  });
+  f.addEffect("T0", 2);
+  f.menu("Chorus", [&] {
+    CHECK(offers("Remove Effect"));
+    CHECK(!offers("Delete Track"));
+    f.press(Key::Escape);
+  });
+  f.menu("T0", [&] {
+    CHECK(offers("Move Out of Chorus"));
+    f.press(Key::Escape);
+  });
+  f.menu("T1", [&] {
+    CHECK(offers("Move Into Chorus"));
+    f.press(Key::Escape);
+  });
+  f.menu("Pick", [&] {
+    CHECK(offers("Delete Instrument"));
+    CHECK(!offers("Add Effect..."));
+    f.press(Key::Escape);
+  });
+  // The first row does not go further up: choosing it does nothing, and the menu stays.
+  auto ids = f.song().getPlayableTrackIds();
+  f.menu("Chorus", [&] {
+    f.pick("Move Up");
+    f.press(Key::Escape);
+  });
+  CHECK(f.song().getPlayableTrackIds() == ids);
+}
+
+TEST(outline_menu_opens_from_the_keyboard_at_the_cursor) {
+  OutlineFixture f;
+  auto ids = f.song().getPlayableTrackIds();
+  f.click("T1");
+  f.inModal([&] {
+    f.ui->step();
+    f.pick("Move Up");
+  });
+  f.press(Key::F10, cellui::kModShift);
+  CHECK(f.root(0).getInternalId() == ids[1]);
 }
 
 TEST(outline_moves_a_pool_instrument_and_the_tracks_keep_theirs) {
@@ -3760,8 +3839,7 @@ TEST(outline_drags_tracks_among_and_into_and_out_of_an_effect) {
   f.drag("T2", "T0");
   CHECK(f.song().getPlayableTrackIds() == ids);
 
-  f.click("T0");
-  f.addEffect(2);
+  f.addEffect("T0", 2);
   f.drag("T1", "Chorus");
   CHECK(f.root(0).getChildren().size() == 2);
   CHECK(f.root(0).getChildren()[1]->getInternalId() == ids[1]);

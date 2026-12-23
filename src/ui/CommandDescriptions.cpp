@@ -63,6 +63,7 @@ commandDescription(std::string_view name) {
       {"other-window", "Move focus to the next panel"},
       {"outline-view", "Show and focus the outline panel"},
       {"outline-info", "Show or hide the details of the outline row"},
+      {"outline-context-menu", "Open the menu of the outline row"},
       {"outline-delete-row", "Delete the outline row's track or pool instrument, or take its effect away"},
       {"outline-add-effect", "Put an effect around the outline row's track"},
       {"outline-move-up", "Move the outline row's track or pool instrument up"},

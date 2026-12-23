@@ -46,8 +46,8 @@ Nesting works too, and combines: `<resonantFilter><distortion><track
 .../></distortion></resonantFilter>` runs the distorted signal through a
 resonant filter, both persistent for that one track.
 
-In the program, the outline puts an effect around a track (`e` on its row,
-`docs/user-interface.md`) with these starting settings, everything else being
+In the program, the outline puts an effect around a track (Add Effect... in
+the context menu of its row, `docs/user-interface.md`) with these starting settings, everything else being
 the element's default: low-pass filter `<resonantFilter cut="2200" res="0.5">`,
 high-pass filter `<biquadFilter type="highpass" fc="200" Q="0.707">`, chorus,
 phaser, tremolo `frequency="4" amplitude="0.5"`, distortion `type="tanh"

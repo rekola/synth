@@ -105,6 +105,9 @@ struct DetailsLine {
 // Instruments row removes it outright, except that an effect is taken away
 // from around its tracks, which stay.
 //
+// A row's actions are in its context menu (openContextMenu()); only the usual
+// ones have a key of their own.
+//
 // Song > Tracks is the whole track tree: a group's or an effect's row has the
 // tracks in it under it. "outline-add-effect" puts a chosen effect around the
 // row's track (or group, or effect); "outline-move-up"/"-down" move a track or
@@ -213,7 +216,7 @@ class OutlineView : public UIElement {
   void defineCommands();
   // The key text of a button chip: the command's binding, or `fallback` where it has none.
   std::string keyChip(const std::string & command, const std::string & fallback) const;
-  // Whether a key bound to a command is the command's here: p, t and e are note keys on instrument rows.
+  // Whether a key bound to a command is the command's here: p and t are note keys on instrument rows.
   bool commandKeyApplies(const cellui::KeyDown & e) const;
   // Key::Enter on a Library > Instruments row - see this class's own
   // header comment. A no-op on any other row (delegates to
@@ -247,6 +250,11 @@ class OutlineView : public UIElement {
   std::string targetTrackLabel(int track_id) const;
   // Asks for an effect and puts it around the cursor's row's track.
   void openEffectPicker();
+  // Asks the root for the menu of the cursor's row at a screen cell; false for a row with none.
+  bool openContextMenu(int screen_y, int screen_x);
+  void openContextMenuAtCursor();
+  // The tree's text for a track, empty for no such row.
+  std::string rowLabel(int track_id) const;
   // Moves the cursor's row's object by one place among its siblings.
   void moveSelectedRow(int delta);
   // A track out of its parent, to the place after it / into the group or effect just before it.
@@ -302,6 +310,7 @@ class OutlineView : public UIElement {
   // The one heading that starts closed: the library's instruments are hundreds.
   static constexpr const char * kCollapsedByDefault = "/Library/Instruments";
   static constexpr int kInfoPopupWidth = 40;
+  static constexpr int kMenuIndent = 4; // columns from the panel's edge to a menu opened from the keyboard
   // How many rows the scrollable tree gets, between the heading above and
   // the button bar below. Never negative.
   int treeRows() const;
