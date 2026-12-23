@@ -89,7 +89,7 @@ works in both. The commands that have one so far:
 | `chord-palette` (open the chord palette; Up and Down choose in it) | Ctrl+Space | M-/ |
 | `toggle-stop-button` (clip grid) | Ctrl+E | |
 | `stop-track-clips` (the cursor track's clips, not the others) | Ctrl+Enter | |
-| `back-to-arrangement` | F10 | F10 |
+| `menu-bar-open` (the arrows move in it, Enter chooses, Escape or F10 closes) | F10 | F10 |
 | `toggle-record-arm` (record) | F9 | F9 |
 | `toggle-fullscreen` (window only; `--fullscreen` starts so) | F11 | F11 |
 | `quantize-clip` (the clip under the cursor in the clip grid; in the pattern editor the same shortcut is `quantize-region`, below) | Ctrl+U | |
@@ -105,7 +105,8 @@ works in both. The commands that have one so far:
 | `save-buffers-kill-terminal` (quit) | Ctrl+Q | C-x C-c |
 
 The desktop shortcuts follow Ableton Live's shortcuts where this program has the
-same thing; an empty Terminal cell means the Emacs keybindings it is based on have no obvious counterpart, so the
+same thing, except that F10 opens the menu bar, as it does on most desktops and in
+Emacs, so `back-to-arrangement` is in the Clip menu and the command palette only; an empty Terminal cell means the Emacs keybindings it is based on have no obvious counterpart, so the
 shortcut is left free. `toggle-track-collapse` therefore has its shortcut (Ctrl+Shift+C) on
 the terminal keymap only, as Capture MIDI has it on the desktop one.
 
@@ -274,9 +275,34 @@ The keys are commands (M-x lists them). The tree's: `tree-previous`/`tree-next`
 `tree-toggle-or-activate` (Enter). The outline's own: `outline-info` (`?`),
 `outline-delete-row` (Delete or Backspace), `outline-preview-rhythm` (`p`) and
 `outline-choose-target-track` (`t`), the last two on a Library rhythm only,
-and `outline-stop-preview` (Caps Lock, `` ` `` or `§`). On a Library instrument
+and `outline-stop-preview` (Caps Lock, `` ` `` or `§`). A right click on a row,
+or `outline-context-menu` (Shift+F10) for the one under the cursor, opens a menu
+of what can be done with it. On a Library instrument
 or a pool instrument every other key plays a note, so no bare letter other than
 these is bound. The button bar under the tree names each key from the keymap; the Stop button shows ⇪ (Caps Lock) where the display delivers that key (the window) and the backtick where it does not (a terminal sends no Caps Lock key), whatever the keymap.
+
+#### Effects and order
+
+Song > Tracks shows the whole track tree: an effect or a group has the tracks
+in it under it. The context menu of a track, group or effect works on it with
+everything in it, and each action is one undo step:
+
+| Menu | Command | Key | |
+|---|---|---|---|
+| Add Effect... | `outline-add-effect` | | asks for an effect and puts it around the row (around an effect too, so effects chain, the last one added outermost) |
+| Move Up, Move Down | `outline-move-up`, `outline-move-down` | Alt+Up, Alt+Down (M-Up, M-Down) | trades places with its neighbour in the same parent; a pool instrument too |
+| Move Out of ... | `outline-promote` | | out of its effect or group, to the place after it |
+| Move Into ... | `outline-demote` | | into the effect or group just above it, last |
+| Remove Effect, Delete ... | `outline-delete-row` | Delete | takes an effect away and leaves its tracks; deletes a track, a group with its tracks, or a pool instrument |
+
+Where the display drags, the rows can be dragged as well: onto an effect or a group puts the track
+in it, onto another track takes that track's place, and onto the Tracks heading
+puts it last at the top level. A pool instrument is dropped on another one to
+take its place; every track keeps the instrument it had.
+
+A track that is put in or taken out of an effect while the song plays is cut
+off and sounds again from its next note. An effect starts with settings that
+are easily heard (`docs/effects.md`); changing them is still done in the song file.
 
 ## Moving a paused playhead
 

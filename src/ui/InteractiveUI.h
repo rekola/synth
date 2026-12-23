@@ -48,6 +48,7 @@ class ArrangementGrid;
 class ClipGrid;
 class OutlineView;
 class MessagesView;
+class TerminalMenu;
 #include <cellui/Spinner.h>
 
 class InteractiveUI : public UI {
@@ -194,7 +195,7 @@ class InteractiveUI : public UI {
   void requestAutonomousFrame();
   cellui::SurfacePlane & root_plane_;
 
-  std::shared_ptr<cellui::UIMenu> menu_;
+  std::shared_ptr<TerminalMenu> menu_;
   // The visualization thread publishes the meter through one of these slots
   // (MeterSlotSink.h), according to the display's geometry.
   cellui::ImageSlot meter_slot_;

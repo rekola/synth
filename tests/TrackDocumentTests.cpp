@@ -1,6 +1,8 @@
 #include "TestFramework.h"
 
 #include "../src/Controller.h"
+#include "../src/effects/Chorus.h"
+#include "../src/effects/EffectRegistry.h"
 #include "../src/instruments/GenericInstrument.h"
 #include "../src/instruments/InstrumentProvider.h"
 #include "../src/instruments/Oscillator.h"
@@ -173,6 +175,123 @@ TEST(a_track_moves_only_among_its_siblings_and_never_the_master) {
   auto sibling = song.addTrack(std::make_unique<InstrumentTrack>(0), inner).getInternalId();
   CHECK(song.moveTrack(sibling, inner));
   CHECK(song.getMasterTrack().getChildren()[0]->getChildren()[0]->getInternalId() == sibling);
+}
+
+TEST(wrapping_a_track_puts_the_effect_in_its_place_and_undoes_in_one_step) {
+  Song song;
+  auto a = song.addTrack(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  auto b = song.addTrack(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  song.editTrack(a, [](Track & track) { static_cast<LeafTrack &>(track).setAzimuth(40.0f); });
+  auto steps = song.document().journal().size();
+  auto chorus = song.wrapTrack(a, std::make_unique<Chorus>());
+  CHECK(chorus >= 0);
+  CHECK(song.document().journal().size() == steps + 1);
+  auto & wrapper = *song.getMasterTrack().getChildren()[0];
+  CHECK(wrapper.getInternalId() == chorus);
+  CHECK(!wrapper.getId().empty());
+  CHECK(wrapper.getChildren().size() == 1 && wrapper.getChildren()[0]->getInternalId() == a);
+  CHECK_NEAR(dynamic_cast<const Chorus &>(wrapper).getAzimuth(), 40.0f, 1e-3f); // or the track would jump to the front
+  CHECK(playableIds(song) == (std::vector<int>{a, b}));
+  CHECK(song.undo());
+  CHECK(song.getMasterTrack().getChildren()[0]->getInternalId() == a);
+  CHECK(song.redo());
+  CHECK(song.getMasterTrack().getChildren()[0]->getChildren()[0]->getInternalId() == a);
+
+  CHECK(song.wrapTrack(song.getMasterTrack().getInternalId(), std::make_unique<Chorus>()) == -1);
+  CHECK(song.wrapTrack(123456, std::make_unique<Chorus>()) == -1);
+  CHECK(song.wrapTrack(a, std::make_unique<InstrumentTrack>(0)) == -1); // holds no tracks
+}
+
+TEST(unwrapping_leaves_the_tracks_in_order_in_the_effects_place) {
+  Song song;
+  auto a = song.addTrack(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  auto b = song.addTrack(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  auto c = song.addTrack(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  auto chorus = song.wrapTrack(a, std::make_unique<Chorus>());
+  CHECK(song.reparentTrack(b, chorus, 1));
+  CHECK(song.getMasterTrack().getChildren().size() == 2);
+  CHECK(!song.unwrapTrack(a));
+  CHECK(song.unwrapTrack(chorus));
+  CHECK(song.getMasterTrack().getChildren().size() == 3);
+  CHECK(playableIds(song) == (std::vector<int>{a, b, c}));
+  CHECK(song.undo());
+  CHECK(song.getMasterTrack().getChildren()[0]->getInternalId() == chorus);
+  CHECK(song.getMasterTrack().getChildren()[0]->getChildren().size() == 2);
+}
+
+TEST(a_track_moves_between_parents_but_never_into_itself_or_a_leaf) {
+  Song song;
+  auto a = song.addTrack(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  auto b = song.addTrack(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  auto master = song.getMasterTrack().getInternalId();
+  auto inner = song.wrapTrack(a, std::make_unique<Chorus>());
+  auto outer = song.wrapTrack(inner, std::make_unique<Group>());
+  CHECK(!song.reparentTrack(outer, inner, 0));
+  CHECK(!song.reparentTrack(outer, outer, 0));
+  CHECK(!song.reparentTrack(a, b, 0));
+  CHECK(!song.reparentTrack(master, outer, 0));
+  CHECK(!song.reparentTrack(b, master, 5)); // it is last already
+  CHECK(song.reparentTrack(b, inner, 0));
+  CHECK(playableIds(song) == (std::vector<int>{b, a}));
+  CHECK(song.reparentTrack(inner, master, 0)); // out, with what is in it
+  CHECK(song.getMasterTrack().getChildren()[0]->getInternalId() == inner);
+  CHECK(song.getMasterTrack().getChildren()[1]->getChildren().empty());
+  CHECK(song.undo());
+  CHECK(song.undo());
+  CHECK(playableIds(song) == (std::vector<int>{a, b}));
+}
+
+TEST(moving_an_instrument_keeps_every_track_on_its_own) {
+  Song song;
+  for (auto type : {WaveformType::SINE, WaveformType::SAW, WaveformType::SQUARE}) song.addInstrument(std::make_unique<Oscillator>(type));
+  std::vector<int> tracks;
+  std::vector<std::string> names;
+  auto instrument_of = [&](int track_id) {
+    auto & track = dynamic_cast<const InstrumentTrack &>(*song.getMasterTrack().getChildByInternalId(track_id));
+    return song.getInstrumentPool().getInstrument(static_cast<size_t>(track.getInstrumentId())).getId();
+  };
+  for (int i = 0; i < 3; i++) {
+    tracks.push_back(song.addTrack(std::make_unique<InstrumentTrack>(i)).getInternalId());
+    names.push_back(instrument_of(tracks.back()));
+  }
+  song.wrapTrack(tracks[1], std::make_unique<Chorus>());
+  auto intact = [&] {
+    for (size_t i = 0; i < 3; i++)
+      if (instrument_of(tracks[i]) != names[i]) return false;
+    return true;
+  };
+  CHECK(song.moveInstrument(0, 2));
+  CHECK(song.getInstrumentPool().getInstruments()[2]->getId() == names[0]);
+  CHECK(intact());
+  CHECK(song.moveInstrument(2, 1));
+  CHECK(intact());
+  CHECK(song.undo());
+  CHECK(song.undo());
+  CHECK(song.getInstrumentPool().getInstruments()[0]->getId() == names[0]);
+  CHECK(intact());
+  CHECK(!song.moveInstrument(0, 3));
+  CHECK(!song.moveInstrument(-1, 0));
+}
+
+TEST(a_wrapped_track_is_saved_and_loaded_inside_its_effect) {
+  auto path = std::string(TESTS_SCRATCH_DIR) + "/wrapped_track.xml";
+  Song song;
+  song.addInstrument(std::make_unique<Oscillator>(WaveformType::SINE));
+  auto id = song.addTrack(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  song.getArrangement().setNote(4, id, 0, Note(60, 100));
+  for (auto & descriptor : effectRegistry()) CHECK(song.wrapTrack(id, makeEffect(descriptor)) >= 0);
+  CHECK(song.save(path));
+  Song again;
+  InstrumentProvider provider;
+  CHECK(again.open(path, provider));
+  auto track = again.getMasterTrack().getChildren()[0].get();
+  for (size_t i = effectRegistry().size(); i > 0; i--) { // the first one added is innermost
+    CHECK(effectDisplayName(*track) == effectRegistry()[effectRegistry().size() - i].name);
+    CHECK(track->getChildren().size() == 1);
+    track = track->getChildren()[0].get();
+  }
+  CHECK(track->getType() == TrackType::INSTRUMENT_CONTROL);
+  CHECK(again.getArrangement().getNote(4, track->getInternalId(), 0).hasContent());
 }
 
 TEST(instruments_and_the_default_kit_are_nodes_too) {
