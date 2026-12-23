@@ -2416,7 +2416,7 @@ private:
     std::vector<int> stale;
     for (auto & [id, state] : getChildren()) {
       auto & tracks = master.getChildren();
-      auto it = std::find_if(tracks.begin(), tracks.end(), [id = id](const auto & track) { return track->getInternalId() == id; });
+      auto it = std::find_if(tracks.begin(), tracks.end(), [wanted = id](const auto & track) { return track->getInternalId() == wanted; });
       if (it == tracks.end() || !matchesTrack(*state, **it)) stale.push_back(id);
     }
     for (int id : stale) {
