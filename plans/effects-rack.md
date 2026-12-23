@@ -3,7 +3,8 @@
 A third view that shows the effects as a rack of hardware-like units. Phase 1:
 the shared send bus's two effects. Phase 2: the effects in the track tree.
 Every effect has a panel designed for it, with its name and its important
-parameters. Nothing here is built yet.
+parameters. Nothing here is built yet; `effects-rack-mock.html` is a mock of the
+four bus panels that can be operated.
 
 "Checked" below means read in the code; nothing was run.
 
@@ -25,7 +26,7 @@ parameters. Nothing here is built yet.
 6. **The bus is two fixed slots**, B feeding A. Adding fills an empty slot.
 7. **There is no edit that wraps a track in an effect or takes one off**, and
    a track effect copies its parameters when its state is made. Phase 2 needs
-   both.
+   both, without disturbing what sounds.
 
 ## The view
 
@@ -134,7 +135,7 @@ listener with the four taps where they are heard; the repeats fade outward, and
 the pattern shows as movement.
 
     ┌ echoes ───────┐   Time            ╭────╮    ╭────╮
-    │    2 · 1      │  ◂ 3 rows ▸       │  ╱ │    │ ╲  │   Level
+    │    2 · 1      │  ◂ 3/16  ▸        │  ╱ │    │ ╲  │   Level
     │  4 · ◉ ·      │                   ╰────╯    ╰────╯
     │      · 8      │  [Static|Ping-pong|Orbit|Recede]  Speed
     └───────────────┘                  Feedback   Damp
@@ -185,8 +186,10 @@ are the two cut-offs.
   and a graph is braille or blocks. Colour and layout still tell the panels
   apart.
 
-Before any panel code: an HTML mock of the four panels in both themes, as
-`modern-look-mock.html` was, to settle the looks cheaply.
+`effects-rack-mock.html` has all four panels in both themes, and without
+pictures. Its lettering is the system's own font, as in cellui, so nothing in it
+depends on a font the program would not have. Settle the looks there before any
+panel code.
 
 ## New widgets, in cellui
 
@@ -208,15 +211,18 @@ seconds), dB with an off position, or steps; bipolar or not; unit and precision
 | `Knob` | S, M, L; name under it, value on hover, focus or drag; bipolar arc from the centre; skins | all |
 | `Fader` | vertical or horizontal, tick marks, optional level behind it | bus return |
 | `SegmentedControl` | all of a few options shown, one lit | Haze shape, delay pattern |
-| `LampButton` | a latching button that lights | ⏻, Freeze |
+| `PowerButton` | the round on/off button with the power symbol, lit while on; a standard cellui widget with a fixed look, so on/off is the same everywhere | every unit |
+| `LatchButton` | a labelled button that stays down and lights | Freeze |
 | `Stepper` | a value in a window with arrows; from `Spinner`'s compact form if it fits | delay time |
 | `CurveView` | a curve with draggable handles, each tied to one or two values | decay, transfer, band; later EQ, compressor, envelope |
 | `PolarPad` | direction by angle and a second value by radius, plus marks | granular; shows the delay's taps |
 | `RangeBar` | two ends dragged alone or together | granular scan; later filter min/max |
 | `LevelBar` | a meter; gain reduction runs downward | phase 2 |
 
-`DropDown`, `PopupMenu` and `DragGhost` exist. `Checkbox` is replaced by
-`LampButton` here for looks.
+`DropDown`, `PopupMenu` and `DragGhost` exist. `PowerButton` is a toggle to
+semantics (`Role::CheckBox`, `Action::Toggle`), draws a picture where there are
+pictures and ⏻ or ○ in cells elsewhere, and shows its state by shape as well as
+colour.
 
 Knob pictures go through `drawSharedImageAt()`. A finely turned knob has many
 positions, so its angle is rounded to what a pixel can show, and the cache of
@@ -291,23 +297,38 @@ the tracks inside, so clips and arrangement still find them. Mind:
 - the last playable track must survive;
 - two effects can only trade places along one unbranched chain.
 
-**Live**: `Track::getState()` finds a running state by id and keeps it, so
-neither new settings nor a new wrapper reaches it.
+**Live**: adding, removing, reordering, switching and turning a track effect is an
+ordinary thing to do while playing, so held notes go on through all of it.
 
-- Settings: `EffectTrackState::copyParameters(const Track &)`, applied through
-  `SongState::onTrack()`, since a track may be rendered ahead by a worker. The
-  change is then heard up to that lead later, unless the track is in the realtime
-  set; put the track being edited there.
-- Structure: the old state must move under the new wrapper with its voices
-  intact. If that is too intrusive, `retireTrackState()` and a short fade are
-  the first version: DAWs promise uninterrupted audio here, this would cut
-  held notes.
+A track's voices are in the track's own state, which does not know its parent. So
+a new effect takes that state as its child (`releaseChild()`, `addChild()`) and
+the voices are untouched; removing hands it back. Every change of structure is
+that move. The effect fades from dry to wet over about 10 ms, or back. What
+makes it more than two calls:
 
-**Instrument effects**: the same elements also sit inside instruments, with one
-state per note. By count they are most of the effects in the example songs
-(116 envelopes, 75 resonant filters; not split by place). They come last, marked
-"per note" and naming the tracks that share the instrument. New settings apply
-to new notes. An instrument that comes from the library is shown, not edited.
+- `Track::getState()` finds a state by id and makes one if there is none. For a
+  new wrapper that builds a second, silent state for the track inside it, and
+  the old one with its voices goes unheard. The move must come first.
+- With tracks rendered ahead, the queues, FIFO, render context and job progress
+  are kept by the id of the top-level track, and wrapping changes which track
+  that is. They must move to the new id, between two jobs of that track's worker.
+  What is already rendered plays out dry, so the effect is heard a lead later.
+- Chorus, Distortion and Tape work in mono and have their children built in mono,
+  while a running track's state and voices are ambisonic, a format fixed when
+  they are made. For a state that was moved in, the effect must derive its mono
+  input itself. The W channel looks like the right source: test that it gives
+  the same level and sound as a track built in mono. Removing is the reverse: the
+  mono track has to be placed at its position again until its state is remade
+  when nothing sounds.
+
+Settings: `EffectTrackState::copyParameters(const Track &)`, applied through
+`SongState::onTrack()`. Put the track being edited in the realtime set, so a
+turned knob is heard at once and not a lead later.
+
+Test each of the ten effects: hold a note, add, turn, switch and remove the
+effect, and check that the note never stops or clicks.
+
+Effects inside instruments, which have a state per note, are not part of this.
 
 **Panels**, with the attributes on them:
 
@@ -331,16 +352,16 @@ Each step can be merged alone.
 1. synth: tests for the two suspected faults (undo of a bus change, Haze during
    a drag), then the content-driven bus update, `editBusEffect()`, `enabled` and
    the click-free changes.
-2. HTML mock of the four panels; settle looks with the user.
+2. Settle the looks on the mock.
 3. synth: descriptors and their test.
-4. cellui: `ValueScale`, `ValueControl`, `Knob`, `Fader`, `LampButton`,
-   `SegmentedControl`, each in the gallery. Bump the pin.
+4. cellui: `ValueScale`, `ValueControl`, `Knob`, `Fader`, `PowerButton`,
+   `LatchButton`, `SegmentedControl`, each in the gallery. Bump the pin.
 5. synth: third view, view ring, frame, generated panels, all actions. Usable
    here, if plain.
 6. cellui `CurveView`, `PolarPad`, `RangeBar`; then the four panels: Reverb,
    Delay, Haze, Granular.
 7. Phase 2: read-only track racks, live settings, wrap/unwrap, the panels a few
-   at a time, instrument effects.
+   at a time.
 
 ## Tests and docs
 
@@ -355,14 +376,17 @@ Each step can be merged alone.
 
 ## Not in this plan
 
-More than two bus slots, user presets, A/B compare, automation or a Launchpad
+More than two bus slots, effects inside instruments, user presets, A/B compare, automation or a Launchpad
 page for effect parameters. The descriptors are what the last two would need.
+
+## Decided
+
+- Tab goes round the three views, Shift+Tab goes back.
+- Units are stacked.
+- Track effects can be changed while notes are held, without cutting them.
+- Phase 2 is track effects only, not effects inside instruments.
+- The on/off button is a standard cellui widget.
 
 ## To decide
 
-1. Tab as a ring of three, with Shift+Tab back? Assumed yes.
-2. Stacked units, not a left-to-right chain? Assumed yes.
-3. Colours: Reverb in the theme's, Delay teal, Granular violet, Haze orange?
-   To be settled on the mock.
-4. Is a cut in held notes acceptable at first when an effect is added to a
-   playing track? Assumed yes, for the first version of phase 2 only.
+- The four panels' looks and colours, on the mock.

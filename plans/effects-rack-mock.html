@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Effects rack mock</title>
+<meta name="claude:search" content="An interactive mock of an effects rack view for a tracker synthesizer: four hardware-style panels for reverb, delay, granular and saturation, each with its own colour, knobs, graph and controls. A person turns knobs, picks presets, drags graph handles and compares dark and light themes. Also called a device view or plugin rack mock-up.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark;
+--base:#11161a;--panel:#1c2227;--raised:#2c3338;--line:#3b434a;--text:#f0f4f7;--text2:#bfc5ca;--accent:#75d4eb;
+--rv-plate:#1c2227;--rv-ink:#f0f4f7;--rv-ink2:#aeb6bc;--rv-acc:#75d4eb;--rv-scr:#0b0f12;--rv-edge:#3b434a;
+--dl-plate:#0d4a4a;--dl-ink:#eef6ee;--dl-ink2:#a9cfc8;--dl-acc:#7fe3cf;--dl-scr:#06282a;--dl-edge:#1f6b69;
+--gr-plate:#33264f;--gr-ink:#f1ecfb;--gr-ink2:#bfb0de;--gr-acc:#c39bff;--gr-scr:#0c0815;--gr-edge:#574381;
+--hz-plate:#8a3f12;--hz-ink:#fbeed3;--hz-ink2:#edc79b;--hz-acc:#ffc27a;--hz-scr:#2a1106;--hz-edge:#b3622a}
+:root[data-theme=light]{color-scheme:light;
+--base:#f2f3f7;--panel:#e9ebf0;--raised:#ffffff;--line:#bcc1ca;--text:#1c1c1e;--text2:#55575d;--accent:#0071e3;
+--rv-plate:#e9ebf0;--rv-ink:#1c1c1e;--rv-ink2:#55585f;--rv-acc:#0071e3;--rv-scr:#fbfcfe;--rv-edge:#bcc1ca;
+--dl-plate:#b9dfd8;--dl-ink:#06302f;--dl-ink2:#275c59;--dl-acc:#006c66;--dl-scr:#e9f6f2;--dl-edge:#84bdb4;
+--gr-plate:#d9ccf2;--gr-ink:#23123f;--gr-ink2:#573f86;--gr-acc:#6a33c9;--gr-scr:#f6f1ff;--gr-edge:#b39ddd;
+--hz-plate:#eda669;--hz-ink:#351303;--hz-ink2:#6a300f;--hz-acc:#8f3500;--hz-scr:#fbe6cd;--hz-edge:#c97c3f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--base);color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+button,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc,var(--accent));outline-offset:2px;border-radius:4px}
+header{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;padding:12px 16px;background:var(--panel)}
+h1{font-size:19px;margin:0;flex:1 1 200px}
+h2{font-size:17px;margin:28px 0 8px}
+.seg{display:inline-flex;gap:2px}
+.seg button{min-height:36px;padding:0 12px;border:1px solid var(--edge,var(--line));background:none;color:var(--ink2,var(--text2));cursor:pointer}
+.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}
+.seg button[aria-pressed=true]{background:var(--acc,var(--accent));color:var(--scr,var(--base));border-color:transparent;font-weight:600}
+main{max-width:1240px;margin:0 auto;padding:16px}
+p{max-width:76ch;color:var(--text2);margin:6px 0}
+.unit{display:grid;grid-template-columns:34px minmax(0,1fr) 74px;background:var(--plate);color:var(--ink);border:1px solid var(--edge);border-radius:8px;margin-bottom:10px;box-shadow:0 4px 10px #0004,inset 0 1px 0 #fff2}
+.ear{display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:10px 0;border-right:1px solid var(--edge);font-weight:700;color:var(--ink2)}
+.ear i{width:10px;height:10px;border-radius:50%;background:linear-gradient(135deg,#0006 45%,var(--ink2) 46% 54%,#0006 55%)}
+.top{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:7px 14px;border-bottom:1px solid var(--edge)}
+.pw{width:36px;height:36px;padding:0;border:0;background:none;cursor:pointer}
+select{background:none;border:0;min-height:36px;cursor:pointer;padding:0 4px;border-radius:4px}
+select:hover{background:#8883}
+option{background:var(--panel);color:var(--text)}
+.name{font-weight:700;font-size:18px}
+.sp{flex:1}
+.more{border:0;background:none;width:36px;height:36px;cursor:pointer;font-size:18px}
+.body{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;padding:14px;transition:opacity .15s}
+.off .body,.off .ret{opacity:.35}
+.scr{background:var(--scr);border:1px solid var(--edge);border-radius:5px;display:block;touch-action:none}
+.scr.dr{cursor:grab}
+.ret{border-left:1px solid var(--edge);display:flex;flex-direction:column;align-items:center;padding:8px 2px;font-size:13px;color:var(--ink2)}
+.ret svg{flex:1;min-height:120px;touch-action:none;cursor:ns-resize}
+.k{display:flex;flex-direction:column;align-items:center;font-size:13px;touch-action:none;cursor:ns-resize;user-select:none;-webkit-user-select:none;min-width:62px}
+.k b{font-weight:600}.k span{color:var(--ink2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.col{display:flex;flex-direction:column;gap:10px}.row{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.step{display:inline-flex;align-items:center;background:var(--scr);border:1px solid var(--edge);border-radius:5px}
+.step button{border:0;background:none;width:36px;height:40px;cursor:pointer;color:var(--acc)}
+.step output{min-width:104px;text-align:center;font-weight:600;font-size:17px}
+.frz{width:104px;height:76px;border-radius:8px;border:2px solid var(--edge);background:var(--scr);color:var(--ink2);font-weight:700;font-size:16px;cursor:pointer}
+.frz[aria-pressed=true]{background:#d9f3ff;color:#0d2c4a;border-color:#fff;box-shadow:0 0 22px #9fdcff}
+.dl .seg button{border-radius:3px}
+.cap{font-size:13px;color:var(--ink2)}
+.bp{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:10px}
+.tty{background:var(--panel);font:14px/1.45 ui-monospace,Menlo,Consolas,"DejaVu Sans Mono",monospace;padding:0 0 8px;overflow-x:auto;white-space:pre;margin:0;border-left:0}
+.tty div{padding:0 1ch}.tty .h{background:var(--plate);color:var(--ink);font-weight:700;margin-bottom:4px}
+.tty em{font-style:normal;color:var(--acc)}.tty s{text-decoration:none;color:var(--line)}
+@media(min-width:900px){.body>.row,.body>.col{flex:1}.body .row{justify-content:space-around}.body>.col>.row:first-child{justify-content:flex-start;gap:12px 32px}}
+@media(max-width:620px){.seg{flex-wrap:wrap}.unit{grid-template-columns:26px minmax(0,1fr) 54px}.body{padding:10px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<header><h1>Effects rack mock</h1>
+<div class="seg" id="mode" aria-label="What is shown"><button aria-pressed="true" id="m-all">All four panels</button><button aria-pressed="false" id="m-rack">As a rack</button></div>
+<div class="seg" id="theme" aria-label="Theme"><button id="t-dark" aria-pressed="true">Dark</button><button id="t-light" aria-pressed="false">Light</button></div></header>
+<main>
+<p>Drag a control up or down, or use the wheel or arrow keys; Shift is finer and a double-click resets. The points in the graphs can be dragged too. It makes no sound, and the graphs are sketches of what the settings do.</p>
+<div id="rack"></div>
+<h2>With no pictures</h2>
+<p>The same settings in a terminal that has only characters. Colour and names still tell the units apart.</p>
+<div class="bp" id="tty"></div>
+</main>
+<script>{
+const $=(s,e=document)=>e.querySelector(s),cl=(v,a,b)=>Math.min(b,Math.max(a,v));
+const pct=v=>Math.round(v*100)+' %',hz=v=>v>=1000?(v/1000).toFixed(1)+' kHz':Math.round(v)+' Hz',sec=v=>v<.1?Math.round(v*1000)+' ms':v.toFixed(v<10?1:0)+' s',db=v=>(v>0?'+':'')+v.toFixed(1)+' dB';
+const lev=v=>v<.0011?'off':(20*Math.log10(v)).toFixed(0)+' dB';
+// key: [label, min, max, scale, text]; scale: lin, log, sq (a level), bi (from the centre)
+const LV=['Level',0,1,'sq',lev];
+const FX={
+reverb:{name:'Reverb',c:'rv',p:{size:['Size',.1,3,'log',v=>v.toFixed(2)],decay:['Decay',.1,20,'log',sec],damp:['Damping',0,1,'lin',pct],pre:['Pre-delay',0,.2,'lin',v=>Math.round(v*1000)+' ms'],wet:LV},
+ pre:{Default:[1,1.8,.1,.02,.25],Room:[.3,.6,.35,.005,.18],Hall:[2,3.2,.15,.03,.3],Cathedral:[3,6.5,.4,.06,.38],Plate:[.4,1.4,.02,0,.28],Ambient:[2.2,9,.65,.09,.42]}},
+delay:{name:'Delay',c:'dl',p:{time:['Time',1/16,2,'log',v=>frac(v)],fb:['Feedback',0,.95,'lin',pct],damp:['Damping',0,1,'lin',pct],speed:['Speed',0,90,'lin',v=>Math.round(v)+''],wet:LV,mode:null},
+ pre:{Default:[3/16,.5,.3,18,.35,'Static'],Slapback:[1/16,.15,.1,0,.3,'Static'],'Ping-pong':[.25,.55,.2,0,.35,'Ping-pong'],Orbit:[3/16,.6,.25,30,.4,'Orbit'],Recede:[3/16,.7,.4,15,.4,'Recede'],Dub:[.375,.75,.5,0,.4,'Static']}},
+granular:{name:'Granular',c:'gr',p:{grain:['Grain',10,200,'log',v=>Math.round(v)+' ms'],dens:['Density',1,100,'log',(v,s)=>Math.round(Math.max(v,2500/s.grain))+' /s'],pos:['Position',0,5,'lin',v=>v.toFixed(2)+' s'],jit:['Scan ±',0,2,'sq',sec],pitch:['Pitch ±',0,2400,'sq',v=>Math.round(v)+' ct'],amp:['Level ±',0,1,'lin',pct],spread:['Spread',0,180,'lin',v=>Math.round(v)+'°'],elev:['Elevation',-90,90,'bi',v=>Math.round(v)+'°'],wet:LV,az:null,frz:null},
+ pre:{Default:[60,45,0,.2,40,.25,60,10,.35,0,0],Shimmer:[25,100,0,.03,60,.15,15,20,.3,0,0],Cloud:[70,50,.1,.4,35,.2,160,0,.4,0,0],Glitch:[25,100,0,.005,1000,.6,10,0,.45,0,0],Wash:[180,15,.5,1.2,10,.15,130,0,.45,0,0],Scatter:[50,55,.2,.8,250,.3,80,0,.35,0,0]}},
+haze:{name:'Haze',c:'hz',p:{drive:['Drive',0,36,'lin',v=>v.toFixed(0)+' dB'],bias:['Bias',0,1,'lin',pct],lo:['Low cut',20,8000,'log',hz],hi:['High cut',200,16000,'log',hz],tilt:['Tilt',-12,12,'bi',db],trim:['Trim',-12,12,'bi',db],diff:['Diffusion',0,1,'lin',pct],wet:LV,shape:null,pd:null},
+ pre:{Glue:[9,.3,200,5000,0,0,1,.3,'Tanh','1/128'],Body:[12,.6,40,400,-3,0,0,.3,'Asym','1/128'],Crunch:[20,.2,150,7000,2,0,.85,.3,'Soft','1/128'],Slap:[15,.5,300,3500,-4,0,1,.3,'Asym','1/64'],Hash:[30,.1,400,2500,0,0,1,.3,'Fold','1/256'],Air:[8,0,4000,14000,5,0,1,.3,'Tanh','1/256']}}};
+const TIMES=[1/16,1/8,3/16,1/4,3/8,1/2,3/4,1,3/2,2],TT=['1/16','1/8','3/16','1/4','3/8','1/2','3/4','1','1 1/2','2'];
+function frac(v){const i=TIMES.findIndex(t=>Math.abs(t-v)<1e-6);return(i<0?v.toFixed(2):TT[i])+' row'}
+const load=(fx,name)=>Object.fromEntries(Object.keys(fx.p).map((k,i)=>[k,fx.pre[name][i]]));
+for(const f of Object.values(FX)){f.preset=Object.keys(f.pre)[0];f.s=load(f,f.preset);f.on=true;f.subs=[]}
+const toF=([,a,b,m],v)=>cl(m=='log'?Math.log(v/a)/Math.log(b/a):m=='sq'?Math.sqrt((v-a)/(b-a)):(v-a)/(b-a),0,1);
+const toV=([,a,b,m],f)=>m=='log'?a*(b/a)**f:m=='sq'?a+(b-a)*f*f:a+(b-a)*f;
+const put=(f,k,v)=>{f.s[k]=v;ping(f)},ping=f=>{for(const u of f.subs)u();tty()};
+const sub=(f,u)=>{f.subs.push(u);u()};
+const P=(cx,cy,r,a)=>{a=(a-90)*Math.PI/180;return(cx+r*Math.cos(a)).toFixed(1)+' '+(cy+r*Math.sin(a)).toFixed(1)};
+const arc=(c,r,a,b)=>`M${P(c,c,r,a)}A${r} ${r} 0 ${Math.abs(b-a)>180?1:0} ${b>a?1:0} ${P(c,c,r,b)}`;
+const CAPS={
+rv:(c,r,a)=>`<circle cx="${c}" cy="${c}" r="${r-6}" fill="var(--panel)" stroke="var(--ink2)" stroke-width="1.5"/><path d="M${P(c,c,r-15,a)}L${P(c,c,r-7,a)}" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>`,
+dl:(c,r,a)=>{let t='';for(let i=0;i<=10;i++)t+=`<path d="M${P(c,c,r-1,-135+27*i)}L${P(c,c,r+2,-135+27*i)}" stroke="var(--ink2)" stroke-width="1.5"/>`;
+ return t+`<circle cx="${c}" cy="${c}" r="${r-5}" fill="#efe7d2"/><path d="M${P(c,c,r-14,a)}L${P(c,c,r-6,a)}" stroke="#12302f" stroke-width="3"/><circle cx="${c}" cy="${c}" r="${(r-5)*.62}" fill="#163736"/><circle cx="${c}" cy="${c}" r="${(r-5)*.5}" fill="#2b5552"/>`},
+gr:(c,r,a)=>`<circle cx="${c}" cy="${c}" r="${r-7}" fill="#1a1230"/><circle cx="${P(c,c,r-13,a).split(' ')[0]}" cy="${P(c,c,r-13,a).split(' ')[1]}" r="3" fill="#fff"/>`,
+hz:(c,r,a)=>`<circle cx="${c}" cy="${c}" r="${r-6}" fill="#2b170c"/><g transform="rotate(${a} ${c} ${c})"><path d="M${c-r*.24} ${c+r*.55}L${c-r*.13} ${c-r+9}Q${c} ${c-r+3} ${c+r*.13} ${c-r+9}L${c+r*.24} ${c+r*.55}Q${c} ${c+r*.75} ${c-r*.24} ${c+r*.55}Z" fill="#f8e8c8"/><path d="M${c} ${c-r+8}V${c-r*.25}" stroke="#8a3f12" stroke-width="2.5"/></g>`};
+function grip(el,f,k,d,len){let y0,f0;const mv=(q,n)=>put(f,k,toV(d,cl(q,0,1)));
+ el.tabIndex=0;el.setAttribute('role','slider');el.setAttribute('aria-label',f.name+' '+d[0]);
+ el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);y0=e.clientY;f0=toF(d,f.s[k])};
+ el.onpointermove=e=>{if(el.hasPointerCapture(e.pointerId))mv(f0+(y0-e.clientY)/(e.shiftKey?len*8:len))};
+ el.ondblclick=()=>put(f,k,load(f,f.preset)[k]);
+ el.addEventListener('wheel',e=>{e.preventDefault();mv(toF(d,f.s[k])-Math.sign(e.deltaY||e.deltaX)*(e.shiftKey?.005:.03))},{passive:false});
+ el.onkeydown=e=>{const n={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];if(n){e.preventDefault();mv(toF(d,f.s[k])+n*(e.shiftKey?.005:.03))}else if(e.key=='Delete')el.ondblclick()}}
+function knob(f,k,r=22){const d=f.p[k],el=document.createElement('div'),c=r+4;el.className='k';
+ el.innerHTML=`<svg width="${2*c}" height="${2*c}" aria-hidden="true"></svg><b>${d[0]}</b><span></span>`;grip(el,f,k,d,170);
+ sub(f,()=>{const q=toF(d,f.s[k]),a=-135+270*q,z=d[3]=='bi'?0:-135,t=d[4](f.s[k],f.s);
+  $('svg',el).innerHTML=(f.c=='dl'?'':`<path d="${arc(c,r,-135,135)}" fill="none" stroke="var(--edge)" stroke-width="3.5" stroke-linecap="round"/>`+(Math.abs(a-z)>1?`<path d="${arc(c,r,z,a)}" fill="none" stroke="var(--acc)" stroke-width="3.5" stroke-linecap="round"/>`:''))+CAPS[f.c](c,r,a);
+  $('span',el).textContent=t;el.setAttribute('aria-valuetext',t);el.setAttribute('aria-valuenow',Math.round(q*100))});return el}
+function box(cls,...kids){const e=document.createElement('div');e.className=cls;e.append(...kids);return e}
+function seg(f,k,opts){const e=box('seg');e.setAttribute('role','group');for(const o of opts){const b=document.createElement('button');b.textContent=o;b.onclick=()=>put(f,k,o);sub(f,()=>b.setAttribute('aria-pressed',f.s[k]==o));e.append(b)}return e}
+function screen(f,w,h,draw,drag){const e=document.createElementNS('http://www.w3.org/2000/svg','svg');e.setAttribute('viewBox',`0 0 ${w} ${h}`);e.setAttribute('width',w);e.style.maxWidth='100%';e.setAttribute('class','scr'+(drag?' dr':''));e.setAttribute('role','img');e.setAttribute('aria-label',f.name+' graph');
+ sub(f,()=>e.innerHTML=draw(f.s));
+ if(drag){let h0;const at=ev=>{const b=e.getBoundingClientRect();return[(ev.clientX-b.left)/b.width*w,(ev.clientY-b.top)/b.height*h]};
+  e.onpointerdown=ev=>{e.setPointerCapture(ev.pointerId);h0=drag(at(ev))};e.onpointermove=ev=>{if(e.hasPointerCapture(ev.pointerId))drag(at(ev),h0)}}return e}
+const dot=(x,y)=>`<circle cx="${x}" cy="${y}" r="6" fill="var(--scr)" stroke="var(--acc)" stroke-width="2.5"/>`,txt=(x,y,t,a='start')=>`<text x="${x}" y="${y}" text-anchor="${a}" font-size="13" fill="var(--ink2)">${t}</text>`;
+const BODY={
+reverb(f){const W=480,H=150,X=t=>14+Math.sqrt(t/21)*(W-28),T=x=>cl((x-14)/(W-28),0,1)**2*21,B=H-24;
+ return[screen(f,W,H,s=>{let b='';const n=70;for(let i=0;i<n;i++){const t=T(14+(W-28)*i/n);if(t<s.pre)continue;const q=1-(t-s.pre)/s.decay;if(q<=0)break;const hi=1-(t-s.pre)/(s.decay*(1-.75*s.damp)),x=X(t);
+   b+=`<path d="M${x} ${B}V${B-q*(B-16)}" stroke="var(--acc)" opacity=".35" stroke-width="3"/>`+(hi>0?`<path d="M${x} ${B}V${B-hi*(B-16)}" stroke="var(--acc)" stroke-width="3"/>`:'')}
+  const e=X(s.pre+s.decay);return[.1,1,5,20].map(t=>`<path d="M${X(t)} 8V${B}" stroke="var(--edge)" stroke-width=".7"/>`+txt(X(t),H-7,t+' s',t>9?'end':'middle')).join('')+b+`<path d="M${X(s.pre)} 16L${e} ${B}" stroke="var(--ink)" stroke-width="1.5"/>`+dot(X(s.pre),16)+dot(Math.min(e,W-10),B)},
+  ([x,y],h)=>{h??=Math.hypot(x-X(f.s.pre),y-16)<Math.hypot(x-X(f.s.pre+f.s.decay),y-B)?'pre':'decay';put(f,h,h=='pre'?cl(T(x),0,.2):cl(T(x)-f.s.pre,.1,20));return h}),
+ box('row',...['size','decay','damp','pre','wet'].map(k=>knob(f,k,24)))]},
+delay(f){const S=170,c=S/2;
+ const st=document.createElement('div');st.className='step';st.innerHTML='<button aria-label="Shorter">◂</button><output></output><button aria-label="Longer">▸</button>';
+ const mv=n=>{let i=TIMES.reduce((m,t,j)=>Math.abs(t-f.s.time)<Math.abs(TIMES[m]-f.s.time)?j:m,0);put(f,'time',TIMES[cl(i+n,0,9)])};
+ const[a,b]=st.querySelectorAll('button');a.onclick=()=>mv(-1);b.onclick=()=>mv(1);sub(f,()=>$('output',st).textContent=frac(f.s.time));
+ return[screen(f,S,S,s=>{let o='';for(const r of[20,40,60,80])o+=`<circle cx="${c}" cy="${c}" r="${r-3}" fill="none" stroke="var(--edge)"/>`;
+  const D=(az,r,g,l)=>{const[x,y]=P(c,c,r,az).split(' ');return`<circle cx="${x}" cy="${y}" r="${3+7*g}" fill="var(--acc)" opacity="${.15+.85*g}"/>`+(l?`<text x="${x}" y="${+y-13}" text-anchor="middle" font-size="13" fill="var(--ink)">${l}</text>`:'')};
+  let az=-60,g=.6;for(let i=0;i<7;i++){if(s.mode=='Ping-pong')az=-az;if(s.mode=='Orbit')az+=s.speed;if(s.mode=='Recede')g*=1-s.speed/100;g*=s.fb;if(g<.02)break;o+=D(az,s.mode=='Static'?70-9*(i+1):70-6*(i+1),g)}
+  return o+D(30,34,1,'1×')+D(-30,46,.8,'2×')+D(60,58,.65,'4×')+D(-60,70,.5,'8×')+`<path d="M${c} ${c-11}l5 6h-10z" fill="var(--ink)"/><circle cx="${c}" cy="${c}" r="7" fill="var(--ink)"/>`}),
+ box('col',box('row',st,seg(f,'mode',['Static','Ping-pong','Orbit','Recede'])),box('row',knob(f,'fb',34),knob(f,'damp',34),knob(f,'speed',23),knob(f,'wet',23)))]},
+granular(f){const W=360,H=104,X=t=>10+(1-t/5)*(W-20),S=104;
+ const wave=Array.from({length:110},(_,i)=>.12+.8*Math.abs(Math.sin(i*.31)*Math.sin(i*.083+1)*Math.cos(i*.017)));
+ const fz=document.createElement('button');fz.className='frz';fz.textContent='Freeze';fz.onclick=()=>put(f,'frz',f.s.frz?0:1);sub(f,()=>fz.setAttribute('aria-pressed',!!f.s.frz));
+ return[box('col',box('row',screen(f,W,H,s=>{const x0=X(Math.min(5,s.pos+s.jit)),x1=X(s.pos),m=46;let o=wave.map((v,i)=>{const x=10+i*(W-20)/110,i0=x>=x0-2&&x<=x1+2;return`<path d="M${x} ${m-v*34}V${m+v*34}" stroke="var(--${i0?'acc':'edge'})" stroke-width="2"/>`}).join('');
+   for(let i=0;i<14;i++){const u=(i*.618)%1,w=cl(s.grain/5000*(W-20),2,40);o+=`<rect x="${x0+(x1-x0)*u-w/2}" y="${10+(i*29)%66}" width="${w}" height="5" rx="2.5" fill="var(--ink)" opacity=".8"/>`}
+   return o+`<rect x="${x0-3}" y="4" width="${x1-x0+6}" height="80" rx="3" fill="none" stroke="var(--acc)" stroke-width="2"/>`+txt(10,H-5,'5 s ago')+txt(W-10,H-5,s.frz?'held':'now','end')},([x])=>{put(f,'pos',cl((1-(x-10)/(W-20))*5,0,5));return 1}),
+  screen(f,S,S,s=>{const c=S/2,r=42,a=s.spread;const w=a>=179?`<circle cx="${c}" cy="${c}" r="${r}" fill="var(--acc)" opacity=".4"/>`:`<path d="M${c} ${c}L${P(c,c,r,s.az-a)}A${r} ${r} 0 ${a>90?1:0} 1 ${P(c,c,r,s.az+a)}Z" fill="var(--acc)" opacity=".4"/>`,[x,y]=P(c,c,8+34*a/180,s.az).split(' ');return`<circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="var(--edge)" stroke-width="1.5"/>`+w+`<circle cx="${c}" cy="${c}" r="4" fill="var(--ink)"/>`+dot(x,y)},([x,y])=>{const dx=x-S/2,dy=y-S/2;f.s.spread=cl((Math.hypot(dx,dy)-8)/34*180,0,180);put(f,'az',Math.atan2(dx,-dy)*180/Math.PI);return 1}),fz),
+  box('row',...['grain','dens','jit','pitch','amp','spread','elev','wet'].map(k=>knob(f,k,17))))]},
+haze(f){const S=150,W=300,H=74,X=h=>10+Math.log(h/20)/Math.log(1000)*(W-20),F=x=>20*1000**cl((x-10)/(W-20),0,1);
+ const shp=(x,s)=>{let y=x+s.bias*BIAS;if(s.shape=='Tanh')return Math.tanh(y);if(s.shape=='Asym')return y>=0?Math.tanh(1.6*y)/1.6:Math.tanh(2.4*y)/1.6;if(s.shape=='Soft'){y=cl(y,-1,1);y-=y**3/3;return 1.5*y-.5*y**3}while(Math.abs(y)>1)y=y>1?2-y:-2-y;return y};
+ const mag=(h,s)=>{const a=h/s.lo,b=h/s.hi;return 20*Math.log10(a*a/Math.sqrt(1+a**4)/Math.sqrt(1+b**4)+1e-6)+s.tilt/2*Math.tanh(Math.log2(h/800)/1.5)};
+ return[screen(f,S,S,s=>{const g=10**(s.drive/20),q=s.drive/36;let d='';for(let i=0;i<=120;i++){const x=-1+i/60;d+=(i?'L':'M')+(S/2+x*66).toFixed(1)+' '+(S/2-shp(x*g*.6,s)*60).toFixed(1)}
+   return`<defs><radialGradient id="glow${f.uid=(f.uid||0)}"><stop offset="0" stop-color="#ff9a3d" stop-opacity="${.15+.75*q}"/><stop offset="1" stop-color="#ff6a00" stop-opacity="0"/></radialGradient></defs><rect width="${S}" height="${S}" fill="url(#glow0)"/><path d="M${S/2} 8V${S-8}M8 ${S/2}H${S-8}" stroke="var(--edge)" stroke-width=".8"/><path d="${d}" fill="none" stroke="var(--acc)" stroke-width="3" stroke-linejoin="round"/>`}),
+ knob(f,'drive',54),
+ box('col',box('row',seg(f,'shape',['Tanh','Asym','Soft','Fold']),box('row',box('cap','Pre-delay'),seg(f,'pd',['1/256','1/128','1/64']))),
+  box('row',screen(f,W,H,s=>{let d='';for(let x=10;x<=W-10;x+=3)d+=(x>10?'L':'M')+x+' '+cl(26-mag(F(x),s)*1.5,4,H-20).toFixed(1);return`<path d="${d}V${H-18}H10Z" fill="var(--acc)" opacity=".25"/><path d="${d}" fill="none" stroke="var(--acc)" stroke-width="2.5"/>`+dot(X(s.lo),30)+dot(X(s.hi),30)+txt(10,H-4,hz(s.lo))+txt(W-10,H-4,hz(s.hi),'end')},
+   ([x],h)=>{h??=Math.abs(x-X(f.s.lo))<Math.abs(x-X(f.s.hi))?'lo':'hi';put(f,h,h=='lo'?cl(F(x),20,f.s.hi*.8):cl(F(x),f.s.lo*1.25,16000));return h}),
+   ...['bias','tilt','trim','diff','wet'].map(k=>knob(f,k,19))))]}};
+const BIAS=1.5;
+const ret={A:.8,B:.7,to:.3};
+function unit(id,slot,swap){const f=FX[id],u=document.createElement('section');u.className='unit '+f.c;u.setAttribute('aria-label',f.name);
+ for(const v of['plate','ink','ink2','acc','scr','edge'])u.style.setProperty('--'+v,`var(--${f.c}-${v})`);
+ u.innerHTML=`<div class="ear"><i></i>${slot}<i></i></div><div><div class="top"><button class="pw" aria-label="${f.name} on"></button></div><div class="body"></div></div><div class="ret"><span>Return</span><svg width="50" viewBox="0 0 50 130" preserveAspectRatio="xMidYMid meet"></svg><span class="rv"></span></div>`;
+ const top=$('.top',u),pw=$('.pw',u);
+ const mk=(cls,label,opts,cur,fn)=>{const s=document.createElement('select');s.className=cls;s.setAttribute('aria-label',label);for(const o of opts)s.add(new Option(o[1],o[0]));s.value=cur;s.onchange=()=>fn(s.value);return s};
+ top.append(mk('name','Effect',Object.entries(FX).map(([k,v])=>[k,v.name]),id,v=>swap(v)));
+ const ps=mk('','Preset',Object.keys(f.pre).map(p=>[p,p]),f.preset,v=>{f.preset=v;f.s=load(f,v);ping(f)});top.append(ps);
+ const ch=document.createElement('span');ch.className='cap';top.append(ch,box('sp'));
+ if(slot=='B'){const g=FX_TO(f);top.append(g)}
+ const m=document.createElement('button');m.className='more';m.textContent='⋮';m.setAttribute('aria-label','Menu (not in the mock)');top.append(m);
+ pw.onclick=()=>{f.on=!f.on;ping(f)};
+ sub(f,()=>{u.classList.toggle('off',!f.on);pw.setAttribute('aria-pressed',f.on);const c=f.on?'var(--acc)':'var(--ink2)';
+  pw.innerHTML=`<svg width="36" height="36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="var(--scr)" stroke="var(--edge)" stroke-width="1.5"/>${f.on?`<circle cx="18" cy="18" r="13" fill="${c}" opacity=".18"/>`:''}<path d="M13.2 12.8a7 7 0 1 0 9.6 0M18 9.5v8" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/></svg>`;
+  ps.value=f.preset;const base=load(f,f.preset);ch.textContent=Object.keys(base).some(k=>typeof base[k]=='number'?Math.abs(base[k]-f.s[k])>1e-6:base[k]!=f.s[k])?'edited':''});
+ $('.body',u).append(...BODY[id](f));
+ const rk=slot||'A',rf={name:'Return '+rk,s:ret,preset:0,pre:{},p:{},subs:[]},d=['level',0,1,'sq',lev],sv=$('.ret svg',u);grip(sv,{name:rf.name,s:ret,get subs(){return[dr]},c:''},rk,d,110);
+ function dr(){const y=118-toF(d,ret[rk])*106;sv.innerHTML=`<path d="M25 10V120" stroke="var(--scr)" stroke-width="6" stroke-linecap="round"/>`+[0,.25,.5,.75,1].map(q=>`<path d="M9 ${118-q*106}h7M34 ${118-q*106}h7" stroke="var(--ink2)"/>`).join('')+`<rect x="10" y="${y-8}" width="30" height="16" rx="3" fill="var(--ink)"/><path d="M12 ${y}h26" stroke="var(--plate)" stroke-width="2"/>`;$('.rv',u).textContent=lev(ret[rk])}
+ sv.ondblclick=()=>{ret[rk]=1;dr()};dr();return u}
+function FX_TO(f){const e=box('row');e.style.cssText='gap:8px;cursor:ns-resize;touch-action:none';e.className='cap row';const d=['to A',0,1,'lin',pct],g={name:'Send B',s:ret,subs:[draw]};grip(e,g,'to',d,170);e.ondblclick=()=>{ret.to=.3;draw()};
+ function draw(){const a=-135+270*ret.to;e.innerHTML=`to A <svg width="34" height="34" aria-hidden="true"><path d="${arc(17,14,-135,135)}" fill="none" stroke="var(--edge)" stroke-width="3"/><path d="${arc(17,14,-135,a)}" fill="none" stroke="var(--acc)" stroke-width="3"/><path d="M${P(17,17,3,a)}L${P(17,17,10,a)}" stroke="var(--ink)" stroke-width="2.5"/></svg> ${pct(ret.to)}`}draw();return e}
+let mode='all';const slots=['reverb','delay'],all=['reverb','delay','granular','haze'];
+function build(){for(const f of Object.values(FX))f.subs=[];const r=$('#rack');r.replaceChildren();
+ if(mode=='all')all.forEach((id,i)=>r.append(unit(id,'',v=>{const j=all.indexOf(v);[all[i],all[j]]=[all[j],all[i]];build()})));
+ else slots.forEach((id,i)=>r.append(unit(id,'AB'[i],v=>{if(slots[1-i]==v)slots[1-i]=id;slots[i]=v;build()})));tty()}
+function tty(){$('#tty').innerHTML=Object.values(FX).map(f=>{const c=v=>`--${v}:var(--${f.c}-${v})`;let o=`<div class="h">${f.on?'⏻':'○'} ${f.name.padEnd(14)}${f.preset}</div>`;
+ for(const[k,d]of Object.entries(f.p)){if(!d){if(typeof f.s[k]=='string')o+=`<div>${({mode:'Pattern',shape:'Shape',pd:'Pre-delay'})[k].padEnd(10)} ${f.s[k]}</div>`;continue}
+  const n=Math.round(toF(d,f.s[k])*12);o+=`<div>${d[0].padEnd(10)} <em>${'━'.repeat(n)}</em><s>${'─'.repeat(12-n)}</s> ${d[4](f.s[k],f.s)}</div>`}
+ return`<div class="tty" style="${['plate','ink','acc'].map(c).join(';')}">${o}</div>`}).join('')}
+const pick=(ids,fn)=>ids.forEach(i=>$('#'+i).onclick=()=>{ids.forEach(j=>$('#'+j).setAttribute('aria-pressed',i==j));fn(i)});
+pick(['m-all','m-rack'],i=>{mode=i=='m-all'?'all':'rack';build()});
+pick(['t-dark','t-light'],i=>document.documentElement.dataset.theme=i.slice(2));
+if(document.documentElement.dataset.theme=='light')$('#t-light').click();
+build();
+}</script></body></html>
