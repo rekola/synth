@@ -62,7 +62,7 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
 - Info dialogs (outline details, About) are Markdown parsed by `cellui/Markdown.h`
   (headings, paragraphs, `*italic*`, `**bold**`, `\` escapes, nothing else) so
   any backend can show them; `UI::showInfoDialog(title, markdown)` is the
-  hook, `InfoDialog` the cell rendering. Modal dialogs are made on the stack
+  hook, `InfoDialog` draws it (proportional in a window, cells in a terminal). Modal dialogs are made on the stack
   and shown with `showModal()` (`cellui::ModalDialog`): a nested event loop
   returns the result; the dialog owns its scrim and takes every event through
   capture handlers on the root; `InteractiveUI` only knows one has the input.
