@@ -177,7 +177,15 @@ the track, copy it, move to another track and yank.
 
 ### Clip grid (Live View)
 
-They act on the clip under the cursor.
+The row between the clip slots and the Sends is the **track status**: how far
+the clip playing on the track is. A looping clip shows a pie that fills once a
+pass, with the number of passes it has completed at its left and the loop's
+length in beats at its right. A one-shot shows a bar and the time left in
+minutes and seconds. Both are dim while the transport is paused; a track with no
+clip playing, or one recording a new take, shows nothing. Where the display has
+no pictures the pie is one of ○ ◔ ◑ ◕ ●.
+
+Cut, copy and yank act on the clip under the cursor.
 
 - **Duplicate a clip:** copy it, move to another slot (the one below, say) and
   yank. The paste is an independent copy under a fresh id and replaces what is

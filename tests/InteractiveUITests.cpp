@@ -4,6 +4,7 @@
 #include "../src/ui/PerformanceProfile.h"
 #include "../src/ui/ScopeRefresh.h"
 #include "../src/ui/LevelMeter.h"
+#include "../src/ui/ClipProgress.h"
 
 #include "InteractiveUIFixture.h"
 
@@ -105,6 +106,62 @@ TEST(terminal_ui_clip_grid_stop_button_is_removed_and_restored) {
   CHECK(!has_stop());
   f.execute("toggle-stop-button");
   CHECK(has_stop());
+}
+
+TEST(clip_progress_of_a_loop_counts_its_passes_and_of_a_one_shot_the_time_left) {
+  ClipPlayer::Playhead head;
+  head.clip_index = 0;
+  head.row = 4;
+  head.elapsed = 36;
+  head.length = 16;
+  head.looping = true;
+  auto loop = clipProgress(head, 4, 0.125f);
+  CHECK(loop && loop->looping && loop->fraction == 0.25f && loop->before == "2" && loop->after == "4");
+  head.length = 6; // a beat and a half
+  CHECK(clipProgress(head, 4, 0.125f)->after == "1.5");
+
+  head.looping = false;
+  head.length = 640;
+  head.row = head.elapsed = 160;
+  auto shot = clipProgress(head, 4, 0.125f);
+  CHECK(shot && !shot->looping && shot->fraction == 0.25f && shot->before.empty() && shot->after == "1:00");
+
+  head.row = head.elapsed = -1; // a one-shot that has ended
+  CHECK(!clipProgress(head, 4, 0.125f));
+  head.row = 3; // a fresh take: a row, but no pass
+  CHECK(!clipProgress(head, 4, 0.125f));
+}
+
+// The row between the clip slots and the Sends says how far each track's clip is.
+TEST(terminal_ui_clip_grid_track_status_follows_the_playing_clip) {
+  UIFixture f(fixture("terminal_ui_live.xml"), UI::View::LIVE);
+  auto & song = f.controller->getSong();
+  const auto track_id = song.getPlayableTrackIds()[0];
+  auto shows = [&](const std::string & what) { return f.text().find(what) != std::string::npos; };
+  auto play = [&](int clock, bool looping) {
+    {
+      Song::Edit edit(song, "loop");
+      song.getClips(track_id)[7].setLooping(looping);
+    }
+    PlaybackInfo info;
+    info.setIsPlaying(true);
+    info.setTempo(120);
+    LiveTrackInfo live;
+    live.clip_index = 7;
+    info.setLiveTracks({{track_id, live}});
+    info.setLiveClock(clock);
+    f.controller->setPlaybackInfo(info);
+    f.ui->step();
+  };
+  CHECK(!shows("◔") && !shows("◑"));
+  play(10, true); // the second row of the second pass of eight rows
+  CHECK(shows("1 ◔  2"));
+  play(12, true);
+  CHECK(shows("1 ◑  2"));
+  play(4, false);
+  CHECK(shows("████") && shows("0:01"));
+  play(9, false); // it has played through
+  CHECK(!shows("████") && !shows("0:0"));
 }
 
 // Left/Right on the Sends row walk the cursor between the A and B dials, and

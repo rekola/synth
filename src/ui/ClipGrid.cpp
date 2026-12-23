@@ -21,6 +21,7 @@
 #include "../util/Utf8.h"
 
 #include <cellui/Dial.h>
+#include <cellui/Gauge.h>
 
 #include <algorithm>
 #include <chrono>
@@ -1177,6 +1178,16 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   current_clip_states_ = std::move(clip_states);
   current_track_clips_ = std::move(track_clips);
 
+  // The track status, while its row is in view.
+  std::vector<std::optional<ClipProgress>> track_status;
+  if (first_row_ <= clip_rows + kTrackStatus && clip_rows + kTrackStatus < first_row_ + drawn_rows) {
+    for (auto column = first_col_; column < min(num_tracks, first_col_ + drawn_cols); column++) track_status.push_back(trackStatus(columnTrackId(column)));
+  }
+  const bool status_playing = getController().getPlaybackInfo().isPlaying();
+  bool track_status_changed = track_status != current_track_status_ || status_playing != current_status_playing_;
+  current_track_status_ = std::move(track_status);
+  current_status_playing_ = status_playing;
+
   // The meters, in steps of what they can draw (negative while clipping) - only a change they
   // could show redraws.
   auto & playback_info = getController().getPlaybackInfo();
@@ -1209,7 +1220,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   bool meters_changed = meter_steps != current_meter_steps_;
   current_meter_steps_ = std::move(meter_steps);
 
-  if (!refresh && !editor_redraw && !dials_changed && !clip_states_changed && !meters_changed && !fading && new_version == current_song_version_ &&
+  if (!refresh && !editor_redraw && !dials_changed && !clip_states_changed && !track_status_changed && !meters_changed && !fading && new_version == current_song_version_ &&
       cursor_track_index_ == current_cursor_track_index_ && cursor_row_ == current_cursor_row_ && cursor_send_ == current_cursor_send_ &&
       col_axis_.shown() == current_shown_col_ && row_axis_.shown() == current_shown_row_ &&
       focused == current_focused_ && focused_clip_id == current_focused_clip_id_ && pressed_ == current_pressed_ &&
@@ -1365,6 +1376,10 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
         putDialGroupRow(styles, y, x, physical_row - clip_rows);
         continue;
       }
+      if (physical_row == clip_rows + kTrackStatus) {
+        putTrackStatus(styles, y, x, track_id);
+        continue;
+      }
 
       // A clip row's own trailing repeat glyph (U+21BB) renders wider in
       // this terminal than this codebase's own width tools (Utf8::
@@ -1506,8 +1521,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
 
       string text;
       Color fg = styles.window_fg_color, bg = styles.grid_bg_color;
-      bool is_divider = physical_row == clip_rows + kSendsDivider || physical_row == clip_rows + kMainDivider ||
-                        physical_row == clip_rows + kDirectionDivider;
+      bool is_divider = physical_row == clip_rows + kMainDivider || physical_row == clip_rows + kDirectionDivider;
 
       if (is_divider) {
         text = dividerLine(physical_row - clip_rows);
@@ -1638,7 +1652,7 @@ ClipGrid::renderMasterColumn(const StyleProvider & styles, int x, int rows, bool
     }
     std::string text;
     bool stop_all = false;
-    if (offset == kSendsDivider || offset == kMainDivider || offset == kDirectionDivider) {
+    if (offset == kTrackStatus || offset == kMainDivider || offset == kDirectionDivider) {
       text = dividerLine(offset);
       fg = styles.window_border_color;
     } else if (offset == kDirectionValue) {
@@ -1676,6 +1690,46 @@ std::string ClipGrid::dividerLine(int offset) const {
     return rule;
   }
   return std::string(static_cast<size_t>(kColWidth), ' ');
+}
+
+std::optional<ClipProgress> ClipGrid::trackStatus(int track_id) const {
+  auto it = playheads_.find(track_id);
+  if (it == playheads_.end()) return std::nullopt;
+  auto & info = getController().getPlaybackInfo();
+  const auto row_seconds = 60.0f / 4.0f / static_cast<float>(max(1, info.getTempo()));
+  return clipProgress(it->second, getController().getSong().getSceneBeatRows(it->second.clip_index), row_seconds);
+}
+
+void ClipGrid::putTrackStatus(const StyleProvider & styles, int y, int x, int track_id) {
+  // The pie stands in the middle with its numbers either side; the bar is at the left, the time at the right.
+  constexpr int kPieX = (kColWidth - cellui::kPieGaugeCols) / 2, kNumberCols = 5;
+  constexpr int kBarX = 1, kBarCols = 8, kTimeX = kBarX + kBarCols + 1, kTimeCols = kColWidth - 1 - kTimeX;
+  auto & body_plane = body();
+  body_plane.setFgColor(styles.window_fg_color);
+  body_plane.setBgColor(styles.grid_bg_color);
+  body_plane.putstr(y, x, std::string(static_cast<size_t>(kColWidth), ' '));
+  auto status = trackStatus(track_id);
+  if (!status) return;
+
+  auto number = [&](int col, int cols, const std::string & text, cellui::TextAlign align) {
+    if (text.empty() || x + col < 0) return; // cut off at the left
+    cellui::TextStyle style{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::CLIP};
+    style.align = align;
+    body_plane.putText(y, x + col, cols, text, style);
+  };
+  if (status->looping) {
+    number(kPieX - 1 - kNumberCols, kNumberCols, status->before, cellui::TextAlign::RIGHT);
+    number(kPieX + cellui::kPieGaugeCols + 1, kNumberCols, status->after, cellui::TextAlign::LEFT);
+  } else {
+    number(kTimeX, kTimeCols, status->after, cellui::TextAlign::RIGHT);
+  }
+  const auto fill = getController().getPlaybackInfo().isPlaying() ? styles.clip_playing_color : styles.clip_paused_color;
+  const cellui::GaugeLook look{fill, styles.grid_bg_color.blend(0.25f, styles.window_fg_color), styles.grid_bg_color};
+  if (status->looping) {
+    if (x + kPieX + cellui::kPieGaugeCols > 0) cellui::drawPieGauge(body_plane, y, x + kPieX, status->fraction, look);
+  } else {
+    cellui::drawBarGauge(body_plane, y, x + kBarX, kBarCols, status->fraction, look);
+  }
 }
 
 void ClipGrid::putDialGroupRow(const StyleProvider & styles, int y, int x, int offset) {
