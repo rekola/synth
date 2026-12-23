@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end check of `synth --ui dumb`: the line prompt for teleprinters and
+"""End-to-end check of `synth --ui line`: the line prompt for teleprinters and
 pipes. Commands come from stdin, replies are plain ASCII on stdout, status
 lines stay on stderr, the end of input quits.
 
@@ -36,13 +36,13 @@ with tempfile.TemporaryDirectory() as tmp:
     env.pop("CELLUI_PLATFORM", None)
 
     def run(text, *args):
-        p = subprocess.run([BINARY, "--ui", "dumb", *args, SONG], input=text.encode(), capture_output=True, env=env, timeout=30)
+        p = subprocess.run([BINARY, "--ui", "line", *args, SONG], input=text.encode(), capture_output=True, env=env, timeout=30)
         return p.returncode, p.stdout.decode(), p.stderr.decode()
 
     def session(steps, *args):
         """Runs commands in steps, waiting after each for the engine to report what they did (a command says
         nothing about the transport itself); then quits. Returns the exit status, stdout and stderr."""
-        p = subprocess.Popen([BINARY, "--ui", "dumb", *args, SONG], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        p = subprocess.Popen([BINARY, "--ui", "line", *args, SONG], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         for text, pause in steps:
             p.stdin.write(text.encode())
             p.stdin.flush()
@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory() as tmp:
     rc, out, err = run("version\ninfo\nhelp\nhelp toggle-playing\n")
     check(rc == 0, "end of input exits 0 (got %r)" % rc)
     check(out.startswith("synth\ncellui "), "version names the program and the toolkit: %r" % out[:40])
-    check("platform: dumb" in out and "selected by: requested by --ui" in out, "info says dumb and why")
+    check("platform: line" in out and "selected by: requested by --ui" in out, "info says line and why")
     check("toggle-playing - Start or stop the transport" in out, "help lists the application's own commands")
     check("\x1b" not in out and "\r" not in out and all(ord(c) < 128 for c in out), "stdout is plain ASCII with no escapes")
     check(all(len(line) <= 60 for line in out.split("\n")), "no line is longer than the width")
@@ -71,7 +71,7 @@ with tempfile.TemporaryDirectory() as tmp:
     rc, out, err = run("position?\nposition\n")
     check(out == "1.1.1\n1.1.1\n", "position? answers on stdout as bar.beat.sixteenth, a prefix runs it too: %r" % out)
 
-    p = subprocess.Popen([BINARY, "--ui", "dumb", "--null-audio", SONG], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    p = subprocess.Popen([BINARY, "--ui", "line", "--null-audio", SONG], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     p.stdin.write(b"play\n")
     p.stdin.flush()
     time.sleep(2.5)
@@ -132,7 +132,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # The terminal is any terminal: on TERM=dumb it is the line prompt.
     p = subprocess.run([BINARY, "--ui", "terminal", "--null-audio", SONG], input=b"info\nquit\n", capture_output=True, env=dict(env, TERM="dumb", COLUMNS="200"), timeout=30)
-    check(p.returncode == 0 and b"platform: dumb" in p.stdout and b"the terminal cannot be addressed (TERM is dumb)" in p.stdout, "--ui terminal on TERM=dumb is the line prompt: %r" % p.stdout)
+    check(p.returncode == 0 and b"platform: line" in p.stdout and b"the terminal cannot be addressed (TERM is dumb)" in p.stdout, "--ui terminal on TERM=dumb is the line prompt: %r" % p.stdout)
 
     # Commands run there, and the end of input exits cleanly with plain output: no escapes, no prompt.
     p = subprocess.run([BINARY, "--ui", "terminal", "--null-audio", SONG], input=b"position?\nlaunch-scene-2\nfind-file\nbogus\n", capture_output=True, env=dict(env, TERM="dumb"), timeout=30)
@@ -140,14 +140,14 @@ with tempfile.TemporaryDirectory() as tmp:
           "--ui terminal on TERM=dumb runs commands, replies in plain text and exits 0 at the end of input: %r" % p.stdout)
     # --ui line asks for the line-edited prompt; where the terminal cannot be addressed it is this one.
     p = subprocess.run([BINARY, "--ui", "line", "--null-audio", SONG], input=b"info\n", capture_output=True, env=dict(env, TERM="dumb", COLUMNS="200"), timeout=30)
-    check(p.returncode == 0 and b"platform: dumb" in p.stdout and b"\x1b" not in p.stdout, "--ui line on TERM=dumb is the dumb prompt: %r" % p.stdout)
+    check(p.returncode == 0 and b"platform: line" in p.stdout and b"\x1b" not in p.stdout, "--ui line on TERM=dumb is the plain prompt: %r" % p.stdout)
     p = subprocess.run([BINARY, "--help"], capture_output=True, env=env, timeout=30)
-    check(b"dumb, line or headless" in p.stdout, "--help names the line platform")
+    check(b"line or headless" in p.stdout, "--help names the line platform")
 
     # On a terminal the prompt is shown, and status lines come through it: the reply to a command and the
     # status it sets going come before the next prompt.
     master, slave = pty.openpty()
-    p = subprocess.Popen([BINARY, "--ui", "dumb", "--null-audio", SONG], stdin=slave, stdout=slave, stderr=slave, env=dict(env, TERM="xterm"), close_fds=True)
+    p = subprocess.Popen([BINARY, "--ui", "line", "--null-audio", SONG], stdin=slave, stdout=slave, stderr=slave, env=dict(env, TERM="dumb"), close_fds=True)
     os.close(slave)
     shown = b""
 
@@ -185,10 +185,10 @@ with tempfile.TemporaryDirectory() as tmp:
     check(after_play.find("Playing") < after_play.rfind("> "), "the status comes before the next prompt: %r" % after_play)
 
     # --autoplay is for every UI: here the transport is playing before the first command.
-    p = subprocess.Popen([BINARY, "--ui", "dumb", "--null-audio", "--autoplay", SONG], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    p = subprocess.Popen([BINARY, "--ui", "line", "--null-audio", "--autoplay", SONG], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     time.sleep(1.5)
     out, err = p.communicate(b"quit\n", timeout=30)
-    check(p.returncode == 0 and b"Autoplay" in err and b"Playing" in err, "--autoplay starts the transport in dumb mode: %r" % err[-120:])
+    check(p.returncode == 0 and b"Autoplay" in err and b"Playing" in err, "--autoplay starts the transport at the plain prompt: %r" % err[-120:])
 
     rc, out, err = run("no-such-command\n")
     check(out == "unknown command no-such-command; try help\n", "an unknown command is one line: %r" % out)

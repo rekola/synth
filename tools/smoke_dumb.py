@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs `synth --ui dumb --null-audio SONG` and checks the line prompt over
+"""Runs `synth --ui line --null-audio SONG` and checks the line prompt over
 pipes: commands from stdin get plain-ASCII replies on stdout, the end of input
 exits 0, and `quit` ends it with stdin still open (so the line was read, not
 just the end of the pipe). Works on Windows, where a thread reads the lines.
@@ -28,7 +28,7 @@ def main():
     binary, song = sys.argv[1], sys.argv[2]
     env = dict(os.environ, SYNTH_LAUNCHPAD_NO_HARDWARE="1")
     env.pop("CELLUI_PLATFORM", None)
-    command = [binary, "--ui", "dumb", "--null-audio", song]
+    command = [binary, "--ui", "line", "--null-audio", song]
 
     # The end of input ends the run, after the commands before it were answered.
     with tempfile.TemporaryFile() as err:
@@ -39,7 +39,7 @@ def main():
     out = text(proc.stdout)
     check(proc.returncode == 0, "the end of input exits 0 (got %r)" % proc.returncode)
     check(out.startswith("synth\n"), "version names the program: %r" % out[:20])
-    check("platform: dumb" in out, "info says it is the dumb platform")
+    check("platform: line" in out, "info says it is the line platform")
     check("toggle-playing" in out, "help lists the application's commands")
     check("\x1b" not in out and all(ord(c) < 128 for c in out), "stdout is plain ASCII with no escapes")
     if failures:

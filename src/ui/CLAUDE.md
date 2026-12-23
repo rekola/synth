@@ -124,7 +124,7 @@ Controller-level and per-widget commands. Not migrated: `StatusLine`. Every comm
 A command whose input is a line of text (`find-file`, `save-buffer-as`, `select-named-buffer`, `set-time-signature`,
 `set-launch-quantization`, `set-bus-effect-a/b`, and `kill-buffer`/`save-buffers-kill-terminal` whose input is
 a confirmation) is still one command, defined in `UI::initializeCommands()` with `defineWithArgs()`: given its input
-as the argument (the line prompt of `--ui dumb` types it after the name) it does the work, and with none it calls the
+as the argument (the line prompt of `--ui line` types it after the name) it does the work, and with none it calls the
 virtual `UI::ask()` with a `Question` (prompt, starting text, completion, what to do with the answer), which the
 interactive UI shows at its status-line prompt and any other UI turns into "needs ...". The dumb prompt reaches them
 through the `CommandSource`'s `accepts_args`/`execute_with_args`.
