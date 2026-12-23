@@ -13,6 +13,7 @@ add_executable(synth_tests
 	LevelMeterTests.cpp
 	TrackClipLatchTests.cpp
 	SpectrumCurveTests.cpp
+	WaveformCurveTests.cpp
 	AudioBufferTests.cpp
 	AudioFlagTests.cpp
 	RtHeapTests.cpp

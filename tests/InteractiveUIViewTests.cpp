@@ -13,6 +13,7 @@
 #include "../src/model/LeafTrack.h"
 #include "../src/ui/CommandDescriptions.h"
 #include "../src/ui/SpectrumSlotSink.h"
+#include "../src/ui/WaveformSlotSink.h"
 #include "../src/ui/HeatmapSlotSink.h"
 #ifndef _WIN32
 #include <unistd.h>
@@ -2445,6 +2446,66 @@ TEST(the_spectrum_stays_in_cells_where_the_display_has_no_pictures) {
   f.ui->step();
   sink->fft(flatSpectrum(-10.0f), 50.0f);
   CHECK(static_cast<SpectrumSlotSink &>(*sink).drawn() > 0);
+}
+
+namespace {
+
+// A block of a sine at `level`: long enough to fill the waveform's window at once.
+std::vector<float> toneBlock(float level) {
+  std::vector<float> block(4096);
+  for (size_t i = 0; i < block.size(); i++) block[i] = level * std::sin(static_cast<float>(i) * 0.05f);
+  return block;
+}
+
+}  // namespace
+
+// The waveform is there only where the other scopes leave room for it, in either view.
+TEST(the_waveform_scope_shows_in_both_views_where_there_is_room) {
+  UIFixture f("", UI::View::ARRANGEMENT);
+  CHECK(f.text().find("Spectrum") != std::string::npos);
+  CHECK(f.text().find("Waveform") == std::string::npos);
+  f.terminal.resize(40, 200);
+  f.ui->step();
+  CHECK(f.text().find("Waveform") != std::string::npos);
+  f.press(Key::Tab);  // Live View, too short for a third scope
+  CHECK(f.text().find("Spectrum") != std::string::npos);
+  CHECK(f.text().find("Waveform") == std::string::npos);
+  f.terminal.resize(60, 120);
+  f.ui->step();
+  CHECK(f.text().find("Waveform") != std::string::npos);
+  f.execute("toggle-scopes");
+  f.ui->step();
+  CHECK(f.text().find("Waveform") == std::string::npos);
+}
+
+TEST(the_waveform_is_drawn_while_it_sounds_and_silence_once) {
+  for (bool pictures : {true, false}) {
+    UIFixture f("", UI::View::ARRANGEMENT, pictures ? pictureDisplay() : cellui::DisplayInfo{});
+    auto & sink = static_cast<WaveformSlotSink &>(*f.ui->waveformSink());
+    sink.samples(toneBlock(0.5f), 44100);
+    CHECK(sink.drawn() == 0);  // no room for it yet
+    f.terminal.resize(40, 200);
+    f.ui->step();
+    const std::vector<float> silence(4096, 0.0f);
+    sink.samples(silence, 44100);
+    CHECK(sink.drawn() == 0);  // never before a sound
+    sink.samples(toneBlock(0.5f), 44100);
+    CHECK(sink.drawn() == 1);
+    consumeFrame(f);
+    sink.samples(toneBlock(0.5f), 44100);  // the same picture
+    CHECK(sink.drawn() == 1);
+    sink.samples(toneBlock(0.9f), 44100);
+    CHECK(sink.drawn() == 2);
+    for (int i = 0; i < 5; i++) {
+      consumeFrame(f);
+      sink.samples(silence, 44100);
+    }
+    CHECK(sink.drawn() == 3);
+    f.execute("toggle-scopes");
+    consumeFrame(f);
+    sink.samples(toneBlock(0.5f), 44100);
+    CHECK(sink.drawn() == 3);
+  }
 }
 
 namespace {

@@ -3,9 +3,10 @@
 #include "../src/playback/DiracSink.h"
 #include "../src/playback/MeterSink.h"
 #include "../src/playback/SpectrumSink.h"
+#include "../src/playback/WaveformSink.h"
 
 // What the visualization thread handed to its sinks, kept for a test to read.
-struct RecordingSinks : MeterSink, SpectrumSink, DiracSink {
+struct RecordingSinks : MeterSink, SpectrumSink, DiracSink, WaveformSink {
   bool takesMeter() const override { return true; }
   bool takesSpectrum() const override { return true; }
   bool takesGrid() const override { return true; }
@@ -22,9 +23,11 @@ struct RecordingSinks : MeterSink, SpectrumSink, DiracSink {
     last_grid.assign(g.begin(), g.end());
     grid_calls++;
   }
+  bool takesWaveform() const override { return true; }
+  void samples(std::span<const float> mono, int) override { last_samples.assign(mono.begin(), mono.end()); }
   void flush() override {}
 
-  std::vector<float> last_levels, last_fft, last_grid;
+  std::vector<float> last_levels, last_fft, last_grid, last_samples;
   std::string label;
   int level_calls = 0, fft_calls = 0, grid_calls = 0;
 };

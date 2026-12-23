@@ -177,3 +177,24 @@ TEST(visualization_thread_terminate_sentinel_produces_no_result) {
 
   CHECK(sinks->level_calls == 0 && sinks->fft_calls == 0 && sinks->grid_calls == 0);
 }
+
+// The waveform gets the bus's omnidirectional channel, and zeros for a block with nothing on the bus.
+TEST(visualization_thread_hands_on_the_signal_block_by_block) {
+  Controller controller{ChannelConfiguration(44100, 1)};
+  VisualizationThread thread(&controller);
+  auto sinks = std::make_shared<RecordingSinks>();
+  thread.setWaveformSink(sinks);
+  thread.configure(44100, 256);
+  AudioBuffer raw_bus(4, 3);
+  raw_bus.zero();
+  for (int i = 0; i < 3; i++) raw_bus.getChannelData(0)[i] = 0.25f * static_cast<float>(i + 1);
+  raw_bus.getChannelData(1)[0] = 0.9f;
+  AudioBuffer master(2, 3);
+  master.zero();
+  AudioBlockEvent sound(master, std::move(raw_bus), AudioBuffer(), AudioBuffer());
+  thread.handleAudioBlockEvent(sound);
+  CHECK((sinks->last_samples == std::vector<float>{0.25f, 0.5f, 0.75f}));
+  AudioBlockEvent silence(master, AudioBuffer(0, false, false, 3), AudioBuffer(), AudioBuffer());
+  thread.handleAudioBlockEvent(silence);
+  CHECK((sinks->last_samples == std::vector<float>(3, 0.0f)));
+}
