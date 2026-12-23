@@ -45,6 +45,7 @@ commandDescription(std::string_view name) {
       {"launch-scene", "Launch every track's clip in the cursor's scene"},
       {"live-view", "Show Live View: the clip grid for launching clips"},
       {"mark-whole-buffer", "Select everything in the song"},
+      {"menu-bar-open", "Open the menu bar, or close it"},
       {"merge-clip-to-background", "Copy the clip's notes into the track's own pattern"},
       {"move-row-down", "Move the cursor down a row"},
       {"narrow-cursor", "Make the cursor the next width down (13, 7, 6, 3, 1 note columns)"},

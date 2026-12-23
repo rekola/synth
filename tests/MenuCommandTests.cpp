@@ -43,6 +43,25 @@ TEST(menu_item_chosen_by_keyboard_runs_its_command_once) {
   CHECK(trackCount(f) == tracks + 1);
 }
 
+TEST(menu_bar_opens_and_closes_with_its_key_on_both_keymaps) {
+  for (auto profile : {cellui::KeymapProfile::TERMINAL, cellui::KeymapProfile::DESKTOP}) {
+    UIFixture f;
+    f.ui->setKeymapProfile(profile);
+    auto tracks = trackCount(f);
+    f.press(cellui::Key::F10);
+    CHECK(f.text().find("Save As") != std::string::npos);
+    f.press(cellui::Key::F10);
+    CHECK(f.text().find("Save As") == std::string::npos);
+    f.press(cellui::Key::F10);
+    f.press(cellui::Key::Right);
+    f.press(cellui::Key::Right);  // File, Edit, Track
+    f.press(cellui::Key::Down);
+    f.press(cellui::Key::Enter);
+    CHECK(trackCount(f) == tracks + 1);
+    CHECK(f.text().find("Add Instrument Track") == std::string::npos);
+  }
+}
+
 TEST(menu_item_chosen_by_mouse_runs_its_command_once) {
   UIFixture f;
   auto tracks = trackCount(f);

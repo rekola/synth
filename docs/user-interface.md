@@ -69,7 +69,7 @@ works in both. The commands that have one so far:
 | `chord-palette` (open the chord palette; Up and Down choose in it) | Ctrl+Space | M-/ |
 | `toggle-stop-button` (clip grid) | Ctrl+E | |
 | `stop-track-clips` (the cursor track's clips, not the others) | Ctrl+Enter | |
-| `back-to-arrangement` | F10 | F10 |
+| `menu-bar-open` (the arrows move in it, Enter chooses, Escape or F10 closes) | F10 | F10 |
 | `toggle-record-arm` (record) | F9 | F9 |
 | `toggle-fullscreen` (window only; `--fullscreen` starts so) | F11 | F11 |
 | `quantize-clip` (the clip under the cursor in the clip grid; in the pattern editor the same shortcut is `quantize-region`, below) | Ctrl+U | |
@@ -85,7 +85,8 @@ works in both. The commands that have one so far:
 | `save-buffers-kill-terminal` (quit) | Ctrl+Q | C-x C-c |
 
 The desktop shortcuts follow Ableton Live's shortcuts where this program has the
-same thing; an empty Terminal cell means the Emacs keybindings it is based on have no obvious counterpart, so the
+same thing, except that F10 opens the menu bar, as it does on most desktops and in
+Emacs, so `back-to-arrangement` is in the Clip menu and the command palette only; an empty Terminal cell means the Emacs keybindings it is based on have no obvious counterpart, so the
 shortcut is left free. `toggle-track-collapse` therefore has its shortcut (Ctrl+Shift+C) on
 the terminal keymap only, as Capture MIDI has it on the desktop one.
 
