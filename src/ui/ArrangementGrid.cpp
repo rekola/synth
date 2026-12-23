@@ -714,12 +714,13 @@ ArrangementGrid::render(const StyleProvider & styles, bool refresh, bool focused
 
   // The names, as the outline shows them.
   std::unordered_map<int, string> labels;
-  for (auto & track : song.getMasterTrack().getChildren()) {
-    auto & baseline = structure.getBaselineInfo(track->getInternalId());
-    if (baseline.color_ordinal_ < 0) continue;
+  for (int track_id : structure.getOrderedTrackIds()) {
+    auto & baseline = structure.getBaselineInfo(track_id);
+    auto track = song.getMasterTrack().getChildByInternalId(track_id);
+    if (!track || baseline.color_ordinal_ < 0) continue;
     auto label = "T" + to_string(baseline.color_ordinal_);
     if (!track->getName().empty()) label += " " + track->getName();
-    labels[track->getInternalId()] = label;
+    labels[track_id] = label;
   }
 
   // The header: the ruler (a bar number every fourth bar) and the locators,

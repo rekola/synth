@@ -255,9 +255,34 @@ The keys are commands (M-x lists them). The tree's: `tree-previous`/`tree-next`
 `tree-toggle-or-activate` (Enter). The outline's own: `outline-info` (`?`),
 `outline-delete-row` (Delete or Backspace), `outline-preview-rhythm` (`p`) and
 `outline-choose-target-track` (`t`), the last two on a Library rhythm only,
-and `outline-stop-preview` (Caps Lock, `` ` `` or `§`). On a Library instrument
+and `outline-stop-preview` (Caps Lock, `` ` `` or `§`). A right click on a row,
+or `outline-context-menu` (Shift+F10) for the one under the cursor, opens a menu
+of what can be done with it. On a Library instrument
 or a pool instrument every other key plays a note, so no bare letter other than
 these is bound. The button bar under the tree names each key from the keymap; the Stop button shows ⇪ (Caps Lock) where the display delivers that key (the window) and the backtick where it does not (a terminal sends no Caps Lock key), whatever the keymap.
+
+#### Effects and order
+
+Song > Tracks shows the whole track tree: an effect or a group has the tracks
+in it under it. The context menu of a track, group or effect works on it with
+everything in it, and each action is one undo step:
+
+| Menu | Command | Key | |
+|---|---|---|---|
+| Add Effect... | `outline-add-effect` | | asks for an effect and puts it around the row (around an effect too, so effects chain, the last one added outermost) |
+| Move Up, Move Down | `outline-move-up`, `outline-move-down` | Alt+Up, Alt+Down (M-Up, M-Down) | trades places with its neighbour in the same parent; a pool instrument too |
+| Move Out of ... | `outline-promote` | | out of its effect or group, to the place after it |
+| Move Into ... | `outline-demote` | | into the effect or group just above it, last |
+| Remove Effect, Delete ... | `outline-delete-row` | Delete | takes an effect away and leaves its tracks; deletes a track, a group with its tracks, or a pool instrument |
+
+Where the display drags, the rows can be dragged as well: onto an effect or a group puts the track
+in it, onto another track takes that track's place, and onto the Tracks heading
+puts it last at the top level. A pool instrument is dropped on another one to
+take its place; every track keeps the instrument it had.
+
+A track that is put in or taken out of an effect while the song plays is cut
+off and sounds again from its next note. An effect starts with settings that
+are easily heard (`docs/effects.md`); changing them is still done in the song file.
 
 ## Moving a paused playhead
 
