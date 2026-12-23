@@ -695,6 +695,7 @@ Other commands on the group:
 | `toggle-mute`, `toggle-solo`, `toggle-track-collapse` | every instrument track of the stack: on for all unless all were on |
 | `rename-track` | refused: rename the tracks one at a time |
 | `insert-row`, `remove-row`, `kill-row` | every track of the stack together, as one undo step; rows are not moved where the tracks' clips differ |
+| `insert-column-cell`, `remove-column-cell`, `add-note-column`, `remove-note-column`, `copy-to-clip` | refused: move into one of the tracks |
 | `launch-clip`, `launch-scene` | the scene the cursor is in; `launch-clip` launches that scene's clip of every track of the stack |
 
 Undo and redo of notes in the stack leave the group selected. On a Launchpad, the lights take a selected group as its

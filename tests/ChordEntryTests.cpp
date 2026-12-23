@@ -8,6 +8,9 @@
 #include "../src/model/ChordStack.h"
 #include "../src/model/Group.h"
 #include "../src/model/PercussionTrack.h"
+#include "../src/launchpad/LaunchpadChannelPressureEvent.h"
+#include "../src/launchpad/LaunchpadManager.h"
+#include "../src/launchpad/LaunchpadPadEvent.h"
 #include "../src/playback/MidiEvent.h"
 #include "../src/playback/MidiNoteInput.h"
 #include "../src/playback/PlaybackControlEvent.h"
@@ -3416,4 +3419,96 @@ TEST(chord_stack_undo_and_redo_keep_the_group_selected) {
       CHECK(f.controller->getSong().getCurrentTrackId() == f.stack_id);
     }
   }
+}
+
+// A Launchpad wired to the UI as the running program wires it, with one pad to press.
+struct Pads {
+  LaunchpadManager manager;
+  Controller & controller;
+  Pads(ChordFixture & f) : controller(*f.controller) {
+    UILoopAccess::wire(*f.ui, manager);
+    manager.handleRawButton(96, 0, controller);
+  }
+  void pad(LaunchpadPadEvent::Kind kind, int velocity = 100) {
+    manager.handlePadEvent(LaunchpadPadEvent(0, 4, 0, kind, velocity, LaunchpadProtocol::Model::X), controller, 0, 1);
+  }
+  void channel(int velocity) { manager.handleChannelPressureEvent(LaunchpadChannelPressureEvent(0, velocity, LaunchpadProtocol::Model::X), controller); }
+};
+
+// The velocities of a row's aftertouch cells.
+static std::vector<int> aftertouch(ChordFixture & f, int id, int r) {
+  auto target = resolveEditTarget(f.controller->getSong(), id, r);
+  std::vector<int> columns;
+  int c = 0;
+  for (auto & note : target.pattern->getNotes(target.effective_row)) {
+    if (note.isDefined() && note.isAftertouch()) columns.push_back(c);
+    c++;
+  }
+  return columns;
+}
+
+TEST(pad_pressure_is_stored_in_the_tracks_of_the_stack) {
+  for (bool channel : {false, true}) {
+    StackFixture f(2);
+    Pads pads(f);
+    f.press(' '); // the transport runs
+    transportAt(f, 0);
+    pads.pad(LaunchpadPadEvent::PRESS);
+    CHECK(!f.rowOf(f.parts[0], 0).empty());
+    transportAt(f, 2);
+    f.events(PlaybackControlEvent::NOTE_PRESSURE);
+    if (channel)
+      pads.channel(90);
+    else
+      pads.pad(LaunchpadPadEvent::AFTERTOUCH, 90);
+    auto heard = f.events(PlaybackControlEvent::NOTE_PRESSURE);
+    CHECK(!heard.empty());
+    for (auto & e : heard) CHECK(e[0] == f.parts[0] || e[0] == f.parts[1]);
+    CHECK(!aftertouch(f, f.parts[0], 2).empty());
+    CHECK(aftertouch(f, f.stack_id, 2).empty());
+    pads.pad(LaunchpadPadEvent::RELEASE);
+  }
+}
+
+TEST(pad_pressure_is_stored_on_an_ordinary_track) {
+  ChordFixture f;
+  Pads pads(f);
+  f.press(' ');
+  transportAt(f, 0);
+  pads.pad(LaunchpadPadEvent::PRESS);
+  transportAt(f, 2);
+  pads.pad(LaunchpadPadEvent::AFTERTOUCH, 90);
+  CHECK(aftertouch(f, f.track_id, 2) == V({0}));
+  pads.pad(LaunchpadPadEvent::RELEASE);
+}
+
+TEST(pad_pressure_is_heard_on_a_stack_that_is_only_played) {
+  auto f = StackFixture::withLayout("II", false);
+  Pads pads(f);
+  pads.pad(LaunchpadPadEvent::PRESS);
+  f.advance(std::chrono::milliseconds(200));
+  f.events(PlaybackControlEvent::NOTE_PRESSURE);
+  pads.pad(LaunchpadPadEvent::AFTERTOUCH, 90);
+  auto heard = f.events(PlaybackControlEvent::NOTE_PRESSURE);
+  CHECK(!heard.empty());
+  for (auto & e : heard) CHECK(e[0] == f.parts[0] || e[0] == f.parts[1]);
+  CHECK(f.stackRow(0).empty());
+  pads.pad(LaunchpadPadEvent::RELEASE);
+}
+
+TEST(chord_stack_refuses_commands_that_need_one_track) {
+  auto f = StackFixture::withLayout("DII");
+  f.put(f.drum, 0, 0, 38);
+  f.put(f.parts[0], 0, 0, kC);
+  auto columns = [&](int id) { return f.leaf(id).getMinNoteColumns(); };
+  const int drum_columns = columns(f.drum), first_columns = columns(f.parts[0]);
+  const auto clips = f.controller->getSong().getClips(f.drum).size();
+  for (const char * command : {"insert-column-cell", "remove-column-cell", "add-note-column", "remove-note-column", "copy-to-clip"}) {
+    f.execute(command);
+    CHECK(f.shows("move into one of its tracks"));
+  }
+  CHECK(f.rowOf(f.drum, 0) == V({38 - kC}));
+  CHECK(f.rowOf(f.parts[0], 0) == V({0}));
+  CHECK(columns(f.drum) == drum_columns && columns(f.parts[0]) == first_columns);
+  CHECK(f.controller->getSong().getClips(f.drum).size() == clips);
 }

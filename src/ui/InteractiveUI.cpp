@@ -2074,6 +2074,7 @@ InteractiveUI::wireLaunchpad(LaunchpadManager & launchpad_manager) {
     if (press && (activeModal() || app_.commandPaletteOpen() || status_line_->isReaderActive())) return false;
     return pattern_editor_->padNoteInput(note_value, velocity, press, pad_id, ratio, root);
   });
+  launchpad_manager.setEditorPadPressure([this](int pad_id, int velocity) { pattern_editor_->padPressure(pad_id, velocity); });
   // A launch that writes into the arrangement starts the transport the
   // way a Launchpad recording does, so disarming stops it again.
   getController().getClipPlayer().setAssignPlaybackStarter([this]() { launchpad_manager_->startAssignPlayback(getController()); });

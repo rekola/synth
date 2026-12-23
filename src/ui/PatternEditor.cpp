@@ -731,16 +731,18 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
     auto & song = getController().getSong();
     auto track_ids = trackIds(song);
     if (track_ids.empty()) return;
-    auto track_id = getController().consumePendingCommandTrack(track_ids[static_cast<size_t>(current_cursor.track)]);
-    getController().addNoteColumn(track_id);
+    const int named = getController().consumePendingCommandTrack(-1);
+    if (named < 0 && refusedOnGroup("A group has no note columns")) return;
+    getController().addNoteColumn(named >= 0 ? named : track_ids[static_cast<size_t>(current_cursor.track)]);
   });
 
   commands_.define(cellui::Command{"remove-note-column"}, [this]() {
     auto & song = getController().getSong();
     auto track_ids = trackIds(song);
     if (track_ids.empty()) return;
-    auto track_id = getController().consumePendingCommandTrack(track_ids[static_cast<size_t>(current_cursor.track)]);
-    getController().removeNoteColumn(track_id);
+    const int named = getController().consumePendingCommandTrack(-1);
+    if (named < 0 && refusedOnGroup("A group has no note columns")) return;
+    getController().removeNoteColumn(named >= 0 ? named : track_ids[static_cast<size_t>(current_cursor.track)]);
   });
 
   // With the chord palette open they change the size of its chords instead.
@@ -1264,6 +1266,12 @@ void PatternEditor::copyStackToClipboard(const PatternGrid & grid, const ChordSt
   clipboard_.track_tunings = tuningsForTrackRange(song, track_ids, lead, lead);
 }
 
+bool PatternEditor::refusedOnGroup(const char * why) {
+  if (group_id_ < 0) return false;
+  getController().log(std::string(why) + ": move into one of its tracks");
+  return true;
+}
+
 bool PatternEditor::holdsInGroup(int track_id) const { return ChordStack::holds(getController().getSong(), group_id_, track_id); }
 
 std::vector<int> PatternEditor::selectedStack() const {
@@ -1273,6 +1281,7 @@ std::vector<int> PatternEditor::selectedStack() const {
 
 void
 PatternEditor::copyToClip() {
+  if (refusedOnGroup("A group holds no clips")) return;
   if (whole_song_) {
     getController().log("Not supported for the whole song");
     return;
@@ -2016,13 +2025,106 @@ PatternEditor::onRowAdvanced(Controller & controller) {
   if (!info.isPlaying() || !source_->cursorFollowsTransport()) return;
   // A held note owns its column until its release: whatever the take
   // passes there (an old note-off included) would otherwise cut it short.
-  for (auto & [ key, held ] : active_keyboard_notes_) {
-    for (int row = std::max(held.row, held.cleared_to) + 1; row <= info.getAbsolutePosition(); row++) {
-      const auto cell = noteColumnOf(controller.getSong(), held.track_id, held.note_column);
-      controller.clearNoteCell(row, cell.first, cell.second);
-    }
-    held.cleared_to = std::max(held.cleared_to, info.getAbsolutePosition());
+  for (auto & [key, held] : active_keyboard_notes_) clearPassedRows(held, info.getAbsolutePosition());
+}
+
+void PatternEditor::clearPassedRows(ActiveKeyboardNote & held, int up_to) {
+  auto & controller = getController();
+  for (int row = std::max(held.row, held.cleared_to) + 1; row <= up_to; row++) {
+    const auto cell = noteColumnOf(controller.getSong(), held.track_id, held.note_column);
+    controller.clearNoteCell(row, cell.first, cell.second);
   }
+  held.cleared_to = std::max(held.cleared_to, up_to);
+}
+
+std::vector<PatternEditor::HeldCell> PatternEditor::heldCells(int key) {
+  std::vector<HeldCell> cells;
+  auto it = active_keyboard_notes_.find(key);
+  if (it == active_keyboard_notes_.end()) return cells;
+  const auto & held = it->second;
+  // The keys of a hammer line share the line's notes.
+  for (const HammerLine * line : {&hammer_bass_, &hammer_chord_}) {
+    if (std::none_of(line->keys.begin(), line->keys.end(), [&](const HammerKey & k) { return k.key == key; })) continue;
+    for (auto & slot : line->slots) {
+      if (slot.value) cells.push_back({line->track_id, slot.live, slot.written, *slot.value});
+    }
+    return cells;
+  }
+  if (held.hammer) return cells;
+  if (held.body_key) {
+    auto & s = chord_entry_;
+    if (!held.chord || !s.open) return cells; // another body took its place
+    std::vector<size_t> order;
+    for (size_t i = 0; i < s.slot_values.size(); i++) {
+      if (s.slot_values[i]) order.push_back(i);
+    }
+    // The body sounds lowest first, in the columns the arpeggio found; on a stack, each note where it is written.
+    if (cursorRows(s.row) <= 1) std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return s.slot_values[a].value_or(0) < s.slot_values[b].value_or(0); });
+    const bool stack = getController().chordPlayer().isStack(s.track_id);
+    for (size_t rank = 0; rank < order.size(); rank++) {
+      const int written = s.first_abs + static_cast<int>(order[rank]);
+      const int live = rank >= s.added_voices.size() ? -1 : stack ? written
+                                                                  : s.added_voices[rank];
+      cells.push_back({s.track_id, live, written, s.slot_values[order[rank]].value_or(0)});
+    }
+    return cells;
+  }
+  if (!held.silent_bass) {
+    const int written = held.off_column == -2 ? -1 : held.off_column >= 0 ? held.off_column
+                                                                          : held.note_column;
+    cells.push_back({held.track_id, held.note_column, written, held.value});
+  }
+  for (size_t i = 0; i < held.mid_columns.size(); i++) {
+    if (held.mid_values[i] >= 0) cells.push_back({held.track_id, held.mid_columns[i], held.mid_columns[i], held.mid_values[i]});
+  }
+  return cells;
+}
+
+void PatternEditor::padPressure(int pad_id, int velocity) {
+  const int key = kPadKeyBase + pad_id;
+  auto & controller = getController();
+  auto & song = controller.getSong();
+  auto & info = controller.getPlaybackInfo();
+  const auto pressure = static_cast<short>(velocity::from7(velocity));
+  auto play = [&](std::pair<int, int> cell, int value, short level) {
+    controller.getPlaybackEventQueue().push(std::make_unique<PlaybackControlEvent>(PlaybackControlEvent::NOTE_PRESSURE, controller.getCurrentSongName(), cell.first, cell.second, value, level));
+  };
+  if (controller.chordPlayer().holds(key)) {
+    for (auto cell : controller.chordPlayer().soundingCells(key)) play(cell, 0, pressure);
+    return;
+  }
+  const auto cells = heldCells(key);
+  if (cells.empty()) return;
+  // Stored only where the transport gives it rows of its own: the note's row holds the note.
+  const bool write = isEditArmed() && info.isPlaying() && source_->cursorFollowsTransport();
+  std::optional<Song::Edit> edit;
+  if (write) edit.emplace(song, "note pressure", Song::Edit::Kind::CONTENT);
+  for (auto & cell : cells) {
+    short level = pressure;
+    if (write && cell.written >= 0) {
+      const auto at = noteColumnOf(song, cell.track_id, cell.written);
+      auto write_row = [this, key, at](int row, short value) {
+        auto held = active_keyboard_notes_.find(key);
+        if (held == active_keyboard_notes_.end()) return;
+        clearPassedRows(held->second, row);
+        getController().applyNotePressure(row, at.first, at.second, value, 0);
+      };
+      auto current_row = [this]() {
+        auto & playback = getController().getPlaybackInfo();
+        return playback.isPlaying() ? playback.getAbsolutePosition() : -1;
+      };
+      level = controller.notePressure(info.getAbsolutePosition(), at.first, at.second, pressure, info.getCurrentDelay(), write_row, current_row);
+      pressed_cells_[key].insert(at);
+    }
+    if (cell.live >= 0) play(noteColumnOf(song, cell.track_id, cell.live), cell.value, level);
+  }
+}
+
+void PatternEditor::endPressure(int key) {
+  auto it = pressed_cells_.find(key);
+  if (it == pressed_cells_.end()) return;
+  for (auto [track_id, column] : it->second) getController().endNotePressure(track_id, column);
+  pressed_cells_.erase(it);
 }
 
 vector<int>
@@ -2407,6 +2509,7 @@ bool PatternEditor::keyUp(const cellui::KeyUp & e) {
   bool transport_owns_row = info.isPlaying() && source_->cursorFollowsTransport();
   (void)song;
   const int note_key = e.base_key > 0 ? e.base_key : e.key; // a key moved up with Shift is released as the key it is
+  endPressure(note_key);
   if (getController().chordPlayer().holds(note_key)) {
     getController().chordPlayer().release(note_key);
     return true;
@@ -2621,7 +2724,6 @@ void PatternEditor::setNoteAt(int track_id, RowAddress row, int column, const No
 }
 
 bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio, bool root) {
-  constexpr int kPadKeyBase = 0x7000000; // above every key id a display reports
   auto key = kPadKeyBase + pad_id;
   if (!press) {
     if (active_keyboard_notes_.find(key) == active_keyboard_notes_.end() && !getController().chordPlayer().holds(key)) return false;
@@ -3235,6 +3337,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
             }
             if (has_hold_info) {
               active_keyboard_notes_[note_key] = {note_column, info.getAbsolutePosition(), track_id};
+              active_keyboard_notes_[note_key].value = midi_note;
               if (root_only) {
                 auto & held_root = active_keyboard_notes_[note_key];
                 held_root.value = midi_note;
@@ -5093,6 +5196,7 @@ void PatternEditor::shiftAtCursor(bool insert, bool column) {
   auto tracks = trackIds(song);
   if (current_cursor.isOnLocator() || current_cursor.track < 0 ||
       current_cursor.track >= static_cast<int>(tracks.size())) return;
+  if (column && refusedOnGroup("A group has no column of its own")) return;
   int track_id = tracks[static_cast<size_t>(current_cursor.track)];
   if (auto stack = column ? std::nullopt : ChordStack::of(song, group_id_)) {
     // A stack's rows move together or not at all.

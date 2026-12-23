@@ -1711,9 +1711,10 @@ LaunchpadManager::resolveKeyboardNotes(const Song & song, int device_id, bool st
 
 namespace {
 // The key a pad goes by with whatever it is handed to, above the ids of the display's keys.
-int chordPadKey(int device_id, const LaunchpadPadEvent & ev) {
-  return static_cast<int>(device_id) * 64 + ev.getY() * 8 + ev.getX();
+int chordPadKey(int device_id, int x, int y) {
+  return device_id * 64 + y * 8 + x;
 }
+int chordPadKey(int device_id, const LaunchpadPadEvent & ev) { return chordPadKey(device_id, ev.getX(), ev.getY()); }
 } // namespace
 
 void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller & controller, int fallback_track_index, int edit_step_size) {
@@ -1838,6 +1839,8 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     if (ev.getKind() == LaunchpadPadEvent::RELEASE) {
       editor_pads_.erase(editor_pad);
       if (editor_note_input_) editor_note_input_(0, 0, false, chordPadKey(static_cast<int>(device_id), ev), std::nullopt, false);
+    } else if (editor_pad_pressure_ && LaunchpadProtocol::getModelInfo(ev.getModel()).poly_aftertouch) {
+      editor_pad_pressure_(chordPadKey(static_cast<int>(device_id), ev), ev.getVelocity());
     }
     return;
   }
@@ -1846,6 +1849,8 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     if (ev.getKind() == LaunchpadPadEvent::RELEASE) {
       chord_pads_.erase(editor_pad);
       controller.chordPlayer().release(chordPadKey(static_cast<int>(device_id), ev));
+    } else if (LaunchpadProtocol::getModelInfo(ev.getModel()).poly_aftertouch) {
+      chordPadPressure(controller, chordPadKey(static_cast<int>(device_id), ev), ev.getVelocity());
     }
     return;
   }
@@ -2438,8 +2443,21 @@ LaunchpadManager::triggerAuditionStep(const Song & song, int track_id, Controlle
   }
 }
 
+void LaunchpadManager::chordPadPressure(Controller & controller, int key, int velocity) {
+  for (auto [track_id, column] : controller.chordPlayer().soundingCells(key)) {
+    controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::NOTE_PRESSURE, controller.getCurrentSongName(), track_id, column, 0, velocity::from7(velocity)));
+  }
+}
+
 void LaunchpadManager::handleChannelPressureEvent(const LaunchpadChannelPressureEvent & ev, Controller & controller) {
   auto device_id = ev.getDeviceIndex();
+  // Pads the editor or the chord player took press on their own notes.
+  for (auto [device, x, y] : editor_pads_) {
+    if (device == device_id && editor_pad_pressure_) editor_pad_pressure_(chordPadKey(device, x, y), ev.getVelocity());
+  }
+  for (auto [device, x, y] : chord_pads_) {
+    if (device == device_id) chordPadPressure(controller, chordPadKey(device, x, y), ev.getVelocity());
+  }
   auto * state = findDeviceState(device_id);
   if (!state || state->active_notes.empty()) return;
 

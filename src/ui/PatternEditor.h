@@ -87,6 +87,9 @@ class PatternEditor : public UIElement {
   // A note from a pad controller, entered like a typed note key: at the cursor, then the cursor steps by the
   // edit step. `pad_id` tells the pad's release apart. Returns whether it was taken (not while edit is
   // disarmed or something has the keys; a release only for a press that was taken).
+  // The 7-bit pressure on a pad whose press padNoteInput() took: heard in the notes it sounds, and stored after
+  // the ones it wrote while the transport runs.
+  void padPressure(int pad_id, int velocity);
   bool padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio = std::nullopt, bool root = false);
   // The focus level is still easing: the loop keeps drawing frames.
   bool isAnimating() const {
@@ -139,6 +142,8 @@ class PatternEditor : public UIElement {
   // The stack of the selected group track: its tracks (empty where none is selected), and whether one is among them.
   std::vector<int> selectedStack() const;
   bool holdsInGroup(int track_id) const;
+  // Says why a command that needs a track of its own does nothing on a selected group.
+  bool refusedOnGroup(const char * why);
   // The edit step is the cursor's height in rows: one value, 1 to a bar.
   int getEditStepSize() const { return edit_step_size; }
   // The bar at the cursor, in rows.
@@ -462,6 +467,18 @@ private:
     bool hammer = false;              // pressed while a key of its kind was held: it writes no notes of its own, its notes are the line's
   };
   std::unordered_map<int, ActiveKeyboardNote> active_keyboard_notes_;
+  static constexpr int kPadKeyBase = 0x7000000; // pad keys, above every key id a display reports
+
+  // A note of a held key: the columns (of its track, or of the group's stack) it sounds and is written in, -1 for neither.
+  struct HeldCell {
+    int track_id, live, written, value;
+  };
+  std::vector<HeldCell> heldCells(int key);
+  // The (track, column) cells pressure was stored for, by key, until its release.
+  std::map<int, std::set<std::pair<int, int>>> pressed_cells_;
+  void endPressure(int key);
+  // Empties the rows the transport has passed in a held note's column.
+  void clearPassedRows(ActiveKeyboardNote & held, int up_to);
 
   // True iff some other currently-held key already occupies (track_id,
   // note_column) - mirrors LaunchpadManager::isColumnLiveHeld (see its
