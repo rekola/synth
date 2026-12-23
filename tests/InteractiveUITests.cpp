@@ -131,6 +131,44 @@ TEST(terminal_ui_clip_grid_status_shows_the_monitored_input) {
   CHECK(count(audio.text(), glyph::kKeyboard) == 0);
 }
 
+// The stop button in the status row stops its own track, whichever is selected,
+// and only when the release is on it too.
+TEST(terminal_ui_clip_grid_status_stop_button_stops_its_track) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  auto track_ids = f.controller->getSong().getPlayableTrackIds();
+  CHECK(track_ids.size() > 1);
+  f.press(cellui::Key::Down);
+  auto selected = f.controller->getSong().getCurrentTrackId();
+  CHECK(selected == track_ids[0]);
+  // The status row is the one with the monitored track's keyboard; the second
+  // column starts a column's width and its gutter after the first.
+  int row = 0;
+  while (row < 39 && f.line(static_cast<size_t>(row)).find(glyph::kKeyboard) == std::string::npos) row++;
+  int col = 0;
+  while (col < 119 && f.terminal.frame().at(row, col).text != glyph::kKeyboard) col++;
+  const int stop = col + 17 - 2;
+  auto mouse = [&](int x, cellui::Input::Kind kind) {
+    f.terminal.pushMouse(row, x, cellui::Key::Button1, 0, kind);
+    f.ui->step();
+  };
+  auto & player = f.controller->getClipPlayer();
+  auto queued = [&](int track_id) {
+    auto heads = player.playheads();
+    auto it = heads.find(track_id);
+    return it != heads.end() && it->second.queued_clip == -1;
+  };
+  mouse(stop, cellui::Input::Kind::PRESS);
+  CHECK(!queued(track_ids[1]));
+  mouse(stop + 5, cellui::Input::Kind::RELEASE);
+  CHECK(!queued(track_ids[1]));
+
+  mouse(stop, cellui::Input::Kind::PRESS);
+  mouse(stop, cellui::Input::Kind::RELEASE);
+  CHECK(queued(track_ids[1]));
+  CHECK(!queued(track_ids[0]));
+  CHECK(f.controller->getSong().getCurrentTrackId() == selected);
+}
+
 TEST(track_status_tells_a_loop_from_a_one_shot) {
   ClipPlayer::Playhead head;
   head.clip_index = 0;

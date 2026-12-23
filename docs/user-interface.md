@@ -219,6 +219,10 @@ They act on the clip under the cursor.
 
 The row under a track's clips shows, from the left:
 
+- **A stop button:** click ◻ to stop the track's clips at the next bar, whatever
+  track is selected (the selection stays). It is dim with nothing to stop and
+  green while a stop waits for its bar. `stop-track-clips` does the same for the
+  cursor's track.
 - **The input it monitors:** 🎹 on a note track whose live notes are heard, 🎤
   on an audio track whose input is heard. With Monitor on Auto that is the
   selected note track, or an armed audio track; `cycle-monitor` changes it.

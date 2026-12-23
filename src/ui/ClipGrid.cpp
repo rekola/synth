@@ -11,6 +11,7 @@
 #include <cellui/KeyStroke.h>
 #include "StyleProvider.h"
 #include "../Controller.h"
+#include "../state/LiveTrackInfo.h"
 #include "../model/Song.h"
 #include "../model/ArrangementOps.h"
 #include "../model/PatternBlockOps.h"
@@ -479,6 +480,9 @@ ClipGrid::hitTest(int screen_y, int screen_x, int num_tracks) const {
   if (physical < clip_rows) {
     hit.logical_row = physical + 1;
     hit.launch = cell % (kColWidth + 1) < 3; // marker and two-cell launch control
+  } else if (physical == clip_rows + kStatus && column < num_tracks && cell % (kColWidth + 1) < 3) {
+    hit.launch = true; // the stop button, in the slots' launch cells
+    hit.physical = physical;
   } else if (physical >= clip_rows + kSendsTop && physical <= clip_rows + kSendsBottom) {
     // Anywhere in the group picks a dial: the left half is A's, the rest B's.
     hit.logical_row = clip_rows + 1;
@@ -635,6 +639,12 @@ bool ClipGrid::handleMouse(int row, int col, float fy, bool shift, bool release)
   // Only what was shown pressed - a terminal that doesn't report drags
   // never moved it here.
   if (target.column < 0 || target != pressed) return true;
+
+  // A stop leaves the selection, and so where live notes go, alone.
+  if (isStopButton(target)) {
+    getController().getClipPlayer().stopTrack(track_ids[static_cast<size_t>(target.column)]);
+    return true;
+  }
 
   // Shift adds a track to the selected one (a second one splits the keys), or takes it out again.
   if (shift && target.column < num_tracks) {
@@ -1370,7 +1380,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
         continue;
       }
       if (physical_row == clip_rows + kStatus) {
-        putStatusRow(styles, y, x, current_statuses_[static_cast<size_t>(vc)]);
+        putStatusRow(styles, y, x, current_statuses_[static_cast<size_t>(vc)], isPressed(track_index, physical_row));
         continue;
       }
 
@@ -1690,25 +1700,39 @@ TrackStatus ClipGrid::trackStatus(int track_id, const std::unordered_map<int, Cl
   const Song & song = getController().getSong();
   auto leaf = asLeafTrack(song, track_id);
   if (leaf && getController().isMonitoring(track_id)) status.input = leaf->getType() == TrackType::SAMPLE ? TrackStatus::Input::AUDIO : TrackStatus::Input::KEYS;
+  auto & info = getController().getPlaybackInfo();
   auto it = playheads.find(track_id);
   auto clips = song.getClips(track_id);
   if (it != playheads.end() && it->second.clip_index >= 0 && it->second.clip_index < static_cast<int>(clips.size())) {
-    auto & info = getController().getPlaybackInfo();
+    if (it->second.row >= 0) status.stop = TrackStatus::Stop::ACTIVE;
     auto tempo = std::max(1, info.isPlaying() ? static_cast<int>(info.getTempo()) : static_cast<int>(song.getArrangementTempoAt(info.getAbsolutePosition())));
     // A row is a sixteenth note.
     status.setPlayback(it->second, clips[static_cast<size_t>(it->second.clip_index)].getLength(), song.getRunningTimeSignature().rowsPerBeat(), 60.0f / 4.0f / static_cast<float>(tempo));
     status.paused = !info.isPlaying();
   }
+  auto live = info.getLiveTrack(track_id);
+  if (live && live->queued == LiveTrackInfo::kSilent) status.stop = TrackStatus::Stop::QUEUED;
   return status;
 }
 
-void ClipGrid::putStatusRow(const StyleProvider & styles, int y, int x, const TrackStatus & status) {
+void ClipGrid::putStatusRow(const StyleProvider & styles, int y, int x, const TrackStatus & status, bool pressed) {
   auto & plane = body();
   plane.setFgColor(styles.window_fg_color);
   plane.setBgColor(styles.grid_bg_color);
   plane.putstr(y, x, std::string(static_cast<size_t>(kColWidth), ' '));
-  if (auto input = status.inputGlyph()) plane.putstr(y, x + 1, input);
-  int text_x = x + 4;
+  if (auto input = status.inputGlyph()) plane.putstr(y, x + 3, input);
+  // The stop button, in the slots' launch column: as dim as an empty slot's
+  // with nothing to stop.
+  if (pressed) {
+    plane.setFgColor(styles.highlight_fg_color);
+    plane.setBgColor(styles.row_pressed_bg_color);
+    plane.putstr(y, x, "   ");
+  } else if (status.stop != TrackStatus::Stop::ACTIVE) {
+    plane.setFgColor(status.stop == TrackStatus::Stop::QUEUED ? styles.clip_playing_color : styles.window_fg_color.blend(0.5f, Color(0, 0, 0)));
+  }
+  putButtonGlyph(plane, y, x, glyph::kStop);
+  plane.setBgColor(styles.grid_bg_color);
+  int text_x = x + 6;
   if (status.bar_eighths >= 0) {
     plane.setFgColor(status.paused ? styles.clip_paused_color : styles.clip_playing_color);
     plane.setBgColor(styles.grid_bg_color.blend(0.15f, Color(255, 255, 255)));

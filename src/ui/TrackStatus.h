@@ -9,13 +9,18 @@
 #include <algorithm>
 #include <string>
 
-// What a track's status row under its clips says: the input it monitors, and
-// how far the clip it plays has got.
+// What a track's status row under its clips says: whether its stop button has
+// anything to stop, the input it monitors, and how far the clip it plays has got.
 struct TrackStatus {
   enum class Input { NONE, KEYS, AUDIO };
-  static constexpr int kBarCols = 5;
+  static constexpr int kBarCols = 4;
+
+  // The stop button: whether there is a clip for it to stop, or one waiting
+  // for its bar to.
+  enum class Stop { IDLE, ACTIVE, QUEUED };
 
   Input input = Input::NONE;
+  Stop stop = Stop::IDLE;
   // A looping clip: the pass it is on, the quarter of it reached (a pie) and
   // its length in beats. A one-shot: a bar filling up, and the time left.
   std::string text;

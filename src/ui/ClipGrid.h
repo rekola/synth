@@ -201,7 +201,8 @@ class ClipGrid : public UIElement {
   // the caption above B), a divider, the three rows of the Main dial, a
   // divider, and the Direction label and value. A group is one cursor stop, standing on its
   // last row (physicalFor()); the dividers and the Direction label are
-  // decorative, and so is the status row.
+  // decorative. The status row is no cursor stop either: its stop button is the
+  // mouse's, the stop-track-clips command the keyboard's.
   enum SendsDirectionRow {
     kStatus,
     kSendsTop,
@@ -331,9 +332,9 @@ class ClipGrid : public UIElement {
   std::string dividerLine(int offset) const;
   void putDialGroupRow(const StyleProvider & styles, int y, int x, int offset);
   TrackStatus trackStatus(int track_id, const std::unordered_map<int, ClipPlayer::Playhead> & playheads) const;
-  // A track's status row: the input it monitors at the left, its clip's
-  // progress after it.
-  void putStatusRow(const StyleProvider & styles, int y, int x, const TrackStatus & status);
+  // A track's status row: its stop button, the input it monitors and its
+  // clip's progress.
+  void putStatusRow(const StyleProvider & styles, int y, int x, const TrackStatus & status, bool pressed);
   // A column's level meter and peak marker in its last cell, over
   // whichever of its kMeterRows rows are on screen.
   void renderMeter(const StyleProvider & styles, int x, int rows, int track_id);
@@ -423,6 +424,7 @@ class ClipGrid : public UIElement {
   bool dialWheel(int row, int col, bool up, bool shift);
   // What is under the screen position, if it is a column.
   Pressed hitTest(int screen_y, int screen_x, int num_tracks) const;
+  bool isStopButton(const Pressed & hit) const { return hit.launch && hit.physical == clipRowCount() + kStatus; }
   bool isPressed(int column, int physical) const { return pressed_.column == column && pressed_.physical == physical; }
   // The "rename" command: the scene, clip or track under the cursor.
   void startRename();
