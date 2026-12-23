@@ -58,22 +58,19 @@
 // (see UI::start()); the other fields are irrelevant in that case.
 class AudioBlockEvent {
  public:
-  AudioBlockEvent(AudioBuffer master, AudioBuffer raw_bus, AudioBuffer aux_a, AudioBuffer aux_b, bool limited = true)
-    : master_(std::move(master)), raw_bus_(std::move(raw_bus)), aux_a_(std::move(aux_a)), aux_b_(std::move(aux_b)), limited_(limited) { }
+  AudioBlockEvent(AudioBuffer master, AudioBuffer raw_bus, AudioBuffer aux_a, AudioBuffer aux_b)
+    : master_(std::move(master)), raw_bus_(std::move(raw_bus)), aux_a_(std::move(aux_a)), aux_b_(std::move(aux_b)) { }
 
   const AudioBuffer & getMaster() const { return master_; }
   const AudioBuffer & getRawBus() const { return raw_bus_; }
   const AudioBuffer & getAuxA() const { return aux_a_; }
   const AudioBuffer & getAuxB() const { return aux_b_; }
-  // Whether the output's limiter is on, for a decode of the raw bus to sound as the output does.
-  bool isLimited() const { return limited_; }
 
 private:
   AudioBuffer master_;
   AudioBuffer raw_bus_;
   AudioBuffer aux_a_;
   AudioBuffer aux_b_;
-  bool limited_;
 };
 
 #endif

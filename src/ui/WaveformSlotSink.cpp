@@ -70,7 +70,7 @@ void WaveformSlotSink::draw(int sample_rate) {
     }
   }
 
-  // Always at full scale, which the limiter keeps the signal within: the height is the level.
+  // Always at full scale: the height is the level, and what is over (this is before the limiter) lies flat at the edge.
   // Brighter the further the signal swings, either way.
   std::vector<float> light(values.size());
   std::transform(values.begin(), values.end(), light.begin(), [](float v) { return std::min(std::fabs(v), 1.0f); });

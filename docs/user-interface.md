@@ -34,9 +34,12 @@ Spectrum, DirAC, Waveform (all four from 156 columns). In Live View the
 outline keeps at least 14 rows, and the order is Spectrum, DirAC, Waveform
 (all three from 35 rows).
 
-- **Waveform** - the last 20 ms of the output, left and right together,
-  after the limiter. The edges are always full scale. It starts at a rising
-  zero crossing, so a steady tone stands still.
+All of them show the current song before the limiter, so they show what it
+is given to limit.
+
+- **Waveform** - the last 20 ms of the signal, left and right together. The
+  edges are always full scale; a wave that lies flat along an edge is over it.
+  It starts at a rising zero crossing, so a steady tone stands still.
 - **Spectrum** - level by frequency, on a logarithmic frequency axis.
 - **DirAC** - where the sound comes from, by direction.
 - **Level** - the level of each channel (Arrangement view only).

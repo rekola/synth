@@ -92,6 +92,8 @@ VisualizationThread::handleAudioBlockEvent(AudioBlockEvent & ev) {
     decode_mixer_type_ = controller_->getMixerType();
     decode_mixer_legacy_binaural_ = controller_->getUseLegacyBinaural();
     decode_mixer_ = createMixer(controller_->getChannelConfiguration(), decode_mixer_type_, decode_mixer_legacy_binaural_, controller_->getHrtf());
+    // Before the limiter, as the meter and DirAC are: how far a mix is over full scale is for the scopes to show.
+    decode_mixer_->setOutputBounded(false);
   }
   // With nothing on the bus the analyzers only have to be fed zeros until
   // they hold zeros themselves (and have said so); after that there is
@@ -105,12 +107,11 @@ VisualizationThread::handleAudioBlockEvent(AudioBlockEvent & ev) {
   }
   if (!silent) dirac_zero_sent_ = false;
 
-  decode_mixer_->setLimiterEnabled(ev.isLimited());
   decode_mixer_->reset();
   decode_mixer_->accumulate(ev.getRawBus());
   auto active_master = decode_mixer_->encode();
 
-  // The same signal as the spectrum's: decoded, limited, both sides together.
+  // The same signal as the spectrum's: decoded, both sides together.
   if (waveform_sink_) {
     const float * left = active_master.getChannelData(0), * right = active_master.getChannelData(1);
     mono_.resize(static_cast<size_t>(active_master.numberOfFrames()));

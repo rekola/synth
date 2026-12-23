@@ -535,7 +535,7 @@ covers a command, a key, a pad and autoplay alike.
   (`heatmap_image::renderPicture()` with the four axis labels; float where the display takes them). Its figures: about 0.35 ms to make (the first, with canvas text start-up, up to 10 ms), 248x80 px
   for 31x5 cells at 8x16 px, 79 KB as 8-bit and 317 KB as float.
   The waveform is on a slot the same way (`WaveformSlotSink`, `WaveformSink`, `UI::waveformSink()`, `updateWaveformSlot()`): every audio block of the signal the
-  spectrum analyses (the active buffer decoded, limited as the song says, left and right averaged), silent blocks as zeros. The sink keeps 40 ms and draws 20 ms from the
+  spectrum analyses (the active buffer decoded, left and right averaged, before the limiter and the clamp: `Mixer::setOutputBounded(false)`), silent blocks as zeros. The sink keeps 40 ms and draws 20 ms from the
   rising zero crossing before the largest positive lobe (`ui/WaveformCurve.h`), always at full scale (never enlarged: the height is the level), brighter the further it swings.
 - **Scopes**: the channel meter's legend is the sparkline's own label (`SparklineLook::label`), written over the bars on the bottom row and not a row of its own; the backend decides how the chart is drawn.
   The spectrum is a `cellui::LineChart` fed by
