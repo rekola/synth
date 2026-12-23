@@ -440,7 +440,10 @@ OutlineView::addSelectedLibraryInstrumentToPool() {
   // contract for every other pool entry (see GenericInstrument::prepare()'s
   // own doc comment).
   instrument->prepare(getController().getInstrumentProvider());
-  getController().getSong().addInstrument(std::move(instrument));
+  auto & song = getController().getSong();
+  song.addInstrument(std::move(instrument));
+  // Heard from the next note on, so its tables are built here, not on the audio thread.
+  getController().prewarmSongInstruments(song);
 }
 
 vector<const outline_row_s *>
