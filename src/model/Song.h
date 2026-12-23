@@ -563,6 +563,11 @@ class Song : public SongObject {
   // class comment). A no-op for an out-of-range index.
   void removeInstrument(int index);
 
+  // Moves pool slot `from` to `to`, as a list moves an element, and reindexes
+  // every InstrumentTrack so each keeps its instrument. One undo step. False,
+  // doing nothing, for an index out of range or the same one.
+  bool moveInstrument(int from, int to);
+
   // The single way to reach the instrument list - callers wanting just
   // the indexed list go through InstrumentPool::getInstruments()/
   // getInstrument() from here rather than Song exposing its own
@@ -607,6 +612,25 @@ class Song : public SongObject {
   // tracks between them shift one place the other way. One undo step. Returns
   // false, doing nothing, where canMoveTrack() says no or the two are one.
   bool moveTrack(int track_id, int onto_track_id);
+
+  // Whether `track_id` can be put under `parent_id`: the master, a group or an
+  // effect that is neither the track itself nor inside it.
+  bool canReparentTrack(int track_id, int parent_id) const;
+  // Takes a track, with everything in it, out of its parent and puts it at
+  // `index` of the sub-tracks of `parent_id`, counted without the track itself
+  // (past the end: last). Its parent may be the same one. The track keeps its
+  // ids and so its content. One undo step; false, doing nothing, where
+  // canReparentTrack() says no or it is there already.
+  bool reparentTrack(int track_id, int parent_id, int index);
+
+  // Puts `wrapper` (an effect or a group with nothing in it) in the place of a
+  // track and the track inside it. An effect that places its sound itself takes
+  // the track's position. One undo step. Returns the wrapper's internal id, or
+  // -1, doing nothing, if `track_id` names no track or the master.
+  int wrapTrack(int track_id, std::unique_ptr<Track> wrapper);
+  // Removes a group or an effect and leaves its sub-tracks in its place. One
+  // undo step; false, doing nothing, for any other track.
+  bool unwrapTrack(int track_id);
 
   // Removes the track (root, or nested inside a <group>) whose internal id
   // is `id`. Returns false, doing nothing, if `id` doesn't resolve to any

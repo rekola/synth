@@ -149,6 +149,7 @@ add_library(synth_engine STATIC
 	src/effects/EnvelopeFilter.cpp
 	src/effects/Compressor.cpp
 	src/effects/TapeDegradation.cpp
+	src/effects/EffectRegistry.cpp
 	src/dsp/TapeTransport.cpp
 	src/playback/Player.cpp
 	src/playback/CallbackStats.cpp

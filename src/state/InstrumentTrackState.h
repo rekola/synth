@@ -40,6 +40,8 @@
                         return instruments.getByIndex(instrument_id_);
                       }
 
+                      int getInstrumentId() const { return instrument_id_; }
+
                       void setSpatialMode(SpatialMode mode) { spatial_mode_ = mode; }
 
                       AudioBuffer render(int frames, const InstrumentPool & instruments, RenderContext & context) override {

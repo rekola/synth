@@ -397,7 +397,7 @@ covers a command, a key, a pad and autoplay alike.
   bar in three fixed rows under its tree, a panel on a plane of its own on the tree's own surface, with a rounded border (windows and kitty) and a diagonal hatch in the cells no key hint is written to (every display with pictures); details in a `?` popup) above
   `PatternEditor`; no scope row. The outline's tree is cellui's `Tree`
   (rows, chevrons, collapse by path, cursor, scrolling), non-focusable because `OutlineView` holds the focus: it
-  builds its rows from the song and the library, passes the tree the keys and the wheel (the tree takes its own pointer; its navigation is `tree-*` commands in the tree's own keymap), has its own `outline-*` commands (info, delete-row, preview-rhythm, choose-target-track, stop-preview; the note keys stay by hand after them), and
+  builds its rows from the song and the library, passes the tree the keys and the wheel (the tree takes its own pointer; its navigation is `tree-*` commands in the tree's own keymap), has its own `outline-*` commands (context-menu, info, delete-row, add-effect, move-up/-down, promote/demote, preview-rhythm, choose-target-track, stop-preview; the note keys stay by hand after them), and
   draws the heading above it, the button bar under it and the popup over it (Library > Instruments
   starts closed). The clip grid and pattern editor share the
   current track; the clip grid marks the clip the editor is on with a pencil
@@ -469,7 +469,7 @@ covers a command, a key, a pad and autoplay alike.
   (monitor, mute, solo, arm, rename, stop its clips), a populated slot (launch, stop, rename, quantize, arm, cut, copy,
   paste, delete) and an empty one (paste, stop button, arm); the pattern editor the selection (cut, copy, paste,
   transpose; with no selection the cursor first goes to the cell) and, on its heading, the track (monitor, mute, solo,
-  arm, collapse). An item that is an application action carries its `cellui::Command` (`ContextMenuItem::named()`): the popup runs it through the application, as the palette does, once it has closed, and shows its binding. Only an item that depends on what the menu was opened on (launch the slot, delete that clip) keeps a local `action`, which `showContextMenu()` runs when the item has no command.
+  arm, collapse); the outline what its row can do (add an effect, move, delete; a library row's add, target and preview). New outline actions go in that menu; a key is only for a standard shortcut (Delete, Alt+Up/Down, Shift+F10 for the menu itself). An item that is an application action carries its `cellui::Command` (`ContextMenuItem::named()`): the popup runs it through the application, as the palette does, once it has closed, and shows its binding. Only an item that depends on what the menu was opened on (launch the slot, delete that clip) keeps a local `action`, which `showContextMenu()` runs when the item has no command.
 - **The menu bar**: `TerminalMenu` gives `cellui::MenuBar` each item's `cellui::Command` and nothing else; the bar shows the command's binding from `Application::bindingFor()` (`CommandSource::binding`, so the focused widget's first) and runs it through the application after the menu has closed, the same path as the palette. The Buffers section's items are `switch-to-buffer:<full name>`.
 - **Scrolling and the mouse**: the wheel scrolls the widget under the mouse
   without moving focus, and its view, never its cursor (so never the
@@ -510,7 +510,7 @@ covers a command, a key, a pad and autoplay alike.
   grid's name): a candidate on a press there, a ghost of the header, the source
   dim, and the target marked (tint and an arrow to the side it lands on); any
   cell of a column or row is a target if `Song::canMoveTrack()` (siblings only);
-  a drop is `Song::moveTrack()` (the document's `moveChild`, one undo step) and
+  a drop is `Song::moveTrack()` (the document's `moveChild`, one undo step; the outline's rows, `TrackDrag` too, drop with `Song::reparentTrack()`, in and out of effects and groups, from capture handlers ahead of the tree's own pointer handling) and
   makes the moved track the current one, which the grids' cursors follow.
   `ClipCard.h` is how a clip looks on a grid wherever one shows (slot, block,
   ghost): a card lifted off the grid so the display lights and shadows it.

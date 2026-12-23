@@ -361,6 +361,14 @@ class TerminalMenu : public cellui::UIMenu {
 
   bool isOpen() const override { return bar_.isOpen(); }
 
+  // Opens the first section, or closes the open one.
+  void toggle() {
+    if (bar_.isOpen())
+      bar_.close();
+    else
+      bar_.open(0);
+  }
+
 private:
   // Every buffer item's label is its display name (Controller::
   // getBufferDisplayName()'s disambiguated text, from the caller), prefixed
@@ -1028,6 +1036,9 @@ InteractiveUI::initializeWidgets() {
     active_element_ = outline_view_;
   });
 
+  // Emacs's name for it; the key that opens the bar closes it too.
+  commands_.define(cellui::Command{"menu-bar-open"}, [this]() { menu_->toggle(); });
+
   // Quit/save/open/save-as use Emacs's own C-x C-c/C-x C-s/C-x C-f/C-x C-w
   // bindings and command names (save-buffers-kill-terminal/save-buffer/
   // find-file; save-buffer-as for write-file, which is a buffer's save-as
@@ -1096,7 +1107,8 @@ InteractiveUI::initializeWidgets() {
   // counterpart. Duplicate and Capture MIDI are reserved, not built yet.
   keymap.bind(Shortcut{"F9"}, Command{"toggle-record-arm"});
   keymap.bind(Shortcut{"F11"}, Command{"toggle-fullscreen"});
-  keymap.bind(Shortcut{"F10"}, Command{"back-to-arrangement"});
+  // The menu bar's key on the desktop and in Emacs alike, so Back to Arrangement, which has it in Live, has none.
+  keymap.bind(Shortcut{"F10"}, Command{"menu-bar-open"});
   keymap.bind(Shortcut{.desktop = "Ctrl+D"}, Command{"duplicate"});
   keymap.bind(Shortcut{.desktop = "Ctrl+I"}, Command{"insert-scene"});
   // The clip grid binds the same shortcut to quantize-clip; everywhere else it

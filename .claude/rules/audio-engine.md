@@ -219,6 +219,12 @@ paths:
   decays and resumes correctly. Known, not fixed: `Distortion` can distort
   Main and aux differently under clipping (`docs/known_bugs.md`).
 
+- The effects a track can be given in the program, with their starting
+  settings, are `effects/EffectRegistry.h`. When the track tree changes,
+  `SongState::retireRestructuredTracks()` gives up the state of every top-level
+  track whose nesting or pool instrument no longer matches the model, and it is
+  made again from the song (sounding voices are cut).
+
 ## Instruments and voices
 
 - Instruments resolve from a GM SoundFont found by `findDefaultSoundFont()`:

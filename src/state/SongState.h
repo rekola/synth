@@ -8,6 +8,7 @@
 #include "TrackSummary.h"
 #include "ControlQueue.h"
 #include "../playback/RenderWorkers.h"
+#include "../model/InstrumentTrack.h"
 #include "InstrumentTrackState.h"
 #include "SampleTrackState.h"
 #include "RenderContext.h"
@@ -570,6 +571,7 @@ class SongState : public TrackState {
       structure_tracks_generation_ = content.tracks->generation;
       song_structure_ = SongStructure(*content.tracks->master);
       song_structure_version_ = song.getMajorVersion();
+      retireRestructuredTracks(*content.tracks->master); // looks the old owners up, so before they are rebuilt
       rebuildContextOwners(content);
       swing_ = content.scalars.swing;
       launch_quantization_ = content.scalars.launch_quantization;
@@ -676,17 +678,16 @@ class SongState : public TrackState {
     // schedules while stopped, so "as soon as this is known" already is
     // frame 0. Unconditional over every SampleTrack rather than only
     // ones this SongState currently believes are active - stopVoices() is
-    // a safe no-op against a voice that isn't sounding, and every track
-    // is already a direct child of the master track (no nesting to walk
-    // to find one some other way). Both of a SampleTrack's own voices
+    // a safe no-op against a voice that isn't sounding. Both of a SampleTrack's own voices
     // (SampleTrackState's own doc comment) get one each - the background
     // bed has no pause-awareness of its own either. Instrument voices are
     // left as they are, a launched clip's included.
     if (!isPlaying() && was_playing_) {
-      for (auto * track : track_snapshot) {
-	if (track->getType() == TrackType::SAMPLE) {
-          contextFor(track->getInternalId()).addPendingSampleStop(track->getInternalId(), 0, false);
-          contextFor(track->getInternalId()).addPendingSampleStop(track->getInternalId(), 0, true);
+      for (int track_id : song_structure_.getOrderedTrackIds()) {
+        auto track = content.tracks->master->getChildByInternalId(track_id);
+        if (track && track->getType() == TrackType::SAMPLE) {
+          contextFor(track_id).addPendingSampleStop(track_id, 0, false);
+          contextFor(track_id).addPendingSampleStop(track_id, 0, true);
         }
       }
     }
@@ -2396,6 +2397,45 @@ private:
     }
   }
   std::vector<int> top_level_ids_;
+
+  // Whether `state` is still what `track` would be made into: the same tracks in the same nesting (their
+  // order does not matter to what they sound like) and the same pool instruments.
+  static bool matchesTrack(const TrackState & state, const Track & track) {
+    if (track.getType() == TrackType::INSTRUMENT_CONTROL) {
+      auto * instrument_state = dynamic_cast<const InstrumentTrackState *>(&state);
+      if (!instrument_state || instrument_state->getInstrumentId() != static_cast<const InstrumentTrack &>(track).getInstrumentId()) return false;
+    }
+    if (state.getChildren().size() != track.getChildren().size()) return false;
+    for (auto & child : track.getChildren()) {
+      auto & states = state.getChildren();
+      auto it = std::find_if(states.begin(), states.end(), [&](const auto & entry) { return entry.first == child->getInternalId(); });
+      if (it == states.end() || !matchesTrack(*it->second, *child)) return false;
+    }
+    return true;
+  }
+
+  // Gives up the states of the top-level tracks that are gone, or were wrapped, unwrapped or moved in or out of
+  // since they were made; the next getState() makes them again from the song.
+  void retireRestructuredTracks(const Track & master) {
+    std::vector<int> stale;
+    for (auto & [id, state] : getChildren()) {
+      auto & tracks = master.getChildren();
+      auto it = std::find_if(tracks.begin(), tracks.end(), [wanted = id](const auto & track) { return track->getInternalId() == wanted; });
+      if (it == tracks.end() || !matchesTrack(*state, **it)) stale.push_back(id);
+    }
+    for (int id : stale) {
+      auto state = getChildByInternalId(id);
+      if (state) forgetScheduled(id, *state);
+      retireTrackState(id);
+    }
+  }
+  // A clip or bed that is playing starts again, where it has got to, in the state made next.
+  void forgetScheduled(int track_id, const TrackState & state) {
+    last_active_clip_index_by_track_.erase(track_id);
+    last_background_by_track_.erase(track_id);
+    last_notes_.erase(track_id);
+    for (auto & [id, child] : state.getChildren()) forgetScheduled(id, *child);
+  }
 
   void rebuildContextOwners(const PlaybackContent & content) {
     context_owner_.clear();
