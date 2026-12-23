@@ -274,7 +274,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG bc3262f019354812aa93f0b75bebcfbdba0ea4bc)
+  GIT_TAG 5077c7eac70bb6bc3280c33598abde32fab66577)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
@@ -379,6 +379,7 @@ if(SYNTH_BUILD_INTERACTIVE)
       src/ui/OutlineView.cpp
       src/ui/MessagesView.cpp
       src/ui/PatternEditor.cpp
+      src/ui/PatternEditorSemantics.cpp
       src/ui/ArrangementGrid.cpp
       src/ui/ClipGrid.cpp)
   endif()

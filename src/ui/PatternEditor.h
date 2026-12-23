@@ -71,6 +71,13 @@ class PatternEditor : public UIElement {
   // The chord palette is cancelled by keyboard-quit's key, which is Escape on the desktop keymap only.
   // On the terminal keymap Escape is toggle-edit-arm, so it is wanted at once, unless a panel or
   // the inline editor is open and takes it as its own.
+  // Semantics: the editor is a Table of the song's tracks, a ColumnHeader for each (id "t<track id>", named by the track;
+  // selected where the cursor is; Select puts the cursor on it), and a SpinButton "Row", the cursor's row in its block
+  // (SetValue moves the cursor there unless it is locked to the transport). Rows and cells follow.
+  cellui::SemanticInfo semantics() const override;
+  std::vector<cellui::SemanticPart> semanticParts() const override;
+  cellui::ActionResult performPart(const std::string & id, const cellui::ActionRequest & request) override;
+
   bool wantsBareEscape() const override {
     bool desktop = keymapProfile() == cellui::KeymapProfile::DESKTOP;
     if (chord_palette_.open) return desktop;
