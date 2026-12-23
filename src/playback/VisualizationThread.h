@@ -80,7 +80,7 @@ class VisualizationThread {
   std::shared_ptr<SpectrumSink> spectrum_sink_;
   std::shared_ptr<DiracSink> dirac_sink_;
   std::shared_ptr<WaveformSink> waveform_sink_;
-  std::vector<float> zeros_;  // what the waveform is given for a block with nothing on the bus
+  std::vector<float> mono_;  // the block the waveform is given
   int sample_rate_ = 0;
   SpectrumAnalyzer spectrum_;
   std::unique_ptr<DiracAnalyzer> dirac_; // constructed by configure() - needs sample_rate, unknown at this object's own construction time

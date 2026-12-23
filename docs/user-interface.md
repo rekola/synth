@@ -28,13 +28,15 @@ accepted: choose quality and cadence independently.
 
 `toggle-scopes` (View menu) shows or hides the scopes: beside the
 arrangement grid in Arrangement view, under the outline in Live View.
+Each shows only where there is room for it. In Arrangement view the grid
+keeps at least 40 columns, and the scopes are added in the order Level,
+Spectrum, DirAC, Waveform (all four from 156 columns). In Live View the
+outline keeps at least 14 rows, and the order is Spectrum, DirAC, Waveform
+(all three from 35 rows).
 
-- **Waveform** - the last 20 ms of the signal. A quiet signal is enlarged in
-  steps of two, up to 16 times, so its shape can be seen; how loud it is, the
-  other scopes tell. It starts at a rising zero crossing, so a steady tone
-  stands still. It is the sum of every source before the stereo or
-  binaural decoding. It needs room beside or above the others: about 180
-  columns in Arrangement view, 41 rows in Live View.
+- **Waveform** - the last 20 ms of the output, left and right together,
+  after the limiter. The edges are always full scale. It starts at a rising
+  zero crossing, so a steady tone stands still.
 - **Spectrum** - level by frequency, on a logarithmic frequency axis.
 - **DirAC** - where the sound comes from, by direction.
 - **Level** - the level of each channel (Arrangement view only).

@@ -80,18 +80,6 @@ VisualizationThread::handleAudioBlockEvent(AudioBlockEvent & ev) {
   if (spectrum_sink_) spectrum_sink_->flush();
   if (dirac_sink_) dirac_sink_->flush();
 
-  // The waveform is the bus's omnidirectional channel: the plain sum of every source, with no decoder's
-  // delays or filtering in it.
-  if (waveform_sink_) {
-    const auto frames = static_cast<size_t>(ev.getMaster().numberOfFrames());
-    if (silent) {
-      zeros_.assign(frames, 0.0f);
-      waveform_sink_->samples(zeros_, sample_rate_);
-    } else {
-      waveform_sink_->samples({ev.getRawBus().getChannel(Channel::Main), static_cast<size_t>(ev.getRawBus().numberOfFrames())}, sample_rate_);
-    }
-  }
-
   // The FFT reads a fresh solo decode of the *active* buffer's own
   // raw_bus, not ev.getMaster() (the true combined signal actually
   // played) - see AudioBlockEvent.h's own comment on why every scope has
@@ -108,12 +96,27 @@ VisualizationThread::handleAudioBlockEvent(AudioBlockEvent & ev) {
   // With nothing on the bus the analyzers only have to be fed zeros until
   // they hold zeros themselves (and have said so); after that there is
   // nothing left to compute.
-  if (silent && spectrum_.atRest() && dirac_zero_sent_) return;
+  if (silent && spectrum_.atRest() && dirac_zero_sent_) {
+    if (waveform_sink_) {
+      mono_.assign(static_cast<size_t>(ev.getRawBus().numberOfFrames()), 0.0f);
+      waveform_sink_->samples(mono_, sample_rate_);
+    }
+    return;
+  }
   if (!silent) dirac_zero_sent_ = false;
 
+  decode_mixer_->setLimiterEnabled(ev.isLimited());
   decode_mixer_->reset();
   decode_mixer_->accumulate(ev.getRawBus());
   auto active_master = decode_mixer_->encode();
+
+  // The same signal as the spectrum's: decoded, limited, both sides together.
+  if (waveform_sink_) {
+    const float * left = active_master.getChannelData(0), * right = active_master.getChannelData(1);
+    mono_.resize(static_cast<size_t>(active_master.numberOfFrames()));
+    for (size_t i = 0; i < mono_.size(); i++) mono_[i] = 0.5f * (left[i] + right[i]);
+    waveform_sink_->samples(mono_, sample_rate_);
+  }
 
   if (spectrum_.addData(active_master)) {
     spectrum_.reset();

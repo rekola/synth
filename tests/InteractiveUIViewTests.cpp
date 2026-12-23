@@ -2459,23 +2459,32 @@ std::vector<float> toneBlock(float level) {
 
 }  // namespace
 
-// The waveform is there only where the other scopes leave room for it, in either view.
-TEST(the_waveform_scope_shows_in_both_views_where_there_is_room) {
-  UIFixture f("", UI::View::ARRANGEMENT);
-  CHECK(f.text().find("Spectrum") != std::string::npos);
-  CHECK(f.text().find("Waveform") == std::string::npos);
-  f.terminal.resize(40, 200);
-  f.ui->step();
-  CHECK(f.text().find("Waveform") != std::string::npos);
-  f.press(Key::Tab);  // Live View, too short for a third scope
-  CHECK(f.text().find("Spectrum") != std::string::npos);
-  CHECK(f.text().find("Waveform") == std::string::npos);
-  f.terminal.resize(60, 120);
-  f.ui->step();
-  CHECK(f.text().find("Waveform") != std::string::npos);
-  f.execute("toggle-scopes");
-  f.ui->step();
-  CHECK(f.text().find("Waveform") == std::string::npos);
+// A narrower or shorter screen has fewer scopes, never ones squeezing the grid or the outline away.
+TEST(each_scope_shows_only_where_there_is_room_for_it) {
+  auto shown = [](UIFixture & f, int rows, int cols) {
+    f.terminal.resize(rows, cols);
+    f.ui->step();
+    std::string names;
+    for (const char * name : {"Level", "Spectrum", "DirAC", "Waveform"}) {
+      if (f.text().find(std::string(" ") + name) != std::string::npos) names += name[0];
+    }
+    return names;
+  };
+  UIFixture arrangement(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  CHECK(shown(arrangement, 40, 200) == "LSDW");
+  CHECK(shown(arrangement, 40, 130) == "LSD");
+  CHECK(shown(arrangement, 40, 100) == "LS");
+  CHECK(shown(arrangement, 40, 70) == "L");
+  CHECK(shown(arrangement, 40, 45) == "");
+  CHECK(shown(arrangement, 40, 200) == "LSDW");
+  arrangement.execute("toggle-scopes");
+  CHECK(shown(arrangement, 40, 200) == "");
+
+  UIFixture live(fixture("center_note.xml"), UI::View::LIVE);
+  CHECK(shown(live, 50, 120) == "SDW");
+  CHECK(shown(live, 30, 120) == "SD");
+  CHECK(shown(live, 24, 120) == "S");
+  CHECK(shown(live, 20, 120) == "");
 }
 
 TEST(the_waveform_is_drawn_while_it_sounds_and_silence_once) {

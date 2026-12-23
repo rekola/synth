@@ -66,32 +66,4 @@ inline std::vector<float> values(std::span<const float> samples, size_t points) 
   return out;
 }
 
-// How much the curve is enlarged, in steps of two: a mix is seldom near full scale, and at full scale its shape
-// would be a flat line a few rows high. Too large a signal lowers it at once; it rises only once the signal has
-// been small for a while, so a beat does not change the scale.
-class Scale {
- public:
-  static constexpr float kMaxGain = 16.0f;
-  static constexpr float kHoldSeconds = 0.5f;
-
-  float gain() const { return gain_; }
-
-  void add(std::span<const float> block, int sample_rate) {
-    float peak = 0.0f;
-    for (float v : block) peak = std::max(peak, std::fabs(v));
-    if (peak < kSilence) return;
-    while (gain_ > 1.0f && peak * gain_ > 1.0f) gain_ *= 0.5f;
-    // The next step would leave little room above the signal.
-    small_for_ = 2.0f * gain_ * peak > 0.8f ? 0 : small_for_ + block.size();
-    if (gain_ < kMaxGain && static_cast<float>(small_for_) >= kHoldSeconds * static_cast<float>(sample_rate)) {
-      gain_ *= 2.0f;
-      small_for_ = 0;
-    }
-  }
-
- private:
-  float gain_ = 1.0f;
-  size_t small_for_ = 0;  // samples
-};
-
 } // namespace waveform_curve

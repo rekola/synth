@@ -1218,7 +1218,8 @@ Player::play(AudioAPI & audio) {
 	    mixer->accumulate(renderPreview(audio.getFrameCount()));
 	    mixer->accumulate(renderMetronome(audio.getFrameCount()));
 
-	    mixer->setLimiterEnabled(active_it == live_states_.end() || active_it->second->limiterEnabled());
+	    const bool limited = active_it == live_states_.end() || active_it->second->limiterEnabled();
+	    mixer->setLimiterEnabled(limited);
 	    auto master = mixer->encode();
             callback_stats.writeBegin();
             audio.play(master, logger);
@@ -1261,7 +1262,7 @@ Player::play(AudioAPI & audio) {
             silent_frames_ = silent ? silent_frames_ + static_cast<long>(audio.getFrameCount()) : 0;
             if (silent_frames_ <= static_cast<long>(VisualizationThread::kSettleSeconds + 1) * channel_config_.getAudioOutSampleRate()) {
               controller_->getVisualizationQueue().push(make_unique<AudioBlockEvent>(
-                  move(master), move(active_raw_bus), move(active_aux_a), move(active_aux_b)));
+                  move(master), move(active_raw_bus), move(active_aux_a), move(active_aux_b), limited));
             }
             reportRenderLateness(callback_stats, audio.getFrameCount());
             callback_stats.end(audio.xrunCount(), audio.captureOverrunCount());

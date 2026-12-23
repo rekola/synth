@@ -4,7 +4,6 @@
 
 #include "CellCanvas.h"
 #include "ScopeRefresh.h"
-#include "WaveformCurve.h"
 
 #include <cellui/CellSlot.h>
 #include <cellui/Charts.h>
@@ -50,7 +49,6 @@ class WaveformSlotSink : public WaveformSink {
 
   // The visualization thread's alone.
   std::vector<float> history_, last_values_;
-  waveform_curve::Scale scale_;
   bool on_cells_ = false;  // which slot the last curve went to
   bool blank_ = true, has_drawn_ = false;
   uint64_t drawn_generation_ = 0;

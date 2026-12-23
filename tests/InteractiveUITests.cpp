@@ -55,7 +55,7 @@ TEST(terminal_ui_scope_titles_survive_resizes) {
   };
   for (auto view : {UI::View::LIVE, UI::View::ARRANGEMENT}) {
     UIFixture f(fixture("center_note.xml"), view);
-    for (auto [rows, cols] : {std::pair{46, 130}, std::pair{40, 100}, std::pair{50, 150}}) {
+    for (auto [rows, cols] : {std::pair{46, 130}, std::pair{40, 125}, std::pair{50, 150}}) {
       f.terminal.resize(rows, cols);
       f.ui->step();
       auto text = f.terminal.text();

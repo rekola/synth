@@ -267,10 +267,9 @@ class InteractiveUI : public UI {
   void updateHeatmapSlot();
   // The same for the waveform.
   void updateWaveformSlot();
-  // Whether the spectrum/heatmap are on screen, as of the last layout().
+  // Whether any scope is on screen, as of the last layout(), and which: each only where there is room for it.
   bool scopes_on_screen_ = true;
-  // The waveform is there only where the other scopes leave enough room.
-  bool waveform_on_screen_ = false;
+  bool spectrum_on_screen_ = false, heatmap_on_screen_ = false, waveform_on_screen_ = false, level_on_screen_ = false;
   // Set when the scopes come back on screen: what they hold is from before
   // they were hidden, and a silent analysis sends nothing more to replace
   // it, so the next result starts them empty.

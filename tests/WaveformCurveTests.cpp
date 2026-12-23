@@ -54,23 +54,3 @@ TEST(waveform_points_are_the_samples_where_those_are_fewer) {
   const std::vector<float> samples{0.1f, 0.2f, 0.3f};
   CHECK(waveform_curve::values(samples, 10) == samples);
 }
-
-TEST(waveform_scale_rises_after_a_hold_and_falls_at_once) {
-  waveform_curve::Scale scale;
-  const std::vector<float> quiet(1000, 0.1f), loud(1000, 0.9f), silence(1000, 0.0f);
-  auto feed = [&](const std::vector<float> & block, int times) {
-    for (int i = 0; i < times; i++) scale.add(block, 10000);
-  };
-  feed(quiet, 4);  // less than the hold
-  CHECK(scale.gain() == 1.0f);
-  feed(quiet, 1);
-  CHECK(scale.gain() == 2.0f);
-  feed(quiet, 50);
-  CHECK(scale.gain() == 8.0f);  // as far as leaves room above the signal
-  feed(silence, 50);
-  CHECK(scale.gain() == 8.0f);
-  feed(loud, 1);
-  CHECK(scale.gain() == 1.0f);
-  feed(std::vector<float>(1000, 0.001f), 200);
-  CHECK(scale.gain() == waveform_curve::Scale::kMaxGain);
-}

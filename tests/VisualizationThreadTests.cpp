@@ -5,7 +5,9 @@
 #include "RecordingSinks.h"
 #include "../src/Controller.h"
 #include "../src/dsp/DiracAnalyzer.h"
+#include "../src/dsp/PeakLimiter.h"
 
+#include <algorithm>
 #include <cmath>
 
 TEST(visualization_thread_audio_block_event_produces_fft_result) {
@@ -178,23 +180,32 @@ TEST(visualization_thread_terminate_sentinel_produces_no_result) {
   CHECK(sinks->level_calls == 0 && sinks->fft_calls == 0 && sinks->grid_calls == 0);
 }
 
-// The waveform gets the bus's omnidirectional channel, and zeros for a block with nothing on the bus.
-TEST(visualization_thread_hands_on_the_signal_block_by_block) {
-  Controller controller{ChannelConfiguration(44100, 1)};
-  VisualizationThread thread(&controller);
-  auto sinks = std::make_shared<RecordingSinks>();
-  thread.setWaveformSink(sinks);
-  thread.configure(44100, 256);
-  AudioBuffer raw_bus(4, 3);
-  raw_bus.zero();
-  for (int i = 0; i < 3; i++) raw_bus.getChannelData(0)[i] = 0.25f * static_cast<float>(i + 1);
-  raw_bus.getChannelData(1)[0] = 0.9f;
-  AudioBuffer master(2, 3);
-  master.zero();
-  AudioBlockEvent sound(master, std::move(raw_bus), AudioBuffer(), AudioBuffer());
-  thread.handleAudioBlockEvent(sound);
-  CHECK((sinks->last_samples == std::vector<float>{0.25f, 0.5f, 0.75f}));
-  AudioBlockEvent silence(master, AudioBuffer(0, false, false, 3), AudioBuffer(), AudioBuffer());
-  thread.handleAudioBlockEvent(silence);
-  CHECK((sinks->last_samples == std::vector<float>(3, 0.0f)));
+// The waveform gets every block of the decoded signal within full scale, limited or not, and zeros with nothing on the bus.
+TEST(visualization_thread_hands_on_the_limited_signal_block_by_block) {
+  for (bool limited : {true, false}) {
+    Controller controller{ChannelConfiguration(44100, 1)};
+    VisualizationThread thread(&controller);
+    auto sinks = std::make_shared<RecordingSinks>();
+    thread.setWaveformSink(sinks);
+    thread.configure(44100, 256);
+    AudioBuffer master(2, 256);
+    master.zero();
+    float peak = 0.0f;
+    for (int n = 0; n < 20; n++) {
+      AudioBuffer raw_bus(4, 256);
+      raw_bus.zero();
+      for (int i = 0; i < 256; i++) raw_bus.getChannelData(0)[i] = 10.0f * sinf(static_cast<float>(n * 256 + i) * 0.03f);
+      AudioBlockEvent sound(master, std::move(raw_bus), AudioBuffer(), AudioBuffer(), limited);
+      thread.handleAudioBlockEvent(sound);
+      CHECK(sinks->last_samples.size() == 256);
+      for (float v : sinks->last_samples) peak = std::max(peak, std::fabs(v));
+    }
+    if (limited) CHECK(peak > 0.5f && peak <= dsp::PeakLimiter::ceiling() + 1e-4f);
+    else CHECK_NEAR(peak, 1.0f, 1e-4f);
+    for (int n = 0; n < 1500; n++) {
+      AudioBlockEvent silence(master, AudioBuffer(0, false, false, 256), AudioBuffer(), AudioBuffer());
+      thread.handleAudioBlockEvent(silence);
+    }
+    CHECK((sinks->last_samples == std::vector<float>(256, 0.0f)));
+  }
 }

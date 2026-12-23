@@ -1,5 +1,7 @@
 #include "WaveformSlotSink.h"
 
+#include "WaveformCurve.h"
+
 #include <cellui/TraceImage.h>
 
 #include <algorithm>
@@ -31,7 +33,6 @@ void WaveformSlotSink::samples(std::span<const float> mono, int sample_rate) {
     history_.clear();  // what comes after the gap does not join on to what was before it
     return;
   }
-  scale_.add(mono, sample_rate);
   const size_t keep = waveform_curve::historySize(sample_rate);
   if (mono.size() > keep) mono = mono.last(keep);
   if (history_.size() + mono.size() > keep) {
@@ -56,7 +57,6 @@ void WaveformSlotSink::draw(int sample_rate) {
   const size_t window = waveform_curve::windowSize(sample_rate);
   const auto shown = std::span<const float>(history_).subspan(waveform_curve::triggerPosition(history_, window), window);
   auto values = waveform_curve::values(shown, static_cast<size_t>(on_cells_ ? 2 * cols : geometry.width));
-  for (float & v : values) v *= scale_.gain();
 
   bool fresh = false;
   cellui::SurfacePlane * plane = on_cells_ ? &canvas_.begin(*snapshot, fresh) : nullptr;
@@ -70,6 +70,7 @@ void WaveformSlotSink::draw(int sample_rate) {
     }
   }
 
+  // Always at full scale, which the limiter keeps the signal within: the height is the level.
   // Brighter the further the signal swings, either way.
   std::vector<float> light(values.size());
   std::transform(values.begin(), values.end(), light.begin(), [](float v) { return std::min(std::fabs(v), 1.0f); });
