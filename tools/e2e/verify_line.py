@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """End-to-end check of `synth --ui line`: the command prompt for a terminal that can be addressed, with the line
-edited where it stands, no full-screen interface and the same commands and replies as `--ui dumb`.
+edited where it stands, no full-screen interface and the same commands and replies as the plain prompt (`TERM=dumb`).
 
 Runs the real binary on a pty with TERM=xterm-256color, a bundled song and --null-audio (no sound card needed, see
 verify_headless.py). Not part of ctest, like the other scripts here, because it spawns the real binary.

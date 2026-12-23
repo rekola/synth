@@ -30,7 +30,7 @@ paths:
   renders songs, with `--ui headless` for the smoke test
   (`tools/smoke_headless.py`). The job builds and runs natively on a
   `windows-2022` runner (MSYS2 MinGW, not cross-compiled), so `synth_tests`,
-  `synth.exe --ui headless` (stopped with Ctrl-Break), `--ui dumb` on pipes
+  `synth.exe --ui headless` (stopped with Ctrl-Break), `--ui line` on pipes
   (`tools/smoke_dumb.py`, which exercises the stdin-reader thread) and
   `--render` really run there. `synth_tests` includes the UI tests
   (`InteractiveUITests` etc., on cellui's test display); one, the picture
@@ -39,8 +39,8 @@ paths:
   `--null-audio`). cellui's own Windows CI is in its CLAUDE.md. The
   installer (Inno Setup) is built by `release-windows.yml` from `tools/windows/`
   and, on tags and on PRs touching it, installed and run headless.
-- `--ui headless` and `--ui dumb` run on cellui's no-screen backend (`HeadlessUI` has no loop of its own): Ctrl-C and
-  Ctrl-Break end it, and a thread reads the dumb prompt's lines.
+- `--ui headless` and `--ui line` run on cellui's no-screen backend (`HeadlessUI` has no loop of its own): Ctrl-C and
+  Ctrl-Break end it, and a thread reads the line prompt's lines.
 - Keep `#ifdef _WIN32` inside the small platform helpers: `util/Paths.h`
   (`%APPDATA%\synth`, data dirs, executable dir, installed default song —
   `DeviceSettings`, `findDefaultSoundFont()` and `findDefaultSofaFile()` only
