@@ -3125,3 +3125,16 @@ TEST(group_track_wraps_the_current_track_in_a_group) {
   f.execute("undo");
   CHECK(!song.getMasterTrack().getChildByInternalId(group_id));
 }
+
+TEST(group_track_has_a_shortcut_on_both_keymaps) {
+  for (auto profile : {cellui::KeymapProfile::TERMINAL, cellui::KeymapProfile::DESKTOP}) {
+    ChordFixture f(Scale::OTONAL, profile);
+    if (profile == cellui::KeymapProfile::TERMINAL) {
+      f.press('c', kModCtrl);
+      f.press('G');
+    } else {
+      f.press('G', kModCtrl | cellui::kModShift);
+    }
+    CHECK(f.controller->getSong().getCurrentTrackId() != f.track_id);
+  }
+}

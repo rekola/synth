@@ -80,6 +80,7 @@ works in both. The commands that have one so far:
 | `add-sample-track` | Ctrl+T | C-c t |
 | `add-instrument-track` | Ctrl+Shift+T | C-c T |
 | `add-group-track` | Ctrl+G | C-c g |
+| `group-track` | Ctrl+Shift+G | C-c G |
 | `add-percussion-track` | Ctrl+Shift+D | C-c d |
 | `set-mark` (start a selection; on the desktop Shift+arrows set it and extend it) | Shift+Up/Down/Left/Right | C-SPC |
 | `keyboard-quit` (cancel the selection) | Escape | C-g |

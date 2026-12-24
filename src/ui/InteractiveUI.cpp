@@ -1114,10 +1114,13 @@ InteractiveUI::initializeWidgets() {
   keymap.bind(Shortcut{.terminal = "C-c t", .desktop = "Ctrl+T"}, Command{"add-sample-track"});
   keymap.bind(Shortcut{.terminal = "C-c T", .desktop = "Ctrl+Shift+T"}, Command{"add-instrument-track"});
   keymap.bind(Shortcut{.terminal = "C-c g", .desktop = "Ctrl+G"}, Command{"add-group-track"});
+  keymap.bind(Shortcut{.terminal = "C-c G", .desktop = "Ctrl+Shift+G"}, Command{"group-track"});
   keymap.bind(Shortcut{.terminal = "C-c d", .desktop = "Ctrl+Shift+D"}, Command{"add-percussion-track"});
   keymap.bind(Shortcut{.terminal = "C-c r"}, Command{"rename"});
   keymap.bind(Shortcut{.terminal = "C-c s", .desktop = "Ctrl+,"}, Command{"song-settings"});
   keymap.bindPrefixed(cellui::KeymapProfile::TERMINAL, ctrl_c, cellui::KeyStroke::pack('T', false, false, true, false), Command{"add-instrument-track"});
+  keymap.bindPrefixed(cellui::KeymapProfile::TERMINAL, ctrl_c, cellui::KeyStroke::pack('G', false, false, true, false), Command{"group-track"});
+  keymap.bindPrefixed(cellui::KeymapProfile::TERMINAL, ctrl_c, cellui::KeyStroke::pack('g', false, false, true, false), Command{"group-track"});
   // The Ableton shortcuts (docs/user-interface.md): function keys on both keymaps,
   // the rest on the desktop one only, where the terminal keymap has no obvious
   // counterpart. Duplicate and Capture MIDI are reserved, not built yet.
