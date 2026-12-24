@@ -377,6 +377,7 @@ if(SYNTH_BUILD_INTERACTIVE)
       src/ui/OutlineView.cpp
       src/ui/MessagesView.cpp
       src/ui/PatternEditor.cpp
+      src/ui/PatternEditorSemantics.cpp
       src/ui/ArrangementGrid.cpp
       src/ui/ClipGrid.cpp)
   endif()
