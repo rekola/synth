@@ -4045,8 +4045,8 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 	    // bar's own M/S glyphs).
 	    setFgColor(styles.theme.text_primary);
 	    putstr(heading_height - 2 - level, current_pos, std::string(static_cast<size_t>(margin), ' '));
-	    putstr(heading_height - 2 - level, current_pos + margin, std::string(track->isCollapsed() ? glyph::kCollapsed : glyph::kExpanded) + " ");
-	    putstr(heading_height - 2 - level, current_pos + margin + 2, name);
+            putstr(heading_height - 2 - level, current_pos + margin, std::string(track->isCollapsed() && track->getType() != TrackType::GROUP ? glyph::kCollapsed : glyph::kExpanded) + " ");
+            putstr(heading_height - 2 - level, current_pos + margin + 2, name);
 
 	    if (show_dot) {
 	      // Always draw the dot - faint when idle, full clip/active color

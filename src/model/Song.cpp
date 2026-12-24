@@ -1900,9 +1900,11 @@ static void collectClipColumns(const Track & track, const std::vector<int> & pla
   const size_t before = out.size();
   const bool is_playable = std::find(playable.begin(), playable.end(), track.getInternalId()) != playable.end();
   for (auto & child : track.getChildren()) collectClipColumns(*child, playable, out);
+  const bool has_tracks = out.size() > before;
+  if (track.getType() == TrackType::GROUP && track.isCollapsed()) out.resize(before); // folded: the group's column alone
   if (is_playable)
     out.push_back(track.getInternalId());
-  else if (track.getType() == TrackType::GROUP && out.size() > before)
+  else if (track.getType() == TrackType::GROUP && has_tracks)
     out.insert(out.begin() + static_cast<std::ptrdiff_t>(before), track.getInternalId());
 }
 

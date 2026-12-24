@@ -1312,6 +1312,12 @@ TEST(terminal_ui_clip_grid_group_column_stands_for_its_tracks) {
   f.execute("kill-region");
   for (auto id : parts) CHECK(!song.getClips(id)[0].isEmpty());
   CHECK(song.getClips(stack).size() == 0);
+
+  f.execute("toggle-track-collapse");
+  CHECK(song.getClipColumnIds().size() == 3 && song.getClipColumnIds()[2] == stack);
+  CHECK(song.getPlayableTrackIds().size() == 4);
+  f.execute("toggle-track-collapse");
+  CHECK(song.getClipColumnIds() == columns);
 }
 
 // With no clips the editor's rows draw nothing, and the headings alone say where each track and group is.

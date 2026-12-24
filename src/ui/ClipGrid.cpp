@@ -37,6 +37,12 @@ asLeafTrack(const Song & song, int track_id) {
   return dynamic_cast<const LeafTrack *>(song.getMasterTrack().getChildByInternalId(track_id));
 }
 
+// A group whose tracks are folded out of the grid.
+bool isFolded(const Song & song, int track_id) {
+  auto track = song.getMasterTrack().getChildByInternalId(track_id);
+  return track && track->getType() == TrackType::GROUP && track->isCollapsed();
+}
+
 // Where a clip slot's background sits between its dark and bright state
 // color right now (0..1): playing and recording pulse smoothly, queued
 // states flash on and off - the terminal's stand-in for the Launchpad's own
@@ -146,6 +152,11 @@ ClipGrid::ClipGrid(cellui::Plane & parent) : UIElement(parent) {
   commands_.define(cellui::Command{"toggle-solo"}, [this]() {
     if (auto id = getCursorTrackId(); id >= 0) toggleColumn(id, true);
   });
+  // Folds a group's tracks out of the grid; on a track's own column, what it does in the pattern editor.
+  commands_.define(cellui::Command{"toggle-track-collapse"}, [this]() {
+    if (auto id = getCursorTrackId(); id >= 0) getController().toggleTrackCollapsed(id);
+  });
+  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('c', true, false, true, false), cellui::Command{"toggle-track-collapse"});
   // 'm'/'s' are this view's own shortcuts; backslash/Ctrl-backslash match
   // PatternEditor's own toggle-mute/toggle-solo bindings, so either works
   // regardless of which of the two views is currently focused.
@@ -467,6 +478,7 @@ ClipGrid::hitTest(int screen_y, int screen_x, int num_tracks) const {
   hit.column = column;
   if (y == 0) {
     hit.physical = -1;
+    hit.launch = cell % (kColWidth + 1) == 1; // a group's fold mark
     return hit;
   }
   auto physical = rowAtCell(y - 1);
@@ -534,8 +546,15 @@ cellui::Dial & ClipGrid::dialAt(int track_id, int send) {
 }
 
 void ClipGrid::setCursorTrack(int track_id) {
-  auto columns = getController().getSong().getClipColumnIds();
+  const Song & song = getController().getSong();
+  auto columns = song.getClipColumnIds();
   auto it = std::find(columns.begin(), columns.end(), track_id);
+  // A track folded away is stood for by its group.
+  if (it == columns.end()) {
+    it = std::find_if(columns.begin(), columns.end(), [&](int id) {
+      return isFolded(song, id) && song.getMasterTrack().getChildByInternalId(id)->getChildByInternalId(track_id);
+    });
+  }
   if (it != columns.end()) cursor_track_index_ = static_cast<int>(it - columns.begin());
 }
 
@@ -685,7 +704,13 @@ bool ClipGrid::handleMouse(int row, int col, float fy, bool shift, bool release)
   }
   getController().clearSplitTracks();
   cursor_track_index_ = target.column;
-  if (target.logical_row == 0) return true; // the header, or a label/divider row: only the track is picked
+  if (target.logical_row == 0) { // the header, or a label/divider row: only the track is picked
+    if (target.column < num_tracks && song.isGroupTrack(track_ids[static_cast<size_t>(target.column)])) {
+      selectColumn(track_ids[static_cast<size_t>(target.column)]);
+      if (target.launch && target.physical == -1) getController().toggleTrackCollapsed(track_ids[static_cast<size_t>(target.column)]);
+    }
+    return true;
+  }
   cursor_send_ = std::max(0, target.send); // meaningful on the Sends row only
   cursor_row_ = target.logical_row;
   view_detached_ = false;
@@ -954,7 +979,7 @@ bool ClipGrid::openContextMenu(const cellui::MouseDown & e) {
   using Item = ContextMenuItem;
   if (getController().getSong().isGroupTrack(track_id)) {
     if (header)
-      menu.items = {Item::named("Mute", "toggle-mute"), Item::named("Solo", "toggle-solo"), Item::line(), Item::named("Rename Track...", "rename-track"), Item::named("Stop Track Clips", "stop-track-clips")};
+      menu.items = {Item::named(isFolded(song, track_id) ? "Unfold Group" : "Fold Group", "toggle-track-collapse"), Item::line(), Item::named("Mute", "toggle-mute"), Item::named("Solo", "toggle-solo"), Item::line(), Item::named("Rename Track...", "rename-track"), Item::named("Stop Track Clips", "stop-track-clips")};
     else
       menu.items = {{"Launch", [this] { activateCell(getController().getSong(), getController().getSong().getClipColumnIds()); }},
                     Item::named("Stop Track Clips", "stop-track-clips")};
@@ -1382,7 +1407,9 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
     if (drop_here) header_plane.putstr(0, x, string(static_cast<size_t>(kColWidth), ' '));
     if (lifted) header_plane.setFgColor(styles.window_border_color);
     bool renaming = renaming_track_id_ == track_id && inline_editor_.isOpen();
-    header_plane.putText(0, x + chip_width, name_width, trackLabel(track_id, renaming), cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS});
+    const int mark_width = group && !renaming ? 2 : 0;
+    if (mark_width) header_plane.putstr(0, x + chip_width, isFolded(song, track_id) ? glyph::kCollapsed : glyph::kExpanded);
+    header_plane.putText(0, x + chip_width + mark_width, name_width - mark_width, trackLabel(track_id, renaming), cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS});
     if (drop_here) {
       header_plane.setFgColor(styles.window_fg_color);
       bool before = track_drag_source_ && track_index < *track_drag_source_;

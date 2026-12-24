@@ -202,7 +202,8 @@ Each track is a column, and so is each group, before the tracks it holds. A grou
 in the colour of its first track's clip, when a track in it has a clip in that scene, and launching it launches the
 clips of all of them on the next bar, without the scene's tempo and time signature (an empty slot acts as a stop
 button the same way). Mute, solo and stopping a group's column act on all its tracks. Moving the cursor to a group with
-a chord stack selects the group in the pattern editor below. The clip commands below are refused on a group's slot.
+a chord stack selects the group in the pattern editor below. `toggle-track-collapse` on a group's column, or a click on
+the mark beside its name, folds its tracks out of the grid (and off a Launchpad); the pattern editor still shows them. The clip commands below are refused on a group's slot.
 
 They act on the clip under the cursor.
 
