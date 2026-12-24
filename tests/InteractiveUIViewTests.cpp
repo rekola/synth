@@ -25,6 +25,7 @@
 #include "../src/midi/MidiInput.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -673,17 +674,24 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_rows_under_their_header) {
   CHECK(!shift());
   f.wheel(10, kOutlineCols + 3);
   bool between = false, shadows_shift = false;
+  int frames_between = 0;
   for (int i = 0; i < 100; i++) {
     std::this_thread::sleep_for(std::chrono::milliseconds(16));
     f.ui->step();
     if (auto s = shift()) {
       between = true;
+      frames_between++;
       CHECK(*s > 0.0 && *s < 1.0);
       // The clips' shadows move with them.
       for (const auto & area : f.terminal.info().elevations) shadows_shift = shadows_shift || area.shift_row > 0.0;
     }
   }
   CHECK(between);
+  if (!shadows_shift) {
+    // Where it fails, say what the last frame had: the raised areas and whether any is shifted.
+    const auto & areas = f.terminal.info().elevations;
+    std::printf("raised areas: %zu, shifted: %zu, scrolled layers: %zu, frames between: %d\n", areas.size(), static_cast<size_t>(std::count_if(areas.begin(), areas.end(), [](const auto & a) { return a.shift_row > 0.0; })), f.terminal.info().backdrops.size(), frames_between);
+  }
   CHECK(shadows_shift);
   CHECK(!shift());
   CHECK(f.line(1) == header); // the header stayed

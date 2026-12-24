@@ -65,9 +65,11 @@ jobs:
           exit $status
 
       - name: Headless smoke test
+        if: ${{ !cancelled() }}
         run: python3 tools/smoke_headless.py ./build/synth songs/demo3.xml 8
 
       - name: Render songs
+        if: ${{ !cancelled() }}
         run: |
           mkdir -p rendered
           for song in demo3 trance_test; do
