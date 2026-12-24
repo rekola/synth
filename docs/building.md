@@ -20,6 +20,8 @@ decoding), `libpipewire-0.3-dev` (PipeWire device lists) and `libgtk-4-dev` (GTK
 window (`--ui vulkan`), which needs a Vulkan device at run time; `SYNTH_ENABLE_VULKAN` is on
 where SDL3 is found.
 
+Where `ccache` is installed, CMake compiles through it (`-DCMAKE_CXX_COMPILER_LAUNCHER=` turns that off).
+
 ## Windows
 
 The Windows build has no terminal UI; plain `synth` opens the window UI (a Win32

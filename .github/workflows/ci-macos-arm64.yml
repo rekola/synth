@@ -25,14 +25,22 @@ jobs:
 
     # Clang does not search /opt/homebrew on its own.
     env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
       CPATH: /opt/homebrew/include
       LIBRARY_PATH: /opt/homebrew/lib
 
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-macos-arm64-${{ github.sha }}
+          restore-keys: ccache-macos-arm64-
+
       - name: Install dependencies
-        run: brew install cmake ninja pkg-config fmt libsndfile sound-touch utf8proc
+        run: brew install ccache cmake ninja pkg-config fmt libsndfile sound-touch utf8proc
 
       - name: Configure
         run: |
@@ -43,6 +51,9 @@ jobs:
       # -k 0: report every compile error in one run, not just the first.
       - name: Build
         run: cmake --build build -- -k 0
+
+      - name: ccache statistics
+        run: ccache -s
 
       - name: Test
         run: |
