@@ -1124,23 +1124,6 @@ int cursorWidthOrBelow(int width) {
   return out;
 }
 
-int widerCursorWidth(int width) {
-  width = cursorWidthOrBelow(width);
-  for (int w : kCursorWidths) {
-    if (w > width && w <= kMaxCursorWidth) return w;
-  }
-  return width;
-}
-
-int narrowerCursorWidth(int width) {
-  width = cursorWidthOrBelow(width);
-  int out = kCursorWidths.front();
-  for (int w : kCursorWidths) {
-    if (w < width) out = w;
-  }
-  return out;
-}
-
 CursorColumns cursorColumns(int width) {
   switch (cursorWidthOrBelow(width)) {
     case 1:

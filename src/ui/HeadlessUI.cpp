@@ -194,7 +194,7 @@ HeadlessUI::tick() {
   if (launchpad_manager_) {
     auto track_ids = song.getPlayableTrackIds();
     LaunchpadManager::LiveWindow live;
-    live.track_ids = track_ids;
+    live.track_ids = song.getClipColumnIds();
     launchpad_manager_->refresh(song, track_ids, controller.getPlaybackInfo(),
                                 track_ids.empty() ? -1 : currentTrackIndex(song, track_ids), controller, live);
   }

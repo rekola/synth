@@ -92,8 +92,7 @@ note (downward); a seventh chord is named by it. See user-interface.md, Chord
 entry.
 
 **Chord completion**
-What the pattern editor adds to the notes played when its cursor is wider
-than one note column: the other notes of a chord of the song's scale that
+What the pattern editor adds to the notes played on a group track: the other notes of a chord of the song's scale that
 contains them (user-interface.md, Chord entry). Songs in the otonal, utonal and diamond scales only.
 
 **Chord palette**
@@ -104,11 +103,6 @@ entry or the note under the cursor; moving through it writes and plays each
 **Cursor height**
 How many rows the pattern editor's cursor covers, from 1 to one bar: the same
 value as the edit step. Its first row is the cursor's position.
-
-**Cursor width** (chord width)
-How many note columns of its row the pattern editor's cursor covers: 1, 4, 7, 8 or 9;
-the size of the chord played or entered notes are completed to. One setting for every source of notes. Not the region, which the
-mark makes.
 
 **Edit arm**
 Whether notes played in the pattern editor (computer keyboard, MIDI keyboard, pad controller) are written (on) or

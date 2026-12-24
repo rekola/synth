@@ -14,7 +14,7 @@ std::optional<ChordStack> ChordStack::of(const Song & song, int track_id) {
   }
   if (stack.children_.empty()) return std::nullopt;
   // The registers each child takes, going up from the Bass.
-  static constexpr int kShares[kRegisters][kRegisters] = {{4}, {2, 2}, {1, 1, 2}, {1, 1, 1, 1}};
+  static constexpr int kShares[kRegisters][kRegisters] = {{4}, {1, 3}, {1, 1, 2}, {1, 1, 1, 1}};
   int first = 0;
   for (size_t i = 0; i < stack.children_.size(); i++) {
     stack.first_.push_back(first);

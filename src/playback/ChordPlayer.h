@@ -22,7 +22,6 @@ class Controller;
 // per UI frame, so it works whatever widget or UI has the input.
 class ChordPlayer {
  public:
-  static constexpr int kMaxWidth = chords::kMaxCursorWidth;
   static constexpr std::chrono::milliseconds kAuditionTime{600};
   // The gap between the notes of a body: just enough to break their phases.
   static constexpr std::chrono::milliseconds kArpeggioStep{6};
@@ -37,27 +36,21 @@ class ChordPlayer {
   void setPreviewInstrument(std::string name) { preview_instrument_ = std::move(name); }
   const std::string & previewInstrument() const { return preview_instrument_; }
 
-  // The width of the cursor: one plays notes as played. Wider, a bass key sounds the Bass (and from six columns its
-  // Tenor) and a chord key the Tenor and the closing note (four), a triad, the Alto (and the closing note), or with Shift the Soprano (see chords::chordLevels()); Shift adds the Tenor and its closing note to a bass key, and the Soprano to a chord key. Only the
-  // widths of chords::kCursorWidths exist: another is the next one down.
-  int width() const { return width_; }
   // How a hammer moves a chord: each voice to the nearest note of the new chord (on), or every note as far as the root (off).
   bool voiceLeading() const { return voice_leading_; }
   void setVoiceLeading(bool on) { voice_leading_ = on; }
-  void setWidth(int width);
   // Sounds a note after `seconds` with the velocity, in a column the caller keeps; cancelLater() forgets one not yet sounded.
   void playLater(int track_id, int column, int note, int velocity, double seconds);
   void cancelLater(int track_id, int column);
   // The velocity a percent of the default one.
   static int velocityOf(int percent);
-  // Whether a note on the track is completed to a chord (the width is above one and the track is pitched).
+  // Whether a note on the track is completed to a chord: on a pitched group with a chord stack.
   bool completes(int track_id) const;
 
   // A key goes down: the note sounds as played (`root_only`, or any note when no chord is made),
   // or is the body of a chord that sounds at once. `key` names it for release(); a root held on
-  // `bass_track_id` (the split's root track, else `track_id`) is the chord's bass.
   // `release_reported`: a release will follow, else the note stops by itself.
-  void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false, int bass_track_id = -1, bool shifted = false);
+  void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false, bool shifted = false);
   bool holds(int key) const { return held_.count(key) != 0; }
   // The (track, note column) pairs a held key sounds in.
   std::vector<std::pair<int, int>> soundingCells(int key) const;
@@ -81,10 +74,10 @@ class ChordPlayer {
   void glideNote(int track_id, int column, int note, int code);
   // Whether the track is a group with a chord stack.
   bool isStack(int track_id) const;
-  // The width chords are made at on the track: a stack's own, one on a track of a group, else the cursor's.
+  // The columns a chord is made over on the track: a stack's eight, one anywhere else.
   int widthOf(int track_id) const;
   // The width a chord key writes at. On a stack it is the Alto, with Shift the Alto and the Soprano; elsewhere its Tenor without
-  // Shift, with Shift the Alto, as far as the width reaches.
+  // Shift, with Shift the Alto.
   int keyWidth(int track_id, bool shifted) const;
   // Where the next voice of the same note column goes: a column of its own, on a stack still in the same child.
   int voiceStep(int track_id) const { return isStack(track_id) ? ChordStack::kVoiceStride : 1; }
@@ -171,7 +164,7 @@ class ChordPlayer {
   void playStack(Held * bass, const std::vector<chords::Column> & columns, const std::vector<chords::Spread> & spreads, int track_id, int first_column);
   void playArpeggio(std::chrono::steady_clock::time_point now);
   void endAudition();
-  bool hammerOn(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool root_only, int bass_track_id);
+  bool hammerOn(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool root_only);
   bool startLine(Line & line, bool bass, int track_id);
   void hammerTo(Line & line, bool bass, const LineKey & target);
   bool releaseLine(int key);
@@ -188,7 +181,6 @@ class ChordPlayer {
   Controller & controller_;
   std::string preview_instrument_;
   std::optional<Said> said_;
-  int width_ = 1;
   bool voice_leading_ = true;
   int next_order_ = 0;
   std::map<int, Held> held_; // by key, for those whose release is reported

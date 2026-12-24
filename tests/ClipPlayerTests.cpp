@@ -1,6 +1,9 @@
 #include "TestFramework.h"
 
+#include "../src/model/Group.h"
 #include "../src/Controller.h"
+#include "../src/model/Group.h"
+#include "../src/playback/ChordPlayer.h"
 #include "../src/model/Song.h"
 #include "../src/model/Clip.h"
 #include "../src/model/ArrangementOps.h"
@@ -570,4 +573,34 @@ TEST(a_scene_that_matches_the_arrangement_writes_no_change_while_recording) {
   f.player().launchScene(1, {track});
   f.playRows(5);
   CHECK(f.song().getSignatureChanges().empty());
+}
+
+// An armed group records as one: each track of its chord stack takes what it sounds, and they loop at one length.
+TEST(clip_player_take_on_an_armed_group_records_into_its_tracks) {
+  LiveFixture f;
+  auto group = std::make_unique<Group>();
+  const int low = group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  const int high = group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  const int group_id = f.song().addTrack(std::move(group)).getInternalId();
+  f.song().setCurrentTrackId(group_id);
+  f.song().setScale(Scale::OTONAL);
+  f.controller.armTrack(group_id);
+  CHECK(f.controller.isTrackArmed(low));
+  CHECK(f.controller.isTrackArmed(high));
+
+  f.player().launchSlot(group_id, 0); // an empty slot: a take on both
+  CHECK(f.player().clipHighlight(low, 0) == ClipHighlight::RECORD_QUEUED);
+  CHECK(f.player().clipHighlight(high, 0) == ClipHighlight::RECORD_QUEUED);
+  f.playRows(1);
+  CHECK(f.controller.getTakeGroup() == group_id);
+
+  // A note on the first column of the stack is the lower track's.
+  f.controller.chordPlayer().press(1, group_id, 0, 64, std::nullopt, true, true); // a bass key: the lowest column
+  CHECK(f.song().getClips(low)[0].getLeafPattern().getNote(1, 0).getValue() == 64);
+
+  f.player().launchSlot(group_id, 0); // the slot being recorded: stop the take
+  f.playRows(4);
+  CHECK(!f.controller.getTakeGroup());
+
+  CHECK(f.song().getClips(low)[0].getLength() == f.song().getClips(high)[0].getLength());
 }

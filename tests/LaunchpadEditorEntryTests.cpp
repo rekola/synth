@@ -59,16 +59,15 @@ TEST(launchpad_pad_is_offered_to_the_editor_and_its_release_follows) {
   CHECK(calls.size() == 3 && calls[2].press);
 }
 
-// A pad nothing takes (no editor to give it, or it is disarmed) still completes a chord at a wide chord width.
+// A pad nothing takes (no editor to give it, or it is disarmed) still completes a chord at a group.
 TEST(an_untaken_pad_plays_a_chord_at_a_wide_chord_width) {
   ChannelConfiguration config{44100, 1};
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
   controller.getSong().setScale(Scale::OTONAL);
   controller.getSong().setBorrowedChords(false);
-  controller.chordPlayer().setWidth(8);
   // The pad plays the first track, which is the selected (live) one.
-  controller.getSong().setCurrentTrackId(controller.getSong().getPlayableTrackIds()[0]);
+  controller.getSong().setCurrentTrackId(controller.getSong().wrapTrack(controller.getSong().getPlayableTrackIds()[0], std::make_unique<Group>()));
   LaunchpadManager manager;
   manager.handleRawButton(96, 0, controller);
   auto count_starts = [&] {
@@ -100,8 +99,7 @@ TEST(a_held_key_chord_sounds_every_note_on_a_column_of_its_own) {
   controller.switchToBuffer(controller.freshBufferName());
   controller.getSong().setScale(Scale::OTONAL);
   controller.getSong().setBorrowedChords(false);
-  controller.chordPlayer().setWidth(8);
-  const int track = controller.getSong().getPlayableTrackIds()[0];
+  const int track = controller.getSong().wrapTrack(controller.getSong().getPlayableTrackIds()[0], std::make_unique<Group>());
   controller.getSong().setCurrentTrackId(track);
   std::vector<int> started;
   int stopped = 0;
@@ -162,7 +160,7 @@ TEST(a_library_preview_chord_key_sounds_the_tenor_or_with_shift_the_alto_whateve
   auto hold = [&](bool shifted) {
     columns.clear();
     stopped = 0;
-    player.press(4, ChordPlayer::kPreviewTrack, 0, 5 * 53, std::nullopt, true, false, -1, shifted);
+    player.press(4, ChordPlayer::kPreviewTrack, 0, 5 * 53, std::nullopt, true, false, shifted);
     for (int i = 0; i < 4; i++) {
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
       player.tick();
@@ -178,68 +176,15 @@ TEST(a_library_preview_chord_key_sounds_the_tenor_or_with_shift_the_alto_whateve
     return sounding;
   };
 
-  player.setWidth(1);
   CHECK(player.completes(ChordPlayer::kPreviewTrack)); // no cursor to wait for
   const auto tenor = hold(false);
   const auto alto = hold(true);
   CHECK(tenor >= 2);
   CHECK(alto > tenor);
   for (int width : {chords::kTenorWidth, chords::kMaxCursorWidth}) {
-    player.setWidth(width);
     CHECK(hold(false) == tenor);
     CHECK(hold(true) == alto);
   }
-}
-
-// Two grouped devices play the two selected tracks: the root device the lower one, alone and in the root octave.
-TEST(grouped_launchpads_play_roots_and_chords_on_the_two_selected_tracks) {
-  ChannelConfiguration config{44100, 1};
-  Controller controller(config);
-  controller.switchToBuffer(controller.freshBufferName());
-  controller.getSong().setScale(Scale::OTONAL);
-  controller.getSong().setBorrowedChords(false);
-  controller.chordPlayer().setWidth(8);
-  controller.getSong().addTrack(std::make_unique<InstrumentTrack>(0));
-  auto ids = controller.getSong().getPlayableTrackIds();
-  const int bass = ids[0], chords = ids.back();
-  controller.getSong().setCurrentTrackId(bass);
-  controller.toggleSplitTrack(chords);
-  LaunchpadManager manager;
-  manager.handleRawButton(96, 0, controller);
-  manager.handleRawButton(96, 1, controller);
-  CHECK(manager.role(0) == LaunchpadManager::Role::NONE);
-  CHECK(manager.octave(0) == controller.getGlobalOctave());
-  manager.groupDevices(0, 1);
-  CHECK(manager.role(0) == LaunchpadManager::Role::ROOT && manager.role(1) == LaunchpadManager::Role::CHORD);
-  // The root device sounds in the bass octave (two below the keyboard's).
-  manager.cacheOctaves(controller);
-  CHECK(manager.octave(0) == controller.getGlobalOctave() + kBassOctaveOffset);
-  CHECK(manager.octave(1) == controller.getGlobalOctave());
-  CHECK(manager.swapRoles());
-  CHECK(manager.role(1) == LaunchpadManager::Role::ROOT);
-  manager.ungroupDevices();
-  CHECK(manager.role(1) == LaunchpadManager::Role::NONE);
-
-  // A root pad plays the bass track alone, a chord pad the chord track, whole.
-  manager.groupDevices(0, 1);
-  auto tracks_started = [&] {
-    std::map<int, int> by_track;
-    auto & queue = controller.getPlaybackEventQueue();
-    while (queue.hasEvents()) {
-      auto event = queue.pop();
-      if (event && event->getType() == PlaybackControlEvent::PLAY_NOTE) by_track[event->getParameter1()]++;
-    }
-    return by_track;
-  };
-  tracks_started();
-  manager.handlePadEvent(LaunchpadPadEvent(0, 4, 0, LaunchpadPadEvent::PRESS, 100, LaunchpadProtocol::Model::MINI_MK3), controller, 0, 1);
-  auto root_only = tracks_started();
-  CHECK(root_only.size() == 1 && root_only.count(bass) == 1 && root_only[bass] == 1);
-  manager.handlePadEvent(LaunchpadPadEvent(1, 4, 0, LaunchpadPadEvent::PRESS, 100, LaunchpadProtocol::Model::MINI_MK3), controller, 0, 1);
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
-  controller.chordPlayer().tick();
-  auto chord = tracks_started();
-  CHECK(chord.size() == 1 && chord.count(chords) == 1 && chord[chords] >= 4);
 }
 
 // With a group track selected, a grouped pair plays its chord stack: the root device the Bass, the chord device the Alto.
