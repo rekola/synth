@@ -142,6 +142,8 @@ class PatternEditor : public UIElement {
   // The stack of the selected group track: its tracks (empty where none is selected), and whether one is among them.
   std::vector<int> selectedStack() const;
   bool holdsInGroup(int track_id) const;
+  // Puts the cursor on a group with a chord stack; false for one without.
+  bool showGroup(int group_id);
   // Says why a command that needs a track of its own does nothing on a selected group.
   bool refusedOnGroup(const char * why);
   // The edit step is the cursor's height in rows: one value, 1 to a bar.

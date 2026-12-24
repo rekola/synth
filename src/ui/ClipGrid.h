@@ -36,8 +36,9 @@
 #include "StyleProvider.h"
 class Song;
 
-// A per-track overview: one column per color-eligible leaf track (Song::
-// getPlayableTrackIds()), each headed by that track's own ordinal number
+// A per-track overview: one column per color-eligible leaf track and per
+// group of them (Song::getClipColumnIds(); a group's holds no clips of its
+// own, only slots that launch its tracks'), each headed by that track's own ordinal number
 // and name (the rename command renames it - see startTrackRename()) plus its Mute/Solo
 // state (an "M"/"S" pair at the header row's own right edge - dim when
 // off, colored when on; there's no dedicated Mute/Solo row any more, see
@@ -120,19 +121,12 @@ class ClipGrid : public UIElement {
     for (auto & [key, dial] : dials_) dial->cancelEdit();
   }
 
-  // Lets UI move the column cursor to the shared current track
-  // (InteractiveUI::syncLiveView()).
-  void setCursorTrackIndex(int track_index) { cursor_track_index_ = track_index; }
-
-  // Read-only counterparts, for Controller::setClipGridCursor() (kept
-  // current by UI::renderComponents() every frame) - the column index
-  // among Song::getPlayableTrackIds() the cursor is currently on, and its
-  // own clip-list index (Song::getClips(track_id)) when the cursor is on
-  // a real clip row at all (-1 otherwise - the header, or the Sends/
-  // Direction rows, name no clip slot). Mirrors kill-region's own
-  // identical "a CLIP row's own physical offset doubles as its clip-list
-  // index" resolution (see rowKindFor()/physicalFor()'s own comment).
-  int getCursorTrackIndex() const { return cursor_track_index_; }
+  // The columns are Song::getClipColumnIds(), then the master's. These move the column cursor to a track's column
+  // (nothing for a track with none) and say which track's it is (-1 on the master's).
+  void setCursorTrack(int track_id);
+  int getCursorTrackId() const;
+  // Its clip-list index (Song::getClips(track_id)) when the cursor is on a clip row, -1 on the header and the Sends,
+  // Main and Direction rows, which name no clip slot.
   int getCursorClipIndex() const { return rowKindFor(cursor_row_) == RowKind::CLIP ? physicalFor(cursor_row_) : -1; }
   // Moves the cursor onto clip row `clip_index` (the scene), keeping its
   // track.
@@ -152,6 +146,8 @@ class ClipGrid : public UIElement {
   // track.
   void setSceneCallback(std::function<void(int clip_index)> cb) { scene_callback_ = std::move(cb); }
   void setStopAllCallback(std::function<void()> cb) { stop_all_callback_ = std::move(cb); }
+  // The cursor came to a group's column.
+  void setGroupCallback(std::function<void(int group_id)> cb) { group_callback_ = std::move(cb); }
   // Rows needed to show everything without scrolling (the header plus
   // every row below it).
   int preferredHeight() const { return 1 + physicalRowCount(); }
@@ -266,6 +262,13 @@ class ClipGrid : public UIElement {
   std::function<void(int track_id, int clip_index)> trigger_callback_;
   std::function<void(int clip_index)> scene_callback_;
   std::function<void()> stop_all_callback_;
+  std::function<void(int group_id)> group_callback_;
+  // Makes a column's track the current one.
+  void selectColumn(int track_id);
+  // All of a column's tracks muted, or soloed: on for all unless all are.
+  void toggleColumn(int track_id, bool solo);
+  // Says so where a command needs a track that holds clips.
+  bool refusedOnGroup(int track_id);
   // The visible meters' levels and peak markers at the last redraw, in
   // 1/256ths of the meter (two entries per column) - a change redraws.
   std::vector<int> current_meter_steps_;

@@ -56,6 +56,8 @@ class ClipPlayer {
   // next bar, along with the scene's own tempo if it has one
   // (Song::getSceneTempo()).
   void launchScene(int clip_index, const std::vector<int> & track_ids);
+  // One slot of each of `track_ids` on the same bar, without the scene's tempo or time signature.
+  void launchClips(int clip_index, const std::vector<int> & track_ids);
   // With Record Arm on, a launched scene's tempo and time signature are
   // written into the arrangement at the bar its clips are placed on, when
   // they differ from what the arrangement has there.

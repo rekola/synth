@@ -753,7 +753,16 @@ InteractiveUI::initializeWidgets() {
   // view pad press on the same cell (ClipPlayer::triggerClip(), same as
   // handleLivePadEvent() itself resolves to).
   clip_grid_->setTriggerCallback([this](int track_id, int clip_index) {
-    getController().getClipPlayer().triggerClip(track_id, clip_index);
+    auto & player = getController().getClipPlayer();
+    auto & song = getController().getSong();
+    if (song.isGroupTrack(track_id))
+      player.launchClips(clip_index, song.getPlayableTrackIdsUnder(track_id));
+    else
+      player.triggerClip(track_id, clip_index);
+  });
+  clip_grid_->setGroupCallback([this](int group_id) {
+    // A group with no chord stack is not one the pattern editor can select: the current track stays.
+    if (pattern_editor_->showGroup(group_id)) getController().getSong().setCurrentTrackId(group_id);
   });
   clip_grid_->setSceneCallback([this](int clip_index) {
     getController().getClipPlayer().launchScene(clip_index, getController().getSong().getPlayableTrackIds());
@@ -1147,9 +1156,7 @@ InteractiveUI::initializeWidgets() {
     auto root_ids = pattern_editor_->trackIds(song);
     auto root = std::find(root_ids.begin(), root_ids.end(), track_id);
     if (root != root_ids.end() && !pattern_editor_->holdsInGroup(track_id)) pattern_editor_->setCursorTrack(static_cast<int>(root - root_ids.begin()));
-    auto playable = song.getPlayableTrackIds();
-    auto column = std::find(playable.begin(), playable.end(), track_id);
-    if (column != playable.end()) clip_grid_->setCursorTrackIndex(static_cast<int>(column - playable.begin()));
+    clip_grid_->setCursorTrack(track_id);
     clip_grid_->setCursorClipIndex(clip_index);
     pattern_editor_->focusLiveRow(track_id, clip_index, row);
   }));
@@ -1509,10 +1516,9 @@ void InteractiveUI::tickControls() {
   getController().chordPlayer().tick();
   pattern_editor_->tickControl();
   if (clip_grid_focused) {
-    auto track_ids = song.getPlayableTrackIds();
-    auto track_index = clip_grid_->getCursorTrackIndex();
-    if (track_index >= 0 && track_index < static_cast<int>(track_ids.size())) {
-      getController().setClipGridCursor(track_ids[static_cast<size_t>(track_index)], clip_grid_->getCursorClipIndex());
+    if (auto track_id = clip_grid_->getCursorTrackId(); track_id >= 0) {
+      // A group's column names no clip slot, for what acts on the slot under the cursor.
+      getController().setClipGridCursor(track_id, song.isGroupTrack(track_id) ? -1 : clip_grid_->getCursorClipIndex());
     }
   }
 
@@ -1541,8 +1547,7 @@ InteractiveUI::syncLiveView() {
   // The track: the shared current track, in each widget's own index space.
   int track_id = song.getCurrentTrackId();
   if (track_id != synced_track_id_) {
-    auto playable = song.getPlayableTrackIds();
-    if (std::find(playable.begin(), playable.end(), track_id) != playable.end()) clip_grid_->setCursorTrackIndex(indexOfTrack(playable, track_id));
+    clip_grid_->setCursorTrack(track_id);
     auto roots = pattern_editor_->trackIds(song);
     auto it = std::find(roots.begin(), roots.end(), track_id);
     if (it != roots.end() && pattern_editor_->getCursorTrackIndex() != it - roots.begin()) pattern_editor_->setCursorTrack(static_cast<int>(it - roots.begin()));
@@ -1583,8 +1588,7 @@ InteractiveUI::viewChanged() {
     // Focus was on a widget this view no longer shows - land on the view's
     // own main widget.
     if (getView() == View::LIVE) {
-      auto playable = getController().getSong().getPlayableTrackIds();
-      clip_grid_->setCursorTrackIndex(currentTrackIndex(getController().getSong(), playable));
+      clip_grid_->setCursorTrack(getController().getSong().getCurrentTrackId());
       active_element_ = clip_grid_;
     } else {
       active_element_ = pattern_editor_;
@@ -2158,7 +2162,8 @@ InteractiveUI::wireLaunchpad(LaunchpadManager & launchpad_manager) {
   // index into that identical ordering, so no translation is needed.
   launchpad_manager.setTrackMoveCallback([this](int new_track_index) {
     pattern_editor_->setCursorTrack(new_track_index);
-    clip_grid_->setCursorTrackIndex(new_track_index);
+    auto playable = getController().getSong().getPlayableTrackIds();
+    if (new_track_index >= 0 && new_track_index < static_cast<int>(playable.size())) clip_grid_->setCursorTrack(playable[static_cast<size_t>(new_track_index)]);
   });
   // A NOTES pad is entered in the pattern editor whichever widget has the keyboard (armed it writes; disarmed it only plays, chords completed).
   launchpad_manager.setEditorNoteInput([this](int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio, bool root) {
@@ -2184,9 +2189,7 @@ InteractiveUI::wireLaunchpad(LaunchpadManager & launchpad_manager) {
     auto root_ids = pattern_editor_->trackIds(song);
     auto root = std::find(root_ids.begin(), root_ids.end(), track_id);
     if (root != root_ids.end()) pattern_editor_->setCursorTrack(static_cast<int>(root - root_ids.begin()));
-    auto playable = song.getPlayableTrackIds();
-    auto column = std::find(playable.begin(), playable.end(), track_id);
-    if (column != playable.end()) clip_grid_->setCursorTrackIndex(static_cast<int>(column - playable.begin()));
+    clip_grid_->setCursorTrack(track_id);
     clip_grid_->setCursorClipIndex(clip_index);
   }));
   controller_connections_.push_back(getController().drum_edit_requested.connect([this](int track_id, bool opened) {

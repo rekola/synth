@@ -1271,3 +1271,43 @@ TEST(terminal_ui_edit_equalizer_says_when_the_track_has_none) {
   CHECK(!opened);
   CHECK(f.text().find("no equalizer on the current track") != std::string::npos);
 }
+
+// A group has a Live View column of its own, before its tracks': its slots launch theirs together, and what needs one
+// track's clips is refused.
+TEST(terminal_ui_clip_grid_group_column_stands_for_its_tracks) {
+  UIFixture f;
+  auto & song = f.controller->getSong();
+  song.setScale(Scale::OTONAL);
+  auto group = std::make_unique<Group>();
+  group->setName("Stack");
+  std::vector<int> parts;
+  for (int i = 0; i < 2; i++) parts.push_back(group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId());
+  const int stack = song.addTrack(std::move(group)).getInternalId();
+  for (auto id : parts) {
+    Clip clip(id);
+    clip.setLength(16);
+    clip.getLeafPattern().setNote(0, 0, Note(5 * 53, 100, 0));
+    song.addClip(std::move(clip));
+  }
+  const auto columns = song.getClipColumnIds();
+  CHECK(columns.size() == 5);
+  CHECK(columns[2] == stack && columns[3] == parts[0] && columns[4] == parts[1]);
+
+  f.ui->step();
+  for (int i = 0; i < 4 && f.terminal.info().focus != "clip-grid"; i++) f.otherWindow();
+  for (int i = 0; i < 4; i++) f.press(cellui::Key::Left);
+  for (int i = 0; i < 2; i++) f.press(cellui::Key::Right);
+  CHECK(song.getCurrentTrackId() == stack);
+
+  auto & player = f.controller->getClipPlayer();
+  f.press(cellui::Key::Enter);
+  for (auto id : parts) CHECK(player.clipHighlight(id, 0) != ClipHighlight::NONE);
+  CHECK(song.getCurrentTrackId() == stack);
+
+  f.execute("toggle-mute");
+  for (auto id : parts) CHECK(dynamic_cast<const LeafTrack &>(*song.getMasterTrack().getChildByInternalId(id)).isMuted());
+
+  f.execute("kill-region");
+  for (auto id : parts) CHECK(!song.getClips(id)[0].isEmpty());
+  CHECK(song.getClips(stack).size() == 0);
+}

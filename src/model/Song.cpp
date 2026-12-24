@@ -1896,6 +1896,40 @@ Song::getPlayableTrackIds() const {
   return ids;
 }
 
+static void collectClipColumns(const Track & track, const std::vector<int> & playable, std::vector<int> & out) {
+  const size_t before = out.size();
+  const bool is_playable = std::find(playable.begin(), playable.end(), track.getInternalId()) != playable.end();
+  for (auto & child : track.getChildren()) collectClipColumns(*child, playable, out);
+  if (is_playable)
+    out.push_back(track.getInternalId());
+  else if (track.getType() == TrackType::GROUP && out.size() > before)
+    out.insert(out.begin() + static_cast<std::ptrdiff_t>(before), track.getInternalId());
+}
+
+vector<int>
+Song::getClipColumnIds() const {
+  vector<int> ids;
+  collectClipColumns(getMasterTrack(), getPlayableTrackIds(), ids);
+  return ids;
+}
+
+bool Song::isGroupTrack(int track_id) const {
+  auto track = getMasterTrack().getChildByInternalId(track_id);
+  return track && track->getType() == TrackType::GROUP;
+}
+
+vector<int>
+Song::getPlayableTrackIdsUnder(int track_id) const {
+  auto track = getMasterTrack().getChildByInternalId(track_id);
+  if (!track) return {};
+  if (track->getType() != TrackType::GROUP) return {track_id};
+  vector<int> ids;
+  for (auto id : getPlayableTrackIds()) {
+    if (track->getChildByInternalId(id)) ids.push_back(id);
+  }
+  return ids;
+}
+
 vector<int>
 Song::getScaleDegreesWindow(int start_index, int count, bool major_if_none) const {
   auto tuning = getTuning();

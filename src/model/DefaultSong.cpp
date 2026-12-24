@@ -16,7 +16,7 @@ void fillDefaultSong(Song & song, const InstrumentProvider & provider) {
   drums->setDistance(1);
   song.addTrack(std::move(drums));
 
-  // Bass, tenor and upper part, the upper two spread to the sides.
+  // The bass plays the Bass register, the piano the ones above it.
   struct Part {
     const char * instrument;
     float azimuth;
@@ -24,7 +24,7 @@ void fillDefaultSong(Song & song, const InstrumentProvider & provider) {
   auto group = std::make_unique<Group>();
   group->setName("Stack");
   int index = 0;
-  for (auto [name, azimuth] : {Part{"bass.electric.finger", 0}, Part{"string.bowed.cello", -30}, Part{"piano.electric.tine", 30}}) {
+  for (auto [name, azimuth] : {Part{"bass.electric.finger", 0}, Part{"piano.electric.tine", 30}}) {
     auto instrument = std::make_unique<GenericInstrument>();
     instrument->setFrom(name);
     instrument->prepare(provider);

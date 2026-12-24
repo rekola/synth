@@ -3045,7 +3045,7 @@ struct StackFixture : ChordFixture {
 } // namespace
 
 TEST(chord_stack_registers_are_shared_by_the_number_of_tracks) {
-  const std::vector<std::vector<const char *>> expected = {{"B T A S"}, {"B T", "A S"}, {"B", "T", "A S"}, {"B", "T", "A", "S"}};
+  const std::vector<std::vector<const char *>> expected = {{"B T A S"}, {"B", "T A S"}, {"B", "T", "A S"}, {"B", "T", "A", "S"}};
   for (int count = 1; count <= 4; count++) {
     StackFixture f(count);
     for (int i = 0; i < count; i++) CHECK(f.registers(i) == expected[static_cast<std::size_t>(count - 1)][static_cast<std::size_t>(i)]);
@@ -3092,13 +3092,13 @@ TEST(chord_stack_bass_and_tenor_unshifted_tenor_and_alto_shifted) {
   CHECK(f.rowOf(f.parts[0], 0) == V({-106}));
   CHECK(f.rowOf(f.parts[1], 0).empty());
   f.tapShifted('z'); // the Tenor alone, and its closing note in the Alto's first column
-  CHECK(f.rowOf(f.parts[0], 1) == V({-1, -53, -22}));
-  CHECK(f.rowOf(f.parts[1], 1) == V({0}));
+  CHECK(f.rowOf(f.parts[0], 1).empty());
+  CHECK(f.rowOf(f.parts[1], 1) == V({-53, -22, 0}));
   f.wait();
   CHECK(f.shows("C harmonic fifth"));
   f.tapShifted('q'); // the Alto and its closing note
   CHECK(f.rowOf(f.parts[0], 2).empty());
-  CHECK(f.rowOf(f.parts[1], 2) == V({C, E, G, Asu, 53}));
+  CHECK(f.rowOf(f.parts[1], 2) == V({-1, -1, C, E, G, Asu, 53}));
   f.wait();
   CHECK(f.shows("C harmonic seventh"));
 }
@@ -3110,8 +3110,8 @@ TEST(chord_stack_bass_held_under_a_chord) {
   f.downShift('q');
   f.upShift('q');
   f.upShift('v');
-  CHECK(f.rowOf(f.parts[0], 0) == V({-1, F - 53, 0}));
-  CHECK(f.rowOf(f.parts[1], 0) == V({C, E, G, Asu, 53}));
+  CHECK(f.rowOf(f.parts[0], 0).empty());
+  CHECK(f.rowOf(f.parts[1], 0) == V({F - 53, 0, C, E, G, Asu, 53}));
   f.wait();
   CHECK(f.shows("C harmonic seventh / F"));
 }
@@ -3143,11 +3143,11 @@ TEST(chord_stack_plays_disarmed_on_its_tracks_and_writes_nothing) {
 
 TEST(chord_stack_skips_a_drum_track) {
   StackFixture f(2, true);
-  CHECK(f.registers(0) == "B T");
-  CHECK(f.registers(1) == "A S");
+  CHECK(f.registers(0) == "B");
+  CHECK(f.registers(1) == "T A S");
   f.tapShifted('q');
   CHECK(f.rowOf(f.drum, 0).empty());
-  CHECK(f.rowOf(f.parts[1], 0) == V({C, E, G, Asu, 53}));
+  CHECK(f.rowOf(f.parts[1], 0) == V({-1, -1, C, E, G, Asu, 53}));
 }
 
 // The group's cursor is every column of the stack; in one of its tracks it is one note column, and a key writes one note.
@@ -3196,7 +3196,7 @@ TEST(chord_stack_needs_a_scale_with_chords) {
   CHECK(f.stackRow(0).empty());
 }
 
-// A new song has a percussion track and a stack of three.
+// A new song has a percussion track and a stack of a bass and a piano.
 TEST(chord_stack_in_the_default_song) {
   InstrumentProvider provider;
   Song song;
@@ -3208,7 +3208,8 @@ TEST(chord_stack_in_the_default_song) {
     if (auto found = ChordStack::of(song, child->getInternalId())) stack = found;
   }
   CHECK(drums);
-  CHECK(stack && stack->children().size() == 3);
+  CHECK(stack && stack->children().size() == 2);
+  if (stack) CHECK(stack->registersOf(stack->children()[0]) == "B" && stack->registersOf(stack->children()[1]) == "T A S");
   CHECK(chords::hasChords(song.getScale()));
 }
 
@@ -3314,26 +3315,26 @@ TEST(chord_stack_hammer_on_leaves_an_unmonitored_child_silent) {
 TEST(chord_stack_kill_region_takes_only_the_stack_columns) {
   auto f = StackFixture::withLayout("IDNI");
   const int first = f.parts[0], second = f.parts[1];
-  f.controller->ensureNoteColumns(second, 7);
+  f.controller->ensureNoteColumns(second, 8);
   f.put(first, 0, 0, kC);
   f.put(second, 0, 0, kC + 1);
-  f.put(second, 0, 6, kC + 2); // past the stack's columns
+  f.put(second, 0, 7, kC + 2); // past the stack's columns
   f.put(f.drum, 0, 0, 38);
   f.put(f.nested, 0, 0, kC + 3);
   f.execute("kill-region");
   CHECK(f.rowOf(first, 0).empty());
-  CHECK(f.rowOf(second, 0) == V({-1, -1, -1, -1, -1, -1, 2}));
+  CHECK(f.rowOf(second, 0) == V({-1, -1, -1, -1, -1, -1, -1, 2}));
   CHECK(!f.rowOf(f.drum, 0).empty());
   CHECK(!f.rowOf(f.nested, 0).empty());
   CHECK(f.controller->getSong().getCurrentTrackId() == f.stack_id);
   f.execute("yank");
   CHECK(f.rowOf(first, 0) == V({0}));
-  CHECK(f.rowOf(second, 0) == V({1, -1, -1, -1, -1, -1, 2}));
+  CHECK(f.rowOf(second, 0) == V({1, -1, -1, -1, -1, -1, -1, 2}));
 }
 
 TEST(chord_stack_marked_region_is_the_stack_over_its_rows) {
   auto f = StackFixture::withLayout("DII");
-  f.put(f.parts[0], 0, 1, kC);
+  f.put(f.parts[0], 0, 0, kC);
   f.put(f.parts[1], 1, 2, kC + 1);
   f.put(f.drum, 1, 0, 38);
   f.execute("set-mark");
@@ -3341,7 +3342,7 @@ TEST(chord_stack_marked_region_is_the_stack_over_its_rows) {
   f.execute("kill-ring-save");
   f.press(cellui::Key::Down);
   f.execute("yank");
-  CHECK(f.rowOf(f.parts[0], 2) == V({-1, 0}));
+  CHECK(f.rowOf(f.parts[0], 2) == V({0}));
   CHECK(f.rowOf(f.parts[1], 3) == V({-1, -1, 1}));
   CHECK(f.rowOf(f.drum, 3).empty());
   f.press(cellui::Key::Up);
@@ -3455,7 +3456,7 @@ TEST(pad_pressure_is_stored_in_the_tracks_of_the_stack) {
     f.press(' '); // the transport runs
     transportAt(f, 0);
     pads.pad(LaunchpadPadEvent::PRESS);
-    CHECK(!f.rowOf(f.parts[0], 0).empty());
+    CHECK(!f.rowOf(f.parts[1], 0).empty());
     transportAt(f, 2);
     f.events(PlaybackControlEvent::NOTE_PRESSURE);
     if (channel)
@@ -3465,7 +3466,7 @@ TEST(pad_pressure_is_stored_in_the_tracks_of_the_stack) {
     auto heard = f.events(PlaybackControlEvent::NOTE_PRESSURE);
     CHECK(!heard.empty());
     for (auto & e : heard) CHECK(e[0] == f.parts[0] || e[0] == f.parts[1]);
-    CHECK(!aftertouch(f, f.parts[0], 2).empty());
+    CHECK(!aftertouch(f, f.parts[1], 2).empty());
     CHECK(aftertouch(f, f.stack_id, 2).empty());
     pads.pad(LaunchpadPadEvent::RELEASE);
   }

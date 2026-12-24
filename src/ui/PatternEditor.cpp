@@ -1275,6 +1275,19 @@ bool PatternEditor::refusedOnGroup(const char * why) {
 
 bool PatternEditor::holdsInGroup(int track_id) const { return ChordStack::holds(getController().getSong(), group_id_, track_id); }
 
+bool PatternEditor::showGroup(int group_id) {
+  auto & song = getController().getSong();
+  auto stack = ChordStack::of(song, group_id);
+  if (!stack) return false;
+  auto track_ids = trackIds(song);
+  auto group = song.getMasterTrack().getChildByInternalId(group_id);
+  auto first = std::find_if(track_ids.begin(), track_ids.end(), [&](int id) { return group->getChildByInternalId(id) != nullptr; });
+  if (first == track_ids.end()) return false;
+  setCursorTrack(static_cast<int>(first - track_ids.begin()));
+  selectGroup(group_id);
+  return true;
+}
+
 std::vector<int> PatternEditor::selectedStack() const {
   auto stack = ChordStack::of(getController().getSong(), group_id_);
   return stack ? stack->children() : std::vector<int>();

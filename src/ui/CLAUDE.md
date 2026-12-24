@@ -404,7 +404,10 @@ covers a command, a key, a pad and autoplay alike.
   (rows, chevrons, collapse by path, cursor, scrolling), non-focusable because `OutlineView` holds the focus: it
   builds its rows from the song and the library, passes the tree the keys and the wheel (the tree takes its own pointer; its navigation is `tree-*` commands in the tree's own keymap), has its own `outline-*` commands (context-menu, info, delete-row, add-effect, move-up/-down, promote/demote, preview-rhythm, choose-target-track, stop-preview; the note keys stay by hand after them), and
   draws the heading above it, the button bar under it and the popup over it (Library > Instruments
-  starts closed). The clip grid and pattern editor share the
+  starts closed). The grid's columns are `Song::getClipColumnIds()`, groups
+  included: a group's holds no clips, so anything written to a slot checks
+  `isGroupTrack()`, and what acts on tracks goes through
+  `getPlayableTrackIdsUnder()`. The clip grid and pattern editor share the
   current track; the clip grid marks the clip the editor is on with a pencil
   (✎) beside its loop icon — an icon, not a colour, so a Launchpad can show
   the same. The clip grid's cursor row is its own and never moves a track's

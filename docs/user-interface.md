@@ -198,6 +198,12 @@ the track, copy it, move to another track and yank.
 
 ### Clip grid (Live View)
 
+Each track is a column, and so is each group, before the tracks it holds. A group holds no clips: its slot is filled,
+in the colour of its first track's clip, when a track in it has a clip in that scene, and launching it launches the
+clips of all of them on the next bar, without the scene's tempo and time signature (an empty slot acts as a stop
+button the same way). Mute, solo and stopping a group's column act on all its tracks. Moving the cursor to a group with
+a chord stack selects the group in the pattern editor below. The clip commands below are refused on a group's slot.
+
 They act on the clip under the cursor.
 
 - **Duplicate a clip:** copy it, move to another slot (the one below, say) and
@@ -719,7 +725,7 @@ removing or reordering the tracks changes it:
 | Instruments | First | Second | Third | Fourth |
 |---|---|---|---|---|
 | 1 | B T A S | | | |
-| 2 | B T | A S | | |
+| 2 | B | T A S | | |
 | 3 | B | T | A S | |
 | 4 | B | T | A | S |
 

@@ -227,6 +227,13 @@ ClipPlayer::launchScene(int clip_index, const vector<int> & track_ids) {
   events.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::BATCH_END, controller_.getCurrentSongName()));
 }
 
+void ClipPlayer::launchClips(int clip_index, const vector<int> & track_ids) {
+  auto & events = controller_.getPlaybackEventQueue();
+  events.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::BATCH_BEGIN, controller_.getCurrentSongName()));
+  for (auto track_id : track_ids) triggerClip(track_id, clip_index);
+  events.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::BATCH_END, controller_.getCurrentSongName()));
+}
+
 void ClipPlayer::recordSceneChange(int clip_index) {
   if (!controller_.isArrangementRecordArmed()) return;
   auto & song = controller_.getSong();
