@@ -1157,6 +1157,8 @@ void Controller::trimGroupTakes(int group_id) {
 }
 
 void Controller::recordTakeNote(int track_id, int column, int value, int velocity) {
+  column = ChordStack::writtenColumn(column);
+  if (column < 0) return;
   auto it = clip_recording_takes_.find(track_id);
   auto song = getCurrentSong();
   if (it == clip_recording_takes_.end() || !song) return;
@@ -1177,6 +1179,8 @@ void Controller::recordTakeNote(int track_id, int column, int value, int velocit
 }
 
 void Controller::recordTakeOff(int track_id, int column) {
+  column = ChordStack::writtenColumn(column);
+  if (column < 0) return;
   auto it = clip_recording_takes_.find(track_id);
   auto song = getCurrentSong();
   if (it == clip_recording_takes_.end() || !it->second.clip_ready || !song) return;
@@ -1197,8 +1201,9 @@ void Controller::recordTakeOff(int track_id, int column) {
 }
 
 short Controller::recordTakePressure(int track_id, int column, short pressure) {
+  column = ChordStack::writtenColumn(column);
   auto song = getCurrentSong();
-  if (!song || !isClipRecording(track_id)) return pressure;
+  if (column < 0 || !song || !isClipRecording(track_id)) return pressure;
   auto current_row = [this, track_id, song]() {
     if (!isClipRecording(track_id)) return -1;
     const auto step = song->getRecordQuantize() ? clip_player_.quantizedStep() : clip_player_.rawStep();

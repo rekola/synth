@@ -207,7 +207,6 @@ constexpr std::array<int, 5> kCursorWidths = {1, kTenorWidth, kTriadWidth, kAlto
 constexpr int kMaxCursorWidth = kAltoWidth;
 // The largest width not above `width` (1 below the first).
 int cursorWidthOrBelow(int width);
-// The next width up (as far as kMaxCursorWidth) or down (the same at the ends).
 
 // The columns of a cursor of a width. `lower` is where a chord key starts, after the columns of the bass key's Bass (and
 // from seven its Tenor). `upper` is what a chord key writes: the key's note alone at one, the Tenor and the column of its

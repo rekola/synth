@@ -1427,7 +1427,6 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
       header_plane.setFgColor(styles.clip_override_color);
       header_plane.putstr(0, x + name_width, glyph::kDiamond);
     }
-    // Two selected tracks play together: R for the one the root keys play, C the chord keys.
     header_plane.setFgColor(monitor == LeafTrack::Monitor::IN ? styles.monitor_color : monitor == LeafTrack::Monitor::AUTO ? styles.window_fg_color
                                                                                                                            : styles.window_border_color);
     if (!group) header_plane.putstr(0, x + name_width + 2, monitor == LeafTrack::Monitor::AUTO ? "A" : "I");

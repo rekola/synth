@@ -2767,7 +2767,7 @@ LaunchpadManager::refreshLeds(int device_id, DeviceState & state) {
     for (int y = 0; y < 8; y++) {
       auto effect = performance::effectForGridRow(y);
       for (int x = 0; x < 8; x++) {
-        bool has_track = x < static_cast<int>(live_.track_ids.size());
+        bool has_track = x < state.grid_track_count;
         Rgb c = !has_track ? Rgb{0, 0, 0} : performanceColor(effect, state.performance_held[static_cast<size_t>(x + y * 8)]);
         colors.push_back({LaunchpadProtocol::padToNoteNumber(x, y), c.r, c.g, c.b});
       }

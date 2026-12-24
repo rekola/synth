@@ -245,7 +245,10 @@ Cut, copy and yank act on the clip under the cursor.
   level. It stays the current track. Escape puts it back.
 
 A group with a chord stack can be armed like a track (`toggle-record-arm` on its column). A take on an empty slot of
-its column records what the stack sounds into one clip for each of its tracks, all looping at one length.
+its column records what the stack sounds into one clip for each of its tracks, all looping at one length; launching the
+scene, or `launch-clip` with the group selected, does the same. Its tracks are armed and disarmed with it:
+`toggle-record-arm` on one of them disarms the group. A note that sounds while another holds its column is written in the
+columns after the stack's; with those taken too it sounds but is not recorded.
 
 ### Track status (Live View)
 
@@ -495,7 +498,7 @@ several note columns: `add-note-column` and `remove-note-column` (command palett
 most 16, and empty columns at its right end go when the cursor leaves it and when the song is saved.
 
 **The levels.** A chord is a stack of levels, one per octave, each dividing its octave one round further than the
-one below: Bass, Tenor and Alto (the Soprano above them is switched off for now: no key writes it and the cursor stops at 8 columns). With K the keyboard's octave:
+one below: Bass, Tenor and Alto (the Soprano above them is switched off for now: no key writes it). With K the keyboard's octave:
 
 | Level | Anchor | Upward | Downward | Written by |
 |---|---|---|---|---|
@@ -516,7 +519,7 @@ The stack has eight columns:
 |---|---|
 | 1 + 2 + 4 + 1 | Bass, Tenor, Alto, the column for the Alto's closing note |
 
-The last column of widths 4, 7 and 8 holds only a closing note: the first column of the next register.
+The last column holds only a closing note: the first column of the next register.
 
 **What each key writes.** Without Shift a bass key writes the Bass and a chord key the Tenor, on its own note. Shift moves each key up a register.
 
@@ -532,7 +535,7 @@ writes the Bass and a chord pad or MIDI chord key writes the Alto.
 
 **The closing note.** The Tenor's closing note goes in the first Alto column. It is the anchor of the next register up, for an upward and a downward chord alike: the key's note at K (after a triad, the same note the Alto's would be, at K + 1 after the Alto). The Bass has none. A closing note adds nothing to a name.
 
-Over C otonal at width 8:
+Over C otonal:
 
 | Keys | Bass | Tenor | Alto |
 |---|---|---|---|
@@ -599,9 +602,8 @@ column left empty on a chord's row so that a bass still held is not cut off. In 
 releases the keys are grouped by their timing as before, and each bass key is a row of its own. Backspace,
 Clear Cursor and OFF act on the whole cursor, the bass column included; Delete clears just the active cell.
 
-**Completion.** In a song whose scale is otonal, utonal or diamond, a cursor of
-N columns (N above 1) completes the notes you play to a chord of N - 1 notes (the chord columns) of the
-scale. Every chord is one of two directions. An **upward** chord (harmonic
+**Completion.** In a song whose scale is otonal, utonal or diamond, a chord key on a group track
+completes the note you play to a chord of the scale. Every chord is one of two directions. An **upward** chord (harmonic
 seventh, major seventh, 7♯9, major triad and the larger chords built on them;
 its proportion is whole numbers, 4:5:6:7) is built from its lowest note, whose
 overtones the others are. A **downward** chord (subharmonic seventh, minor triad, and
@@ -712,7 +714,7 @@ rows as before, one to a row, and sound as playback will play them. The cursor s
 keys are released; on a terminal that reports no key releases it steps at once.
 One entry is one undo step.
 
-Nothing is completed when the cursor is one column wide, when the key is not a note of the
+Nothing is completed on a track that is no group, when the key is not a note of the
 scale, and when no chord of the degree exists, which the status line says (the note is written as played).
 Other scales have no chords.
 
@@ -785,7 +787,7 @@ window in Japanese text input: each move writes the chord it lands on.
   note there, the palette opens with no chord (below). A note that is not a note of
   the scale, or a song whose scale is not otonal, utonal or diamond, does not open
   it, and the status line says why.
-- **The bass.** With a cursor of two or more columns the palette reads the first column as the bass and the others as the chord. It writes its chords in the chord columns and leaves the bass alone, and names them over it ("C harmonic seventh / F"). If the chord columns hold no chord of the library the palette says it does not recognise the chord and changes nothing. At a width of two there is no room for a chord and it does not open.
+- **The bass.** The palette reads the first column as the bass and the others as the chord. It writes its chords in the chord columns and leaves the bass alone, and names them over it ("C harmonic seventh / F"). If the chord columns hold no chord of the library the palette says it does not recognise the chord and changes nothing.
 - **Size.** The chords of the palette have 2 to 5 notes. The size starts at
   the number of notes of the chord the cursor holds (the closing note not counted; at most 6); with no chord column, at the size last used
   there, 4 the first time. So you can play one or more
