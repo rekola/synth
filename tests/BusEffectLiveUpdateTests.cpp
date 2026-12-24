@@ -12,6 +12,8 @@
 #include "../src/state/SongState.h"
 #include "../src/util/Retire.h"
 
+#include <format>
+#include <iostream>
 #include <cmath>
 #include <functional>
 
@@ -72,7 +74,7 @@ void checkSmooth(const vector<float> & x) {
     size_t at = half;
     for (size_t k = half; k < x.size() - half / 2; k++)
       if (roughness(x, k, k + 1) > roughness(x, at, at + 1)) at = k;
-    fprintf(stderr, "    rough: %g over %g, %zu samples after the change\n", static_cast<double>(changing), static_cast<double>(settled), at - half);
+    std::cerr << std::format("    rough: {} over {}, {} samples after the change\n", changing, settled, at - half);
   }
   CHECK(changing < 3.0f * settled + 1e-4f);
 }

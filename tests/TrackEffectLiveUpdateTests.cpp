@@ -10,6 +10,8 @@
 #include "../src/state/SongState.h"
 #include "../src/util/Retire.h"
 
+#include <format>
+#include <iostream>
 #include <chrono>
 #include <cmath>
 #include <functional>
@@ -110,7 +112,7 @@ void checkHeld(Held & held, const string & what, const function<void()> & change
   const float level = max(peak(before), peak(after));
   // A step of a hundredth of the sound is heard as part of it.
   const float settled = max(roughness(before), roughness(after));
-  if (roughness(during) >= allowed * settled + 0.01f * level) fprintf(stderr, "    %s: rough: %g over %g, peak %g\n", what.c_str(), static_cast<double>(roughness(during)), static_cast<double>(settled), static_cast<double>(peak(before)));
+  if (roughness(during) >= allowed * settled + 0.01f * level) std::cerr << std::format("    {}: rough: {} over {}, peak {}\n", what, roughness(during), settled, peak(before));
   CHECK(roughness(during) < allowed * settled + 0.01f * level);
   // No stretch of silence longer than a wave of the note.
   size_t quiet = 0, longest = 0;
