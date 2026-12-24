@@ -6,7 +6,7 @@
 namespace glyph {
   // A clip's or a scene's launch and stop buttons.
   inline constexpr const char * kPlay = "▷";
-  inline constexpr const char * kStop = "◻";
+  inline constexpr const char * kStop = "◼";
   // A clip slot's record states.
   inline constexpr const char * kRecordArmed = "○";
   inline constexpr const char * kRecording = "●";
@@ -27,6 +27,10 @@ namespace glyph {
   inline constexpr const char * kEdited = "✎";
   inline constexpr const char * kDiamond = "◆";
   inline constexpr const char * kQuarterNote = "♩";
+
+  // The input a track monitors: notes or audio.
+  inline constexpr const char * kKeyboard = "🎹";
+  inline constexpr const char * kMicrophone = "🎤";
 
   inline constexpr const char * kLeftHalfBlock = "▌";
   inline constexpr const char * kVerticalLine = "│";

@@ -12,6 +12,7 @@
 #include "StyleProvider.h"
 #include "../Controller.h"
 #include "../model/Song.h"
+#include "../state/LiveTrackInfo.h"
 #include "../model/ArrangementOps.h"
 #include "../model/PatternBlockOps.h"
 #include "../model/LeafTrack.h"
@@ -21,6 +22,7 @@
 #include "../util/Utf8.h"
 
 #include <cellui/Dial.h>
+#include <cellui/Gauge.h>
 
 #include <algorithm>
 #include <chrono>
@@ -479,6 +481,9 @@ ClipGrid::hitTest(int screen_y, int screen_x, int num_tracks) const {
   if (physical < clip_rows) {
     hit.logical_row = physical + 1;
     hit.launch = cell % (kColWidth + 1) < 3; // marker and two-cell launch control
+  } else if (physical == clip_rows + kTrackStatus && column < num_tracks && cell % (kColWidth + 1) < 3) {
+    hit.launch = true; // the stop button, in the slots' launch cells
+    hit.physical = physical;
   } else if (physical >= clip_rows + kSendsTop && physical <= clip_rows + kSendsBottom) {
     // Anywhere in the group picks a dial: the left half is A's, the rest B's.
     hit.logical_row = clip_rows + 1;
@@ -635,6 +640,12 @@ bool ClipGrid::handleMouse(int row, int col, float fy, bool shift, bool release)
   // Only what was shown pressed - a terminal that doesn't report drags
   // never moved it here.
   if (target.column < 0 || target != pressed) return true;
+
+  // A stop leaves the selection, and so where live notes go, alone.
+  if (isStopButton(target)) {
+    getController().getClipPlayer().stopTrack(track_ids[static_cast<size_t>(target.column)]);
+    return true;
+  }
 
   // Shift adds a track to the selected one (a second one splits the keys), or takes it out again.
   if (shift && target.column < num_tracks) {
@@ -1177,6 +1188,14 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   current_clip_states_ = std::move(clip_states);
   current_track_clips_ = std::move(track_clips);
 
+  // The track status, while its row is in view.
+  std::vector<TrackStatus> track_status;
+  if (first_row_ <= clip_rows + kTrackStatus && clip_rows + kTrackStatus < first_row_ + drawn_rows) {
+    for (auto column = first_col_; column < min(num_tracks, first_col_ + drawn_cols); column++) track_status.push_back(trackStatus(columnTrackId(column)));
+  }
+  bool track_status_changed = track_status != current_track_status_;
+  current_track_status_ = std::move(track_status);
+
   // The meters, in steps of what they can draw (negative while clipping) - only a change they
   // could show redraws.
   auto & playback_info = getController().getPlaybackInfo();
@@ -1209,7 +1228,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   bool meters_changed = meter_steps != current_meter_steps_;
   current_meter_steps_ = std::move(meter_steps);
 
-  if (!refresh && !editor_redraw && !dials_changed && !clip_states_changed && !meters_changed && !fading && new_version == current_song_version_ &&
+  if (!refresh && !editor_redraw && !dials_changed && !clip_states_changed && !track_status_changed && !meters_changed && !fading && new_version == current_song_version_ &&
       cursor_track_index_ == current_cursor_track_index_ && cursor_row_ == current_cursor_row_ && cursor_send_ == current_cursor_send_ &&
       col_axis_.shown() == current_shown_col_ && row_axis_.shown() == current_shown_row_ &&
       focused == current_focused_ && focused_clip_id == current_focused_clip_id_ && pressed_ == current_pressed_ &&
@@ -1365,6 +1384,10 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
         putDialGroupRow(styles, y, x, physical_row - clip_rows);
         continue;
       }
+      if (physical_row == clip_rows + kTrackStatus) {
+        putTrackStatus(styles, y, x, current_track_status_[static_cast<size_t>(vc)], isPressed(track_index, physical_row));
+        continue;
+      }
 
       // A clip row's own trailing repeat glyph (U+21BB) renders wider in
       // this terminal than this codebase's own width tools (Utf8::
@@ -1492,9 +1515,10 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
           clip_label = drag_label_;
           label_cols = kColWidth - 3 - std::max(2, drag_looping_ ? 2 : 0);
         }
-        // A clip stands on the grid like a card. The cursor stands as high,
-        // so no clip's shadow falls on it, but casts none of its own.
-        clip_card::lift(body_plane, styles, is_cursor_cell);
+        // A clip stands on the grid like a card; an empty slot lies flat. The
+        // cursor stands as high, so no clip's shadow falls on it, but casts none
+        // of its own.
+        if (has_real_clip || previewed || is_cursor_cell) clip_card::lift(body_plane, styles, is_cursor_cell);
         putClipSlot(body_plane, y, x, text, clip_label, label_cols, previewed ? drag_looping_ : has_real_clip && clips[clip_row].isLooping(), is_edited_clip && !previewed, row_fg, row_bg);
         if (state_glyph) {
           body_plane.setFgColor(glyph_fg);
@@ -1506,8 +1530,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
 
       string text;
       Color fg = styles.window_fg_color, bg = styles.grid_bg_color;
-      bool is_divider = physical_row == clip_rows + kSendsDivider || physical_row == clip_rows + kMainDivider ||
-                        physical_row == clip_rows + kDirectionDivider;
+      bool is_divider = physical_row == clip_rows + kMainDivider || physical_row == clip_rows + kDirectionDivider;
 
       if (is_divider) {
         text = dividerLine(physical_row - clip_rows);
@@ -1638,7 +1661,7 @@ ClipGrid::renderMasterColumn(const StyleProvider & styles, int x, int rows, bool
     }
     std::string text;
     bool stop_all = false;
-    if (offset == kSendsDivider || offset == kMainDivider || offset == kDirectionDivider) {
+    if (offset == kTrackStatus || offset == kMainDivider || offset == kDirectionDivider) {
       text = dividerLine(offset);
       fg = styles.window_border_color;
     } else if (offset == kDirectionValue) {
@@ -1676,6 +1699,75 @@ std::string ClipGrid::dividerLine(int offset) const {
     return rule;
   }
   return std::string(static_cast<size_t>(kColWidth), ' ');
+}
+
+TrackStatus ClipGrid::trackStatus(int track_id) const {
+  TrackStatus status;
+  auto & controller = getController();
+  const Song & song = controller.getSong();
+  auto & info = controller.getPlaybackInfo();
+  auto leaf = asLeafTrack(song, track_id);
+  if (leaf && controller.isMonitoring(track_id)) status.input = leaf->getType() == TrackType::SAMPLE ? TrackStatus::Input::AUDIO : TrackStatus::Input::NOTES;
+
+  auto it = playheads_.find(track_id);
+  if (it == playheads_.end()) return status;
+  auto & playhead = it->second;
+  auto live = info.getLiveTrack(track_id);
+  // A take's stop is queued apart from the clips'.
+  if ((live && live->queued == LiveTrackInfo::kSilent) ||
+      (playhead.clip_index >= 0 && controller.getClipPlayer().clipHighlight(track_id, playhead.clip_index) == ClipHighlight::RECORD_STOPPING)) {
+    status.stop = TrackStatus::Stop::QUEUED;
+  } else if (playhead.row >= 0 || playhead.queued_clip.value_or(-1) >= 0) {
+    status.stop = TrackStatus::Stop::ACTIVE;
+  }
+  // The tempo heard, or while nothing is, the one the info line shows.
+  const int tempo = max(1, info.isPlaying() ? info.getTempo() : static_cast<int>(song.getArrangementTempoAt(info.getAbsolutePosition())));
+  status.clip = clipProgress(playhead, song.getSceneBeatRows(playhead.clip_index), 60.0f / 4.0f / static_cast<float>(tempo));
+  status.paused = status.clip && !info.isPlaying();
+  return status;
+}
+
+void ClipGrid::putTrackStatus(const StyleProvider & styles, int y, int x, const TrackStatus & status, bool pressed) {
+  // After the stop button and the input: the passes played, the pie and the length, or the bar and the time.
+  constexpr int kInputX = 3, kPassesX = 5, kPassesCols = 3, kPieX = 9, kBeatsX = kPieX + cellui::kPieGaugeCols + 1;
+  constexpr int kBarX = 6, kBarCols = 4, kTimeX = kBarX + kBarCols + 1;
+  auto & plane = body();
+  plane.setFgColor(styles.window_fg_color);
+  plane.setBgColor(styles.grid_bg_color);
+  plane.putstr(y, x, std::string(static_cast<size_t>(kColWidth), ' '));
+  if (status.input != TrackStatus::Input::NONE) plane.putstr(y, x + kInputX, status.input == TrackStatus::Input::NOTES ? glyph::kKeyboard : glyph::kMicrophone);
+
+  // With nothing to stop it is as dim as an empty slot's.
+  if (pressed) {
+    plane.setFgColor(styles.highlight_fg_color);
+    plane.setBgColor(styles.row_pressed_bg_color);
+    plane.putstr(y, x, "   ");
+  } else if (status.stop != TrackStatus::Stop::ACTIVE) {
+    plane.setFgColor(status.stop == TrackStatus::Stop::QUEUED ? styles.clip_playing_color : styles.window_fg_color.blend(0.5f, Color(0, 0, 0)));
+  }
+  putButtonGlyph(plane, y, x, glyph::kStop);
+  if (!status.clip) return;
+
+  plane.setFgColor(styles.window_fg_color);
+  plane.setBgColor(styles.grid_bg_color);
+  auto number = [&](int col, int cols, const std::string & text, cellui::TextAlign align) {
+    if (x + col < 0) return; // cut off at the left
+    cellui::TextStyle style{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS};
+    style.align = align;
+    plane.putText(y, x + col, cols, text, style);
+  };
+  auto & clip = *status.clip;
+  const cellui::GaugeLook look{status.paused ? styles.clip_paused_color : styles.clip_playing_color, styles.grid_bg_color.blend(0.25f, styles.window_fg_color), styles.grid_bg_color};
+  if (clip.looping) {
+    number(kPassesX, kPassesCols, clip.before, cellui::TextAlign::RIGHT);
+    // A length too long for its box ("12.75") takes the gap after the pie.
+    const int beats_x = Utf8::displayWidth(clip.after) > kColWidth - kBeatsX ? kBeatsX - 1 : kBeatsX;
+    number(beats_x, kColWidth - beats_x, clip.after, cellui::TextAlign::LEFT);
+    if (x + kPieX + cellui::kPieGaugeCols > 0) cellui::drawPieGauge(plane, y, x + kPieX, clip.fraction, look);
+  } else {
+    number(kTimeX, kColWidth - kTimeX, clip.after, cellui::TextAlign::RIGHT);
+    if (x + kBarX + kBarCols > 0) cellui::drawBarGauge(plane, y, x + kBarX, kBarCols, clip.fraction, look);
+  }
 }
 
 void ClipGrid::putDialGroupRow(const StyleProvider & styles, int y, int x, int offset) {

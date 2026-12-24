@@ -439,6 +439,12 @@ covers a command, a key, a pad and autoplay alike.
   background pulses like the pad (`statePulse()`: smooth over a second for
   playing/recording, a 250 ms flash for queued), so shape tells queued from
   running without motion.
+- The row between the slots and the Sends is the **track status** (`TrackStatus.h`, `ClipGrid::putTrackStatus()`):
+  a stop button in the slots' launch cells (`isStopButton()`; it leaves the selection alone), 🎹 or 🎤 while
+  `Controller::isMonitoring()` (never the Monitor setting alone), then how far the playing clip is, from
+  `ClipPlayer::playheads()` through the pure `clipProgress()`: a `cellui::drawPieGauge()` with passes completed
+  and loop length in beats for a looping clip, a `drawBarGauge()` with the time left for a one-shot, nothing for
+  a fresh take. The cursor never stops there and the master column leaves it blank.
 - **Sends** are `cellui::Dial`s (`Dial.h`) in identical 5x3 slots: A and B in
   a 4-row Sends group, Main centred in a 3-row group of its own
   (`SendsDirectionRow`). The pointer is the send's dB over the arc
