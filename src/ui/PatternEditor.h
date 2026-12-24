@@ -874,6 +874,8 @@ private:
     int locator_x = -1; // -1 where the row has no locator slot
   };
   std::vector<RowSpans> row_spans_;
+  // Where the heading puts each track: what a click goes by where a row draws nothing of one.
+  std::vector<ColumnSpan> heading_spans_;
   // A left-button press picks a cell, dragging from it selects a region;
   // `drag`: the pointer moving with the button held, not a fresh press.
   bool handleMouse(int screen_y, int screen_x, bool release, bool drag);

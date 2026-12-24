@@ -2288,12 +2288,16 @@ bool PatternEditor::handleMouse(int screen_y, int screen_x, bool release, bool d
   bool fresh_press = !drag;
   pointer_scroll_ = true;
 
-  // The heading has no spans of its own: it picks a track by the columns
-  // the first row shows.
   bool in_heading = y < heading_height;
   auto row_index = static_cast<size_t>(in_heading ? 0 : y - heading_height);
   if (row_index >= row_spans_.size()) return true;
-  auto & spans = row_spans_[row_index];
+  RowSpans spans = row_spans_[row_index];
+  if (in_heading) spans = RowSpans();
+  for (auto & heading : heading_spans_) {
+    if (std::none_of(spans.columns.begin(), spans.columns.end(), [&](const ColumnSpan & s) { return s.track == heading.track; }))
+      spans.columns.push_back(heading);
+  }
+  std::stable_sort(spans.columns.begin(), spans.columns.end(), [](const ColumnSpan & a, const ColumnSpan & b) { return a.x < b.x; });
 
   // What the pointer is over: the last column starting at or left of it.
   const ColumnSpan * hit = nullptr;
@@ -3615,6 +3619,8 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
     return it != all_track_info.end() ? &it->second : nullptr;
   };
 
+  heading_spans_.clear();
+  int heading_x = gutterWidth();
   for (auto level = 0; level < heading_height - 1; level++) {
     vector<const Track *> tracks;
     vector<int> track_widths;
@@ -3701,6 +3707,10 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
       // renderRow() actually draws for it.
       if (i == current_scroll_.track && current_scroll_.col > 0 && it != all_track_info.end()) {
 	for (auto k = 0; k < current_scroll_.col; k++) w -= it->second.getColumnWidth(k);
+      }
+      if (level == 0) {
+        heading_spans_.push_back({heading_x, heading_x, i, 0});
+        heading_x += w;
       }
 
       if (!tracks.empty() && tracks.back() == track) {
