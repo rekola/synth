@@ -247,7 +247,7 @@ The row between a track's clip slots and its Sends shows, from the left:
 - **The input it monitors:** 🎹 on a note track whose live notes are heard, 🎤
   on an audio track whose input is heard. With Monitor on Auto that is the
   selected note track, or an armed audio track; `cycle-monitor` changes it.
-- **The clip it plays:** a looping clip shows a pie that fills once a pass, with
+- **The clip it plays:** a looping clip shows a pie that fills once a pass (full on its last row), with
   the number of passes it has completed at its left and the loop's length in
   beats at its right. A one-shot shows a bar and the time left in minutes and
   seconds. Both are dim while the transport is paused; a track with no clip
