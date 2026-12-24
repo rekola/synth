@@ -13,7 +13,7 @@
 #include "../model/SongStructure.h"
 #include "../playback/ChordPlayer.h"
 #include "../playback/KeyboardNotes.h"
-#include "../playback/KeySplit.h"
+#include "../playback/NoteRoute.h"
 
 #include <cellui/TextStyle.h>
 #include <cellui/UiContext.h>
@@ -811,8 +811,7 @@ bool EffectsRack::playKey(const cellui::KeyDown & e) {
   auto & song = controller.getSong();
   const int key = e.mods.shift && e.base_key > 0 ? e.base_key : e.key;
   const bool root = isRootKey(key, song.getScale());
-  const auto split = controller.getKeySplit();
-  const auto route = routeKey(split, song.getCurrentTrackId(), root, controller.getGlobalOctave());
+  const auto route = routeKey(song.getCurrentTrackId(), root, controller.getGlobalOctave());
   auto track = song.getMasterTrack().getChildByInternalId(route.track_id);
   if (!track || track->getType() == TrackType::SAMPLE) return false;
   const auto tuning = song.getTuningForTrack(*track);
@@ -825,7 +824,7 @@ bool EffectsRack::playKey(const cellui::KeyDown & e) {
     note = Note(named, tuning, 0x28, 0, route.octave).getValue();
   }
   if (note < 0 || Note::belowOctaveZero(tuning, note)) return false;
-  if (!e.repeat) controller.chordPlayer().press(key, route.track_id, 0, note, ratio, e.release_reported, root, split.active() ? split.root_track : -1, e.mods.shift);
+  if (!e.repeat) controller.chordPlayer().press(key, route.track_id, 0, note, ratio, e.release_reported, root, e.mods.shift);
   return true;
 }
 
