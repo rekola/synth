@@ -1765,7 +1765,7 @@ void ClipGrid::putTrackStatus(const StyleProvider & styles, int y, int x, const 
     if (x + kPieX + cellui::kPieGaugeCols > 0) cellui::drawPieGauge(plane, y, x + kPieX, clip.fraction, look);
   } else {
     number(kTimeX, kColWidth - kTimeX, clip.after, cellui::TextAlign::RIGHT);
-    cellui::drawBarGauge(plane, y, x + kBarX, kBarCols, clip.fraction, look);
+    if (x + kBarX + kBarCols > 0) cellui::drawBarGauge(plane, y, x + kBarX, kBarCols, clip.fraction, look);
   }
 }
 
