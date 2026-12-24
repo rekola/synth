@@ -1,5 +1,8 @@
 #include "TestFramework.h"
 
+#include "PlainSong.h"
+#include "../src/Controller.h"
+
 #include <algorithm>
 #include <charconv>
 #include <chrono>
@@ -10,6 +13,8 @@ int g_test_failures = 0;
 int g_test_checks = 0;
 
 int main(int argc, char * argv[]) {
+  // The tests that start from a new song are written for a plain piano track and a percussion track.
+  Controller::new_song_content = fillPlainSong;
   int failed_tests = 0;
   // An optional first argument runs only the tests whose name contains it.
   std::string filter = argc > 1 ? argv[1] : "";

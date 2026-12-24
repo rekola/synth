@@ -33,6 +33,10 @@ cursor steps down by the edit step, and a wide cursor turns pads held together i
 still completes the pads held together to a chord, which is named and played and not written. Neither the device's
 mode nor where the notes go follows the window's focus. `toggle-edit-arm` arms and disarms it.
 
+On a Launchpad X or Pro MK3, pressing harder on a held pad is heard in the notes it sounds, those of a chord and of a
+group track's stack included. Where the pattern editor wrote the notes and the transport runs in the arrangement, the
+pressure is also stored after them, in the same columns. The Mini MK3 senses no pressure.
+
 ## Two Launchpads as a split keyboard
 
 `group-launchpads` makes the two lowest connected Launchpads a pair: the first is the root device (the left hand, its octave the keyboard's

@@ -1,5 +1,7 @@
 #include "SongSettings.h"
 #include "ContextMenu.h"
+#include "EqualizerDialog.h"
+#include "../effects/EffectRegistry.h"
 #include <cellui/PopupMenu.h>
 #include <cellui/FormModal.h>
 #include "InteractiveUI.h"
@@ -35,6 +37,7 @@
 #include "../util/Utf8.h"
 #include <charconv>
 #include "../util/constants.h"
+#include "../model/ChordStack.h"
 #include "../model/Color.h"
 #include <cellui/KeyStroke.h>
 #include "../playback/Player.h"
@@ -563,6 +566,7 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   spectrum_panel_ = std::make_shared<ScopePanel>(getPlane(), "Spectrum");
   heatmap_panel_ = std::make_shared<ScopePanel>(getPlane(), "DirAC");
   level_panel_ = std::make_shared<ScopePanel>(getPlane(), "Level");
+  waveform_panel_ = std::make_shared<ScopePanel>(getPlane(), "Waveform");
   meter_slot_ = cellui::ImageSlot(level_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, static_cast<int>(ChannelLevels::kMaxChannels / 2), app_.frameRequester());
   // A dialog's blurred backdrop over the picture would be remade for every new one: the picture stays while it is up.
   meter_slot_.setPauseUnderBackdrop(true);
@@ -576,7 +580,11 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   heatmap_slot_.setPauseUnderBackdrop(true);
   heatmap_cell_slot_ = cellui::CellSlot(heatmap_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   heatmap_sink_ = std::make_shared<HeatmapSlotSink>(heatmap_slot_.writer(), heatmap_cell_slot_.writer(), backend_.createCharts());
-  for (auto * panel : {spectrum_panel_.get(), heatmap_panel_.get(), level_panel_.get()}) panel->setVisible(false);
+  waveform_slot_ = cellui::ImageSlot(waveform_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
+  waveform_slot_.setPauseUnderBackdrop(true);
+  waveform_cell_slot_ = cellui::CellSlot(waveform_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
+  waveform_sink_ = std::make_shared<WaveformSlotSink>(waveform_slot_.writer(), waveform_cell_slot_.writer(), backend_.createCharts());
+  for (auto * panel : {waveform_panel_.get(), spectrum_panel_.get(), heatmap_panel_.get(), level_panel_.get()}) panel->setVisible(false);
 
   initializeWidgets();
 
@@ -708,7 +716,7 @@ void InteractiveUI::applyProfile() {
   if (arrangement_grid_) arrangement_grid_->setPageScroll(profile_.page_scroll);
   if (meter_sink_) meter_sink_->setDirect(profile_.direct_meters);
   updateMeterSlot();
-  if (spectrum_sink_ && heatmap_sink_) updateScopeActivity(true);
+  if (spectrum_sink_ && heatmap_sink_ && waveform_sink_) updateScopeActivity(true);
   force_next_render_ = true;
 }
 
@@ -772,6 +780,7 @@ InteractiveUI::initializeWidgets() {
   outline_view_->setChooser([this](const std::string & title, std::vector<std::pair<std::string, int>> entries, int current, std::function<void(const int &)> on_choose) {
     choose<int>(title, std::move(entries), current, std::move(on_choose));
   });
+  outline_view_->setSettingsOpener([this](int effect_id) { showEffectSettings(effect_id); });
   // Enter commits the cell under this grid's own (local, passive) cursor
   // to shared state - see ArrangementGrid.h's own comment on why this is a
   // callback rather than the grid reaching for PatternEditor/
@@ -1021,13 +1030,16 @@ InteractiveUI::initializeWidgets() {
   commands_.define(cellui::Command{"launch-clip"}, [this]() {
     if (auto target = selectedClip()) return runClipAction(*target, ClipAction::LAUNCH);
     if (!pattern_editor_->isLiveMode()) return;
-    auto track_id = getController().getSong().getCurrentTrackId();
-    getController().getClipPlayer().triggerClip(track_id, pattern_editor_->getLiveScene(track_id));
+    auto & song = getController().getSong();
+    const auto current = song.getCurrentTrackId();
+    const int scene = pattern_editor_->getLiveScene(ChordStack::leadOf(song, current));
+    auto stack = ChordStack::of(song, current);
+    for (auto track_id : stack ? stack->children() : std::vector<int>{current}) getController().getClipPlayer().triggerClip(track_id, scene);
   });
   commands_.define(cellui::Command{"launch-scene"}, [this]() {
     if (!pattern_editor_->isLiveMode()) return;
     auto & song = getController().getSong();
-    getController().getClipPlayer().launchScene(pattern_editor_->getLiveScene(song.getCurrentTrackId()), song.getPlayableTrackIds());
+    getController().getClipPlayer().launchScene(pattern_editor_->getLiveScene(ChordStack::leadOf(song, song.getCurrentTrackId())), song.getPlayableTrackIds());
   });
   commands_.define(cellui::Command{"stop-all-clips"}, [this]() {
     getController().getClipPlayer().stopAllTracks();
@@ -1146,7 +1158,7 @@ InteractiveUI::initializeWidgets() {
     auto & song = getController().getSong();
     auto root_ids = pattern_editor_->trackIds(song);
     auto root = std::find(root_ids.begin(), root_ids.end(), track_id);
-    if (root != root_ids.end()) pattern_editor_->setCursorTrack(static_cast<int>(root - root_ids.begin()));
+    if (root != root_ids.end() && !pattern_editor_->holdsInGroup(track_id)) pattern_editor_->setCursorTrack(static_cast<int>(root - root_ids.begin()));
     auto playable = song.getPlayableTrackIds();
     auto column = std::find(playable.begin(), playable.end(), track_id);
     if (column != playable.end()) clip_grid_->setCursorTrackIndex(static_cast<int>(column - playable.begin()));
@@ -1276,42 +1288,62 @@ InteractiveUI::layout() {
   arrangement_grid_->setShown(show_scopes);
 
   constexpr int kOutlineWidth = 30;
-  // Live View: the outline panel runs the full workspace height, with
-  // the spectrum and heatmap stacked under it (and a divider row above
-  // each). Dropped when the terminal is too short to leave the outline a
-  // usable height.
+  // A scope shows while what it shares its space with keeps a usable size:
+  // the arrangement grid its width, or the outline its height. They are
+  // tried in order of importance, and the first without room ends the row.
+  constexpr int kMinGridCols = 40, kMinOutlineRows = 20;
   int live_outline_cols = isOutlineVisible() ? std::min(kOutlineWidth, cols / 2) : 0;
-  int live_scope_rows = 2 * kScopeHeight + 2;
-  bool live_scopes = getView() == View::LIVE && scopes_visible_ && !messages && live_outline_cols > 0
-    && std::max(2, rows - 3) - live_scope_rows >= 6;
+  constexpr int kPanelRows = ScopePanel::kContentRow + kScopeHeight;
+  spectrum_on_screen_ = heatmap_on_screen_ = waveform_on_screen_ = level_on_screen_ = false;
+
+  // Live View: the outline panel runs the full workspace height, with
+  // the scopes stacked under it, each under its title bar.
+  int live_scope_rows = 0;
+  if (getView() == View::LIVE && scopes_visible_ && !messages && live_outline_cols > 0) {
+    for (bool * on_screen : {&spectrum_on_screen_, &heatmap_on_screen_, &waveform_on_screen_}) {
+      if (rows - 3 - live_scope_rows - kPanelRows < kMinOutlineRows) break;
+      *on_screen = true;
+      live_scope_rows += kPanelRows;
+    }
+  }
+
+  // Arrangement view's top band: the arrangement grid takes the width, with
+  // the scopes side by side at its right, a blank column before each. The
+  // band has a fixed height; the grid scrolls its tracks within it.
+  constexpr int scope_rows = kPanelRows;
+  constexpr int kMeterWidth = static_cast<int>(ChannelLevels::kMaxChannels / 2);
+  constexpr int kSpectrumWidth = 36, kWaveformWidth = 36;
+  int matrix_width = cols;
+  if (show_scopes) {
+    for (auto [on_screen, width] : {std::pair{&level_on_screen_, kMeterWidth}, std::pair{&spectrum_on_screen_, kSpectrumWidth},
+                                    std::pair{&heatmap_on_screen_, kHeatmapWidth}, std::pair{&waveform_on_screen_, kWaveformWidth}}) {
+      if (matrix_width - width - 1 < kMinGridCols) break;
+      *on_screen = true;
+      matrix_width -= width + 1;
+    }
+  }
   const bool scopes_were_on_screen = scopes_on_screen_;
-  scopes_on_screen_ = show_scopes || live_scopes;
+  scopes_on_screen_ = spectrum_on_screen_ || heatmap_on_screen_ || waveform_on_screen_ || level_on_screen_;
   if (scopes_on_screen_ && !scopes_were_on_screen) scopes_stale_ = true;
 
-  // Arrangement view's top band: the arrangement grid takes the width, with a
-  // row of scopes beside it: the spectrum, the DirAC heatmap and the channel
-  // meter, side by side. The band has a fixed height; the grid scrolls its
-  // tracks within it.
-  constexpr int scope_rows = kScopeHeight + 1;
-  constexpr int kMeterWidth = static_cast<int>(ChannelLevels::kMaxChannels / 2);
-  constexpr int kSpectrumWidth = 36;
-  int column_x = cols - kSpectrumWidth - 1 - kHeatmapWidth - 1 - kMeterWidth;
-  int heatmap_x = column_x + kSpectrumWidth + 1;
-  int meter_x = heatmap_x + kHeatmapWidth + 1;
-  int matrix_divider_x = column_x - 1;
-  int matrix_width = std::max(1, matrix_divider_x);
   arrangement_grid_->resize(scope_rows, matrix_width).move(scope_row, 0);
 
   // A panel is its title and its scope on one plane: placed, sized and shown as a whole.
-  const int panel_rows = ScopePanel::kContentRow + kScopeHeight;
-  if (getView() == View::ARRANGEMENT) {
-    spectrum_panel_->setVisible(show_scopes);
-    heatmap_panel_->setVisible(show_scopes);
-    spectrum_panel_->resize(panel_rows, kSpectrumWidth).move(scope_row, column_x);
-    heatmap_panel_->resize(panel_rows, kHeatmapWidth).move(scope_row, heatmap_x);
+  waveform_panel_->setVisible(waveform_on_screen_);
+  spectrum_panel_->setVisible(spectrum_on_screen_);
+  heatmap_panel_->setVisible(heatmap_on_screen_);
+  level_panel_->setVisible(level_on_screen_);
+  if (show_scopes) {
+    int x = matrix_width + 1;
+    for (auto [panel, on_screen, width] : {std::tuple{waveform_panel_.get(), waveform_on_screen_, kWaveformWidth},
+                                           std::tuple{spectrum_panel_.get(), spectrum_on_screen_, kSpectrumWidth},
+                                           std::tuple{heatmap_panel_.get(), heatmap_on_screen_, kHeatmapWidth},
+                                           std::tuple{level_panel_.get(), level_on_screen_, kMeterWidth}}) {
+      if (!on_screen) continue;
+      panel->resize(kPanelRows, width).move(scope_row, x);
+      x += width + 1;
+    }
   }
-  level_panel_->setVisible(show_scopes);
-  level_panel_->resize(panel_rows, kMeterWidth).move(scope_row, meter_x);
   meter_row_ = ScopePanel::kContentRow, meter_col_ = 0, meter_rows_ = kScopeHeight, meter_cols_ = kMeterWidth;
   meter_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);
   meter_cell_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);
@@ -1331,25 +1363,18 @@ InteractiveUI::layout() {
     laid_out_clip_grid_height_ = clip_grid_->preferredHeight();
     int strip_rows = std::min(laid_out_clip_grid_height_, workspace_rows / 2);
     int outline_cols = live_outline_cols;
-    int outline_rows = live_scopes ? workspace_rows - live_scope_rows : workspace_rows;
+    int outline_rows = workspace_rows - live_scope_rows;
     int right_cols = cols - outline_cols;
     clip_grid_->setShown(true);
     outline_view_->setVisible(true);
     clip_grid_->resize(strip_rows, right_cols).move(workspace_row, outline_cols);
     outline_view_->resize(outline_rows, outline_cols > 0 ? outline_cols - 1 : cols).move(workspace_row, 0);
-    spectrum_panel_->setVisible(live_scopes);
-    heatmap_panel_->setVisible(live_scopes);
-    if (live_scopes) {
-      int scope_x_width = outline_cols - 1;
-      int chart_row = workspace_row + outline_rows + 1;
-      int heatmap_row = chart_row + kScopeHeight + 1;
-      // A title bar above each scope, like the outline's heading.
-      spectrum_panel_->resize(panel_rows, scope_x_width).move(chart_row - 1, 0);
-      heatmap_panel_->resize(panel_rows, scope_x_width).move(heatmap_row - 1, 0);
-    } else {
-      // Hidden above; the size is only kept sensible for when they return.
-      spectrum_panel_->resize(panel_rows, std::max(1, cols / 2));
-      heatmap_panel_->resize(panel_rows, kHeatmapWidth);
+    int panel_row = workspace_row + outline_rows;
+    for (auto [panel, on_screen] : {std::pair{waveform_panel_.get(), waveform_on_screen_}, std::pair{spectrum_panel_.get(), spectrum_on_screen_},
+                                    std::pair{heatmap_panel_.get(), heatmap_on_screen_}}) {
+      if (!on_screen) continue;
+      panel->resize(kPanelRows, outline_cols - 1).move(panel_row, 0);
+      panel_row += kPanelRows;
     }
     pattern_editor_->resize(workspace_rows - strip_rows, right_cols).move(workspace_row + strip_rows, outline_cols);
     if (outline_cols > 0) outline_view_->moveToTop();
@@ -1517,7 +1542,7 @@ void InteractiveUI::tickControls() {
     LaunchpadManager::LiveWindow live;
     live.track_ids = arrangement_grid_->getVisibleTrackIds(song);
     launchpad_manager_->refresh(song, track_ids, getController().getPlaybackInfo(),
-      track_ids.empty() ? -1 : indexOfTrack(track_ids, song.getCurrentTrackId()), getController(), live);
+                                track_ids.empty() ? -1 : currentTrackIndex(song, track_ids), getController(), live);
   }
 }
 
@@ -1571,7 +1596,7 @@ InteractiveUI::viewChanged() {
     // own main widget.
     if (getView() == View::LIVE) {
       auto playable = getController().getSong().getPlayableTrackIds();
-      clip_grid_->setCursorTrackIndex(indexOfTrack(playable, getController().getSong().getCurrentTrackId()));
+      clip_grid_->setCursorTrackIndex(currentTrackIndex(getController().getSong(), playable));
       active_element_ = clip_grid_;
     } else {
       active_element_ = pattern_editor_;
@@ -1819,6 +1844,42 @@ void InteractiveUI::showSongSettings() {
   if (accepted) reply(songsettings::apply(song, values));
 }
 
+void InteractiveUI::showEffectSettings(int effect_id) {
+  auto & song = getController().getSong();
+  auto effect = song.getMasterTrack().getChildByInternalId(effect_id);
+  if (!effect) return;
+  if (!dynamic_cast<const Equalizer *>(effect)) {
+    setStatus(effectDisplayName(*effect) + ": no settings to show yet");
+    return;
+  }
+  // Named by the tracks it is on.
+  std::string title;
+  SongStructure structure(song);
+  std::function<void(const Track &)> name = [&](const Track & track) {
+    if (auto ordinal = structure.getBaselineInfo(track.getInternalId()).color_ordinal_; ordinal >= 0) {
+      title += (title.empty() ? "Equalizer: T" : ", T") + std::to_string(ordinal);
+      if (!track.getName().empty()) title += " " + track.getName();
+    }
+    for (auto & child : track.getChildren()) name(*child);
+  };
+  name(*effect);
+  {
+    redraw_requested_ = true;
+    backend_.requestFrame();
+    // The song's undo works on the open dialog, by its own keys.
+    auto history = [this](const cellui::KeyDown & e) {
+      auto stroke = cellui::KeyStroke::pack(e.key, e.mods);
+      auto command = app_.keymap().lookup(stroke, uiContext()->keymapProfile());
+      if (!command || (command->name != "undo" && command->name != "undo-redo")) return false;
+      executeCommand(command->name);
+      return true;
+    };
+    EqualizerDialog dialog(*this, getPlane(), eventLoop(), charts_, getController(), effect_id, title.empty() ? "Equalizer" : title, history);
+    dialog.showModal();
+  }
+  force_next_render_ = true;
+}
+
 void InteractiveUI::showContextMenu(const OpenContextMenu & request) {
   std::vector<cellui::PopupMenu::Item> items;
   int widest = 0;
@@ -1948,11 +2009,12 @@ InteractiveUI::blankScopes() {
   heatmap_slot_.clear();
   heatmap_cell_slot_.clear();
   heatmap_sink_->reset();
+  clearWaveform();
 }
 
 void InteractiveUI::updateMeterSlot() {
   if (!meter_sink_ || !meter_slot_.open()) return;
-  const bool shown = getView() == View::ARRANGEMENT && scopes_visible_ && scopes_on_screen_;
+  const bool shown = level_on_screen_;
   // Only the display's geometry determines the transport, never the quality level.
   const bool pictures = meter_slot_.geometry().cell_width > 0;
   const bool allow = shown && pictures;
@@ -1986,8 +2048,14 @@ void InteractiveUI::clearHeatmap() {
   heatmap_sink_->reset();
 }
 
+void InteractiveUI::clearWaveform() {
+  waveform_slot_.clear();
+  waveform_cell_slot_.clear();
+  waveform_sink_->reset();
+}
+
 void InteractiveUI::updateScopeActivity(bool layout_changed) {
-  if (!spectrum_sink_ || !heatmap_sink_) return;
+  if (!spectrum_sink_ || !heatmap_sink_ || !waveform_sink_) return;
   // A menu/dialog owns the pointer. A scope cannot become live through it.
   if (profile_.scopes == ScopeMode::HOVER && (anyModalOpen() || activeModal() || app_.commandPaletteOpen() || (menu_ && menu_->isOpen())))
     pointer_position_.reset();
@@ -1998,12 +2066,14 @@ void InteractiveUI::updateScopeActivity(bool layout_changed) {
     auto [rows, cols] = widget.getDim();
     return y >= row && y < row + rows && x >= col && x < col + cols;
   };
-  bool spectrum = scopes_on_screen_ && scopeRuns(profile_.scopes, hovered(*spectrum_panel_));
-  bool heatmap = scopes_on_screen_ && scopeRuns(profile_.scopes, hovered(*heatmap_panel_));
-  bool changed = spectrum != spectrum_live_ || heatmap != heatmap_live_;
+  bool spectrum = spectrum_on_screen_ && scopeRuns(profile_.scopes, hovered(*spectrum_panel_));
+  bool heatmap = heatmap_on_screen_ && scopeRuns(profile_.scopes, hovered(*heatmap_panel_));
+  bool waveform = waveform_on_screen_ && scopeRuns(profile_.scopes, hovered(*waveform_panel_));
+  bool changed = spectrum != spectrum_live_ || heatmap != heatmap_live_ || waveform != waveform_live_;
   if (!changed && !layout_changed) return;
   spectrum_sink_->setUpdatePeriod(profile_.scope_period);
   heatmap_sink_->setUpdatePeriod(profile_.scope_period);
+  waveform_sink_->setUpdatePeriod(profile_.scope_period);
   if (spectrum != spectrum_live_) {
     spectrum_sink_->setLive(false);
     spectrum_slot_.setAllowed(false);
@@ -2016,42 +2086,55 @@ void InteractiveUI::updateScopeActivity(bool layout_changed) {
     heatmap_cell_slot_.setAllowed(false);
     clearHeatmap();
   }
+  if (waveform != waveform_live_) {
+    waveform_sink_->setLive(false);
+    waveform_slot_.setAllowed(false);
+    waveform_cell_slot_.setAllowed(false);
+    clearWaveform();
+  }
   spectrum_live_ = spectrum;
   heatmap_live_ = heatmap;
+  waveform_live_ = waveform;
   updateSpectrumSlot();
   updateHeatmapSlot();
+  updateWaveformSlot();
   spectrum_panel_->setPaused(!spectrum_live_);
   heatmap_panel_->setPaused(!heatmap_live_);
+  waveform_panel_->setPaused(!waveform_live_);
   if (changed) force_next_render_ = true;
 }
 
-void InteractiveUI::updateHeatmapSlot() {
-  if (!heatmap_sink_) return;
-  if (scopes_on_screen_) {
-    const auto [rows, cols] = heatmap_panel_->getDim();
-    heatmap_slot_.setRect(ScopePanel::kContentRow, 0, std::max(0, rows - ScopePanel::kContentRow), cols);
-    heatmap_cell_slot_.setRect(ScopePanel::kContentRow, 0, std::max(0, rows - ScopePanel::kContentRow), cols);
+namespace {
+
+// Lays a scope's two slots over its panel's content and allows the one this display uses while the scope is live: the
+// picture slot where the display has pictures, else the cell slot.
+template <class Sink>
+void updateScopeSlots(ScopePanel & panel, cellui::ImageSlot & slot, cellui::CellSlot & cell_slot, Sink & sink, bool on_screen, bool live) {
+  if (on_screen) {
+    const auto [rows, cols] = panel.getDim();
+    const int content_rows = std::max(0, rows - ScopePanel::kContentRow);
+    slot.setRect(ScopePanel::kContentRow, 0, content_rows, cols);
+    cell_slot.setRect(ScopePanel::kContentRow, 0, content_rows, cols);
   }
-  heatmap_sink_->setLive(heatmap_live_);
-  const bool pictures = heatmap_slot_.geometry().cell_width > 0;
-  const bool picture_live = heatmap_live_ && pictures, cell_live = heatmap_live_ && !pictures && heatmap_cell_slot_.open();
-  if (heatmap_slot_.allowed() != picture_live) heatmap_slot_.setAllowed(picture_live);
-  if (heatmap_cell_slot_.allowed() != cell_live) heatmap_cell_slot_.setAllowed(cell_live);
+  sink.setLive(live);
+  const bool pictures = slot.geometry().cell_width > 0;
+  const bool picture_live = live && pictures, cell_live = live && !pictures && cell_slot.open();
+  if (slot.allowed() != picture_live) slot.setAllowed(picture_live);
+  if (cell_slot.allowed() != cell_live) cell_slot.setAllowed(cell_live);
+}
+
+} // namespace
+
+void InteractiveUI::updateHeatmapSlot() {
+  if (heatmap_sink_) updateScopeSlots(*heatmap_panel_, heatmap_slot_, heatmap_cell_slot_, *heatmap_sink_, heatmap_on_screen_, heatmap_live_);
 }
 
 void InteractiveUI::updateSpectrumSlot() {
-  if (!spectrum_sink_) return;
-  if (scopes_on_screen_) {
-    const auto [rows, cols] = spectrum_panel_->getDim();
-    spectrum_slot_.setRect(ScopePanel::kContentRow, 0, std::max(0, rows - ScopePanel::kContentRow), cols);
-    spectrum_cell_slot_.setRect(ScopePanel::kContentRow, 0, std::max(0, rows - ScopePanel::kContentRow), cols);
-  }
-  spectrum_sink_->setLive(spectrum_live_);
-  // The picture slot where the display has pictures, else the cell slot.
-  const bool pictures = spectrum_slot_.geometry().cell_width > 0;
-  const bool picture_live = spectrum_live_ && pictures, cell_live = spectrum_live_ && !pictures && spectrum_cell_slot_.open();
-  if (spectrum_slot_.allowed() != picture_live) spectrum_slot_.setAllowed(picture_live);
-  if (spectrum_cell_slot_.allowed() != cell_live) spectrum_cell_slot_.setAllowed(cell_live);
+  if (spectrum_sink_) updateScopeSlots(*spectrum_panel_, spectrum_slot_, spectrum_cell_slot_, *spectrum_sink_, spectrum_on_screen_, spectrum_live_);
+}
+
+void InteractiveUI::updateWaveformSlot() {
+  if (waveform_sink_) updateScopeSlots(*waveform_panel_, waveform_slot_, waveform_cell_slot_, *waveform_sink_, waveform_on_screen_, waveform_live_);
 }
 
 // The scopes are drawn by the visualization thread through their slots (the sinks), so a result needs nothing here.
@@ -2094,6 +2177,7 @@ InteractiveUI::wireLaunchpad(LaunchpadManager & launchpad_manager) {
     if (press && (activeModal() || app_.commandPaletteOpen() || status_line_->isReaderActive())) return false;
     return pattern_editor_->padNoteInput(note_value, velocity, press, pad_id, ratio, root);
   });
+  launchpad_manager.setEditorPadPressure([this](int pad_id, int velocity) { pattern_editor_->padPressure(pad_id, velocity); });
   // A launch that writes into the arrangement starts the transport the
   // way a Launchpad recording does, so disarming stops it again.
   getController().getClipPlayer().setAssignPlaybackStarter([this]() { launchpad_manager_->startAssignPlayback(getController()); });
@@ -2285,7 +2369,8 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     if (components) count("frame:components-asked-redraw");
     render_pending |= components;
     // The meter's picture published since the last frame.
-    render_pending |= meter_slot_.fresh() || meter_cell_slot_.fresh() || spectrum_slot_.fresh() || spectrum_cell_slot_.fresh() || heatmap_slot_.fresh() || heatmap_cell_slot_.fresh();
+    render_pending |= meter_slot_.fresh() || meter_cell_slot_.fresh() || spectrum_slot_.fresh() || spectrum_cell_slot_.fresh() || heatmap_slot_.fresh() || heatmap_cell_slot_.fresh()
+      || waveform_slot_.fresh() || waveform_cell_slot_.fresh();
     if (animating()) app_.requestAutonomousFrame();
     if (!render_pending) return false;
     count("present");

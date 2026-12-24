@@ -9,9 +9,9 @@ keys to them.
 
 The View menu has separate Rendering Quality and Cadence Divisor controls.
 Quality is also available as `--quality auto|full|economy|reduced|low|minimal`.
-Full and economy quality keep both scopes live. Reduced quality limits
+Full and economy quality keep every scope live. Reduced quality limits
 scope updates to 25 per second; low updates only a hovered scope and
-minimal pauses both. Meters stay active at every quality. Low and minimal
+minimal pauses them all. Meters stay active at every quality. Low and minimal
 also use page scrolling. Basic pointer interaction stays available at every
 quality.
 
@@ -23,6 +23,26 @@ changes visual quality. Key and mouse changes need not wait for a skipped
 refresh. Terminals use their own transport pacer and have no display
 divisor. The previous combined option, `--link-class`, is no longer
 accepted: choose quality and cadence independently.
+
+## Scopes
+
+`toggle-scopes` (View menu) shows or hides the scopes: beside the
+arrangement grid in Arrangement view, under the outline in Live View.
+Each shows only where there is room for it. In Arrangement view the grid
+keeps at least 40 columns, and the scopes are added in the order Level,
+Spectrum, DirAC, Waveform (all four from 156 columns). In Live View the
+outline keeps at least 20 rows, and the order is Spectrum, DirAC, Waveform
+(all three from 41 rows).
+
+All of them show the current song before the limiter, so they show what it
+is given to limit.
+
+- **Waveform** - the last 20 ms of the signal, left and right together. The
+  edges are always full scale; a wave that lies flat along an edge is over it.
+  It starts at a rising zero crossing, so a steady tone stands still.
+- **Spectrum** - level by frequency, on a logarithmic frequency axis.
+- **DirAC** - where the sound comes from, by direction.
+- **Level** - the level of each channel (Arrangement view only).
 
 ## Keymaps
 
@@ -270,6 +290,7 @@ everything in it, and each action is one undo step:
 | Menu | Command | Key | |
 |---|---|---|---|
 | Add Effect... | `outline-add-effect` | | asks for an effect and puts it around the row (around an effect too, so effects chain, the last one added outermost) |
+| Settings... | `outline-effect-settings` | | opens the editor of the effect ("Equalizer" below; the other effects have none yet, so it is dimmed) |
 | Move Up, Move Down | `outline-move-up`, `outline-move-down` | Alt+Up, Alt+Down (M-Up, M-Down) | trades places with its neighbour in the same parent; a pool instrument too |
 | Move Out of ... | `outline-promote` | | out of its effect or group, to the place after it |
 | Move Into ... | `outline-demote` | | into the effect or group just above it, last |
@@ -282,7 +303,8 @@ take its place; every track keeps the instrument it had.
 
 A track that is put in or taken out of an effect while the song plays is cut
 off and sounds again from its next note. An effect starts with settings that
-are easily heard (`docs/effects.md`); changing them is still done in the song file.
+are easily heard, but for the equalizer, which is flat (`docs/effects.md`); changing them is done
+in the song file, except the equalizer's.
 
 ## Moving a paused playhead
 
@@ -687,6 +709,49 @@ scale, and when no chord of the degree exists, which the status line says (the n
 Other scales have no chords: the cursor widens all the same, and notes
 played together are written side by side as they are played.
 
+### Chords on a group track
+
+A group track turns chord entry into the entry of a **stack**: its pitched instrument tracks, in their order in the
+group, are the instruments that play the chord's registers. Drum tracks and nested groups in the group are skipped, and
+only the first four instrument tracks count. How the registers are shared depends only on how many there are, so adding,
+removing or reordering the tracks changes it:
+
+| Instruments | First | Second | Third | Fourth |
+|---|---|---|---|---|
+| 1 | B T A S | | | |
+| 2 | B T | A S | | |
+| 3 | B | T | A S | |
+| 4 | B | T | A | S |
+
+Each track's heading shows its registers. To reach the group, move left or right by tracks: it is a stop just before its
+first track. A click on the group's heading selects it too.
+
+On the group the cursor covers every column of the stack and is as high as the edit step, and nothing changes its width.
+The keys write what they write at the widest cursor of one track (8 columns): a bass key the Bass, a chord key the
+Tenor, and with Shift the Tenor and the Alto. The Soprano is not played: its column only takes the Alto's closing note.
+Each column belongs to one track, and its note is written there and sounds on that track's instrument. Delete and note
+off act on the row in every column of the stack. The chord palette, hammer-ons, recording and a pair of Launchpads
+made with `group-launchpads` work on the stack as they do on one track. A MIDI keyboard plays the stack while nothing is
+written; with edit armed its note is written to, and sounds on, the first instrument track.
+
+Other commands on the group:
+
+| Command | On a group |
+|---|---|
+| mark, kill, copy | the stack's columns over the marked rows (the cursor's row with no mark); other tracks and columns are left |
+| yank | a stack's (or one track's) copied notes go into the stack's columns; whole-track and effect copies are refused |
+| `toggle-mute`, `toggle-solo`, `toggle-track-collapse` | every instrument track of the stack: on for all unless all were on |
+| `rename-track` | refused: rename the tracks one at a time |
+| `insert-row`, `remove-row`, `kill-row` | every track of the stack together, as one undo step; rows are not moved where the tracks' clips differ |
+| `insert-column-cell`, `remove-column-cell`, `add-note-column`, `remove-note-column`, `copy-to-clip` | refused: move into one of the tracks |
+| `launch-clip`, `launch-scene` | the scene the cursor is in; `launch-clip` launches that scene's clip of every track of the stack |
+
+Undo and redo of notes in the stack leave the group selected. On a Launchpad, the lights take a selected group as its
+first instrument track, and the next and previous track buttons step over the whole group.
+
+A stack plays only in the otonal, utonal and diamond scales. On a track inside a group the cursor is one column wide and
+a note key writes a single note.
+
 ### Hammer-on and hammer-off
 
 A note key pressed while another key of the same kind is held is a *hammer-on*: a bass key under a held bass key, or a chord key under a held chord key, in every register. A chord key under only a bass key is no hammer; it is ordinary two-handed entry. Letting go of the newest held key of a kind while an older one is still held is a *hammer-off*: the notes go back to the older key's. Letting go of an older key while a newer one is held changes nothing.
@@ -827,6 +892,35 @@ C), and the status line says so. A drum note yanked onto a pitched track, or
 the other way round, is refused.
 `undo` takes any of these back. Not on the Launchpad.
 
+## Equalizer
+
+`edit-equalizer` (M-x) opens the editor of the equalizer on the current track:
+the innermost `<equalizer>` that wraps it. The title names every track it is
+on. A track with none says so: Add Effect... in the outline puts one on it, and
+Settings... on an equalizer's own row there opens that one. The box shows the combined response from 20 Hz to 20 kHz,
++-24 dB, with a numbered marker for each of the eight bands, and each band's
+type, frequency, gain and Q under it. Edits are heard at once, also while the
+song plays.
+
+| Key | Does |
+|---|---|
+| Left / Right, 1-8, Home / End | select a band |
+| Up / Down (Shift: 3 dB steps) | gain, 0.5 dB steps |
+| Shift + Left / Right | frequency, a twelfth of an octave |
+| `[` / `]` | Q |
+| `t` / `T` | next / previous filter type |
+| Space | band on / off |
+| `r` | reset the band |
+| `undo`, `undo-redo` by their single keys | as outside the dialog |
+| Enter, Escape, `q`, C-g | close |
+
+A click in the plot selects the nearest band and leaves it as it is; a drag
+moves it by as much as the pointer moves (frequency across, gain up and down)
+and is one undo step, which Escape during the drag takes back. The wheel
+changes the selected band's Q (Shift: gain). A click in the table selects a
+band; on the selected one, a click on its number switches it on or off and one
+on its type steps it. A click outside closes the editor.
+
 ## Humanize
 
 `humanize-region` (M-x or the Edit menu, no key binding) loosens the region's
@@ -944,8 +1038,8 @@ The terminal interface does everything the program does, with these limits:
 - **Key combinations.** Without that protocol many combinations arrive as the
   same byte (C-_ and C-/, for example) or not at all (most Ctrl+Shift shortcuts),
   so some commands have fewer bindings there, and M-x is always the way in.
-- **Pixel graphics.** Terminals with Kitty graphics or Sixels draw the spectrum
-  analyzer and the DirAC heatmap as real pixels; the rest get braille cells.
+- **Pixel graphics.** Terminals with Kitty graphics or Sixels draw the waveform,
+  the spectrum analyzer and the DirAC heatmap as real pixels; the rest get braille cells.
 - **Color.** A terminal without true color (xterm) is limited to the
   256-color palette.
 - **Motion.** Everything moves in whole cells: scrolling, playheads and fades

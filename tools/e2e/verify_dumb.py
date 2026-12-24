@@ -81,7 +81,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # find-file: the name is the argument (the interactive UI asks at a prompt); a name with no file starts a new one, as
     # in Emacs; a file that is not a song is said so once.
-    other = os.path.join(REPO_ROOT, "songs", "welcome.xml")
+    other = os.path.join(REPO_ROOT, "songs", "trance_test.xml")
     fresh = os.path.join(tmp, "fresh.xml")
     broken = os.path.join(tmp, "broken.xml")
     with open(broken, "w") as f:

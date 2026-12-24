@@ -81,7 +81,7 @@ the rules files above.
 
 ```sh
 ./build/synth songs/demo3.xml                    # open a song
-./build/synth                                    # open songs/welcome.xml, or a fresh empty song
+./build/synth                                    # start with the default song
 ./build/synth --render out.wav songs/demo3.xml   # headless render to WAV
 ```
 
@@ -109,9 +109,11 @@ the rules files above.
   `main_render.cpp` too) — **add a line there with a new option.**
 - Devices are chosen at runtime (command palette / Devices menu) and saved in
   `~/.config/synth/devices.conf`, never in a song (`docs/devices.md`).
-- With no file, `songs/welcome.xml` is opened (cwd-relative, then the
-  installed copy, else an empty buffer). The UI starts in Live View on the
-  clip grid; a new buffer defaults to 53-EDO. SIGINT/SIGTERM/SIGHUP end any
+- With no file, the default song is made in code (`fillDefaultSong()`,
+  `src/model/DefaultSong.cpp`), as is every new buffer: percussion and a group
+  of three instruments, otonal, 53-EDO. The tests replace it with a plain
+  piano and percussion song (`Controller::new_song_content`). The UI starts in Live View on the
+  clip grid. SIGINT/SIGTERM/SIGHUP end any
   UI mode cleanly.
 
 ## Tests

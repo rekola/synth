@@ -52,6 +52,7 @@ struct outline_row_s {
 // picking one of its candidates never reaches here at all.
 enum class DetailsAction { DELETE,
                            ADD_EFFECT,
+                           EFFECT_SETTINGS,
                            MOVE_UP,
                            MOVE_DOWN,
                            PROMOTE,
@@ -124,6 +125,9 @@ class OutlineView : public UIElement {
   // Shows a modal list (title, label and value of each entry, current index) and calls back with the chosen value.
   using Chooser = std::function<void(const std::string &, std::vector<std::pair<std::string, int>>, int, std::function<void(const int &)>)>;
   void setChooser(Chooser choose) { choose_ = std::move(choose); }
+  // Opens the settings of the effect with the internal id it is given (UI::showEffectSettings()).
+  using SettingsOpener = std::function<void(int)>;
+  void setSettingsOpener(SettingsOpener open) { open_settings_ = std::move(open); }
 
   OutlineView(cellui::Plane & parent) : UIElement(parent), tree_(cellui::ChildOf{*this}) {
     tree_.setFocusable(false); // this element holds the focus and passes the keys on
@@ -374,6 +378,7 @@ class OutlineView : public UIElement {
   std::unique_ptr<cellui::DragGhost> ghost_;
   std::vector<cellui::Connection> connections_;
   Chooser choose_;
+  SettingsOpener open_settings_;
   bool info_open_ = false;
 };
 

@@ -1,7 +1,5 @@
 #include "Paths.h"
 
-#include "generated/InstallPaths.h"
-
 #include <cstdlib>
 
 #ifdef _WIN32
@@ -82,15 +80,6 @@ executableDir() {
   std::error_code ec;
   auto exe = fs::read_symlink("/proc/self/exe", ec);
   return ec ? fs::path() : exe.parent_path();
-#endif
-}
-
-std::string
-installedWelcomeSongPath() {
-#ifdef _WIN32
-  return (installDataDir() / "synth" / "songs" / "welcome.xml").string();
-#else
-  return kInstalledWelcomeSongPath;
 #endif
 }
 

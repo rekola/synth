@@ -72,9 +72,9 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
 ## Rendering quality and cadence
 
 `InteractiveUI::applyProfile()` uses the independent cellui quality budget.
-Full and economy show both scopes live; reduced limits their painting to
+Full and economy show every scope live; reduced limits their painting to
 25 updates per second without stopping either analysis. Low uses the same
-limit on the hovered scope; minimal pauses both. Basic hover and tooltips
+limit on the hovered scope; minimal pauses them all. Basic hover and tooltips
 remain available; optional pointer shapes follow the quality budget.
 Meters stay active at every quality. Reduced and lower use the latest RMS
 and the highest reading between frames instead of animated ballistics.
@@ -135,7 +135,9 @@ prints the list, one label per line, the one in use marked `*`; with some, the l
 identifier since a label may be a number) or `reply()` says that none or which several match. `song-settings` shows the song's key, scale, tuning, time signature, launch quantization and tempo on one
 page (`InteractiveUI::showSongSettings()`, a cellui `FormModal` with drop-down fields and the key as a spinner wheel whose names follow the tuning field; `ui/SongSettings.h` holds the fields,
 the check of them together and `apply()`, which does what differs in one edit, tuning first, then scale, then key); the
-commands above still set each alone (`set-song-key` through the same check and apply). What needs a cursor
+commands above still set each alone (`set-song-key` through the same check and apply). `UI::showEffectSettings(effect id)` opens an effect's
+editor by its internal id, from wherever the effect was picked (`edit-equalizer` finds the current track's, the outline's `outline-effect-settings` its row's): so far only `EqualizerDialog`,
+a `ModalDialog` that writes each change to the song and draws from it. What needs a cursor
 (`set-tempo-change`, `set-signature-change`) or the display (`set-quality`, `set-cadence-divisor`) is not here.
 The transport commands (`toggle-playing`, `play`, `pause`) change it and say nothing: `UI::noteTransport()`,
 called for every playback snapshot, says "Playing" or "Paused" when a buffer's state changes, so the one report
@@ -258,6 +260,11 @@ covers a command, a key, a pad and autoplay alike.
 
 ## Chord cursor and chord entry
 
+- A group track with pitched instrument children is a chord stack (`model/ChordStack.h`). It has no column: the cursor
+  sits on its first track's column with `group_id_` set, and is a stop before that track. The stack's columns are those
+  of the width-8 cursor, so entry code works in (group, column) and every cell and sound goes through
+  `noteColumnOf()` (`noteAt()`/`setNoteAt()`, `ChordPlayer::sendNote()`). A grouped track's cursor is one column.
+
 - The cursor has a width of 1, 4, 7, 8 or 11 note columns (widening stops at 8) (`chords::kCursorWidths`; any other takes the next down:
   `cursorWidthOrBelow()`; `widen-cursor`/`narrow-cursor` step through them), drawn across them and clipped where the
   track ends; with no mark the region is that span. The width is not the
@@ -378,7 +385,7 @@ covers a command, a key, a pad and autoplay alike.
 - **Arrangement view**: `ArrangementGrid` in the top band — one column per
   bar, running one past the content's end, rows = tracks named at the left
   under a bar ruler and the locators (`›` + name); height follows the track
-  count up to a third of the screen, with the spectrum, DirAC heatmap and
+  count up to a third of the screen, with the waveform, spectrum, DirAC heatmap and
   channel meter stacked to its right under title bars. The bars are a plane
   of their own, scrolled by parts of a bar on a smooth display, the playhead
   a vertical `Band`. A placed instance is a block in the track's identity
@@ -467,7 +474,7 @@ covers a command, a key, a pad and autoplay alike.
   (monitor, mute, solo, arm, rename, stop its clips), a populated slot (launch, stop, rename, quantize, arm, cut, copy,
   paste, delete) and an empty one (paste, stop button, arm); the pattern editor the selection (cut, copy, paste,
   transpose; with no selection the cursor first goes to the cell) and, on its heading, the track (monitor, mute, solo,
-  arm, collapse); the outline what its row can do (add an effect, move, delete; a library row's add, target and preview). New outline actions go in that menu; a key is only for a standard shortcut (Delete, Alt+Up/Down, Shift+F10 for the menu itself). An item that is an application action carries its `cellui::Command` (`ContextMenuItem::named()`): the popup runs it through the application, as the palette does, once it has closed, and shows its binding. Only an item that depends on what the menu was opened on (launch the slot, delete that clip) keeps a local `action`, which `showContextMenu()` runs when the item has no command.
+  arm, collapse); the outline what its row can do (add an effect, open an effect's settings, move, delete; a library row's add, target and preview). New outline actions go in that menu; a key is only for a standard shortcut (Delete, Alt+Up/Down, Shift+F10 for the menu itself). An item that is an application action carries its `cellui::Command` (`ContextMenuItem::named()`): the popup runs it through the application, as the palette does, once it has closed, and shows its binding. Only an item that depends on what the menu was opened on (launch the slot, delete that clip) keeps a local `action`, which `showContextMenu()` runs when the item has no command.
 - **The menu bar**: `TerminalMenu` gives `cellui::MenuBar` each item's `cellui::Command` and nothing else; the bar shows the command's binding from `Application::bindingFor()` (`CommandSource::binding`, so the focused widget's first) and runs it through the application after the menu has closed, the same path as the palette. The Buffers section's items are `switch-to-buffer:<full name>`.
 - **Scrolling and the mouse**: the wheel scrolls the widget under the mouse
   without moving focus, and its view, never its cursor (so never the
@@ -534,13 +541,16 @@ covers a command, a key, a pad and autoplay alike.
   ratio, quantised at 1/512 and taken when a cell moved by 4), paints the empty grid once under `kDisplayFloor` and never before a sound, and each publish is a whole new picture
   (`heatmap_image::renderPicture()` with the four axis labels; float where the display takes them). Its figures: about 0.35 ms to make (the first, with canvas text start-up, up to 10 ms), 248x80 px
   for 31x5 cells at 8x16 px, 79 KB as 8-bit and 317 KB as float.
+  The waveform is on a slot the same way (`WaveformSlotSink`, `WaveformSink`, `UI::waveformSink()`, `updateWaveformSlot()`): every audio block of the signal the
+  spectrum analyses (the active buffer decoded, left and right averaged, before the limiter and the clamp: `Mixer::setOutputBounded(false)`), silent blocks as zeros. The sink keeps 40 ms and draws 20 ms from the
+  rising zero crossing before the largest positive lobe (`ui/WaveformCurve.h`), always at full scale (never enlarged: the height is the level), brighter the further it swings.
 - **Scopes**: the channel meter's legend is the sparkline's own label (`SparklineLook::label`), written over the bars on the bottom row and not a row of its own; the backend decides how the chart is drawn.
   The spectrum is a `cellui::LineChart` fed by
   `spectrum_curve::values()` (`ui/SpectrumCurve.h`: dBFS bins on a log axis,
   80 dB range); it, the DirAC heatmap and the level meter sit side by side in Arrangement view's top band
-  and in Live View's left column under the outline (only while the outline
-  is shown and the screen is tall enough); off-screen scopes are not
-  updated. Under the display floor (the spectrum below its 80 dB range, DirAC energy under
+  and in Live View's left column under the outline (only while the outline is shown).
+  `layout()` shows each scope only where there is room (`*_on_screen_`): in order of importance, while the grid keeps
+  `kMinGridCols` or the outline `kMinOutlineRows`; off-screen scopes are not updated. Under the display floor (the spectrum below its 80 dB range, DirAC energy under
   `DiracAnalyzer::kDisplayFloor`) a scope paints its empty state once and asks for no frames until a value
   crosses the floor upward; a voice that never ends (a note held when the transport pauses) keeps them going. Renderers are supplied by the backend, never chosen by synth's quality profile.
 - A fresh session opens in Live View on the clip grid

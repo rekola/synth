@@ -3,6 +3,7 @@
 
 #include "../src/model/Song.h"
 #include "../src/model/SampleTrack.h"
+#include "../src/effects/Equalizer.h"
 #include "../src/model/Clip.h"
 #include "../src/model/InstrumentTrack.h"
 #include "../src/instruments/Oscillator.h"
@@ -2412,4 +2413,146 @@ TEST(every_fixture_renders_identically_with_its_tracks_rebuilt_from_their_nodes)
     compared++;
   }
   CHECK(compared > 50);
+}
+
+// A flat <equalizer> (every band at 0 dB) leaves the signal alone; a strong
+// high-shelf cut lowers the level of a bright saw.
+TEST(render_equalizer_flat_is_transparent_and_high_shelf_cut_attenuates) {
+  auto flat = loadFixture("equalizer_flat.xml");
+  auto cut = loadFixture("equalizer_high_cut.xml");
+  CHECK(flat.ok);
+  CHECK(cut.ok);
+
+  ChannelConfiguration config(44100, 1);
+  auto flat_result = renderSongOffline(flat.song, config);
+  auto cut_result = renderSongOffline(cut.song, config);
+
+  CHECK(!hasNonFiniteSample(flat_result));
+  CHECK(!hasNonFiniteSample(cut_result));
+  auto flat_rms = rms(flat_result, 0), cut_rms = rms(cut_result, 0);
+  CHECK(flat_rms > 1e-3f);
+  CHECK(cut_rms < flat_rms * 0.7f);
+}
+
+// The reported response matches what the bands are set to.
+TEST(equalizer_response_follows_band_settings) {
+  Equalizer eq;
+  CHECK_NEAR(eq.responseDb(1000.0f, 44100.0f), 0.0f, 1e-3f); // flat by default
+
+  auto band = eq.getBand(4); // peak at 2500 Hz
+  band.gain_db = 12.0f;
+  eq.setBand(4, band);
+  CHECK_NEAR(eq.responseDb(2500.0f, 44100.0f), 12.0f, 0.1f);
+  CHECK(std::fabs(eq.responseDb(100.0f, 44100.0f)) < 0.5f);
+
+  band.gain_db = 0.0f;
+  eq.setBand(4, band);
+  auto hp = eq.getBand(0);
+  hp.on = true;
+  hp.freq = 1000.0f;
+  eq.setBand(0, hp);
+  CHECK(eq.responseDb(50.0f, 44100.0f) < -20.0f);
+  CHECK_NEAR(eq.responseDb(1000.0f, 44100.0f), -3.0f, 0.5f);
+}
+
+// A shelf reaches its gain on its own side and half of it at its frequency,
+// and its Q sets how it gets there.
+TEST(equalizer_shelf_follows_gain_and_q) {
+  for (int b : {1, 6}) {
+    for (float gain : {12.0f, -12.0f}) {
+      Equalizer wide, narrow;
+      auto band = wide.getBand(b);
+      band.freq = 1000.0f;
+      band.gain_db = gain;
+      band.q = 0.3f;
+      wide.setBand(b, band);
+      band.q = 1.5f;
+      narrow.setBand(b, band);
+      const float in = b == 1 ? 20.0f : 20000.0f, out = b == 1 ? 20000.0f : 20.0f;
+      CHECK_NEAR(narrow.responseDb(in, 48000.0f), gain, 0.2f);
+      CHECK_NEAR(narrow.responseDb(out, 48000.0f), 0.0f, 0.2f);
+      CHECK_NEAR(narrow.responseDb(1000.0f, 48000.0f), gain / 2.0f, 0.05f);
+      CHECK_NEAR(wide.responseDb(1000.0f, 48000.0f), gain / 2.0f, 0.05f);
+      const float inside = b == 1 ? 500.0f : 2000.0f;
+      CHECK(std::fabs(narrow.responseDb(inside, 48000.0f)) > std::fabs(wide.responseDb(inside, 48000.0f)) + 2.0f);
+    }
+  }
+}
+
+// A band's frequency may lie past half the device's sample rate: the filter
+// stays stable and the song keeps the frequency.
+TEST(equalizer_band_past_half_the_sample_rate_stays_finite) {
+  auto loaded = loadFixture("equalizer_flat.xml");
+  CHECK(loaded.ok);
+  int id = loaded.song.getMasterTrack().getChild(0).getInternalId();
+  loaded.song.editTrack(id, [](Track & track) {
+    auto & eq = dynamic_cast<Equalizer &>(track);
+    auto low = eq.getBand(7);
+    low.on = true;
+    low.freq = 18000.0f;
+    eq.setBand(7, low);
+    auto high = eq.getBand(6);
+    high.freq = 20000.0f;
+    high.gain_db = 12.0f;
+    eq.setBand(6, high);
+  });
+  auto & eq = dynamic_cast<const Equalizer &>(loaded.song.getMasterTrack().getChild(0));
+  CHECK_NEAR(eq.getBand(7).freq, 18000.0f, 1e-3f);
+  CHECK(std::isfinite(eq.responseDb(20000.0f, 32000.0f)));
+  auto result = renderSongOffline(loaded.song, ChannelConfiguration(32000, 1));
+  CHECK(!hasNonFiniteSample(result));
+  CHECK(rms(result, 0) > 1e-3f);
+  CHECK(rms(result, 0) < 1.0f);
+}
+
+// The equalizer follows edits made while it plays, whichever thread renders
+// its track. The state is built once, so an edit has to arrive through the
+// published tracks, which later edits free.
+TEST(render_equalizer_follows_band_edits_mid_playback) {
+  enum Mode { DIRECT,
+              BUFFERED,
+              WORKERS };
+  auto run = [](Mode mode, bool edit) {
+    auto loaded = loadFixture("equalizer_live.xml");
+    CHECK(loaded.ok);
+    auto & song = loaded.song;
+    song.publishContent();
+    ChannelConfiguration config(48000, 1);
+    SongState state(config);
+    state.initialize(song);
+    if (mode != DIRECT) {
+      state.setBuffered(true);
+      state.setRenderAhead(1024);
+    }
+    if (mode == WORKERS) {
+      state.setRenderWorkers(2);
+      state.setWorkersLockstep(true);
+    }
+    state.setIsPlaying(true);
+    const int id = song.getMasterTrack().getChild(0).getInternalId();
+    RecordingMixer mixer(static_cast<short>(config.numberOfChannels()), config.getAudioOutSampleRate());
+    double sum = 0.0;
+    for (int block = 0; block < 60; block++) {
+      if (edit && block >= 5 && block < 15) {
+        song.editTrack(id, [&](Track & track) {
+          auto & eq = dynamic_cast<Equalizer &>(track);
+          auto band = eq.getBand(6);
+          band.freq = 500.0f;
+          band.gain_db = -2.4f * static_cast<float>(block - 4);
+          eq.setBand(6, band);
+        });
+      }
+      mixer.accumulated.clear();
+      state.renderBlock(128, song, mixer);
+      if (block < 30 || mixer.accumulated.empty() || mixer.accumulated[0].numberOfChannels() == 0) continue;
+      auto data = mixer.accumulated[0].getChannelData(0);
+      for (int i = 0; i < mixer.accumulated[0].numberOfFrames(); i++) sum += static_cast<double>(data[i]) * static_cast<double>(data[i]);
+    }
+    return std::sqrt(sum);
+  };
+  for (Mode mode : {DIRECT, BUFFERED, WORKERS}) {
+    double flat = run(mode, false), cut = run(mode, true);
+    CHECK(flat > 1e-3);
+    CHECK(cut < flat * 0.7);
+  }
 }

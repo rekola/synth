@@ -396,6 +396,7 @@ OutlineView::renderButtonBar(const StyleProvider & styles) {
         break;
       case DetailsAction::TOGGLE_INFO:
       case DetailsAction::ADD_EFFECT:
+      case DetailsAction::EFFECT_SETTINGS:
       case DetailsAction::MOVE_UP:
       case DetailsAction::MOVE_DOWN:
       case DetailsAction::PROMOTE:
@@ -674,7 +675,12 @@ bool OutlineView::openContextMenu(int screen_y, int screen_x) {
       auto & master = song.getMasterTrack();
       auto [parent, index] = parentOf(master, row.ref_id);
       if (!parent) return false;
-      items = {Item::named("Add Effect...", "outline-add-effect"), Item::line()};
+      if (row.type == TrackType::EFFECT) {
+        items.push_back(Item::named("Settings...", "outline-effect-settings"));
+        items.back().enabled = getController().findEqualizer(row.ref_id) != nullptr; // the one kind with an editor
+      }
+      items.push_back(Item::named("Add Effect...", "outline-add-effect"));
+      items.push_back(Item::line());
       add_moves(index, static_cast<int>(parent->getChildren().size()));
       if (auto container = containerOf(master, row.ref_id)) items.push_back(Item::named("Move Out of " + rowLabel(container->getInternalId()), "outline-promote"));
       if (auto container = containerAbove(master, row.ref_id)) items.push_back(Item::named("Move Into " + rowLabel(container->getInternalId()), "outline-demote"));
@@ -887,6 +893,9 @@ OutlineView::runDetailsAction(DetailsAction action) {
     case DetailsAction::ADD_EFFECT:
       openEffectPicker();
       break;
+    case DetailsAction::EFFECT_SETTINGS:
+      if (auto row = cursorRow(); row && row->kind == OutlineRowKind::TRACK && row->type == TrackType::EFFECT && open_settings_) open_settings_(int{row->ref_id});
+      break;
     case DetailsAction::MOVE_UP:
       moveSelectedRow(-1);
       break;
@@ -1024,6 +1033,7 @@ void OutlineView::defineCommands() {
   define("outline-info", "Show or hide the details of the outline row", DetailsAction::TOGGLE_INFO);
   define("outline-delete-row", "Delete the outline row's track or pool instrument, or take its effect away", DetailsAction::DELETE);
   define("outline-add-effect", "Put an effect around the outline row's track", DetailsAction::ADD_EFFECT);
+  define("outline-effect-settings", "Open the settings of the outline row's effect", DetailsAction::EFFECT_SETTINGS);
   define("outline-move-up", "Move the outline row's track or pool instrument up", DetailsAction::MOVE_UP);
   define("outline-move-down", "Move the outline row's track or pool instrument down", DetailsAction::MOVE_DOWN);
   define("outline-promote", "Move the outline row's track out of its group or effect", DetailsAction::PROMOTE);

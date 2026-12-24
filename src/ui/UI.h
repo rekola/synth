@@ -11,6 +11,8 @@
 #include <cellui/EventLoop.h>
 #include <cellui/ThreadPosts.h>
 
+class Song;
+
 #include <functional>
 #include <memory>
 #include <map>
@@ -37,6 +39,7 @@ class MidiEvent;
 class UI;
 class MeterSink;
 class SpectrumSink;
+class WaveformSink;
 class DiracSink;
 
 class StatusLogger : public Logger {
@@ -57,12 +60,15 @@ private:
 // directly rather than InteractiveUI.
 class UI : public UIElement {
  public:
+  // Where the current track is in `track_ids`; a selected group counts as the first track of its chord stack.
+  static int currentTrackIndex(const Song & song, const std::vector<int> & track_ids);
   explicit UI() : logger_(this) { initializeCommands(); }
 
   // Where the visualization thread may draw the channel meter itself (null: it does not).
   virtual std::shared_ptr<MeterSink> meterSink() { return nullptr; }
   virtual std::shared_ptr<SpectrumSink> spectrumSink() { return nullptr; }
   virtual std::shared_ptr<DiracSink> diracSink() { return nullptr; }
+  virtual std::shared_ptr<WaveformSink> waveformSink() { return nullptr; }
 
   // Where a message is shown, once setStatus() has recorded it.
   virtual void showStatus(const cellui::StyledLine & line) = 0;
@@ -107,6 +113,8 @@ class UI : public UIElement {
   virtual void showInfoDialog(const std::string & title, const std::string & markdown) = 0;
   // The page of the song's own settings (songsettings::); a UI with no screen has the commands that set each alone.
   virtual void showSongSettings() { reply("The song settings need a screen: set each with its own command"); }
+  // The editor of the effect with this internal id, where its kind has one.
+  virtual void showEffectSettings(int /*effect_id*/) { reply("The effect settings need a screen"); }
 
   // Shows a modal list to pick one entry from. `current` is the entry in
   // use, marked and where the selection starts (-1 for none). Calls

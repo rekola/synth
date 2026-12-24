@@ -111,6 +111,7 @@ add_library(synth_engine STATIC
 	src/instruments/SoundFont.cpp
 	src/instruments/SF2Modulator.cpp
 	src/model/Song.cpp
+	src/model/DefaultSong.cpp
 	src/model/PlaybackContent.cpp
 	src/model/PatternView.cpp
 	src/model/SampleStore.cpp
@@ -129,6 +130,7 @@ add_library(synth_engine STATIC
 	third_party/tinyxml2/tinyxml2.cpp
 	src/effects/ResonantFilter.cpp
 	src/effects/BiquadFilter.cpp
+	src/effects/Equalizer.cpp
 	src/effects/Distortion.cpp
 	src/effects/Tremolo.cpp
 	src/effects/Chorus.cpp
@@ -168,6 +170,7 @@ add_library(synth_engine STATIC
 	src/model/PatternBlockOps.cpp
 	src/model/JustIntonation.cpp
 	src/model/Chords.cpp
+	src/model/ChordStack.cpp
 	src/model/PatternGrid.cpp
 	src/model/ArrangementOps.cpp
 	src/model/SeekIndex.cpp
@@ -347,14 +350,6 @@ configure_file(
 	@ONLY
 )
 
-# Bakes the `make install`ed location of songs/welcome.xml into the binary
-# (main.cpp's default-song resolution) - see InstallPaths.h.in's own comment.
-configure_file(
-	${CMAKE_CURRENT_SOURCE_DIR}/InstallPaths.h.in
-	${CMAKE_CURRENT_BINARY_DIR}/generated/InstallPaths.h
-	@ONLY
-)
-
 if(SYNTH_BUILD_INTERACTIVE)
   # The UI layer (the app-level UI, the Launchpad logic, the headless
   # backend and, if built, the terminal UI) is a library of its own so the
@@ -373,9 +368,11 @@ if(SYNTH_BUILD_INTERACTIVE)
     endif()
     target_sources(synth_ui PRIVATE
       src/ui/ClipProperties.cpp
+      src/ui/EqualizerDialog.cpp
       src/ui/InteractiveUI.cpp
       src/ui/MeterSlotSink.cpp
       src/ui/SpectrumSlotSink.cpp
+      src/ui/WaveformSlotSink.cpp
       src/ui/HeatmapSlotSink.cpp
       src/ui/OutlineView.cpp
       src/ui/MessagesView.cpp
@@ -455,7 +452,6 @@ if(SYNTH_BUILD_BENCH AND NOT WIN32)
 endif()
 
 install(TARGETS synth RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(FILES songs/welcome.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/synth/songs)
 
 enable_testing()
 add_subdirectory(tests)

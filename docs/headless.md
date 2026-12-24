@@ -39,7 +39,7 @@ example the song doesn't load) it exits 1 and the reason is in the log file.
 The working directory is left unchanged, so relative song paths still work.
 Stop a daemon with `kill $(cat F)`.
 
-If no song is given, `songs/welcome.xml` is used as in the terminal UI.
+If no song is given, the default song is used as in the terminal UI.
 
 ## Line mode
 

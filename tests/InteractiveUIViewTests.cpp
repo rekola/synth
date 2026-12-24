@@ -15,6 +15,7 @@
 #include "../src/model/LeafTrack.h"
 #include "../src/ui/CommandDescriptions.h"
 #include "../src/ui/SpectrumSlotSink.h"
+#include "../src/ui/WaveformSlotSink.h"
 #include "../src/ui/HeatmapSlotSink.h"
 #ifndef _WIN32
 #include <unistd.h>
@@ -2451,6 +2452,75 @@ TEST(the_spectrum_stays_in_cells_where_the_display_has_no_pictures) {
 
 namespace {
 
+// A block of a sine at `level`: long enough to fill the waveform's window at once.
+std::vector<float> toneBlock(float level) {
+  std::vector<float> block(4096);
+  for (size_t i = 0; i < block.size(); i++) block[i] = level * std::sin(static_cast<float>(i) * 0.05f);
+  return block;
+}
+
+}  // namespace
+
+// A narrower or shorter screen has fewer scopes, never ones squeezing the grid or the outline away.
+TEST(each_scope_shows_only_where_there_is_room_for_it) {
+  auto shown = [](UIFixture & f, int rows, int cols) {
+    f.terminal.resize(rows, cols);
+    f.ui->step();
+    std::string names;
+    for (const char * name : {"Level", "Spectrum", "DirAC", "Waveform"}) {
+      if (f.text().find(std::string(" ") + name) != std::string::npos) names += name[0];
+    }
+    return names;
+  };
+  UIFixture arrangement(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  CHECK(shown(arrangement, 40, 200) == "LSDW");
+  CHECK(shown(arrangement, 40, 130) == "LSD");
+  CHECK(shown(arrangement, 40, 100) == "LS");
+  CHECK(shown(arrangement, 40, 70) == "L");
+  CHECK(shown(arrangement, 40, 45) == "");
+  CHECK(shown(arrangement, 40, 200) == "LSDW");
+  arrangement.execute("toggle-scopes");
+  CHECK(shown(arrangement, 40, 200) == "");
+
+  UIFixture live(fixture("center_note.xml"), UI::View::LIVE);
+  CHECK(shown(live, 50, 120) == "SDW");
+  CHECK(shown(live, 40, 120) == "SD");
+  CHECK(shown(live, 30, 120) == "S");
+  CHECK(shown(live, 28, 120) == "");
+}
+
+TEST(the_waveform_is_drawn_while_it_sounds_and_silence_once) {
+  for (bool pictures : {true, false}) {
+    UIFixture f("", UI::View::ARRANGEMENT, pictures ? pictureDisplay() : cellui::DisplayInfo{});
+    auto & sink = static_cast<WaveformSlotSink &>(*f.ui->waveformSink());
+    sink.samples(toneBlock(0.5f), 44100);
+    CHECK(sink.drawn() == 0);  // no room for it yet
+    f.terminal.resize(40, 200);
+    f.ui->step();
+    const std::vector<float> silence(4096, 0.0f);
+    sink.samples(silence, 44100);
+    CHECK(sink.drawn() == 0);  // never before a sound
+    sink.samples(toneBlock(0.5f), 44100);
+    CHECK(sink.drawn() == 1);
+    consumeFrame(f);
+    sink.samples(toneBlock(0.5f), 44100);  // the same picture
+    CHECK(sink.drawn() == 1);
+    sink.samples(toneBlock(0.9f), 44100);
+    CHECK(sink.drawn() == 2);
+    for (int i = 0; i < 5; i++) {
+      consumeFrame(f);
+      sink.samples(silence, 44100);
+    }
+    CHECK(sink.drawn() == 3);
+    f.execute("toggle-scopes");
+    consumeFrame(f);
+    sink.samples(toneBlock(0.5f), 44100);
+    CHECK(sink.drawn() == 3);
+  }
+}
+
+namespace {
+
 // A DirAC grid with one hot cell at `cell` of height `level`, and no diffuse energy.
 std::array<float, DiracAnalyzer::kGridSize> hotCell(size_t cell, float level) {
   std::array<float, DiracAnalyzer::kGridSize> grid{};
@@ -3461,10 +3531,6 @@ TEST(a_scope_writer_under_a_paused_slot_draws_nothing_and_once_after_the_resume)
 }
 
 #ifndef _WIN32
-struct UILoopAccess {
-  static void start(InteractiveUI & ui, AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad) { ui.startUI(audio, midi, launchpad); }
-};
-
 // A delayed note must sound on its musical deadline without waiting for
 // the next autonomous presentation. A key then bypasses that same skip.
 TEST(musical_control_and_input_do_not_wait_for_a_slow_graphical_cadence) {
@@ -3606,7 +3672,7 @@ TEST(terminal_ui_outline_commands_are_listed_with_descriptions_and_bound) {
   for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();
   CHECK(f.terminal.info().focus == "outline-view");
   auto names = f.controller->commandCompletions("outline-");
-  for (auto name : {"outline-info", "outline-delete-row", "outline-context-menu", "outline-add-effect", "outline-move-up", "outline-move-down", "outline-promote", "outline-demote", "outline-preview-rhythm", "outline-choose-target-track", "outline-stop-preview"}) {
+  for (auto name : {"outline-info", "outline-delete-row", "outline-context-menu", "outline-add-effect", "outline-effect-settings", "outline-move-up", "outline-move-down", "outline-promote", "outline-demote", "outline-preview-rhythm", "outline-choose-target-track", "outline-stop-preview"}) {
     CHECK(std::find(names.begin(), names.end(), name) != names.end());
     CHECK(!commandDescription(name).empty());
   }
@@ -3624,6 +3690,8 @@ TEST(terminal_ui_outline_commands_are_listed_with_descriptions_and_bound) {
 // --- Restructuring the song in the outline ---
 
 namespace {
+
+constexpr int kEqualizerChoice = 9; // its place in the list of effects
 
 struct OutlineFixture : UIFixture {
   explicit OutlineFixture(cellui::DisplayInfo display = {}) : UIFixture(repoSong("demo3.xml"), UI::View::LIVE, std::move(display)) {
@@ -3659,7 +3727,9 @@ struct OutlineFixture : UIFixture {
   }
   // Opens the menu of the row that names `word` and runs `body` in it.
   void menu(const std::string & word, std::function<void()> body) {
-    auto y = rowOf(word);
+    menuAt(rowOf(word), std::move(body));
+  }
+  void menuAt(int y, std::function<void()> body) {
     CHECK(y >= 0);
     inModal([this, y, body = std::move(body)] {
       terminal.pushMouse(y, 10, cellui::Key::Button3, 0, cellui::Input::Kind::RELEASE); // the menu stays up
@@ -3798,6 +3868,44 @@ TEST(outline_menu_offers_what_the_row_can_do) {
     f.press(Key::Escape);
   });
   CHECK(f.song().getPlayableTrackIds() == ids);
+}
+
+TEST(outline_menu_opens_the_settings_of_that_equalizer) {
+  OutlineFixture f;
+  f.addEffect("T0", kEqualizerChoice);
+  f.addEffect("T1", kEqualizerChoice);
+  // T1's, while the current track is T0.
+  f.song().setCurrentTrackId(f.song().getPlayableTrackIds()[0]);
+  auto second = f.root(1).getInternalId();
+  auto band = [&](size_t index) { return f.controller->findEqualizer(f.root(index).getInternalId())->getBand(3); };
+  bool opened = false;
+  f.menuAt(f.rowOf("T1") - 1, [&] {
+    f.pick("Settings...", [&] {
+      f.ui->step();
+      opened = f.text().find("Equalizer: T1") != std::string::npos;
+      f.press('4');
+      f.press(Key::Up);
+      f.press(Key::Escape);
+    });
+  });
+  CHECK(opened);
+  CHECK(f.root(1).getInternalId() == second);
+  CHECK(band(1).gain_db > 0.0f);
+  CHECK(band(0).gain_db == 0.0f);
+}
+
+TEST(outline_menu_settings_only_on_effects_that_have_them) {
+  OutlineFixture f;
+  f.menu("T0", [&] {
+    CHECK(f.text().find("Settings...") == std::string::npos);
+    f.press(Key::Escape);
+  });
+  f.addEffect("T0", 2);
+  f.menu("Chorus", [&] {
+    f.pick("Settings..."); // dimmed: nothing happens and the menu stays
+    CHECK(f.text().find("Remove Effect") != std::string::npos);
+    f.press(Key::Escape);
+  });
 }
 
 TEST(outline_menu_opens_from_the_keyboard_at_the_cursor) {

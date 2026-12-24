@@ -31,6 +31,7 @@
 #include "../model/InstrumentTrack.h"
 #include "../model/PercussionTrack.h"
 #include "../model/SampleTrack.h"
+#include "../model/ChordStack.h"
 #include "../model/Song.h"
 #include "../model/Note.h"
 #include "../model/TimeSignature.h"
@@ -74,7 +75,7 @@ void audio_thread_func(Controller * controller, AudioAPI * audio) {
   rt_heap::leave();
 }
 
-void visualization_thread_func(Controller * controller, int sample_rate, int frame_count, std::shared_ptr<MeterSink> meter_sink, std::shared_ptr<SpectrumSink> spectrum_sink, std::shared_ptr<DiracSink> dirac_sink) {
+void visualization_thread_func(Controller * controller, int sample_rate, int frame_count, std::shared_ptr<MeterSink> meter_sink, std::shared_ptr<SpectrumSink> spectrum_sink, std::shared_ptr<DiracSink> dirac_sink, std::shared_ptr<WaveformSink> waveform_sink) {
   setCurrentThreadName("synth-visual");
   // What this thread draws for the meter's slot is not the UI frame's cost.
   cellui::StageStats::markWriterThread();
@@ -82,6 +83,7 @@ void visualization_thread_func(Controller * controller, int sample_rate, int fra
   visualization_thread.setMeterSink(std::move(meter_sink));
   visualization_thread.setSpectrumSink(std::move(spectrum_sink));
   visualization_thread.setDiracSink(std::move(dirac_sink));
+  visualization_thread.setWaveformSink(std::move(waveform_sink));
   visualization_thread.configure(sample_rate, frame_count);
   visualization_thread.run();
 }
@@ -143,6 +145,10 @@ int
 UI::indexOfTrack(const std::vector<int> & track_ids, int track_id) {
   auto it = std::find(track_ids.begin(), track_ids.end(), track_id);
   return it == track_ids.end() ? 0 : static_cast<int>(it - track_ids.begin());
+}
+
+int UI::currentTrackIndex(const Song & song, const std::vector<int> & track_ids) {
+  return indexOfTrack(track_ids, ChordStack::leadOf(song, song.getCurrentTrackId()));
 }
 
 bool
@@ -209,7 +215,7 @@ UI::start(AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad_io, Launch
   getController().setUIInbox(&inbox);
 
   std::thread audio_thread(audio_thread_func, &(getController()), &audio);
-  std::thread visualization_thread(visualization_thread_func, &(getController()), audio.getFrequency(), audio.getFrameCount(), meterSink(), spectrumSink(), diracSink());
+  std::thread visualization_thread(visualization_thread_func, &(getController()), audio.getFrequency(), audio.getFrameCount(), meterSink(), spectrumSink(), diracSink(), waveformSink());
 
   if (autoplay_) {
     if (!getController().getPlaybackInfo().isPlaying()) getController().togglePlaying();
@@ -281,7 +287,7 @@ void UI::handleLaunchpadPadEvent(const LaunchpadPadEvent & ev) {
   // id, is still what it needs.
   auto track_ids = getController().getSong().getPlayableTrackIds();
   launchpad_manager_->handlePadEvent(ev, getController(),
-    indexOfTrack(track_ids, getController().getSong().getCurrentTrackId()), launchpadEditStepSize());
+                                     currentTrackIndex(getController().getSong(), track_ids), launchpadEditStepSize());
 }
 
 void UI::handleLaunchpadButtonEvent(const LaunchpadButtonEvent & ev) {
@@ -309,7 +315,7 @@ void UI::handleLaunchpadButtonEvent(const LaunchpadButtonEvent & ev) {
     // the very next dispatch either way, so it can never leak into a later,
     // unrelated command.
     auto track_ids = getController().getSong().getPlayableTrackIds();
-    getController().setPendingCommandTrack(launchpad_manager_->resolveTrackId(device_id, track_ids, indexOfTrack(track_ids, getController().getSong().getCurrentTrackId())));
+    getController().setPendingCommandTrack(launchpad_manager_->resolveTrackId(device_id, track_ids, currentTrackIndex(getController().getSong(), track_ids)));
 
     // Pure per-device commands (octave/track-follow - no Song/Track access,
     // no keyboard/M-x equivalent) go through LaunchpadManager's own entry
@@ -321,7 +327,7 @@ void UI::handleLaunchpadButtonEvent(const LaunchpadButtonEvent & ev) {
     // PatternEditor unconditionally (see handleLaunchpadPadEvent above) -
     // these would otherwise silently no-op whenever some other window
     // happens to have focus.
-    bool handled = launchpad_manager_->handleCommand(*name, device_id, indexOfTrack(track_ids, getController().getSong().getCurrentTrackId()), static_cast<int>(track_ids.size()), getController());
+    bool handled = launchpad_manager_->handleCommand(*name, device_id, currentTrackIndex(getController().getSong(), track_ids), static_cast<int>(track_ids.size()), getController());
     if (!handled) handled = executeLaunchpadCommand(*name);
 
     getController().setPendingCommandTrack(-1);
@@ -498,6 +504,12 @@ UI::initializeCommands() {
   // InteractiveUI::initializeWidgets()).
   // Every song-wide setting on one page; the commands below set each alone.
   commands_.define(cellui::Command{"song-settings"}, [this]() { showSongSettings(); });
+  commands_.define(cellui::Command{"edit-equalizer"}, [this]() {
+    if (int id = getController().findEqualizerFor(getController().getSong().getCurrentTrackId()))
+      showEffectSettings(id);
+    else
+      reply("There is no equalizer on the current track");
+  });
   commands_.define(cellui::Command{"about"}, [this]() { showInfoDialog(kAboutTitle, kAboutMarkdown); });
 
   // The device pickers list what is available right now (read fresh each

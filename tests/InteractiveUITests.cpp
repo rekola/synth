@@ -8,7 +8,10 @@
 #include "InteractiveUIFixture.h"
 
 #include "../src/instruments/Oscillator.h"
+#include "../src/model/Clip.h"
+#include "../src/model/Group.h"
 #include "../src/model/InstrumentTrack.h"
+#include "../src/playback/ClipPlayer.h"
 #include "../src/ui/SongSettings.h"
 
 #include <filesystem>
@@ -55,7 +58,7 @@ TEST(terminal_ui_scope_titles_survive_resizes) {
   };
   for (auto view : {UI::View::LIVE, UI::View::ARRANGEMENT}) {
     UIFixture f(fixture("center_note.xml"), view);
-    for (auto [rows, cols] : {std::pair{46, 130}, std::pair{40, 100}, std::pair{50, 150}}) {
+    for (auto [rows, cols] : {std::pair{46, 130}, std::pair{40, 125}, std::pair{50, 150}}) {
       f.terminal.resize(rows, cols);
       f.ui->step();
       auto text = f.terminal.text();
@@ -1072,6 +1075,38 @@ TEST(caps_lock_in_the_pattern_editor_has_the_display_release_the_lock) {
   CHECK(f.terminal.capsLockReleases() == 1);
 }
 
+// With a group track selected, both launch commands act on the scene the cursor is in.
+TEST(terminal_ui_launch_from_a_group_uses_the_cursor_scene) {
+  for (const char * command : {"launch-scene", "launch-clip"}) {
+    UIFixture f;
+    auto & song = f.controller->getSong();
+    song.setScale(Scale::OTONAL);
+    auto group = std::make_unique<Group>();
+    std::vector<int> parts;
+    for (int i = 0; i < 2; i++) parts.push_back(group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId());
+    const int stack = song.addTrack(std::move(group)).getInternalId();
+    for (auto id : parts) {
+      for (int scene = 0; scene < 2; scene++) {
+        Clip clip(id);
+        clip.setLength(16);
+        clip.getLeafPattern().setNote(0, 0, Note(5 * 53, 100, 0));
+        song.addClip(std::move(clip));
+      }
+    }
+    f.ui->step();
+    f.otherWindow(); // to the pattern editor, or the outline
+    for (int i = 0; i < 3 && f.terminal.info().focus != "pattern-editor"; i++) f.otherWindow();
+    for (auto id : parts) f.controller->focusUndoneClip(id, 1, 0);
+    for (int i = 0; i < 6 && song.getCurrentTrackId() != stack; i++) f.press(cellui::Key::Left, kModCtrl);
+    CHECK(song.getCurrentTrackId() == stack);
+    f.execute(command);
+    for (auto id : parts) {
+      CHECK(f.controller->getClipPlayer().clipHighlight(id, 0) == ClipHighlight::NONE);
+      CHECK(f.controller->getClipPlayer().clipHighlight(id, 1) != ClipHighlight::NONE);
+    }
+  }
+}
+
 TEST(terminal_ui_quit_asks_before_leaving_unsaved_changes) {
   UIFixture clean;
   clean.app->execute("quit");
@@ -1085,4 +1120,154 @@ TEST(terminal_ui_quit_asks_before_leaving_unsaved_changes) {
   CHECK(dirty.controller->hasAnyUnsavedChanges());
   dirty.app->execute("quit");
   CHECK(!dirty.ui->shouldClose());
+}
+
+namespace {
+
+// The first equalizer of the fixture's song, wrapped round its one track.
+struct EqualizerFixture : UIFixture {
+  explicit EqualizerFixture(cellui::DisplayInfo display = {}) : UIFixture(fixture("equalizer_flat.xml"), UI::View::ARRANGEMENT, std::move(display)) {}
+  int id() const { return controller->getSong().getMasterTrack().getChild(0).getInternalId(); }
+  Equalizer::Band band(int i) const { return controller->findEqualizer(id())->getBand(i); }
+  // The cell of band `number`'s marker, found over the rows of the plot.
+  std::pair<int, int> marker(int number) const {
+    auto all = lines();
+    int zero = -1, axis = -1;
+    for (int y = 0; y < static_cast<int>(all.size()); y++) {
+      if (all[static_cast<size_t>(y)].find("+24") != std::string::npos) zero = y;
+      if (all[static_cast<size_t>(y)].find("-24") != std::string::npos) axis = y;
+    }
+    for (int y = zero; zero >= 0 && y <= axis; y++) {
+      for (int x = 18; x < 108; x++) {
+        if (terminal.frame().at(y, x).text == std::to_string(number)) return {y, x};
+      }
+    }
+    return {-1, -1};
+  }
+  void mouse(int y, int x, cellui::Input::Kind kind = cellui::Input::Kind::PRESS) {
+    terminal.pushMouse(y, x, cellui::Key::Button1, 0, kind);
+    ui->step();
+  }
+  void drag(int y, int x) {
+    terminal.pushMotion(y, x);
+    ui->step();
+  }
+};
+
+} // namespace
+
+TEST(terminal_ui_equalizer_keys_edit_the_song_and_undo_works_in_the_dialog) {
+  EqualizerFixture f;
+  f.inModal([&] {
+    f.ui->step();
+    CHECK(f.text().find("Equalizer: T0") != std::string::npos);
+    f.press('4');
+    f.press(cellui::Key::Up);
+    CHECK_NEAR(f.band(3).gain_db, 0.5f, 1e-6f);
+    f.press(cellui::Key::Up, cellui::kModShift);
+    CHECK_NEAR(f.band(3).gain_db, 3.5f, 1e-6f);
+    CHECK(f.text().find("+3.5 dB") != std::string::npos);
+    f.press(' ');
+    CHECK(!f.band(3).on);
+    f.ctrl('/');
+    CHECK(f.band(3).on);
+    CHECK_NEAR(f.band(3).gain_db, 3.5f, 1e-6f);
+    f.press('g', cellui::kModCtrl);
+  });
+  f.execute("edit-equalizer");
+  CHECK(f.text().find("Equalizer: T0") == std::string::npos);
+  CHECK_NEAR(f.band(3).gain_db, 3.5f, 1e-6f);
+}
+
+// A click selects a band and leaves it as it is; a drag moves it by as much as the pointer, as one undo step.
+TEST(terminal_ui_equalizer_click_selects_and_drag_moves_the_band) {
+  EqualizerFixture f;
+  f.inModal([&] {
+    f.ui->step();
+    const auto before = f.band(4);
+    auto [y, x] = f.marker(5);
+    CHECK(y >= 0);
+    if (y < 0) return;
+    f.mouse(y, x);
+    f.mouse(y, x, cellui::Input::Kind::RELEASE);
+    CHECK(f.band(4) == before);
+    // The keys now edit the band that was clicked.
+    f.press(cellui::Key::Up);
+    CHECK_NEAR(f.band(4).gain_db, 0.5f, 1e-6f);
+    f.press(cellui::Key::Down);
+
+    f.mouse(y, x);
+    f.drag(y - 1, x);
+    f.drag(y - 2, x);
+    CHECK(f.band(4).gain_db > 3.0f);
+    CHECK(f.band(4).freq == before.freq);
+    f.mouse(y - 2, x, cellui::Input::Kind::RELEASE);
+    const auto dragged = f.band(4);
+    f.drag(y - 4, x);
+    CHECK(f.band(4) == dragged);
+    f.ctrl('/');
+    CHECK(f.band(4) == before);
+
+    // A cancelled drag puts the band back and leaves no undo step.
+    f.press('1');
+    f.press(' ');
+    CHECK(f.band(0).on);
+    f.mouse(y, x);
+    f.drag(y, x + 5);
+    CHECK(f.band(4).freq > before.freq);
+    f.press('g', cellui::kModCtrl);
+    CHECK(f.band(4) == before);
+    CHECK(f.ui->activeModal() != nullptr);
+    f.ctrl('/');
+    CHECK(!f.band(0).on);
+  });
+  f.execute("edit-equalizer");
+}
+
+#ifndef _WIN32 // No pictures come out on Windows CI (see above).
+// Where the curve is a picture the markers are not under it.
+TEST(terminal_ui_equalizer_markers_show_over_a_picture) {
+  cellui::DisplayInfo display;
+  display.cell_px_height = 20;
+  display.cell_px_width = 10;
+  display.pictures = true;
+  EqualizerFixture f(display);
+  f.inModal([&] {
+    f.ui->step();
+    auto [y, x] = f.marker(5);
+    CHECK(y >= 0);
+    if (y < 0) return;
+    CHECK(f.terminal.frame().at(y, x + 1).image > 0);
+    CHECK(f.terminal.frame().at(y, x).image == 0);
+  });
+  f.execute("edit-equalizer");
+}
+#endif
+
+TEST(terminal_ui_equalizer_parts_set_values_within_range) {
+  EqualizerFixture f;
+  f.inModal([&] {
+    auto * dialog = f.ui->activeModal();
+    CHECK(dialog != nullptr);
+    if (!dialog) return;
+    using cellui::Action;
+    using cellui::ActionResult;
+    CHECK(dialog->performPart("b3.gain", {Action::SetValue, 6.0}) == ActionResult::Applied);
+    CHECK_NEAR(f.band(2).gain_db, 6.0f, 1e-6f);
+    CHECK(dialog->performPart("b3.gain", {Action::SetValue, 60.0}) == ActionResult::InvalidArgument);
+    CHECK(dialog->performPart("b3.type", {Action::SetValue, std::string("Notch")}) == ActionResult::Applied);
+    CHECK(f.band(2).type == FilterType::notch);
+    CHECK(dialog->performPart("b3.gain", {Action::SetValue, 1.0}) == ActionResult::Unavailable);
+    CHECK(dialog->performPart("b9", {Action::Select}) == ActionResult::Unavailable);
+  });
+  f.execute("edit-equalizer");
+}
+
+TEST(terminal_ui_edit_equalizer_says_when_the_track_has_none) {
+  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  bool opened = false;
+  f.inModal([&] { opened = f.ui->activeModal() != nullptr; });
+  f.execute("edit-equalizer");
+  CHECK(!opened);
+  CHECK(f.text().find("no equalizer on the current track") != std::string::npos);
 }

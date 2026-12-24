@@ -25,6 +25,7 @@
 #include "MeterSlotSink.h"
 #include <cellui/CellSlot.h>
 #include "SpectrumSlotSink.h"
+#include "WaveformSlotSink.h"
 #include "HeatmapSlotSink.h"
 #include <cellui/SurfacePlane.h>
 #include <cellui/CellBuffer.h>
@@ -65,6 +66,7 @@ class InteractiveUI : public UI {
   std::shared_ptr<MeterSink> meterSink() override { return meter_sink_; }
   std::shared_ptr<SpectrumSink> spectrumSink() override { return spectrum_sink_; }
   std::shared_ptr<DiracSink> diracSink() override { return heatmap_sink_; }
+  std::shared_ptr<WaveformSink> waveformSink() override { return waveform_sink_; }
   Theme::Hints themeHints() const override;
   void setReducedMotion(bool reduced) override;
   // The app's choices for a quality budget (see PerformanceProfile.h).
@@ -86,6 +88,7 @@ class InteractiveUI : public UI {
   void showChoiceDialog(const std::string & title, std::vector<std::string> labels, int current,
                         std::function<void(int)> on_choose) override;
   void showSongSettings() override;
+  void showEffectSettings(int effect_id) override;
   void showContextMenu(const struct OpenContextMenu & request);
 
   // Checks the active element's registry before UI's own (mirrors Emacs
@@ -209,6 +212,9 @@ class InteractiveUI : public UI {
   cellui::ImageSlot heatmap_slot_;
   cellui::CellSlot heatmap_cell_slot_;
   std::shared_ptr<HeatmapSlotSink> heatmap_sink_;
+  cellui::ImageSlot waveform_slot_;
+  cellui::CellSlot waveform_cell_slot_;
+  std::shared_ptr<WaveformSlotSink> waveform_sink_;
   int meter_row_ = 0, meter_col_ = 0, meter_rows_ = 0, meter_cols_ = 0;
   // The scopes in the versions this terminal shows.
   const cellui::Charts & charts_;
@@ -252,10 +258,11 @@ class InteractiveUI : public UI {
   // shows it - see layout().
   PerformanceProfile profile_;
   std::optional<std::pair<int, int>> pointer_position_;
-  bool spectrum_live_ = false, heatmap_live_ = false;
+  bool spectrum_live_ = false, heatmap_live_ = false, waveform_live_ = false;
   void updateScopeActivity(bool layout_changed = false);
   void clearSpectrum();
   void clearHeatmap();
+  void clearWaveform();
   bool scopes_visible_ = true;
   // What the slot and its drawer may do now: from the view, the link's profile and the hold after it went off.
   void updateMeterSlot();
@@ -263,8 +270,11 @@ class InteractiveUI : public UI {
   void updateSpectrumSlot();
   // The same for the heatmap.
   void updateHeatmapSlot();
-  // Whether the spectrum/heatmap are on screen, as of the last layout().
+  // The same for the waveform.
+  void updateWaveformSlot();
+  // Whether any scope is on screen, as of the last layout(), and which: each only where there is room for it.
   bool scopes_on_screen_ = true;
+  bool spectrum_on_screen_ = false, heatmap_on_screen_ = false, waveform_on_screen_ = false, level_on_screen_ = false;
   // Set when the scopes come back on screen: what they hold is from before
   // they were hidden, and a silent analysis sends nothing more to replace
   // it, so the next result starts them empty.
@@ -292,7 +302,7 @@ class InteractiveUI : public UI {
   static constexpr int kScopeHeight = 5;
   static constexpr int kHeatmapWidth = 31;
   // A scope with its title bar, the same in both views: one plane that layout() places as a whole.
-  std::shared_ptr<ScopePanel> spectrum_panel_, heatmap_panel_, level_panel_;
+  std::shared_ptr<ScopePanel> waveform_panel_, spectrum_panel_, heatmap_panel_, level_panel_;
   // The global octave stepper - see Spinner.h and Controller::
   // getGlobalOctave(). Lives inline in the info bar's own row (see
   // layout()), always-on and click-activatable like pattern_editor_.
