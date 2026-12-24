@@ -848,7 +848,8 @@ next. Another scale has no chords, and the status line says so.
 - **Under the graph** are the notes of the chord at the cursor and the three
   chords it goes to best, also those not joined to it, in numbers.
 - **A chord is sounded** on the current track for a moment, each voice going the
-  shortest way from the chord heard before it. Nothing is written in the pattern.
+  shortest way from the chord heard before it. Nothing is written in the pattern, nor
+  recorded in a running take.
   A percussion track, or one in a tuning of its own, sounds nothing.
 
 | Key | Does |

@@ -46,7 +46,7 @@ bool ChordPlayer::silencedChild(int track_id, int child_id) const {
   return child && child->getMonitor() == LeafTrack::Monitor::OFF;
 }
 
-void ChordPlayer::sendNote(int track_id, int column, int note, int velocity) {
+void ChordPlayer::sendNote(int track_id, int column, int note, int velocity, bool recorded) {
   auto & queue = controller_.getPlaybackEventQueue();
   if (track_id == kPreviewTrack) {
     // Prepared here, on the UI thread, as the single-note preview does.
@@ -58,7 +58,7 @@ void ChordPlayer::sendNote(int track_id, int column, int note, int velocity) {
     return;
   }
   const auto cell = noteColumnOf(controller_.getSong(), track_id, column);
-  if (cell.first != track_id) controller_.recordTakeNote(cell.first, cell.second, note, velocity); // a group take
+  if (recorded && cell.first != track_id) controller_.recordTakeNote(cell.first, cell.second, note, velocity); // a group take
   if (silencedChild(track_id, cell.first)) return;
   queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller_.getCurrentSongName(), cell.first, cell.second, note, velocity));
 }
@@ -80,13 +80,13 @@ void ChordPlayer::playNote(int track_id, int column, int note) {
   sendNote(track_id, column, note, constants::DEFAULT_NOTE_ON_VELOCITY);
 }
 
-void ChordPlayer::stopNote(int track_id, int column) {
+void ChordPlayer::stopNote(int track_id, int column, bool recorded) {
   if (track_id == kPreviewTrack) {
     controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_COLUMN_STOP, "", column));
     return;
   }
   const auto cell = noteColumnOf(controller_.getSong(), track_id, column);
-  if (cell.first != track_id) controller_.recordTakeOff(cell.first, cell.second);
+  if (recorded && cell.first != track_id) controller_.recordTakeOff(cell.first, cell.second);
   controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller_.getCurrentSongName(), cell.first, cell.second));
 }
 
@@ -381,7 +381,7 @@ void ChordPlayer::playArpeggio(std::chrono::steady_clock::time_point now) {
   while (!arpeggio_.values.empty() && now >= (arpeggio_.times.empty() ? arpeggio_.next : arpeggio_.times.front())) {
     int column = freeColumn(arpeggio_.track_id, arpeggio_.columns.empty() ? arpeggio_.from_column : arpeggio_.columns.front());
     if (!arpeggio_.columns.empty()) arpeggio_.columns.erase(arpeggio_.columns.begin());
-    sendNote(arpeggio_.track_id, column, arpeggio_.values.front(), arpeggio_.velocities.empty() ? constants::DEFAULT_NOTE_ON_VELOCITY : arpeggio_.velocities.front());
+    sendNote(arpeggio_.track_id, column, arpeggio_.values.front(), arpeggio_.velocities.empty() ? constants::DEFAULT_NOTE_ON_VELOCITY : arpeggio_.velocities.front(), arpeggio_.with_key || audition_.recorded);
     (arpeggio_.with_key ? body_.columns : audition_.columns).push_back(column);
     arpeggio_.values.erase(arpeggio_.values.begin());
     if (!arpeggio_.times.empty()) {
@@ -395,7 +395,7 @@ void ChordPlayer::playArpeggio(std::chrono::steady_clock::time_point now) {
 
 void ChordPlayer::endAudition() {
   if (!audition_.active) return;
-  for (auto column : audition_.columns) stopNote(audition_.track_id, column);
+  for (auto column : audition_.columns) stopNote(audition_.track_id, column, audition_.recorded);
   audition_ = Audition();
   if (!arpeggio_.with_key) arpeggio_ = Arpeggio();
 }
@@ -443,6 +443,7 @@ bool ChordPlayer::soundChord(int track_id, std::vector<int> notes) {
   }
   arpeggio_.next = controller_.now();
   audition_.active = true;
+  audition_.recorded = false;
   audition_.track_id = track_id;
   audition_.until = arpeggio_.next + kArpeggioStep * static_cast<int>(arpeggio_.values.size()) + kChordTime;
   playArpeggio(arpeggio_.next);

@@ -3100,6 +3100,26 @@ TEST(pads_in_a_group_take_record_into_the_clips_of_its_tracks) {
   CHECK(!f.controller->getSong().getClips(f.parts[1]).empty());
 }
 
+// A chord sounded only to be heard is on the group's tracks but not in the take that runs on them.
+TEST(a_chord_sounded_to_be_heard_stays_out_of_a_group_take) {
+  StackFixture f(2);
+  f.controller->armTrack(f.stack_id);
+  for (auto id : f.parts) f.controller->armClipTrackRecording(id, 0, f.parts);
+  auto & queue = f.controller->getPlaybackEventQueue();
+  while (queue.hasEvents()) queue.pop();
+  CHECK(f.controller->chordPlayer().soundChord(f.stack_id, {kC, kC + 17, kC + 31}));
+  for (int i = 0; i < 100; i++) f.advance(std::chrono::milliseconds(20));
+  int struck = 0, stopped = 0;
+  while (queue.hasEvents()) {
+    auto event = queue.pop();
+    if (event->getType() == PlaybackControlEvent::PLAY_NOTE) struck++;
+    if (event->getType() == PlaybackControlEvent::STOP_NOTE) stopped++;
+  }
+  CHECK(struck == 3);
+  CHECK(stopped == 3);
+  for (auto id : f.parts) CHECK(f.controller->getSong().getClips(id).empty());
+}
+
 // Outside a group every note key writes its one note, with and without Shift.
 TEST(a_note_key_on_an_ordinary_track_writes_one_note) {
   for (auto scale : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
