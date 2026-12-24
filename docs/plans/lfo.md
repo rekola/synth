@@ -1,48 +1,49 @@
 # Plan: low-frequency oscillators
 
-Status: a plan, nothing built. It comes from reading the code of `main` and of the effects
-rack's branch as they stood on 2026-12-24. No sound was rendered or measured for it, so
-statements about how something will sound are expectations.
+Status: a plan, nothing built. Updated on 2026-12-24 for the answers to its first version; section 12
+lists what is decided and what is open. It comes from reading the code of `main` and of the effects
+rack's branch. One thing was measured: how the resonant filter and the SoundFont voice's filter take a
+moving cutoff (section 5). Other statements about sound are expectations.
 
 ## Summary
 
-**Recommendation.** Build the LFO as a modulator on a track. It is a setting stored in the
-track, shown under the track in the outline and edited in a dialog. The first version is one
-LFO that controls the brightness of a track played by a SoundFont instrument.
+**Recommendation.** Build the LFO as a modulator on a track. It is stored in the track, shown under the
+track in the outline and edited in a form. Its destination is a parameter that the track's instrument,
+or a filter around it, advertises. The first version has one LFO on a track and three implementers of
+the interface:
 
-**How it reaches the sound.** The LFO is not a node of the render tree and sends nothing. Its
-value is a pure function of its settings and the position in the song. Whoever renders the
-voices works the value out for the frames it is about to render and adds it to the parameter's
-base value. This matters because tracks are rendered ahead on worker threads, at different
-times and in no fixed order, so no value could safely be handed from one track to another
-while they render.
+| Instrument | Parameter | Offset |
+|---|---|---|
+| SoundFont | the cutoff of its own per-voice filter | octaves |
+| Oscillator stack | the cutoff of the resonant filter around it | octaves |
+| FM | the modulation index | octaves, a first try to be tuned by ear |
 
-**Three things that differ from the task's assumptions**
+**How it reaches the sound.** The LFO is not a node of the render tree and sends nothing. Its value is a
+pure function of its settings and the position in the song. Whoever renders the parameter's owner works the
+value out for the frames it is about to render and adds it to the parameter's base value. This matters
+because tracks are rendered ahead on worker threads, at different times and in no fixed order, so no
+value could safely be handed from one track to another while they render.
 
-1. *Aftertouch controls brightness almost nowhere today.* It does so in a SoundFont whose file
-   asks for it, and in a resonant filter inside an instrument that has `aftertouch="true"`, which no
-   song in the repository uses. A built-in rule that gave brightness to brass, reeds, pads and
-   leads exists, but is off by default. FM, additive, PadSynth, oscillator, noise and
-   sample voices ignore pressure. Brightness is therefore new work in every instrument but
-   the SoundFont one.
-2. *The SoundFont interface is not fit to be promoted.* It is a table of nine generator
-   numbers applied once, when the instrument loads, plus a modulator list of which only the
-   channel pressure entries are evaluated. Its form is worth keeping (source, amount,
-   destination, added in cents). The table that fits is `EffectParameters`, on the rack's branch.
-3. *The rack has moved on.* Its branch already has panels for the track effects as well as the
-   bus effects, and makes a plain panel from a parameter table. An LFO that has such a
-   table gets its panel almost free.
+**The resonant filter is not ready for this.** I cannot confirm that it takes a moving cutoff without
+clicks: measured, it does so only for slow, shallow movement. A quick fall in cutoff makes a
+burst, about 20 to 25 dB above the normal level for two octaves and 43 to 60 dB for four. The cause is
+known and the repair is small and local, and it worked in the measurement. It must come before the LFO.
 
-**Decisions I need from you** (the full list is at the end)
+**What else the code says**
+
+1. Aftertouch controls brightness almost nowhere today: only in a SoundFont whose file asks for it, and
+   in a resonant filter with `aftertouch="true"`, which no song in the repository uses.
+2. The SoundFont interface is not fit to be promoted. The table that fits is `EffectParameters`, on the
+   rack's branch.
+3. The rack's branch already has panels for track effects, and makes a plain panel from a parameter table.
+
+**Decisions I still need from you**
 
 | | Decision | I recommend |
 |---|---|---|
-| A | Which of the three places first | the track |
-| B | What brightness is | an offset in octaves on the instrument's own filter or spectrum |
-| C | Whether a track also gets a fixed brightness setting | yes, in the first version |
-| D | What a launched clip's LFO counts from | the clip's launch |
-| E | Whether an LFO may reach another track | no; a group's LFO reaches the tracks in it |
-| F | Whether hertz can wait for phase 2 | yes; the first version counts in rows |
+| A | What the LFO does while the transport is stopped (section 8) | it runs on |
+| B | Whether the filter around the *track* counts too, beside the one inside the instrument (section 5) | yes, both |
+| C | Whether phase 1 starts before or after the rack is merged (section 10) | after |
 
 ## 1. What an LFO is here
 
@@ -50,14 +51,16 @@ while they render.
 |---|---|
 | Shape | sine, triangle, saw up, saw down, square. Random steps come later; they are another source (section 9). |
 | Rate | the length of a cycle in rows, fractions allowed. Hertz in phase 2. |
-| Depth | signed, in the destination's unit: octaves for brightness |
+| Depth | signed, in the parameter's offset unit: octaves for a cutoff or an FM index |
 | Sides | two-sided (−1 to 1, around the base) or one-sided (0 to 1, away from it) |
 | Starting phase | 0 to 360 degrees |
 | Restart | with the song position; in phase 2 also with each note |
 
 With a one-sided LFO the sign of the depth gives the direction, so there is no separate
-setting for it. For brightness the default should be one-sided and downward, because many
+setting for it. The default should be one-sided and downward, because many
 SoundFont patches have their filter fully open and nothing above the base can be heard.
+
+The square and the saws change over 5 ms where they jump. The measurements in section 5 show why.
 
 **"Never restarts" should not be offered.** An LFO that runs on regardless of position gives
 another value each time the same bar is played, which section 8 forbids. Counting from row 0
@@ -115,26 +118,26 @@ offset, evaluated by each track for itself (`RenderContext::globalPitchCents()`)
 How it runs:
 
 1. **Compile.** When the song changes, `TrackCompiler` puts the track's modulators into the
-   compiled tracks: the settings, and the destination as a fixed index. The audio side looks up
+   compiled tracks: the settings, and the parameter as a fixed index. The audio side looks up
    no names.
 2. **Schedule.** `SongState::scheduleBlock()` records where each row begins (frame, row number,
    samples in the row) in the `RenderContext`, next to the events it already queues. This is the one
    new thing the sequencer hands over. It is delayed, dropped and restored with the other queues when
    the user seeks or a track moves between a worker and the callback.
 3. **Evaluate.** Before `InstrumentTrackState` renders its voices, it fills a small curve: the
-   source's value every 64 frames, counted from the start of the row, with straight lines between.
+   source's value every 64 frames, counted from the start of the row, with straight lines between. A
+   filter around the track does the same for itself, from the same row records.
 4. **Apply.** Each voice gets the curve through a new `VoiceState` call that, like
-   `setPitchRamp()`, passes through the effects inside an instrument to the voices. It adds
-   the curve to its base value and limits the sum once.
+   `setPitchRamp()`, passes down through everything inside the instrument. The node that owns the parameter
+   adds the curve to its base value and limits the sum once.
 
 How this meets the four conditions:
 
-- **Before the audio it affects.** The curve is made by the same thread, just before the voices.
-- **No clicks or stepping.** 64 frames are 1.3 ms at 48 kHz. A gain or an FM index follows the lines
-  sample by sample. The SoundFont filter sets its coefficients every 64 frames, as it does
-  now for the patch's own LFO. The square and saw edges become 1.3 ms ramps. After a jump in position or a
-  changed setting, the first 64 frames run from the last value to the new curve, the only place where the
-  value depends on what came before. Volume will need longer ramps.
+- **Before the audio it affects.** The curve is made by the same thread, just before the audio.
+- **No clicks or stepping.** 64 frames are 1.3 ms at 48 kHz, and the owner follows the lines between the
+  points, sample by sample for the FM index and the resonant filter. After a jump in position or a
+  changed setting, the first 5 ms run from the last value to the new curve, the only place where the
+  value depends on what came before.
 - **No allocation.** The curve and the row records have a fixed size, set when the track's state is made.
   Voices are not rendered in smaller pieces for the LFO's sake, since every piece costs a buffer.
 - **No loops.** The LFO has no inputs, so none can arise. When sources get inputs
@@ -150,90 +153,157 @@ run in step.
 
 **A group's LFO.** It should reach every track inside the group, in phase 2. The compiler copies it
 to each track inside, which evaluates it on its own clock, so tracks playing the same rows stay in step.
-A group's and a track's LFO on the same parameter add up.
+A group's and a track's LFO on the same parameter add up. A track whose instrument lacks the parameter is left alone.
 
 ## 4. Destinations
 
 A parameter can be controlled when it has a base value, a unit in which offsets add, limits, and code that
-accepts a changing value without a click. The sum is `limit(base + source 1 + source 2 + ...)`. Pitch and
-brightness add in octaves or cents and volume in decibels, so that the same depth sounds alike at any base.
+accepts a changing value without a click. The sum is `limit(base + source 1 + source 2 + ...)`. Cutoff, index and
+pitch add in octaves or cents and volume in decibels, so that the same depth sounds alike at any base.
 
 ### Is the SoundFont interface fit for this?
 
-No. There are two parts to it:
+No. `SF2GeneratorTable` names nine generators with their ranges, applied once, when the instrument loads.
+`SF2Modulator` reads the file's modulators, but only those driven by channel pressure are evaluated;
+velocity, controllers, the pitch wheel and the format's standard modulators are not. Its form is worth keeping:
+source, amount, destination, added in cents. Of the format's own per-voice sources, both LFOs and both
+envelopes are implemented.
 
-- `SF2GeneratorTable` names nine generators with their ranges: the filter's cutoff and eight settings
-  of the volume envelope. A `generator` element in the song replaces the patch's value. It has no labels and no
-  way to change a value while a note sounds.
-- `SF2Modulator` reads the file's modulators with their curves. Only those driven by channel pressure
-  are evaluated. Velocity, controllers, the pitch wheel and the format's standard modulators are not.
+### What a parameter advertises
 
-Of the format's own per-voice sources, the vibrato LFO, the modulation LFO, the modulation envelope and the
-volume envelope are all implemented.
+A `ParameterDescriptor` holds:
 
-### The interface
+| Field | For SoundFont | For the resonant filter | For FM |
+|---|---|---|---|
+| Name in the file | `soundfont.cutoff` | `resonantFilter.cutoff` | `fm.index` |
+| Label | Filter cutoff | Resonant filter cutoff | Modulation index |
+| Unit of the base | hertz | hertz | none (radians) |
+| Limits of the sum | the format's, about 20 Hz to 20 kHz | 20 Hz to just under half the sample rate | 0 to a ceiling against aliasing |
+| Unit of an offset | octaves | octaves | octaves |
+| One value per | voice | voice inside an instrument, track around a track | voice |
+
+These are the fields the three need between them, and none is about filters. That is the check that SoundFont has not
+shaped the design: its generator numbers and cents stay inside `SoundFont.cpp`.
+
+### How it is asked for and used
+
+- **Advertising.** A virtual function on `Track` returns a node's descriptors. `Instrument` and `Effect` both derive from `Track`,
+  so one function serves both. SoundFont, FM and `ResonantFilter` answer it; everything else returns an empty list.
+- **Collecting.** The track's list is found by walking its instrument, through an `instrument` element to what it
+  resolved to. The form offers this list, and the compiler checks the LFO's target against it.
+- **Several of the same.** An instrument may hold several FM pairs, or a SoundFont patch several regions. Equal names are one entry,
+  and the LFO moves them all, each around its own base. Offsets in octaves make this right: the pairs keep their proportions.
+- **Applying.** One virtual call on `VoiceState` takes the parameter's index and the curve. Three classes override it:
+  `SoundFontVoice`, `FMVoice` and `ResonantFilterVoiceState`.
+
+An instrument can advertise more than one parameter: a SoundFont inside a resonant filter offers both cutoffs.
+The form starts on the outermost.
+
+### Named parameters or one "brightness"
 
 | Option | Cost |
 |---|---|
-| Extend the generator table to all instruments | other instruments would have to speak in SoundFont numbers and units |
-| **One table for instruments and effects, from the rack's `EffectParameter`** | depends on an unmerged branch, so phase 1 needs a small stand-in |
-| A new table for instruments only | two descriptions of the same idea, and two kinds of rack panel |
+| Every instrument maps a common "brightness" to something of its own | the setting survives a change of instrument, but does not say what moves, and a SoundFont inside a filter has two answers |
+| **The LFO names the parameter it moves** | after a change of instrument the LFO may have no destination |
 
-**Recommendation: the second.** `EffectParameter` already has the name, label, unit, range and scale of a knob.
-It needs two more facts: whether a parameter can be controlled while it sounds, and whether it has one value per
-voice or one per track. It should then lose "Effect" from its name (`ParameterDescriptor`). An instrument
-lists its own through a virtual function on `Instrument`; one that contains others lists what they have. SoundFont
-becomes one implementer, mapping brightness to its cutoff in cents.
+**Recommendation: the second.** It is what you described, and nothing about it is hidden. An LFO without its destination stays in the song,
+does nothing, and says so in the outline and the form. The case to know about: an `instrument` element
+names a path, and a machine without a SoundFont resolves it to a built-in instrument. There such an LFO is idle.
 
-Phase 1 needs only the function and one entry, brightness, so it takes nothing from the rack's branch.
+### The table on the rack's branch
 
-### Candidates
+`EffectParameter` there already has the name, label, unit, range and scale of a knob. The offset unit and the scope are what
+it lacks. The two should become one table, named `ParameterDescriptor` since it is no longer about effects only. If the rack is merged first, phase 1
+extends that table. If not, phase 1 brings its own small structure with the same field names, joined with the rack's in phase 2.
 
-| Destination | Scope | What it takes |
+### Candidates after the first three
+
+| Destination | One value per | What it takes |
 |---|---|---|
-| Brightness | voice | section 5 |
 | Pitch | voice | little: added to the slide's ramp. Additive voices cannot move in pitch once started, and noise has none. |
-| Volume | voice or track | a gain curve where voices are mixed; square and saw need softer edges |
+| Volume | voice or track | a gain curve where voices are mixed |
+| Cutoff of the `biquadFilter` effect | voice or track | what the SoundFont filter needs, section 5 |
 | Azimuth, sends | track | ramps exist (`LeafTrackState`); the LFO must add to them without writing over the setting or the commands |
-| Track effect parameters | track | each effect needs a way to take a changing value. The rack's live editing rebuilds the effect and crossfades, which is right for a knob but not for an LFO. |
-| Bus effect parameters | song | the same, and the bus is rendered at the playhead in the callback, so it needs row records of its own |
+| Other track effects | track | each effect needs a way to take a changing value. The rack's live editing rebuilds the effect and crossfades, which is right for a knob but not for an LFO. |
+| Bus effects | song | the same, and the bus is rendered at the playhead in the callback, so it needs row records of its own |
 
 Pitch and volume should come next, since `-V` and `-T` need them.
 
-## 5. Brightness in each instrument
+## 5. Brightness in the three instruments
 
-| Instrument | What it has now | What brightness would be |
+There is no shared low-pass in the voices and no brightness setting on the track. The base is the value that exists already.
+
+**SoundFont.** The patch's own LFO, envelope and pressure already add to the cutoff in one sum; the curve is one more term.
+Two details:
+
+- The filter switches itself off when the cutoff passes the format's upper limit, and switching in mid-note can click. A
+  modulated voice should hold the cutoff at the limit instead.
+- The coefficients are set every 64 frames. Measured, that is too coarse for fast or wide movement (below), so a modulated voice sets them every 8 frames or
+  oftener. An unmodulated one keeps today's path and stays bit-identical.
+
+**Oscillator stack.** The oscillators advertise nothing. The parameter belongs to the resonant filter around them, which can stand in two places:
+
+| Place | What it is | In the repository's songs |
 |---|---|---|
-| SoundFont | a low-pass filter per voice; the patch's LFO, envelope and pressure add to the cutoff | an offset on the cutoff: one more term in a sum that is there |
-| FM | the modulation index, fixed at the note apart from its decay | the index multiplied by 2 to the offset, with a ceiling against aliasing; applied per sample |
-| Additive | the excitation's low-pass, applied to the partials when the note starts | a filter on the finished sound at first; later a gain per partial, as overtone glides have |
-| PadSynth | a table built before the note | a filter |
-| Oscillator | none | a filter on each group of voices that has its own direction |
-| Noise | white or pink | a filter |
-| Sample track | none | a filter; these voices are of another class, so later |
+| Inside the instrument | one filter per voice, with its own envelope | over 70 times |
+| Around the track | one filter for the whole track, running all the time | twice |
 
-| Option | Cost |
-|---|---|
-| One low-pass on every voice, SoundFont included | one piece of code, but a patch whose own filter is already low would not react to an LFO on a second, open filter |
-| Each instrument its own | the best sound, and the most work |
-| **Its own where it has one (SoundFont, FM), a shared low-pass elsewhere** | two paths to test |
+Both use the same filter code. The app's own "add effect" puts it around a track; inside an instrument it can only be
+written in the file. The first version should therefore take both, listed separately in the form. The one around the track counts only
+when nothing else is inside it; a filter around several tracks belongs with the group's LFO in phase 2.
 
-**Recommendation: the third.** The shared filter is called from each voice's render, as the overtone comb
-is now, and costs nothing until used. It should be a state-variable filter, which stays well behaved while its
-cutoff moves; the existing biquad is safe only with small steps.
+With `cutmin` and `cutmax` the filter's envelope moves the cutoff, and the LFO's octaves are applied to the result. Since the
+filter does not care what is inside it, PadSynth, additive and noise instruments with a resonant filter around them work too, with no code of their own.
 
-**Why a track needs a fixed brightness setting too.** An open filter sits near 20 kHz. Two octaves down is 5 kHz, which
-hardly touches a low pad, and nothing at all happens upward. With a base of, say, −3 octaves the LFO can
-swing both ways and later pressure can open the sound. It is one number added to the same sum, visible beside the
-LFO, and useful alone.
+**FM.** The index is multiplied by 2 to the offset, sample by sample. Velocity, key tracking and decay keep acting on the base.
 
-**One detail in SoundFont.** The filter switches itself off when the cutoff passes the format's upper limit, and
-switching in mid-note can click. A track that is modulated should hold the cutoff at the limit instead. A track that
-is not must keep today's path, so that its output stays bit-identical.
+### Where a base is missing
+
+| Where | Effect | Suggestion |
+|---|---|---|
+| Resonant filter with no `cut`, `cutmin` or `cutmax`, or with `cutmin="0"` while its envelope is at rest | the base is 0 Hz, and octaves from 0 are 0: the LFO cannot open it | the form says that the filter has no cutoff. One song in the repository has such a filter. |
+| FM with `indexDecay` | the index decays towards 0 and the LFO's effect fades with it | accept it: it is the sound's own decay |
+| FM with `index="0"` | nothing to multiply | the form says so |
+| SoundFont patch with its filter fully open | the base is there, at the upper limit, so only downward movement is heard | a lower `initialFilterFc` generator gives room both ways |
+| Oscillators, PadSynth, additive or noise with no filter around them | no parameter is advertised | the form says that a resonant filter is needed |
+
+Neither the generator nor a filter inside an instrument can be edited in the app today, only in the file.
+
+### Can the resonant filter take a moving cutoff?
+
+**Not as it is.** I ran the repository's own filter code (`dsp::MoogBank`) at 48 kHz in a small program outside the repository. The
+input was a 110 Hz sine, so anything above 3 kHz in the output is a click or stepping. Resonances from 0.5 to 3.5, base cutoffs of 1.1 to 5 kHz.
+
+| Movement | As it is | Repaired |
+|---|---|---|
+| Sine, 5 Hz, ±1 octave | residue −41 to −66 dB; level right | below −119 dB |
+| Sine, 30 Hz, ±1 octave | residue −28 to −52 dB; level up to 4 dB too high | below −88 dB |
+| Square, ±1 octave | **bursts about 20 to 25 dB above the normal level** | no burst; residue −70 to −88 dB with 5 ms edges |
+| Square, ±2 octaves | **bursts of 43 to 60 dB** | no burst; residue −32 to −80 dB with 5 ms edges |
+
+*Why.* The filter applies its whole gain, which goes with the fourth power of the cutoff, at its input. The signals stored between its four
+stages are therefore at a level that belongs to the cutoff of that moment. When the cutoff falls, they are suddenly far too large for
+the new one, and the filter amplifies them until they have died away. On top of that it moves in steps of 64 frames.
+
+*The repair*, both parts in the filter:
+
+1. When the cutoff changes, scale the stored signals to the new cutoff. This costs a few multiplications and changes nothing while the cutoff stands still.
+2. Move the cutoff along the curve's lines at every sample. This is cheap, as the coefficients are plain products.
+
+*What is left.* With a resonance of 4 the filter is at the edge of ringing by itself, and movement can still excite it: with a sawtooth as input
+the output rose by up to about 17 dB in the repaired version too. Some songs in the repository use 4. A modulated filter should be held at about 3.5. Square and saw
+edges must be at least 5 ms long; with 1.3 ms the residue reached −20 dB.
+
+*Scope.* The same fault should show today when the filter's own envelope falls quickly; I did not measure that. Phase 1 repairs only the
+modulated path, so that existing songs render bit-identically. Repairing the envelope's path is a separate decision.
+
+The SoundFont voice's filter (`dsp::Biquad`) was measured in the same way. It does not have the fault, but its 64-frame steps leave a
+residue of −27 dB at worst for the 30 Hz sine, and a square of ±2 octaves overshoots by up to about 16 dB. Setting it every 8 frames, with
+5 ms edges, removed the overshoot and brought the residue to −22 dB for the widest square and below −39 dB for the sines.
 
 ## 6. Aftertouch and the LFO together
 
-**They add**, in the destination's unit, and the sum is limited once: an LFO of ±1 octave and a pressure
+**They add**, in the parameter's offset unit, and the sum is limited once: an LFO of ±1 octave and a pressure
 worth +2 octaves swing between +1 and +3. SoundFont files already do this between their own sources.
 
 The other well-known use, pressure that brings the LFO in, is a source controlling another's depth. It belongs
@@ -254,27 +324,28 @@ instrument and adds to the rest.
 
 **Phase 1.**
 
-- *Seen:* a row under the track in the outline, such as "LFO: brightness, 16 rows, −2 octaves", and
-  the brightness setting in the same place.
+- *Seen:* a row under the track in the outline, such as "LFO: resonant filter cutoff, 16 rows, −2 octaves".
 - *Edited:* a form like the song settings (`FormModal`), opened by Enter or the context menu on
   that row, or by a command from the palette. It works in the terminal and in the window. A form applies on
   OK, so you hear a change after closing it.
-- *Not supported:* if the instrument has no brightness yet, the form and the row say so.
+- *Destination:* the form lists the parameters advertised by the instrument and the filter around the track. If there are
+  none, or the chosen one is not there, the form and the row say so.
 
-The alternative is a dialog that writes each change at once, as the equalizer's does. It is nicer to
-use, but it is thrown away when the rack arrives. I would not build it.
+The form is enough until the rack is there, as you have confirmed.
 
 **Phase 2, in the rack.** The LFO gets a parameter table, from which the rack makes a panel. It stands
 apart from the chain of effects, since no audio passes through it. The rack panel replaces the form, and the
 outline row opens the panel. Later the knob it moves can show the range of the movement.
 
-**In the song file.** The LFO is an element inside the track, and the base is an attribute of the track:
+**In the song file.** The LFO is an element inside the track:
 
 ```xml
-<track instrument="i1" brightness="-1">
-  <lfo target="brightness" shape="sine" rows="16" depth="-2" sides="one" phase="0"/>
+<track instrument="i1">
+  <lfo target="resonantFilter.cutoff" shape="sine" rows="16" depth="-2" sides="one" phase="0"/>
 </track>
 ```
+
+`target` means a parameter of the instrument. `on="track"` is added when it is the filter around the track.
 
 An element, not attributes, leaves room for several. In the document it is a node in a slot of its own, as an instrument's `generator` elements are
 nodes, so undo, copying and publishing come with it. It must not be a child track, because a change in the
@@ -288,29 +359,36 @@ The value depends on a row position with its fraction, `phase = start + position
 | Situation | What happens |
 |---|---|
 | Seek, offline render | the same position gives the same value; nothing is replayed |
-| Loop, pattern break | the position jumps and so may the LFO, smoothed over 1.3 ms. There is no jump when the loop's length is a multiple of the cycle. |
+| Loop, pattern break | the position jumps and so may the LFO, smoothed over 5 ms. There is no jump when the loop's length is a multiple of the cycle. |
 | Tempo change | a rate in rows follows the tempo, with no jump |
 | Swing | ignored: it moves notes, not rows |
 | Clip in the arrangement | the song position, not the clip's start |
 | Launched clip | rows since its launch (below) |
-| Transport stopped | the LFO runs on at the song's tempo from where it stopped, so live notes have it. Starting returns it to the position. |
+| Transport stopped | not decided (below) |
 
 **Hertz (phase 2).** The same position must give the same value, so the phase is the time in seconds from row 0 to
 the position, through every tempo change on the way. `SeekIndex` already lists the tempo
 changes; it would add the seconds at each. Editing a tempo early in the song then shifts the LFO everywhere after
 it. An LFO restarted by the note avoids that, needing only the voice's age.
 
-**Launched clips.**
+**Launched clips** count rows from their launch, as you decided. The count is not reset when the clip loops, so a sweep can be longer than the
+clip, and clips launched together, as in a scene, run in step. Its cost stays: a show recorded into the
+arrangement can play back with another phase, since the arrangement counts from row 0. With cycles that divide a
+bar there is no difference, as long as the song keeps one time signature.
 
-| Option | Effect |
-|---|---|
-| The live clock, shared by all launched clips | tracks with the same settings always run in step; the same launch gives another phase each time, unless the cycle divides a bar |
-| **Rows since the launch** | each launch sounds the same; clips launched together, as in a scene, run in step |
-| The row inside the clip | the cycle starts over each time the clip loops, so no sweep can be longer than the clip |
+**The transport stopped.** Nothing written plays then, so the rule of the same position does not decide it. What
+matters is what you hear when you play live notes.
 
-**Recommendation: rows since the launch**, not reset when the clip loops. The cost is that a show recorded into
-the arrangement can play back with another phase, since the arrangement counts from row 0. With cycles that divide a
-bar the choice makes no difference, as long as the song keeps one time signature. If this turns out to matter, a "restart with the clip" setting covers both views.
+| Option | What you hear | Cost |
+|---|---|---|
+| **1. Runs on** from where it stopped, at the song's tempo | live notes sweep as they do in the song | the same note at the same place sounds different each time; starting the transport makes the LFO jump to the position, over 5 ms; the renderer must count frames past its last row record |
+| 2. Held at the position's value | live notes sound as that row does, without movement | the LFO cannot be tried without playing the song; at an unlucky row the sound is dull for no visible reason, and moving the cursor changes it. The least work. |
+| 3. Off, the base value alone | live notes sound the same wherever the cursor is | the LFO is not heard at all, and the sound changes when the transport starts |
+| 4. Starts with each note | each live note sweeps from the start, the same every time | needs a phase per voice, which is planned for phase 2; notes struck apart are out of step, unlike in the song, so what you try is not what plays |
+
+I recommend the first: sounds are tried with the transport stopped, and an LFO that stands still then cannot be judged. If repeatable live notes
+matter more to you, the fourth is right, and restarting with the note would move into phase 1. Options 1 to 3 differ only in what the renderer does past its last
+row record, so changing between them later is cheap.
 
 Two existing effects do not follow this rule: the tremolo and the phaser keep a phase that a seek does not
 set. This plan leaves them alone; an LFO on volume will be the better tremolo.
@@ -345,22 +423,37 @@ everything before it, and a seek could no longer work it out directly.
 
 ## 10. Phases
 
-**Phase 1: one LFO, brightness, one track.** The five shapes, rate in rows, signed depth, sides, starting phase; the fixed
-brightness setting; SoundFont instruments only; the outline row and the form; the song file; the song position, launched
+**Phase 1: one LFO on a track, three instruments.** The five shapes, rate in rows, signed depth, sides, starting phase; the parameter
+interface with SoundFont, the resonant filter and FM behind it; the outline row and the form; the song file; the song position, launched
 clips and the stopped transport.
 
-| Area | Files and classes |
-|---|---|
-| The oscillator | a new pure function and its settings, in `src/dsp/`. `LFOState` stays with SoundFont: it has only a triangle and counts instead of reading a position. |
-| Song | `LeafTrack`, `Song.cpp` (reading and writing), `TrackNodes`, `TrackCompiler` |
-| Position | `RenderContext` (row records), `SongState::scheduleBlock()` |
-| Evaluation | `InstrumentTrackState` |
-| Voices | `VoiceState`, `EffectVoiceState`, `Instrument`, `SoundFontVoice` |
-| Interface | `OutlineView`, `InteractiveUI`, `UI`, `CommandDescriptions.cpp` |
-| Documents | `docs/user-interface.md`, `docs/glossary.md` (LFO, brightness, modulation) |
+The order inside it, each step testable alone:
 
-**Phase 2: every instrument, and the rack.** FM and the shared filter; percussion tracks; groups; the shared parameter table; the panel, once
-the rack is merged; hertz; restart with each note.
+1. The resonant filter's repair, for a cutoff that follows a curve.
+2. The interface, and the three that advertise.
+3. The oscillator, the row records and the curve.
+4. The three that follow the curve.
+5. The song file, the outline row and the form.
+
+| Area | Files and classes | Added by the wider version |
+|---|---|---|
+| The oscillator | a new pure function and its settings, in `src/dsp/`. `LFOState` stays with SoundFont: it has only a triangle and counts instead of reading a position. | |
+| Song | `LeafTrack`, `Song.cpp` (reading and writing), `TrackNodes`, `TrackCompiler` | `TrackCompiler` also resolves the target against the advertised list |
+| Position | `RenderContext` (row records), `SongState::scheduleBlock()` | |
+| Evaluation | `InstrumentTrackState` | `EffectTrackState`, for the filter around the track |
+| Interface | `Track` (the function), a new `ParameterDescriptor` | `GenericInstrument` (passing on what it resolved to), `ResonantFilter`, `FM` |
+| Voices | `VoiceState` (the call), `SoundFont.cpp` | `ResonantFilter.cpp`, `FM.cpp` |
+| Filter code | | `MoogBank` in `dsp/ChannelBank.h` |
+| User interface | `OutlineView`, `InteractiveUI`, `UI`, `CommandDescriptions.cpp` | the form's list of destinations |
+| Documents | `docs/user-interface.md`, `docs/glossary.md` (LFO, modulation, parameter) | `docs/effects.md`, `docs/fm.md` |
+
+The wider version drops two things the first plan had: the brightness attribute on the track and the shared low-pass filter.
+
+**Before or after the rack?** Phase 1 does not need it. But the rack's branch changes many of the same files, `ResonantFilter.cpp` and `ChannelBank.h` among them,
+and brings the parameter table. Since you will not test the LFO before the rack is there, starting after its merge costs you nothing
+and saves a stand-in table and a difficult merge. Step 1 can be done at any time.
+
+**Phase 2: the rack, and groups.** The panel; a group's LFO; percussion tracks; the `biquadFilter`; hertz; restart with each note.
 
 **Phase 3: pitch, volume and aftertouch.** Pitch and volume as destinations, then `-Vxy` and `-Txy`; the pressure floor, then
 aftertouch as a source; several LFOs on a track.
@@ -368,44 +461,68 @@ aftertouch as a source; several LFOs on a track.
 **Phase 4: the rest of the destinations.** Azimuth, sends and effect parameters, each effect in turn. LFOs inside
 instruments, if they are still wanted.
 
-If the rack is not merged when phase 1 is done, the part of phase 2 that needs no rack can go ahead.
-
 ## 11. Tests and risks
 
 **Tests, none of which needs listening**
 
 - The oscillator alone: value at given positions for each shape, side and phase.
 - *Same position, same sound:* the curve at a row is the same after playing from row 0, a seek, a loop and a pattern break,
-  and across a tempo change, apart from the 64 frames after a jump.
+  and across a tempo change, apart from the 5 ms after a jump.
 - *Same whoever renders:* the curve is identical for different block sizes, with rendering ahead on and off.
-- *It reaches the sound:* a held note from the generated SoundFont (`Sf2LayersFixture`), its spectral centroid measured per row, rises and falls
-  with the LFO and the right way round.
-- *No clicks:* with a square LFO, the largest jump between samples stays near that of the same note unmodulated.
-- *Nothing changes without it:* the golden renders keep their exact hashes, and depth 0 with base 0 is bit-identical to no LFO.
+- *Nothing changes without it:* the golden renders keep their exact hashes, and depth 0 is bit-identical to no LFO.
 - *No allocation* in the evaluation, checked with `RtAudit`.
 - Saving and loading, undo, and an edit during a held note, which must not cut it.
 - The form and the outline row, through `TestBackend`.
+
+**Added by the wider version**
+
+- *It reaches the sound, in each of the three:* a held note's spectral centroid, measured per row, rises and falls with the LFO and the right way round. SoundFont uses the
+  generated font (`Sf2LayersFixture`); the oscillators and FM need no fixture.
+- *The filter alone:* a cutoff falling two and four octaves in 5 ms leaves the output's peak near that of a still filter, and its residue under a limit. Run at resonances of 0.5, 2 and 3.5.
+  Today's filter fails this, which shows that the test works.
+- *A still cutoff is bit-identical* to today's filter.
+- *Both places of the filter:* inside the instrument and around the track, the centroid follows the same rows.
+- *Advertising:* each of the three lists its parameter, also through an `instrument` element and nested effects; equal names are listed once; bare oscillators list nothing.
+- *Several of the same:* in an instrument with two FM pairs, both indices move and keep their ratio.
+- *A target that is not there:* the song loads, plays as without the LFO, keeps the element when saved, and the form says so.
+- *Missing bases:* a filter with no cutoff and an FM index of 0 give finite output.
 
 **Risks**
 
 | Risk | Answer |
 |---|---|
-| The rack's branch changes `SongState`, `RenderContext`, `LeafTrackState`, `TrackCompiler` and `Song.cpp`, as phase 1 must | keep phase 1's changes there small and additive; expect one merge by hand |
+| The rack's branch changes `SongState`, `RenderContext`, `LeafTrackState`, `EffectTrackState`, `TrackCompiler`, `Song.cpp`, `ResonantFilter.cpp` and `ChannelBank.h`, as phase 1 must | start after its merge, or expect one difficult merge by hand |
+| The group track work changes the same track code. What is merged so far touched `Song`, `Controller`, `ClipPlayer`, `OutlineView`, `InteractiveUI` and `UI`, and more may follow in the playback code. | keep phase 1's changes small and additive, and bring in `main` before each step. Launching a group must start its tracks' LFOs together: test it. |
+| A group's LFO (phase 2) depends on what a group becomes | leave it until that work has settled |
 | The row records are missed in one of the places that move queued events, giving a wrong phase after a seek or a selection change | the test that compares renderers covers a seek and a selection change |
-| Nothing is heard, because the patch's filter is open | the downward default and the fixed brightness setting |
-| The filter's coefficients for every voice, every 64 frames | the cost patches with their own filter LFO already have; measure on a large song before phase 2 |
-| Depth means different things in different instruments | the unit is octaves everywhere, but it will not sound equal; tune FM's scale by ear |
+| The repaired filter still rings at a resonance near 4 | hold a modulated filter at about 3.5, and say so in the form |
+| Nothing is heard, because the patch's filter is open or the base is missing | the downward default, and the messages in section 5 |
+| Finer coefficient steps in the SoundFont filter cost time in every voice | measure on a large song; the resonant filter's coefficients are cheap |
+| An octave of FM index does not sound like an octave of cutoff | tune by ear, as agreed; the scale is one number in FM's code |
 
-## 12. Open questions
+## 12. Decided and open
 
-1. Track first, then pattern commands, then instruments: is that the right order?
-2. Is brightness in octaves, meaning cutoff for a filter and index for FM, what you had in mind?
-3. Should a track have a fixed brightness setting in the first version?
-4. Should a launched clip's LFO count from the launch, or from the clock all launched clips share?
-5. Is it right that an LFO cannot reach another track, except from a group to the tracks in it?
-6. Can hertz and the restart with each note wait for phase 2?
-7. Is a SoundFont-only first version enough, or must it include FM or PadSynth to be useful to you?
-8. Should the LFO keep running while the transport is stopped?
+**Decided**
+
+- The order is the track first, then pattern commands, then instruments. You did not object to it, so I take it as settled.
+- Offsets are octaves on a cutoff. For FM, octaves on the index, to be tuned by ear.
+- No fixed brightness setting on the track; the base is what exists.
+- A launched clip's LFO counts from the launch.
+- The first version covers SoundFont, the oscillator stack through its resonant filter, and FM. No low-pass is added inside the voices.
+- A form that applies on OK is enough until the rack is there.
+
+**Open, needed for phase 1**
+
+1. While the transport is stopped, should the LFO run on, hold, be off, or start with each note?
+2. Should the resonant filter around a track count in the first version, beside the one inside the instrument?
+3. Should phase 1 start after the rack is merged?
+4. Is it right that an LFO names one parameter, and is idle when the instrument has no such parameter?
+5. May a modulated resonant filter be held at a resonance of about 3.5?
+
+**Open, for later**
+
+6. Should the filter's repair also be applied to its own envelope, which changes how some existing songs sound?
+7. Is it right that an LFO cannot reach another track, except from a group to the tracks in it?
+8. Can hertz and the restart with each note wait for phase 2?
 9. Should `-V` become `-Vxy`, with depth and speed as in `-Txy`?
-10. Is a form that applies on OK good enough until the rack arrives?
-11. Existing plans are in `plans/` and are deleted when done; should this one move there?
+10. Existing plans are in `plans/` and are deleted when done; should this one move there?
