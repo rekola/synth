@@ -36,6 +36,11 @@ public:
       bank_(main_slots_ + 2)
   { }
 
+  void carryFrom(const ResonantFilterDsp & old) {
+    bank_.takeState(old.bank_);
+    envelope_state_.continueFrom(old.envelope_state_);
+  }
+
   // Filters every channel - Main and AuxA/AuxB alike: the reverb/delay bus
   // should hear the same tonal shaping the dry signal does, the same
   // reasoning as Amplifier/EnvelopeFilter/Compressor/Tremolo/Distortion/
@@ -46,11 +51,6 @@ public:
   // blocks, which would otherwise shift what a raw index means block to
   // block). Returns whether there was anything to filter this block, for
   // the caller's own isEffectActive() bookkeeping.
-  void carryFrom(const ResonantFilterDsp & old) {
-    bank_.takeState(old.bank_);
-    envelope_state_.continueFrom(old.envelope_state_);
-  }
-
   bool applyEffect(AudioBuffer & input_data, float aftertouch_value) {
     auto numSamples = input_data.size();
     int mainChannels = input_data.regularChannelCount();

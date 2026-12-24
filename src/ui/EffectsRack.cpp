@@ -251,7 +251,10 @@ void EffectsRack::defineCommands() {
   using cellui::Shortcut;
   auto define = [this](const char * name, std::function<void(Unit &)> run) {
     commands_.define(Command{name}, [this, run = std::move(run)] {
-      if (auto unit = selected()) run(*unit);
+      auto unit = selected();
+      if (!unit) return;
+      endTurn();
+      run(*unit);
     });
   };
   auto keep = [this](Unit & unit) {
@@ -282,7 +285,9 @@ void EffectsRack::defineCommands() {
     offerEffects(unit, row, col + RackTitle::kPowerCol);
   });
   define("choose-effect-preset", [this](Unit & unit) {
-    if (unit.preset) unit.preset->perform({cellui::Action::Press, {}});
+    if (!unit.preset) return;
+    auto [row, col] = unit.preset->screenPosition();
+    choosePreset(unit, row, col);
   });
   define("fold-effect", [this](Unit & unit) { unit.title.fold_toggled.emit(); });
   commands_.define(Command{"add-effect"}, [this] {
@@ -440,6 +445,7 @@ void EffectsRack::syncUnits() {
   for (auto & unit : units_) {
     if (!unit) continue;
     lost |= unit.get() == was;
+    if (unit.get() == turning_) endTurn();
     unit->setVisible(false);
     unit->detach();
     gone_.push_back(std::move(unit));
@@ -511,8 +517,8 @@ std::unique_ptr<EffectsRack::Unit> EffectsRack::make(Model model) {
         else
           getController().setTrackSendB(master, db);
       }));
-      keep.push_back(unit.level->turn_began.connect([this] { getController().beginEffectGesture("set return"); }));
-      keep.push_back(unit.level->turn_ended.connect([this] { getController().endEffectGesture(); }));
+      keep.push_back(unit.level->turn_began.connect([this, &unit] { beginTurn(unit, "set return"); }));
+      keep.push_back(unit.level->turn_ended.connect([this] { endTurn(); }));
       watchFocus(unit, *unit.level);
     }
     if (!parameters.empty()) {
@@ -521,14 +527,8 @@ std::unique_ptr<EffectsRack::Unit> EffectsRack::make(Model model) {
       unit.skin.background = unit.panel->plate();
       if (unit.level) unit.level->setSkin(unit.skin);
       keep.push_back(unit.panel->edited.connect([this, &unit](const RackPanel::Change & change) { edit(unit, change); }));
-      keep.push_back(unit.panel->turn_began.connect([this, &unit] {
-        turning_ = true;
-        getController().beginEffectGesture("edit " + unit.title.name());
-      }));
-      keep.push_back(unit.panel->turn_ended.connect([this] {
-        turning_ = false;
-        getController().endEffectGesture();
-      }));
+      keep.push_back(unit.panel->turn_began.connect([this, &unit] { beginTurn(unit, "edit " + unit.title.name()); }));
+      keep.push_back(unit.panel->turn_ended.connect([this] { endTurn(); }));
       keep.push_back(unit.panel->menu_requested.connect([this](cellui::Widget * control, int row, int col) { controlMenu(control, row, col); }));
       keep.push_back(unit.panel->rearranged.connect([this] {
         arrange_ = changed_ = true;
@@ -556,8 +556,8 @@ std::unique_ptr<EffectsRack::Unit> EffectsRack::make(Model model) {
         else
           getController().setTrackSendB(track, db);
       }));
-      keep.push_back(knob->turn_began.connect([this] { getController().beginEffectGesture("set send"); }));
-      keep.push_back(knob->turn_ended.connect([this] { getController().endEffectGesture(); }));
+      keep.push_back(knob->turn_began.connect([this, &unit] { beginTurn(unit, "set send"); }));
+      keep.push_back(knob->turn_ended.connect([this] { endTurn(); }));
       watchFocus(unit, *knob);
       unit.sends.push_back(std::move(knob));
     }
@@ -626,11 +626,15 @@ void EffectsRack::feed(Unit & unit) {
       }
       if (unit.preset) {
         auto & choices = findEffectParameter(unit.model.element, "preset")->choices;
-        const bool differs = values != unit.defaults;
-        if (differs != unit.preset_changed) {
-          unit.preset_changed = differs;
-          std::vector<std::string> labels;
-          for (auto & choice : choices) labels.push_back(std::string(choice.second) + (differs && choice.first == chosen ? " *" : ""));
+        const bool differs = differsFromPreset(unit.model.element, values, unit.defaults);
+        std::vector<std::string> labels;
+        std::string mark;
+        for (auto & choice : choices) {
+          labels.push_back(choice.second);
+          if (differs && choice.first == chosen) mark = labels.back() += " *";
+        }
+        if (mark != unit.preset_mark) {
+          unit.preset_mark = mark;
           unit.preset->setOptions(std::move(labels));
         }
         int index = -1;
@@ -884,6 +888,25 @@ void EffectsRack::offerEffects(Unit & unit, int row, int col) {
   const int chosen = uiContext()->chooseFromMenu(names, current, row, col);
   if (chosen < 0 || chosen == current || alive.expired()) return;
   put(unit, offered[static_cast<size_t>(chosen)].second);
+}
+
+void EffectsRack::choosePreset(Unit & unit, int row, int col) {
+  const auto place = unit.model.place;
+  auto presets = findEffectParameter(unit.model.element, "preset");
+  std::vector<std::string> names;
+  for (auto & choice : presets->choices) names.push_back(choice.second);
+  const int chosen = uiContext()->chooseFromMenu(names, unit.preset->selected(), row, col);
+  if (chosen >= 0) effectedit::choosePreset(getController().getSong(), place, presets->choices[static_cast<size_t>(chosen)].first);
+}
+
+void EffectsRack::beginTurn(const Unit & unit, const std::string & label) {
+  turning_ = &unit;
+  getController().beginEffectGesture(label);
+}
+
+void EffectsRack::endTurn() {
+  turning_ = nullptr;
+  getController().endEffectGesture();
 }
 
 void EffectsRack::removeUnit(Unit & unit) {

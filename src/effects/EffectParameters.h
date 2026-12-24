@@ -65,6 +65,8 @@ EffectValues defaultEffectValues(std::string_view element, const std::string & p
 void setEffectValue(SongObject & effect, const std::string & name, const std::string & text);
 // Every setting back to what `preset` gives. An effect that is off stays off.
 void chooseEffectPreset(SongObject & effect, const std::string & preset);
+// Whether choosing the preset again would change anything: what it leaves alone does not count.
+bool differsFromPreset(std::string_view element, const EffectValues & values, const EffectValues & preset);
 
 float effectNumber(const EffectValues & values, const std::string & name, float fallback = 0.0f);
 std::string effectNumberText(float value);

@@ -20,11 +20,11 @@ public:
   TremoloDsp(const ChannelConfiguration & channel_config, float frequency, float amplitude)
     : frequency_(frequency), amplitude_(amplitude), sample_rate_(channel_config.getAudioOutSampleRate()) { }
 
+  void carryFrom(const TremoloDsp & old) { phi_ = old.phi_; }
+
   // Modulates every channel - Main and AuxA/AuxB alike: the reverb/delay
   // bus should hear the same amplitude wobble the dry signal does, the
   // same reasoning as Amplifier/EnvelopeFilter/Compressor.
-  void carryFrom(const TremoloDsp & old) { phi_ = old.phi_; }
-
   void applyEffect(AudioBuffer & input, float aftertouch_value) {
     auto numChannels = input.numberOfChannels();
     if (numChannels > 0) {

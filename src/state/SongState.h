@@ -2486,6 +2486,18 @@ private:
     if (stale.empty()) return;
 
     TrackGraft graft;
+    // Late tracks are waited for together, whatever their number: the callback has one block for all of them.
+    const auto block = std::chrono::microseconds(static_cast<int64_t>(1e6 * frames / std::max(1, getChannelConfiguration().getAudioOutSampleRate())));
+    const auto wait_until = std::chrono::steady_clock::now() + std::min<std::chrono::microseconds>(block / 2, std::chrono::milliseconds(4));
+    std::erase_if(stale, [&](int id) {
+      if (workerIsDone(id, wait_until)) return false;
+      // What it holds can't be used, and is given up.
+      if (auto state = getChildByInternalId(id)) forgetScheduled(id, *state);
+      retireTrackState(id);
+      return true;
+    });
+    alignSources(stale, content, frames);
+
     struct Old {
       size_t place;
       Splice::Frame last;
@@ -2494,11 +2506,6 @@ private:
     };
     std::map<int, Old> olds;
     for (int id : stale) {
-      if (!workerIsDone(id, frames)) { // it is late: what it holds can't be used, and is given up
-        if (auto state = getChildByInternalId(id)) forgetScheduled(id, *state);
-        retireTrackState(id);
-        continue;
-      }
       auto & children = getChildren();
       auto it = std::find_if(children.begin(), children.end(), [id](const auto & entry) { return entry.first == id; });
       auto & old = olds[id];
@@ -2549,17 +2556,52 @@ private:
   }
 
   // Whether the state of a top-level track may be taken from its worker. The jobs posted so far
-  // have usually run by now; one that hasn't is given part of a block.
-  bool workerIsDone(int top, int frames) {
+  // have usually run by now; one that hasn't is waited for until `until`.
+  bool workerIsDone(int top, std::chrono::steady_clock::time_point until) {
     auto it = job_progress_.find(top);
     if (it == job_progress_.end() || it->second->finished()) return true;
-    const auto block = std::chrono::microseconds(static_cast<int64_t>(1e6 * frames / std::max(1, getChannelConfiguration().getAudioOutSampleRate())));
-    const auto until = std::chrono::steady_clock::now() + std::min<std::chrono::microseconds>(block / 2, std::chrono::milliseconds(4));
     while (!it->second->finished()) {
       if (std::chrono::steady_clock::now() >= until) return false;
       std::this_thread::sleep_for(std::chrono::microseconds(50));
     }
     return true;
+  }
+
+  // Tracks going into one top-level track have to be rendered as far as each other, since it has one render
+  // position. One that is behind (the callback renders it at the playhead) is brought up to the furthest here:
+  // its events are queued a lead ahead, and what this makes plays out of its FIFO.
+  void alignSources(const std::vector<int> & stale, const CompiledTracks & content, int frames) {
+    if (!buffered_ || render_ahead_ <= 0) return;
+    for (auto & track : content.master->getChildren()) {
+      std::vector<int> ids, sources;
+      collectTrackIds(*track, ids);
+      int furthest = 0;
+      for (int id : stale) {
+        std::vector<int> parts;
+        collectIds(id, *getChildByInternalId(id), parts);
+        if (std::none_of(parts.begin(), parts.end(), [&](int part) { return std::find(ids.begin(), ids.end(), part) != ids.end(); })) continue;
+        sources.push_back(id);
+        furthest = std::max(furthest, aheadOf(id));
+      }
+      for (int id : sources) catchUp(id, furthest, content, frames);
+    }
+  }
+  void catchUp(int id, int target, const CompiledTracks & content, int frames) {
+    int ahead = aheadOf(id);
+    if (ahead >= target) return;
+    auto & state = *getChildByInternalId(id);
+    if (auto queue = control_queues_.find(id); queue != control_queues_.end()) drainControls(*queue->second, state, *content.pool);
+    auto & fifo = fifoFor(id, frames, play_position_ + ahead);
+    if (ahead == 0) {
+      fifo.flush(play_position_);
+      data_expected_from_[id] = play_position_;
+    }
+    while (ahead < target) {
+      const int n = std::min(frames, target - ahead);
+      fifo.push(play_position_ + ahead, renderFed(state, id, n, content), epoch_);
+      ahead += n;
+      ahead_[id] = ahead;
+    }
   }
 
   static void collectIds(int id, const TrackState & state, std::vector<int> & ids) {

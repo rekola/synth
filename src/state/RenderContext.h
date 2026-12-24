@@ -491,8 +491,6 @@ class RenderContext {
     from.global_slides_.clear();
   }
 
-  // Drops everything queued for `frame` and after (block-relative): what the sequencer made
-  // for a position the transport has left. Voices already sounding are not touched.
   // The queued entries of another context, which are by track; the song-wide ones both have already.
   void takeTrackEventsFrom(const RenderContext & from) {
     RenderContext entries(from);
@@ -501,6 +499,8 @@ class RenderContext {
     takeQueuedFrom(entries);
   }
 
+  // Drops everything queued for `frame` and after (block-relative): what the sequencer made
+  // for a position the transport has left. Voices already sounding are not touched.
   void dropQueuedFrom(int frame) {
     auto drop = [frame](auto & timelines) {
       for (auto & [track_id, timeline] : timelines) timeline.erase(timeline.lower_bound(frame), timeline.end());

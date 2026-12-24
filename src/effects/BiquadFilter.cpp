@@ -33,13 +33,13 @@ public:
       bank_(main_slots_ + 2, coefficientsFor(type, fc, Q, peakGainDB))
   { }
 
+  void carryFrom(const BiquadFilterDsp & old) { bank_.takeState(old.bank_); }
+
   // Filters every channel - Main and AuxA/AuxB alike: the reverb/delay bus
   // should hear the same tonal shaping the dry signal does, the same
   // reasoning as Amplifier/EnvelopeFilter/Compressor/Tremolo/Distortion.
   // Returns whether there was anything to filter this block, for the
   // caller's own isEffectActive() bookkeeping.
-  void carryFrom(const BiquadFilterDsp & old) { bank_.takeState(old.bank_); }
-
   bool applyEffect(AudioBuffer & input_data, float aftertouch_value) {
     bool has_content = input_data.numberOfChannels() > 0;
     if (!has_content) return false;

@@ -10,6 +10,9 @@
 #include <limits>
 #include <vector>
 
+// How long a changed setting of a running effect takes to arrive.
+inline constexpr float kParameterGlideSeconds = 0.02f;
+
 // Denormal guard shared by the bus effects' feedback paths: decaying
 // feedback filters are a classic denormal CPU trap, and a tiny
 // alternating-sign value keeps every line's state just above the denormal
@@ -19,9 +22,6 @@
 // flowing through an idle effect forever, which is why SendBusProcessor
 // judges audibility against kBusAudibleFloor, far above it, rather than
 // against exact zero.
-// How long a changed setting of a running effect takes to arrive.
-inline constexpr float kParameterGlideSeconds = 0.02f;
-
 inline constexpr float kDenormalGuard = 1e-20f;
 
 // Common base for the shared send bus's effects (SendBusProcessor owns two
@@ -123,12 +123,6 @@ class BusEffect : public SongObject {
   float getChainSendLevel() const { return chain_send_level_; }
   void setChainSendLevel(float c) { chain_send_level_ = c; }
 
-  // Generic "wet"/"chainSend" attributes, deviation-only against this
-  // instance's own default_wet_level_/default_chain_send_level_ (set at
-  // construction, above) - handled once, here, so no concrete type needs
-  // to touch either. A concrete type's own loadParameters()/
-  // storeParameters() override calls these first (SongObject's usual
-  // chaining convention), then handles its own type-specific parameters.
   // Off: gives silence and feeds nothing to the other slot. The slot's owner
   // acts on it (SongState); process() does not look at it.
   bool isEnabled() const { return enabled_; }
@@ -148,6 +142,12 @@ class BusEffect : public SongObject {
   // the audio thread: anything slow the first block would otherwise pay for.
   virtual void prepare() {}
 
+  // Generic "wet"/"chainSend" attributes, deviation-only against this
+  // instance's own default_wet_level_/default_chain_send_level_ (set at
+  // construction, above) - handled once, here, so no concrete type needs
+  // to touch either. A concrete type's own loadParameters()/
+  // storeParameters() override calls these first (SongObject's usual
+  // chaining convention), then handles its own type-specific parameters.
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
 

@@ -315,6 +315,16 @@ void chooseEffectPreset(SongObject & effect, const std::string & preset) {
   load(effect, kept);
 }
 
+bool differsFromPreset(std::string_view element, const EffectValues & values, const EffectValues & preset) {
+  auto text = [](const EffectValues & from, const char * name) {
+    auto found = from.find(name);
+    return found == from.end() ? std::string() : found->second;
+  };
+  for (auto & parameter : effectParameters(element))
+    if (std::string_view(parameter.name) != "chainSend" && text(values, parameter.name) != text(preset, parameter.name)) return true;
+  return false;
+}
+
 float effectNumber(const EffectValues & values, const std::string & name, float fallback) {
   auto found = values.find(name);
   return found == values.end() || found->second.empty() ? fallback : parseFraction(found->second, fallback);
