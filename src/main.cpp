@@ -52,11 +52,12 @@ using namespace std;
 
 static void
 printUsage() {
-  fmt::print("usage: synth [options] [song.xml]\n"
-             "       synth --render out.wav [options] song.xml\n"
-             "With no song, opens songs/welcome.xml, or an empty song if it is missing.\n"
-             "\n"
-             "Audio:\n");
+  fmt::print(
+      "usage: synth [options] [song.xml]\n"
+      "       synth --render out.wav [options] song.xml\n"
+      "With no song, starts a new one: percussion and a group of three instruments.\n"
+      "\n"
+      "Audio:\n");
   printCommonOptionsUsage(stdout);
   fmt::print(
       "  --render FILE          render the song to a WAV file and exit\n"
@@ -399,24 +400,8 @@ int main(int argc, char *argv[]) {
       if (!controller->openSong(path)) exit(1);
     }
   } else {
-    // No file given on the command line - open the bundled welcome song by
-    // default: the project-local, cwd-relative copy first (running
-    // straight out of the source tree, findDefaultSoundFont()'s own
-    // data/-override precedent in Controller.cpp), then the `make
-    // install`ed copy (paths::installedWelcomeSongPath(), baked in at configure
-    // time - see InstallPaths.h.in), falling back to a fresh empty buffer
-    // if neither is there. No separate "new song" entry point otherwise
-    // (see Controller.h's own switchToBuffer() comment) - freshBufferName()
-    // picks a buffer name nothing has open yet (trivially "song.xml" this
-    // early), and switchToBuffer() creates it since it doesn't recognize
-    // the name.
-    error_code ec;
-    string welcome_song;
-    if (filesystem::is_regular_file("songs/welcome.xml", ec)) welcome_song = "songs/welcome.xml";
-    else if (filesystem::is_regular_file(paths::installedWelcomeSongPath(), ec)) welcome_song = paths::installedWelcomeSongPath();
-    if (welcome_song.empty() || !controller->openSong(welcome_song)) {
-      controller->switchToBuffer(controller->freshBufferName());
-    }
+    // No file given on the command line: the default song.
+    controller->switchToBuffer(controller->freshBufferName());
   }
 
   auto midi = createMidiInput(logger);

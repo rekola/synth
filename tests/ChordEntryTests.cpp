@@ -6,6 +6,7 @@
 
 #include "../src/model/ArrangementOps.h"
 #include "../src/model/ChordStack.h"
+#include "../src/model/DefaultSong.h"
 #include "../src/model/Group.h"
 #include "../src/model/PercussionTrack.h"
 #include "../src/launchpad/LaunchpadChannelPressureEvent.h"
@@ -3195,15 +3196,18 @@ TEST(chord_stack_needs_a_scale_with_chords) {
   CHECK(f.stackRow(0).empty());
 }
 
-// The song a new start opens has a percussion track and a stack of three.
-TEST(chord_stack_in_the_welcome_song) {
-  Song song;
+// A new song has a percussion track and a stack of three.
+TEST(chord_stack_in_the_default_song) {
   InstrumentProvider provider;
-  CHECK(song.open(std::string(TESTS_FIXTURES_DIR) + "/../../songs/welcome.xml", provider));
+  Song song;
+  fillDefaultSong(song, provider);
   std::optional<ChordStack> stack;
+  bool drums = false;
   for (auto & child : song.getMasterTrack().getChildren()) {
+    if (child->getType() == TrackType::PERCUSSION_CONTROL) drums = true;
     if (auto found = ChordStack::of(song, child->getInternalId())) stack = found;
   }
+  CHECK(drums);
   CHECK(stack && stack->children().size() == 3);
   CHECK(chords::hasChords(song.getScale()));
 }
