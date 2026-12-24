@@ -2637,6 +2637,7 @@ private:
       copyContexts(old_contexts_[from], to);
       const bool ahead = buffered_ && aheadOf(from) > 0;
       if (auto fifo = fifos_.find(from); ahead && fifo != fifos_.end() && aheadOf(to) >= aheadOf(from)) {
+        fifo->second->setLookahead(TrackFifo::kFadeFrames); // nothing follows: it fades out at its end
         playing_out_.push_back({fifo->second, play_position_ + aheadOf(from)});
       } else if (!ahead) {
         if (last.size() < old.last.size()) last.resize(old.last.size());
