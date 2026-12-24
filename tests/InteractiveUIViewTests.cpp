@@ -672,23 +672,23 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_rows_under_their_header) {
   CHECK(!shift());
   f.wheel(10, kOutlineCols + 3);
   bool between = false, shadows_shift = false;
-  int frames_between = 0;
+  std::string seen;
   for (int i = 0; i < 100; i++) {
     f.pass(std::chrono::milliseconds(16));
     if (auto s = shift()) {
       between = true;
-      frames_between++;
+      const auto & areas = f.terminal.info().elevations;
+      double largest = 0;
+      for (const auto & area : areas) largest = std::max(largest, area.shift_row);
+      seen += " (" + std::to_string(*s) + ": " + std::to_string(areas.size()) + ", " +
+              std::to_string(std::count_if(areas.begin(), areas.end(), [](const auto & a) { return a.shift_row > 0.0; })) + ", " + std::to_string(largest) + ")";
       CHECK(*s > 0.0 && *s < 1.0);
       // The clips' shadows move with them.
       for (const auto & area : f.terminal.info().elevations) shadows_shift = shadows_shift || area.shift_row > 0.0;
     }
   }
   CHECK(between);
-  if (!shadows_shift) {
-    // Where it fails, say what the last frame had: the raised areas and whether any is shifted.
-    const auto & areas = f.terminal.info().elevations;
-    std::printf("raised areas: %zu, shifted: %zu, scrolled layers: %zu, frames between: %d\n", areas.size(), static_cast<size_t>(std::count_if(areas.begin(), areas.end(), [](const auto & a) { return a.shift_row > 0.0; })), f.terminal.info().backdrops.size(), frames_between);
-  }
+  if (!shadows_shift) std::printf("frames with the layer shifted (shift: raised areas, shifted ones, largest shift):%s\n", seen.c_str());
   CHECK(shadows_shift);
   CHECK(!shift());
   CHECK(f.line(1) == header); // the header stayed
