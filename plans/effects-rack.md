@@ -209,6 +209,11 @@ so the panel cannot tell the difference. For example, without pictures
 `CurveView` draws its line in characters and its popup has a field for each
 handle's values. The same happens when a widget is given too little room.
 
+`Knob` and a horizontal `Fader` on one row are `drawBarGauge()` (`Gauge.h`) with
+the value beside it: characters on every display, in eighths of a cell. It fills
+from the left only, so a bipolar value needs it to take a start as well as an
+end. The pie beside it is not used for values: it reads as progress.
+
 **`ValueControl`** is the shared base: the value, its `ValueScale`, drag, wheel,
 arrows, fine, typed entry, reset, turn begin/end for undo, and the popup. Each widget below
 adds only its picture and geometry. `Dial` gets its gestures from here
@@ -237,8 +242,9 @@ by shape as well as colour.
 
 `Knob` draws itself with canvas and shows the result with `drawSharedImageAt()`,
 as `Dial` does. A finely turned knob has many
-positions, so its angle is rounded to what a pixel can show, and the cache of
-shared pictures needs a limit or it grows with every drag.
+positions, so they are rounded to a fixed number of steps, as the pie gauge does
+with its 64, enough that one step is about a pixel at the rim. That bounds the
+cache of shared pictures to steps times sizes and skins.
 
 ## Engine, phase 1
 
