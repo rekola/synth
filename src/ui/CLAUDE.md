@@ -72,9 +72,9 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
 ## Rendering quality and cadence
 
 `InteractiveUI::applyProfile()` uses the independent cellui quality budget.
-Full and economy show both scopes live; reduced limits their painting to
+Full and economy show every scope live; reduced limits their painting to
 25 updates per second without stopping either analysis. Low uses the same
-limit on the hovered scope; minimal pauses both. Basic hover and tooltips
+limit on the hovered scope; minimal pauses them all. Basic hover and tooltips
 remain available; optional pointer shapes follow the quality budget.
 Meters stay active at every quality. Reduced and lower use the latest RMS
 and the highest reading between frames instead of animated ballistics.
@@ -380,7 +380,7 @@ covers a command, a key, a pad and autoplay alike.
 - **Arrangement view**: `ArrangementGrid` in the top band — one column per
   bar, running one past the content's end, rows = tracks named at the left
   under a bar ruler and the locators (`›` + name); height follows the track
-  count up to a third of the screen, with the spectrum, DirAC heatmap and
+  count up to a third of the screen, with the waveform, spectrum, DirAC heatmap and
   channel meter stacked to its right under title bars. The bars are a plane
   of their own, scrolled by parts of a bar on a smooth display, the playhead
   a vertical `Band`. A placed instance is a block in the track's identity
@@ -536,13 +536,16 @@ covers a command, a key, a pad and autoplay alike.
   ratio, quantised at 1/512 and taken when a cell moved by 4), paints the empty grid once under `kDisplayFloor` and never before a sound, and each publish is a whole new picture
   (`heatmap_image::renderPicture()` with the four axis labels; float where the display takes them). Its figures: about 0.35 ms to make (the first, with canvas text start-up, up to 10 ms), 248x80 px
   for 31x5 cells at 8x16 px, 79 KB as 8-bit and 317 KB as float.
+  The waveform is on a slot the same way (`WaveformSlotSink`, `WaveformSink`, `UI::waveformSink()`, `updateWaveformSlot()`): every audio block of the signal the
+  spectrum analyses (the active buffer decoded, left and right averaged, before the limiter and the clamp: `Mixer::setOutputBounded(false)`), silent blocks as zeros. The sink keeps 40 ms and draws 20 ms from the
+  rising zero crossing before the largest positive lobe (`ui/WaveformCurve.h`), always at full scale (never enlarged: the height is the level), brighter the further it swings.
 - **Scopes**: the channel meter's legend is the sparkline's own label (`SparklineLook::label`), written over the bars on the bottom row and not a row of its own; the backend decides how the chart is drawn.
   The spectrum is a `cellui::LineChart` fed by
   `spectrum_curve::values()` (`ui/SpectrumCurve.h`: dBFS bins on a log axis,
   80 dB range); it, the DirAC heatmap and the level meter sit side by side in Arrangement view's top band
-  and in Live View's left column under the outline (only while the outline
-  is shown and the screen is tall enough); off-screen scopes are not
-  updated. Under the display floor (the spectrum below its 80 dB range, DirAC energy under
+  and in Live View's left column under the outline (only while the outline is shown).
+  `layout()` shows each scope only where there is room (`*_on_screen_`): in order of importance, while the grid keeps
+  `kMinGridCols` or the outline `kMinOutlineRows`; off-screen scopes are not updated. Under the display floor (the spectrum below its 80 dB range, DirAC energy under
   `DiracAnalyzer::kDisplayFloor`) a scope paints its empty state once and asks for no frames until a value
   crosses the floor upward; a voice that never ends (a note held when the transport pauses) keeps them going. Renderers are supplied by the backend, never chosen by synth's quality profile.
 - A fresh session opens in Live View on the clip grid

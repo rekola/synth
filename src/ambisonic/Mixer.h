@@ -40,6 +40,9 @@ class Mixer {
   // The limiter can be bypassed (the output is then only clamped at full scale): the song's own choice, set per block.
   void setLimiterEnabled(bool on) { limiter_enabled_.store(on, std::memory_order_relaxed); }
 
+  // A decode for measuring, not for playing: neither limited nor clamped, so what is over full scale stays over it.
+  void setOutputBounded(bool on) { output_bounded_ = on; }
+
   short getOutChannels() const { return out_channels_; }
   int getOutSampleRate() const { return outSampleRate_; }
 
@@ -49,6 +52,7 @@ class Mixer {
   // behind it. `silent` says the block is known to be all zeros (nothing
   // accumulated and no decoder tail): the limiter only lets its gain recover.
   void finishStereoOutput(float * left, float * right, int frames, bool silent) {
+    if (!output_bounded_) return;
     if (silent) {
       limiter_.skip(frames);
       return;
@@ -96,6 +100,7 @@ private:
  int outSampleRate_;
  dsp::PeakLimiter limiter_;
  std::atomic<bool> limiter_enabled_{true};
+ bool output_bounded_ = true;
 };
 
 #endif

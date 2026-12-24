@@ -9,9 +9,9 @@ keys to them.
 
 The View menu has separate Rendering Quality and Cadence Divisor controls.
 Quality is also available as `--quality auto|full|economy|reduced|low|minimal`.
-Full and economy quality keep both scopes live. Reduced quality limits
+Full and economy quality keep every scope live. Reduced quality limits
 scope updates to 25 per second; low updates only a hovered scope and
-minimal pauses both. Meters stay active at every quality. Low and minimal
+minimal pauses them all. Meters stay active at every quality. Low and minimal
 also use page scrolling. Basic pointer interaction stays available at every
 quality.
 
@@ -23,6 +23,26 @@ changes visual quality. Key and mouse changes need not wait for a skipped
 refresh. Terminals use their own transport pacer and have no display
 divisor. The previous combined option, `--link-class`, is no longer
 accepted: choose quality and cadence independently.
+
+## Scopes
+
+`toggle-scopes` (View menu) shows or hides the scopes: beside the
+arrangement grid in Arrangement view, under the outline in Live View.
+Each shows only where there is room for it. In Arrangement view the grid
+keeps at least 40 columns, and the scopes are added in the order Level,
+Spectrum, DirAC, Waveform (all four from 156 columns). In Live View the
+outline keeps at least 20 rows, and the order is Spectrum, DirAC, Waveform
+(all three from 41 rows).
+
+All of them show the current song before the limiter, so they show what it
+is given to limit.
+
+- **Waveform** - the last 20 ms of the signal, left and right together. The
+  edges are always full scale; a wave that lies flat along an edge is over it.
+  It starts at a rising zero crossing, so a steady tone stands still.
+- **Spectrum** - level by frequency, on a logarithmic frequency axis.
+- **DirAC** - where the sound comes from, by direction.
+- **Level** - the level of each channel (Arrangement view only).
 
 ## Keymaps
 
@@ -975,8 +995,8 @@ The terminal interface does everything the program does, with these limits:
 - **Key combinations.** Without that protocol many combinations arrive as the
   same byte (C-_ and C-/, for example) or not at all (most Ctrl+Shift shortcuts),
   so some commands have fewer bindings there, and M-x is always the way in.
-- **Pixel graphics.** Terminals with Kitty graphics or Sixels draw the spectrum
-  analyzer and the DirAC heatmap as real pixels; the rest get braille cells.
+- **Pixel graphics.** Terminals with Kitty graphics or Sixels draw the waveform,
+  the spectrum analyzer and the DirAC heatmap as real pixels; the rest get braille cells.
 - **Color.** A terminal without true color (xterm) is limited to the
   256-color palette.
 - **Motion.** Everything moves in whole cells: scrolling, playheads and fades

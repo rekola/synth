@@ -378,6 +378,7 @@ if(SYNTH_BUILD_INTERACTIVE)
       src/ui/InteractiveUI.cpp
       src/ui/MeterSlotSink.cpp
       src/ui/SpectrumSlotSink.cpp
+      src/ui/WaveformSlotSink.cpp
       src/ui/HeatmapSlotSink.cpp
       src/ui/OutlineView.cpp
       src/ui/MessagesView.cpp

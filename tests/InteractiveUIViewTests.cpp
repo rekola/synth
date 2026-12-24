@@ -15,6 +15,7 @@
 #include "../src/model/LeafTrack.h"
 #include "../src/ui/CommandDescriptions.h"
 #include "../src/ui/SpectrumSlotSink.h"
+#include "../src/ui/WaveformSlotSink.h"
 #include "../src/ui/HeatmapSlotSink.h"
 #ifndef _WIN32
 #include <unistd.h>
@@ -2447,6 +2448,75 @@ TEST(the_spectrum_stays_in_cells_where_the_display_has_no_pictures) {
   f.ui->step();
   sink->fft(flatSpectrum(-10.0f), 50.0f);
   CHECK(static_cast<SpectrumSlotSink &>(*sink).drawn() > 0);
+}
+
+namespace {
+
+// A block of a sine at `level`: long enough to fill the waveform's window at once.
+std::vector<float> toneBlock(float level) {
+  std::vector<float> block(4096);
+  for (size_t i = 0; i < block.size(); i++) block[i] = level * std::sin(static_cast<float>(i) * 0.05f);
+  return block;
+}
+
+}  // namespace
+
+// A narrower or shorter screen has fewer scopes, never ones squeezing the grid or the outline away.
+TEST(each_scope_shows_only_where_there_is_room_for_it) {
+  auto shown = [](UIFixture & f, int rows, int cols) {
+    f.terminal.resize(rows, cols);
+    f.ui->step();
+    std::string names;
+    for (const char * name : {"Level", "Spectrum", "DirAC", "Waveform"}) {
+      if (f.text().find(std::string(" ") + name) != std::string::npos) names += name[0];
+    }
+    return names;
+  };
+  UIFixture arrangement(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  CHECK(shown(arrangement, 40, 200) == "LSDW");
+  CHECK(shown(arrangement, 40, 130) == "LSD");
+  CHECK(shown(arrangement, 40, 100) == "LS");
+  CHECK(shown(arrangement, 40, 70) == "L");
+  CHECK(shown(arrangement, 40, 45) == "");
+  CHECK(shown(arrangement, 40, 200) == "LSDW");
+  arrangement.execute("toggle-scopes");
+  CHECK(shown(arrangement, 40, 200) == "");
+
+  UIFixture live(fixture("center_note.xml"), UI::View::LIVE);
+  CHECK(shown(live, 50, 120) == "SDW");
+  CHECK(shown(live, 40, 120) == "SD");
+  CHECK(shown(live, 30, 120) == "S");
+  CHECK(shown(live, 28, 120) == "");
+}
+
+TEST(the_waveform_is_drawn_while_it_sounds_and_silence_once) {
+  for (bool pictures : {true, false}) {
+    UIFixture f("", UI::View::ARRANGEMENT, pictures ? pictureDisplay() : cellui::DisplayInfo{});
+    auto & sink = static_cast<WaveformSlotSink &>(*f.ui->waveformSink());
+    sink.samples(toneBlock(0.5f), 44100);
+    CHECK(sink.drawn() == 0);  // no room for it yet
+    f.terminal.resize(40, 200);
+    f.ui->step();
+    const std::vector<float> silence(4096, 0.0f);
+    sink.samples(silence, 44100);
+    CHECK(sink.drawn() == 0);  // never before a sound
+    sink.samples(toneBlock(0.5f), 44100);
+    CHECK(sink.drawn() == 1);
+    consumeFrame(f);
+    sink.samples(toneBlock(0.5f), 44100);  // the same picture
+    CHECK(sink.drawn() == 1);
+    sink.samples(toneBlock(0.9f), 44100);
+    CHECK(sink.drawn() == 2);
+    for (int i = 0; i < 5; i++) {
+      consumeFrame(f);
+      sink.samples(silence, 44100);
+    }
+    CHECK(sink.drawn() == 3);
+    f.execute("toggle-scopes");
+    consumeFrame(f);
+    sink.samples(toneBlock(0.5f), 44100);
+    CHECK(sink.drawn() == 3);
+  }
 }
 
 namespace {

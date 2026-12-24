@@ -37,6 +37,7 @@ class MidiEvent;
 class UI;
 class MeterSink;
 class SpectrumSink;
+class WaveformSink;
 class DiracSink;
 
 class StatusLogger : public Logger {
@@ -63,6 +64,7 @@ class UI : public UIElement {
   virtual std::shared_ptr<MeterSink> meterSink() { return nullptr; }
   virtual std::shared_ptr<SpectrumSink> spectrumSink() { return nullptr; }
   virtual std::shared_ptr<DiracSink> diracSink() { return nullptr; }
+  virtual std::shared_ptr<WaveformSink> waveformSink() { return nullptr; }
 
   // Where a message is shown, once setStatus() has recorded it.
   virtual void showStatus(const cellui::StyledLine & line) = 0;

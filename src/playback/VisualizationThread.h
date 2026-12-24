@@ -5,12 +5,14 @@
 #include "MeterSink.h"
 #include "SpectrumSink.h"
 #include "DiracSink.h"
+#include "WaveformSink.h"
 #include "../dsp/SpectrumAnalyzer.h"
 #include "../dsp/DiracAnalyzer.h"
 #include "../ambisonic/MixerType.h"
 
 #include <algorithm>
 #include <memory>
+#include <vector>
 
 class Controller;
 class Mixer;
@@ -50,6 +52,7 @@ class VisualizationThread {
   // Also constructs the DirAC analyzer (it takes sample_rate at
   // construction, not a separate setSize()-style call).
   void configure(int sample_rate, int frame_count) {
+    sample_rate_ = sample_rate;
     int size = 0;
     for (; size + frame_count <= sample_rate / 10; size += frame_count) { }
     spectrum_.setSize(size, sample_rate);
@@ -61,6 +64,7 @@ class VisualizationThread {
   // Likewise the spectrum.
   void setSpectrumSink(std::shared_ptr<SpectrumSink> sink) { spectrum_sink_ = std::move(sink); }
   void setDiracSink(std::shared_ptr<DiracSink> sink) { dirac_sink_ = std::move(sink); }
+  void setWaveformSink(std::shared_ptr<WaveformSink> sink) { waveform_sink_ = std::move(sink); }
 
   void handleAudioBlockEvent(AudioBlockEvent & ev);
 
@@ -75,6 +79,9 @@ class VisualizationThread {
   std::shared_ptr<MeterSink> meter_sink_;
   std::shared_ptr<SpectrumSink> spectrum_sink_;
   std::shared_ptr<DiracSink> dirac_sink_;
+  std::shared_ptr<WaveformSink> waveform_sink_;
+  std::vector<float> mono_;  // the block the waveform is given
+  int sample_rate_ = 0;
   SpectrumAnalyzer spectrum_;
   std::unique_ptr<DiracAnalyzer> dirac_; // constructed by configure() - needs sample_rate, unknown at this object's own construction time
   int dirac_last_pushed_frame_ = 0;      // SS1's every-3rd-analysis-frame render-throttle - see handleAudioBlockEvent()
