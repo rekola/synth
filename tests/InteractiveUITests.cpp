@@ -175,20 +175,22 @@ TEST(terminal_ui_clip_grid_status_stop_button_stops_its_track) {
 TEST(clip_progress_of_a_loop_counts_its_passes_and_of_a_one_shot_the_time_left) {
   ClipPlayer::Playhead head;
   head.clip_index = 0;
-  head.row = 4;
-  head.elapsed = 36;
+  head.row = 3; // the fourth, which counts as it plays
+  head.elapsed = 35;
   head.length = 16;
   head.looping = true;
   auto loop = clipProgress(head, 4, 0.125f);
   CHECK(loop && loop->looping && loop->fraction == 0.25f && loop->before == "2" && loop->after == "4");
+  head.row = 15; // the last
+  CHECK(clipProgress(head, 4, 0.125f)->fraction == 1.0f);
   head.length = 6; // a beat and a half
   CHECK(clipProgress(head, 4, 0.125f)->after == "1.5");
 
   head.looping = false;
   head.length = 640;
-  head.row = head.elapsed = 160;
+  head.row = head.elapsed = 159;
   auto shot = clipProgress(head, 4, 0.125f);
-  CHECK(shot && !shot->looping && shot->fraction == 0.25f && shot->before.empty() && shot->after == "1:00");
+  CHECK(shot && !shot->looping && shot->fraction == 0.25f && shot->before.empty() && shot->after == "1:01");
 
   head.row = head.elapsed = -1; // a one-shot that has ended
   CHECK(!clipProgress(head, 4, 0.125f));
@@ -218,10 +220,12 @@ TEST(terminal_ui_clip_grid_track_status_follows_the_playing_clip) {
     f.ui->step();
   };
   CHECK(!shows("◔") && !shows("◑"));
-  play(10, true); // the second row of the second pass of eight rows
+  play(9, true); // the second row of the second pass of eight rows
   CHECK(shows("1 ◔  2"));
-  play(12, true);
+  play(11, true);
   CHECK(shows("1 ◑  2"));
+  play(15, true); // its last row
+  CHECK(shows("1 ●  2"));
   play(4, false);
   CHECK(shows("██") && shows("0:01"));
   play(4, false, false); // paused, it holds still, its time by the song's tempo

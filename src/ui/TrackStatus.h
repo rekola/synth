@@ -14,7 +14,7 @@
 // (a pie, the passes played before it, the loop's length in beats), a one-shot runs out (a bar, the time left).
 struct ClipProgress {
   bool looping = false;
-  float fraction = 0.0f;     // of the pass, or of the one-shot
+  float fraction = 0.0f;     // of the pass, or of the one-shot, above 0
   std::string before, after; // the text at the left and the right of the gauge
 
   bool operator==(const ClipProgress & o) const = default;
@@ -27,7 +27,8 @@ inline std::optional<ClipProgress> clipProgress(const ClipPlayer::Playhead & pla
   const int length = std::max(1, playhead.length);
   ClipProgress progress;
   progress.looping = playhead.looping;
-  progress.fraction = std::clamp(static_cast<float>(playhead.row) / static_cast<float>(length), 0.0f, 1.0f);
+  // The row being played counts, so the last one shows it full and the first a little.
+  progress.fraction = std::clamp(static_cast<float>(playhead.row + 1) / static_cast<float>(length), 0.0f, 1.0f);
   if (playhead.looping) {
     progress.before = std::to_string(playhead.elapsed / length);
     progress.after = fmt::format("{:.4g}", static_cast<double>(length) / std::max(1, beat_rows));
