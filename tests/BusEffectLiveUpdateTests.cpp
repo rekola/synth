@@ -68,6 +68,12 @@ void checkSmooth(const vector<float> & x) {
   const float settled = max(roughness(x, half / 2, half), roughness(x, x.size() - half / 2, x.size()));
   const float changing = roughness(x, half, x.size() - half / 2);
   CHECK(settled > 0.0f);
+  if (changing >= 3.0f * settled + 1e-4f) {
+    size_t at = half;
+    for (size_t k = half; k < x.size() - half / 2; k++)
+      if (roughness(x, k, k + 1) > roughness(x, at, at + 1)) at = k;
+    fprintf(stderr, "    rough: %g over %g, %zu samples after the change\n", static_cast<double>(changing), static_cast<double>(settled), at - half);
+  }
   CHECK(changing < 3.0f * settled + 1e-4f);
 }
 

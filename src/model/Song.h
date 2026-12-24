@@ -255,16 +255,10 @@ class Song : public SongObject {
 
   // The shared 2-slot send bus (bus/SendBusProcessor.h) - slot 0 = A,
   // slot 1 = B, matching SendBusProcessor::kSlotA/kSlotB. Each slot's
-  // BusEffect instance here is real (never null - even an empty slot
-  // holds a NullBusEffect, bus/BusEffectRegistry.h) but exists purely to
-  // own/(de)serialize its own parameters via BusEffect::loadParameters()/
-  // storeParameters() - constructed at an arbitrary placeholder sample
-  // rate (Song::open() has no access to the real device sample rate) and
-  // never process()'d. SongState::initialize() constructs the *real*,
-  // correctly-sample-rated instances the audio thread actually uses,
-  // round-tripping a slot's parameters through a MemoryParameterSource
-  // into them - a Song-held BusEffect and a SongState-held BusEffect for
-  // the same slot are two different objects, never a shared/aliased one.
+  // BusEffect here is never null (an empty slot holds a NullBusEffect) but
+  // only holds the settings: it is never process()'d. SongState has its own
+  // instances, made at the device's sample rate, which follow the settings of
+  // these as the song is edited.
   // Defaults to slot 0 = reverb, slot 1 = delay (resetBusToDefaults(),
   // called from the constructor and from loadParameters() before parsing
   // any <bus> element) - the compiled-in default bus, per the

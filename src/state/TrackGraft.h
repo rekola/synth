@@ -27,7 +27,9 @@ class TrackGraft {
   std::unique_ptr<TrackState> graft(int id, std::unique_ptr<TrackState> fresh) {
     auto children = std::move(fresh->getChildren());
     fresh->getChildren().clear();
+    const size_t before = loose_.size();
     for (auto & [child_id, child] : children) child = graft(child_id, std::move(child));
+    const bool playing = loose_.size() != before;
     if (auto it = loose_.find(id); it != loose_.end() && fits(*it->second, *fresh)) {
       // An effect that sums its children to mono has come or gone above a track: what already
       // sounds keeps the shape it was made with (LeafTrackState::renderVoices() converts it).
@@ -35,6 +37,8 @@ class TrackGraft {
       std::swap(fresh, it->second);
       left_over_.push_back(std::move(it->second));
       loose_.erase(it);
+    } else if (playing) {
+      fresh->enterPlaying();
     }
     fresh->getChildren() = std::move(children);
     return fresh;

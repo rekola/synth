@@ -185,9 +185,9 @@ TEST(clip_progress_of_a_loop_counts_its_passes_and_of_a_one_shot_the_time_left) 
   auto loop = clipProgress(head, 4, 0.125f);
   CHECK(loop && loop->looping && loop->fraction == 0.25f && loop->before == "2" && loop->after == "4");
   head.row = 15; // the last
-  CHECK(clipProgress(head, 4, 0.125f)->fraction == 1.0f);
+  CHECK(clipProgress(head, 4, 0.125f).value_or(ClipProgress{}).fraction == 1.0f);
   head.length = 6; // a beat and a half
-  CHECK(clipProgress(head, 4, 0.125f)->after == "1.5");
+  CHECK(clipProgress(head, 4, 0.125f).value_or(ClipProgress{}).after == "1.5");
 
   head.looping = false;
   head.length = 640;
@@ -1334,7 +1334,7 @@ TEST(rack_edits_a_bus_effect_and_undo_shows_in_the_panel) {
 
 TEST(rack_power_button_turns_an_effect_off_without_taking_it_away) {
   EqualizerFixture f;
-  auto power = f.control("Equalizer", cellui::Role::CheckBox);
+  auto power = f.control("Equalizer on", cellui::Role::CheckBox);
   CHECK(power != nullptr);
   if (!power) return;
   const auto place = EffectPlace::track(f.song().getMasterTrack().getChild(0).getInternalId());
@@ -1352,7 +1352,7 @@ TEST(rack_kills_yanks_and_moves_effects) {
   effectedit::replace(f.song(), EffectPlace::bus(0), {"reverb", {}});
   effectedit::replace(f.song(), EffectPlace::bus(1), {"delay", {}});
   f.ui->step();
-  auto reverb = f.control("Reverb", cellui::Role::Button);
+  auto reverb = f.control("A  Reverb", cellui::Role::Button);
   CHECK(reverb != nullptr);
   if (!reverb) return;
   f.app->input().setFocus(reverb);
@@ -1360,6 +1360,36 @@ TEST(rack_kills_yanks_and_moves_effects) {
   f.execute("kill-region");
   CHECK(effectedit::element(f.song(), EffectPlace::bus(0)).empty());
   CHECK(effectedit::element(f.song(), EffectPlace::bus(1)) == "delay");
+  f.execute("undo");
+  CHECK(effectedit::element(f.song(), EffectPlace::bus(0)) == "reverb");
+}
+
+// Dragging a unit by its title over another makes them trade places; Escape leaves them.
+TEST(rack_units_are_dragged_by_the_title) {
+  RackFixture f;
+  effectedit::replace(f.song(), EffectPlace::bus(0), {"reverb", {}});
+  effectedit::replace(f.song(), EffectPlace::bus(1), {"delay", {}});
+  f.ui->step();
+  auto drag = [&](bool escape) {
+    auto from = f.control("A  Reverb", cellui::Role::Button), to = f.control("B  Delay", cellui::Role::Button);
+    CHECK(from && to);
+    if (!from || !to) return;
+    const auto [row, col] = from->screenPosition();
+    const int target = to->screenPosition().first;
+    f.terminal.pushMouse(row, col + 6, cellui::Key::Button1);
+    f.ui->step();
+    f.terminal.pushMotion(row < target ? row + 1 : row - 1, col + 6);
+    f.terminal.pushMotion(target, col + 6);
+    f.ui->step();
+    if (escape) f.press(cellui::Key::Escape);
+    f.terminal.pushMouse(target, col + 6, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+    f.ui->step();
+  };
+  drag(true);
+  CHECK(effectedit::element(f.song(), EffectPlace::bus(0)) == "reverb");
+  drag(false);
+  CHECK(effectedit::element(f.song(), EffectPlace::bus(0)) == "delay");
+  CHECK(effectedit::element(f.song(), EffectPlace::bus(1)) == "reverb");
   f.execute("undo");
   CHECK(effectedit::element(f.song(), EffectPlace::bus(0)) == "reverb");
 }

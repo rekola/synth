@@ -2102,13 +2102,13 @@ TEST(the_channel_meter_slot_shows_nothing_in_live_view_and_after_a_cleared_hold)
   };
   CHECK(shows_meter());
   const auto drawn = sink.drawn();
-  f.press(Key::Tab);  // Live View: the meter is not on screen.
+  f.execute("live-view"); // The meter is not on screen.
   f.ui->step();
   CHECK(!shows_meter());
   sink.levels({0.5f, 0.25f}, "MA");  // a writer that was late: refused, not kept
   f.ui->step();
   CHECK(!shows_meter() && sink.drawn() == drawn);
-  f.press(Key::Tab);  // and back: nothing shows until the next publish
+  f.execute("arrangement-view"); // and back: nothing shows until the next publish
   f.ui->step();
   CHECK(!shows_meter());
   std::this_thread::sleep_for(std::chrono::milliseconds(40));

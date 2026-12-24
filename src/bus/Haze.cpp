@@ -219,10 +219,8 @@ float interpolateCompensation(SaturatorShape shape, float driveDb, float bias) {
 }
 
 Haze::Haze(int sampleRate)
-  : BusEffect(sampleRate),
-    hpf_(FilterType::highpass), lpf_(FilterType::lowpass),
-    tiltLow_(FilterType::lowshelf), tiltHigh_(FilterType::highshelf),
-    diffuseEncoder_(sampleRate, kDiffuseEncoderSalt) {
+    : BusEffect(sampleRate),
+      diffuseEncoder_(sampleRate, kDiffuseEncoderSalt) {
   predelayBuffer_.assign(static_cast<size_t>(kMaxPredelaySeconds * static_cast<float>(sampleRate)) + 1, 0.0f);
   auto d = presetValues(HazePreset::DEFAULT);
   setParameters(d.driveDb, d.shape, d.bias, d.hpfHz, d.lpfHz, d.tiltDb, 0.0f, d.predelay, d.diffusion);
@@ -252,48 +250,45 @@ Haze::setParameters(float driveDb, SaturatorShape shape, float bias, float hpfHz
   tone.lpfHz = rawLpfHz_;
   tone.tiltDb = rawTiltDb_;
   tone.postGain = interpolateCompensation(shape_, driveDb, rawBias_) * dbToLinear(trimDb);
-  tone_to_ = tone;
-  if (warm_) {
-    tone_from_ = tone_;
-    glide_left_ = glide_total_ = glideFrames();
-  } else {
+  wanted_ = tone;
+  if (!warm_) {
     glide_left_ = 0;
-    applyTone(tone);
+    tone_ = tone;
+    setFilters();
+    setLevels(1.0f);
+  } else if (glide_left_ == 0 && !(tone == tone_)) {
+    beginGlide();
   }
 
   predelayDivision_ = predelay;
   recomputePredelaySamples();
 }
 
-void Haze::applyTone(const Tone & tone) {
-  tone_ = tone;
-  driveLinear_ = dbToLinear(tone.driveDb);
-  bias_ = tone.bias;
-  postGain_ = tone.postGain;
+void Haze::setFilters() {
   float sr = static_cast<float>(getSampleRate());
-  hpf_.set(tone.hpfHz / sr, kFilterQ);
-  lpf_.set(tone.lpfHz / sr, kFilterQ);
-  tiltLow_.set(kTiltPivotHz / sr, kFilterQ, -tone.tiltDb * 0.5f);
-  tiltHigh_.set(kTiltPivotHz / sr, kFilterQ, tone.tiltDb * 0.5f);
+  filters_.hpf.set(tone_.hpfHz / sr, kFilterQ);
+  filters_.lpf.set(tone_.lpfHz / sr, kFilterQ);
+  filters_.tiltLow.set(kTiltPivotHz / sr, kFilterQ, -tone_.tiltDb * 0.5f);
+  filters_.tiltHigh.set(kTiltPivotHz / sr, kFilterQ, tone_.tiltDb * 0.5f);
 }
 
-void Haze::advanceTone(int frames) {
-  glide_left_ = max(0, glide_left_ - frames);
-  if (glide_left_ == 0) {
-    applyTone(tone_to_);
-    return;
-  }
-  const float t = 1.0f - static_cast<float>(glide_left_) / static_cast<float>(glide_total_);
-  auto linear = [t](float a, float b) { return a + (b - a) * t; };
-  auto geometric = [t](float a, float b) { return a * powf(b / a, t); };
-  Tone tone;
-  tone.driveDb = linear(tone_from_.driveDb, tone_to_.driveDb);
-  tone.bias = linear(tone_from_.bias, tone_to_.bias);
-  tone.hpfHz = geometric(tone_from_.hpfHz, tone_to_.hpfHz);
-  tone.lpfHz = geometric(tone_from_.lpfHz, tone_to_.lpfHz);
-  tone.tiltDb = linear(tone_from_.tiltDb, tone_to_.tiltDb);
-  tone.postGain = linear(tone_from_.postGain, tone_to_.postGain);
-  applyTone(tone);
+// What is not a filter, `progress` of the way from the old settings to the new.
+void Haze::setLevels(float progress) {
+  const float t = progress * progress * (3.0f - 2.0f * progress);
+  auto between = [t](float a, float b) { return t < 1.0f ? a + (b - a) * t : b; };
+  driveLinear_ = dbToLinear(between(tone_from_.driveDb, tone_.driveDb));
+  bias_ = between(tone_from_.bias, tone_.bias);
+  postGain_ = between(tone_from_.postGain, tone_.postGain);
+  mix_ = t;
+}
+
+void Haze::beginGlide() {
+  tone_from_ = tone_;
+  tone_ = wanted_;
+  old_filters_ = filters_;
+  setFilters();
+  mix_ = 0.0f;
+  glide_left_ = glide_total_ = glideFrames();
 }
 
 // Settles the whole chain on silence before any real audio reaches it. With
@@ -354,13 +349,17 @@ Haze::process(const float * input, int frames) {
     if (oversampled_[static_cast<size_t>(s)].size() != size) oversampled_[static_cast<size_t>(s)].resize(size);
   }
 
-  // While the settings glide, in short pieces with the filters set again for each.
-  constexpr int kGlidePiece = 32;
+  // While the settings glide, in short pieces.
   for (int done = 0; done < frames;) {
-    const int n = glide_left_ > 0 ? min(kGlidePiece, frames - done) : frames - done;
-    const float drive = driveLinear_, bias = bias_, gain = postGain_;
-    if (glide_left_ > 0) advanceTone(n);
-    processPiece(input + done, coreOutput_.data() + done, n, drive, bias, gain);
+    const bool gliding = glide_left_ > 0;
+    const int n = gliding ? min({kGlidePiece, glide_left_, frames - done}) : frames - done;
+    const float drive = driveLinear_, bias = bias_, gain = postGain_, mix = mix_;
+    if (gliding) {
+      glide_left_ -= n;
+      setLevels(1.0f - static_cast<float>(glide_left_) / static_cast<float>(glide_total_));
+    }
+    processPiece(input + done, coreOutput_.data() + done, n, drive, bias, gain, mix, gliding);
+    if (gliding && glide_left_ == 0 && !(wanted_ == tone_)) beginGlide();
     done += n;
   }
 
@@ -375,16 +374,31 @@ Haze::process(const float * input, int frames) {
   }
 }
 
-// Drive, bias and gain ramp from the values given to the current ones.
-void Haze::processPiece(const float * input, float * output, int frames, float from_drive, float from_bias, float from_gain) {
+// Drive, bias, gain and the filters' crossfade ramp from the values given to the current ones.
+void Haze::processPiece(const float * input, float * output, int frames, float from_drive, float from_bias, float from_gain, float from_mix, bool gliding) {
+  // Two filters in a row, and during a glide the old ones too, faded out.
+  auto filter = [&](Biquad<float> Filters::*first, Biquad<float> Filters::*second, float * data) {
+    float before[kGlidePiece];
+    const auto count = static_cast<size_t>(frames);
+    if (gliding) {
+      std::copy(data, data + frames, before);
+      (old_filters_.*first).apply(count, before);
+      (old_filters_.*second).apply(count, before);
+    }
+    (filters_.*first).apply(count, data);
+    (filters_.*second).apply(count, data);
+    if (!gliding) return;
+    const float step = (mix_ - from_mix) / static_cast<float>(frames);
+    for (int i = 0; i < frames; i++) data[i] = before[i] + (data[i] - before[i]) * (from_mix + step * static_cast<float>(i));
+  };
+
   if (from_drive == driveLinear_) {
     for (int i = 0; i < frames; i++) bandpassed_[static_cast<size_t>(i)] = input[i] * driveLinear_;
   } else {
     const float step = (driveLinear_ - from_drive) / static_cast<float>(frames);
     for (int i = 0; i < frames; i++) bandpassed_[static_cast<size_t>(i)] = input[i] * (from_drive + step * static_cast<float>(i));
   }
-  hpf_.apply(static_cast<size_t>(frames), bandpassed_.data());
-  lpf_.apply(static_cast<size_t>(frames), bandpassed_.data());
+  filter(&Filters::hpf, &Filters::lpf, bandpassed_.data());
 
   // Oversample.
   const float * upIn = bandpassed_.data();
@@ -448,8 +462,7 @@ void Haze::processPiece(const float * input, float * output, int frames, float f
     output[i] = blocked;
   }
 
-  tiltLow_.apply(static_cast<size_t>(frames), output);
-  tiltHigh_.apply(static_cast<size_t>(frames), output);
+  filter(&Filters::tiltLow, &Filters::tiltHigh, output);
 
   if (from_gain == postGain_) {
     for (int i = 0; i < frames; i++) output[i] *= postGain_;
@@ -476,7 +489,7 @@ Haze::getPredelayedMono(float * out, int frames) const {
 void
 Haze::encodeDirect(AudioBuffer & busAmbisonic, int frames) {
   if (static_cast<int>(predelayed_.size()) != frames) return; // process() hasn't run yet for this frame count
-  diffuseEncoder_.encode(busAmbisonic, predelayed_.data(), frames, diffusion_, getWetLevel());
+  diffuseEncoder_.encode(busAmbisonic, predelayed_.data(), frames, diffusion_, getPlayingWetLevel());
 }
 
 void Haze::copyParameters(const BusEffect & from) {

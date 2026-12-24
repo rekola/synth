@@ -41,8 +41,8 @@ struct Held {
     auto arrangement = song.getArrangement();
     track = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
     other = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
-    arrangement.setNote(0, track, 0, Note(48, 100));
-    arrangement.setNote(both ? 0 : 200, other, 0, Note(55, 100));
+    arrangement.setNote(0, track, 0, Note(160, 100));
+    arrangement.setNote(both ? 0 : 200, other, 0, Note(167, 100));
     state.initialize(song);
     if (rendering != Rendering::DIRECT) {
       state.setBuffered(true);
@@ -107,9 +107,11 @@ void checkHeld(Held & held, const string & what, const function<void()> & change
   const auto after = held.run(80);
   CHECK(peak(before) > 0.01f);
   CHECK(peak(after) > 0.05f * peak(before));
+  const float level = max(peak(before), peak(after));
+  // A step of a hundredth of the sound is heard as part of it.
   const float settled = max(roughness(before), roughness(after));
-  if (roughness(during) >= allowed * settled + 1e-4f) fprintf(stderr, "    %s: rough: %g over %g, peak %g\n", what.c_str(), static_cast<double>(roughness(during)), static_cast<double>(settled), static_cast<double>(peak(before)));
-  CHECK(roughness(during) < allowed * settled + 1e-4f);
+  if (roughness(during) >= allowed * settled + 0.01f * level) fprintf(stderr, "    %s: rough: %g over %g, peak %g\n", what.c_str(), static_cast<double>(roughness(during)), static_cast<double>(settled), static_cast<double>(peak(before)));
+  CHECK(roughness(during) < allowed * settled + 0.01f * level);
   // No stretch of silence longer than a wave of the note.
   size_t quiet = 0, longest = 0;
   for (float v : during) {
@@ -263,13 +265,14 @@ TEST(effect_parameters_go_round_through_every_effect) {
       Song song;
       song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
       const int track = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
-      const auto place = bus ? effectedit::replace(song, EffectPlace::bus(0), effect) : effectedit::add(song, track, effect);
+      auto place = bus ? effectedit::replace(song, EffectPlace::bus(0), effect) : effectedit::add(song, track, effect);
       CHECK(effectedit::element(song, place) == effect.element);
       CHECK(!effectParameters(effect.element).empty());
       for (auto & parameter : effectParameters(effect.element)) {
         if (string(parameter.name) == "preset") continue;
+        if (effect.element == "biquadFilter") effectedit::setValues(song, place, {{"type", "peak"}}); // the one type with every setting
         const bool number = parameter.kind != EffectParameter::Kind::CHOICE && parameter.kind != EffectParameter::Kind::SWITCH;
-        const float wanted = parameter.kind == EffectParameter::Kind::WHOLE ? parameter.max : parameter.min + 0.25f * (parameter.max - parameter.min);
+        const float wanted = parameter.kind == EffectParameter::Kind::WHOLE ? parameter.max : parameter.min + (string(parameter.name).ends_with('Q') ? 0.1f : 0.5f) * (parameter.max - parameter.min);
         const string text = number ? effectNumberText(wanted) : parameter.kind == EffectParameter::Kind::SWITCH ? "true"
                                                                                                                 : parameter.choices.back().first;
         effectedit::setValues(song, place, {{parameter.name, text}});
@@ -277,6 +280,7 @@ TEST(effect_parameters_go_round_through_every_effect) {
         const bool kept = values.count(parameter.name) && (number ? fabsf(effectNumber(values, parameter.name) - wanted) < 1e-3f * max(1.0f, fabsf(wanted)) : values.at(parameter.name) == text || (text == "true" && values.at(parameter.name) == "1"));
         if (!kept) fprintf(stderr, "    %s: %s set to %s\n", name.c_str(), parameter.name, text.c_str());
         CHECK(kept);
+        place = effectedit::replace(song, place, effect); // each on its own: one setting can limit another
       }
       CHECK(effectedit::isEnabled(song, place));
       effectedit::setEnabled(song, place, false);

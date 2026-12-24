@@ -192,8 +192,11 @@ class Haze : public BusEffect {
  private:
   static constexpr int kMaxOversampleStages = 3; // 8x, for `fold`
 
-  Biquad<float> hpf_, lpf_;
-  Biquad<float> tiltLow_, tiltHigh_;
+  struct Filters {
+    Biquad<float> hpf{FilterType::highpass}, lpf{FilterType::lowpass};
+    Biquad<float> tiltLow{FilterType::lowshelf}, tiltHigh{FilterType::highshelf};
+  };
+  Filters filters_, old_filters_; // the old ones run on during a glide, crossfaded with the new
 
   std::array<HalfbandFilter, kMaxOversampleStages> upStages_;
   std::array<HalfbandFilter, kMaxOversampleStages> downStages_;
@@ -206,16 +209,20 @@ class Haze : public BusEffect {
   float postGain_ = 1.0f; // the static compensation and the trim
   int oversampleStages_ = 2;
 
-  // The settings that glide, and the ones they are on their way between.
+  // The settings that glide: from one, to the other, and what is wanted after that.
   struct Tone {
     float driveDb = 0.0f, bias = 0.0f, hpfHz = 1.0f, lpfHz = 1.0f, tiltDb = 0.0f, postGain = 1.0f;
+    bool operator==(const Tone &) const = default;
   };
-  Tone tone_, tone_from_, tone_to_;
+  Tone tone_from_, tone_, wanted_;
+  float mix_ = 1.0f; // how much of the new filters is heard
   int glide_left_ = 0, glide_total_ = 1;
   bool warm_ = false; // prepare() has run: settings glide from here on
-  void applyTone(const Tone & tone);
-  void advanceTone(int frames);
-  void processPiece(const float * input, float * output, int frames, float from_drive, float from_bias, float from_gain);
+  static constexpr int kGlidePiece = 32;
+  void setFilters();
+  void setLevels(float progress);
+  void beginGlide();
+  void processPiece(const float * input, float * output, int frames, float from_drive, float from_bias, float from_gain, float from_mix, bool gliding);
 
   // Raw (clamped) inputs to setParameters(), cached purely so the public
   // getDriveDb()/getHpf()/getLpf()/getTilt()/getTrim() getters above can

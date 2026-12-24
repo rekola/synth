@@ -61,9 +61,8 @@ The effects rack (`docs/user-interface.md`) shows both slots with every
 setting below, the return levels and the presets, and everything there can be
 changed while the song plays. The change is heard at once: delays glide to
 their new length and levels and filters are smoothed, so what is already in a
-reverb or a delay is kept. A setting that needs other delay lines or grains
-(`<none>` in the tables below says so) and a switch to another effect
-crossfade instead. An effect that is turned off (`enabled="false"`) lets
+reverb or a delay is kept. Another `<haze>` shape and a switch to another
+effect crossfade instead. An effect that is turned off (`enabled="false"`) lets
 nothing new in and keeps its settings.
 
 ## Changing a slot's effect type while running
@@ -75,9 +74,9 @@ the slot's current type) and switch that slot over immediately, even while
 the song is playing. Switching always lands on the
 new type's plain construction defaults, never whatever attributes the
 previous occupant (or a `<bus>` preset) had - there's no attribute
-carry-over between different effect types, and no crossfade either: the
+carry-over between different effect types. The
 outgoing effect's own tail (a reverb still decaying, a delay still
-repeating, ...) is simply cut, not faded out. The song file itself is
+repeating, ...) fades out in a moment, it does not ring on. The song file itself is
 updated the same way `<bus>` above would specify, so a subsequent save
 persists the new choice.
 

@@ -41,6 +41,8 @@ class TrackState : public TreeNode<TrackState> {
     return splice_.apply(render(frames, instruments, context), getChannelConfiguration().numberOfChannels(), getChannelConfiguration().getAudioOutSampleRate());
   }
   Splice & splice() { return splice_; }
+  // It was put around tracks that are sounding: what it does to them is to come in without a click.
+  virtual void enterPlaying() {}
 
  protected:
   AudioBuffer renderChildren(int frames, const InstrumentPool & instruments, RenderContext & context, const ChannelConfiguration & accumulator_config) {

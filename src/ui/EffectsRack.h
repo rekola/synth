@@ -27,6 +27,8 @@ class RackTitle : public cellui::Widget {
     bool operator==(const Look &) const = default;
   };
   void setLook(Look look);
+  // Escape takes a drag back at once.
+  bool wantsBareEscape() const override { return dragging_; }
   const std::string & name() const { return look_.name; }
   const Look & look() const { return look_; }
   void restyle(const StyleProvider & styles);
@@ -71,6 +73,8 @@ class EffectsRack : public UIElement {
   cellui::Widget * focusTarget();
   // A value is being typed: every key is its.
   bool isReaderActive() const;
+  // What has the focus takes an Escape at once if it has something to give up by it (a drag, a number being typed).
+  bool wantsBareEscape() const override { return focus_ && focus_->wantsBareEscape(); }
 
   // Shows where an effect is and puts the focus on it.
   void showEffect(const EffectPlace & place);

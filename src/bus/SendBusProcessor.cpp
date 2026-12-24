@@ -53,7 +53,7 @@ SendBusProcessor::fadedInput(int slot, const float * input, int frames) {
 // The effect's taps at its wet level; the encoders ramp to a new gain by themselves.
 void SendBusProcessor::encodeTaps(BusEffect & effect, int frames, float gain) {
   const int n = effect.getNumTaps();
-  const float wet = effect.getWetLevel() * gain;
+  const float wet = effect.getPlayingWetLevel() * gain;
   for (int t = 0; t < n; t++) {
     auto gains = computeAmbisonicGains(effect.getTapDirection(t));
     for (auto & g : gains) g *= wet;
@@ -148,6 +148,7 @@ SendBusProcessor::process(const AudioBuffer & aux_a_mono, const AudioBuffer & au
 
   const std::array<float, 2> levels{return_a, return_b};
   if (returns_[0] < 0.0f) returns_ = levels;
+  for (auto & slot : slots_) slot->advanceWetLevel(frames);
   for (size_t i = 0; i < slots_.size(); i++) encodeTaps(*slots_[i], frames, levels[i]);
   // The direct-channel path (BusEffect.h), for effects whose output is not
   // mono signals panned to directions; nothing for the others.

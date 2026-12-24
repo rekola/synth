@@ -28,7 +28,7 @@ class GlidingDelay {
     const float old = at(buffer, size, write_pos, previous_);
     const float left = static_cast<float>(remaining_) / static_cast<float>(fade_total_);
     if (--remaining_ == 0 && wanted_ != length_) begin();
-    return now + (old - now) * left;
+    return now + (old - now) * left * left * (3.0f - 2.0f * left);
   }
 
  private:

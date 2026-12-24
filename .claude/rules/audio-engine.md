@@ -198,11 +198,12 @@ paths:
   (`voices`/`rate`/`delay`/`depth`/`mix`), with `decorrelate = false` so a
   silent channel stays silent, and processes Main and `AuxA`/`AuxB` through
   independent always-present state.
-- An effect on a track is built once, so by default it plays with the
-  settings it was made with. One that follows edits passes its internal id to
-  `EffectTrackState` and implements `settingsChanged()`, called on the
-  rendering thread (a worker's too) when the tracks were edited; `Equalizer`
-  does. The track it is given comes from `RenderContext::getTracks()`, set
+- An effect on a track plays as a `LiveEffectState<Model, Dsp>`
+  (`effects/LiveEffectState.h`): when its settings differ after an edit it
+  makes a new DSP, which takes over the running state (`carryFrom()`), and
+  crossfades to it; off (`enabled`) is the DSP's `bypass()` with the same fade.
+  One with no history runs unheard until its delays have filled. The check runs
+  on the rendering thread (a worker's too); the track it is given comes from `RenderContext::getTracks()`, set
   before every render call and good for that call only.
 - Nonlinear per-track effects (`Chorus`, `Distortion`) reduce their children
   to `MONO` before rendering (`reduceForEffect`) — panning deliberately
@@ -221,9 +222,11 @@ paths:
 
 - The effects a track can be given in the program, with their starting
   settings, are `effects/EffectRegistry.h`. When the track tree changes,
-  `SongState::retireRestructuredTracks()` gives up the state of every top-level
-  track whose nesting or pool instrument no longer matches the model, and it is
-  made again from the song (sounding voices are cut).
+  `SongState::restructureTracks()` makes the state of every top-level track
+  whose nesting or pool instrument no longer matches the model anew, and
+  `TrackGraft` puts the old states that still have a place into it, so sounding
+  voices go on; `Splice` joins the sound across the change. Only a track whose
+  worker is still rendering it after part of a block is given up (voices cut).
 
 ## Instruments and voices
 
