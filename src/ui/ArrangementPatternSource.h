@@ -36,7 +36,7 @@ class ArrangementPatternSource : public PatternSource {
 
   std::optional<int> locatorRow(RowAddress address) const override;
 
-  void insertRow(int track_id, RowAddress address) override;
+  void shiftRows(int track_id, RowAddress address, bool insert, std::optional<int> column) override;
   bool hasInstance(int track_id, RowAddress address) const override;
   bool stopInstance(int track_id, RowAddress address) override;
   const SampleContent * sampleBackground(int track_id, int block) const override;

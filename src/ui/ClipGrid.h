@@ -5,7 +5,9 @@
 #include <cellui/InlineEditor.h>
 #include "ClipLamp.h"
 #include "LevelMeter.h"
+#include "TrackMeterIntervals.h"
 #include "TrackDrag.h"
+#include "TrackStatus.h"
 
 #include <cellui/Dial.h>
 #include <cellui/DragDrop.h>
@@ -35,8 +37,9 @@
 #include "StyleProvider.h"
 class Song;
 
-// A per-track overview: one column per color-eligible leaf track (Song::
-// getPlayableTrackIds()), each headed by that track's own ordinal number
+// A per-track overview: one column per color-eligible leaf track and per
+// group of them (Song::getClipColumnIds(); a group's holds no clips of its
+// own, only slots that launch its tracks'), each headed by that track's own ordinal number
 // and name (the rename command renames it - see startTrackRename()) plus its Mute/Solo
 // state (an "M"/"S" pair at the header row's own right edge - dim when
 // off, colored when on; there's no dedicated Mute/Solo row any more, see
@@ -49,7 +52,8 @@ class Song;
 // for a slot with none - always all of them, not just however many clips
 // happen to exist, so every track's own row axis is identical and a
 // track can never "run out" mid-column the way a data-sized row count
-// would), then two further sections - Send levels
+// would), a track status row (TrackStatus),
+// then two further sections - Send levels
 // (Main/A/B, in dB) and ambisonic direction (azimuth/elevation/distance)
 // - each its own fixed slice of the shared row axis, separated by a plain
 // divider row. Every column shares this one row axis so same-numbered
@@ -84,9 +88,19 @@ class ClipGrid : public UIElement {
 
   bool render(const StyleProvider & styles, bool refresh, bool focused);
 
-  // The backend's scopes, which draw the sparklines; unset, they are drawn
-  // in cells.
+  // The backend's scopes, which draw the sparklines; unset, no chart is drawn.
   void setCharts(const cellui::Charts * scopes) { charts_ = scopes; }
+  void setMeterBudget(bool direct, const TrackMeterIntervals * intervals = nullptr) {
+    if (direct_meters_ != direct) {
+      current_meter_steps_.clear();
+      for (auto & [id, meter] : meters_) {
+        meter.ballistics = {};
+        meter.peak_hold.update(meter.peak_fraction, 0.0f);
+      }
+    }
+    direct_meters_ = direct;
+    meter_intervals_ = intervals;
+  }
 
   // A clip slot's transport/recording state (LaunchpadManager::
   // clipHighlight()), shown on its row the way a Launchpad pad shows it.
@@ -95,13 +109,15 @@ class ClipGrid : public UIElement {
   // The clip each track is at (its position in the pattern editor below) -
   // marked, faintly, in that track's own column. Unset, nothing is.
   void setTrackClipSource(std::function<int(int track_id)> source) { track_clip_source_ = std::move(source); }
+  // What each track's clip playback is at (ClipPlayer::playheads()), for the track status row.
+  void setPlayheads(std::unordered_map<int, ClipPlayer::Playhead> playheads) { playheads_ = std::move(playheads); }
   // Kept for the bare Escape; the same calls as the dispatcher's events.
   // See PatternEditor::isReaderActive()/cancelReaderEdit().
   bool isReaderActive() const { return inline_editor_.isOpen() || isDialEditing(); }
   // A bare Escape closes an open editor at once.
   bool wantsBareEscape() const override { return isReaderActive(); }
   // The focus level is still easing: the loop keeps drawing frames.
-  bool isAnimating() const { return fades_.active() || focus_fade_drawn_; }
+  bool isAnimating() const { return fades_.active(uiNow()) || focus_fade_drawn_; }
   // The view is still easing toward where it was scrolled to.
   bool scrolling() const { return row_axis_.animating() || col_axis_.animating(); }
   void cancelReaderEdit() {
@@ -109,19 +125,12 @@ class ClipGrid : public UIElement {
     for (auto & [key, dial] : dials_) dial->cancelEdit();
   }
 
-  // Lets UI move the column cursor to the shared current track
-  // (InteractiveUI::syncLiveView()).
-  void setCursorTrackIndex(int track_index) { cursor_track_index_ = track_index; }
-
-  // Read-only counterparts, for Controller::setClipGridCursor() (kept
-  // current by UI::renderComponents() every frame) - the column index
-  // among Song::getPlayableTrackIds() the cursor is currently on, and its
-  // own clip-list index (Song::getClips(track_id)) when the cursor is on
-  // a real clip row at all (-1 otherwise - the header, or the Sends/
-  // Direction rows, name no clip slot). Mirrors kill-region's own
-  // identical "a CLIP row's own physical offset doubles as its clip-list
-  // index" resolution (see rowKindFor()/physicalFor()'s own comment).
-  int getCursorTrackIndex() const { return cursor_track_index_; }
+  // The columns are Song::getClipColumnIds(), then the master's. These move the column cursor to a track's column
+  // (nothing for a track with none) and say which track's it is (-1 on the master's).
+  void setCursorTrack(int track_id);
+  int getCursorTrackId() const;
+  // Its clip-list index (Song::getClips(track_id)) when the cursor is on a clip row, -1 on the header and the Sends,
+  // Main and Direction rows, which name no clip slot.
   int getCursorClipIndex() const { return rowKindFor(cursor_row_) == RowKind::CLIP ? physicalFor(cursor_row_) : -1; }
   // Moves the cursor onto clip row `clip_index` (the scene), keeping its
   // track.
@@ -134,12 +143,15 @@ class ClipGrid : public UIElement {
   // of its own, the same callback-not-reaching-into-UI pattern
   // ArrangementGrid's own commit_callback_ already uses (this class has
   // no idea LaunchpadManager exists either). Wired in UI::start().
+  void setSelectCallback(std::function<void(int track_id, int clip_index)> cb) { select_callback_ = std::move(cb); }
   void setTriggerCallback(std::function<void(int track_id, int clip_index)> cb) { trigger_callback_ = std::move(cb); }
   // The master column (the last one, after every track): Enter on one of
   // its clip rows launches that whole scene, on its Stop row stops every
   // track.
   void setSceneCallback(std::function<void(int clip_index)> cb) { scene_callback_ = std::move(cb); }
   void setStopAllCallback(std::function<void()> cb) { stop_all_callback_ = std::move(cb); }
+  // The cursor came to a group's column.
+  void setGroupCallback(std::function<void(int group_id)> cb) { group_callback_ = std::move(cb); }
   // Rows needed to show everything without scrolling (the header plus
   // every row below it).
   int preferredHeight() const { return 1 + physicalRowCount(); }
@@ -183,14 +195,15 @@ class ClipGrid : public UIElement {
   // regardless of scroll_row_ - see ensureCursorVisible()'s own handling
   // of a negative cursor_physical) - the layout this class always draws:
   // the header, clipRowCount() clip rows, then (as offsets from there,
-  // SendsDirectionRow) a divider and the four rows of the Sends group (the
+  // SendsDirectionRow) the track status and the four rows of the Sends group (the
   // A dial on its first three, the B dial on its last three, one row lower,
   // the caption above B), a divider, the three rows of the Main dial, a
   // divider, and the Direction label and value. A group is one cursor stop, standing on its
   // last row (physicalFor()); the dividers and the Direction label are
-  // decorative.
+  // decorative. The track status is no cursor stop either: its stop button is
+  // the mouse's, the stop-track-clips command the keyboard's.
   enum SendsDirectionRow {
-    kSendsDivider,
+    kTrackStatus,
     kSendsTop,
     kSendsBTop,
     kSendsMiddle,
@@ -249,10 +262,21 @@ class ClipGrid : public UIElement {
   cellui::Fades fades_;
   bool focus_fade_drawn_ = false;
   std::vector<ClipHighlight> current_clip_states_;
+  std::unordered_map<int, ClipPlayer::Playhead> playheads_;
+  // The visible track status at the last redraw - a change redraws.
+  std::vector<TrackStatus> current_track_status_;
 
+  std::function<void(int track_id, int clip_index)> select_callback_;
   std::function<void(int track_id, int clip_index)> trigger_callback_;
   std::function<void(int clip_index)> scene_callback_;
   std::function<void()> stop_all_callback_;
+  std::function<void(int group_id)> group_callback_;
+  // Makes a column's track the current one.
+  void selectColumn(int track_id);
+  // All of a column's tracks muted, or soloed: on for all unless all are.
+  void toggleColumn(int track_id, bool solo);
+  // Says so where a command needs a track that holds clips.
+  bool refusedOnGroup(int track_id);
   // The visible meters' levels and peak markers at the last redraw, in
   // 1/256ths of the meter (two entries per column) - a change redraws.
   std::vector<int> current_meter_steps_;
@@ -268,6 +292,8 @@ class ClipGrid : public UIElement {
   };
   std::unordered_map<int, MeterDisplay> meters_;
   const cellui::Charts * charts_ = nullptr;
+  bool direct_meters_ = false;
+  const TrackMeterIntervals * meter_intervals_ = nullptr;
   std::chrono::steady_clock::time_point last_meter_update_;
 
   // The rows below the header are a plane of their own, so that only they
@@ -311,6 +337,10 @@ class ClipGrid : public UIElement {
   // One row of the Sends or Main group (`offset` rows below the clip rows):
   // its background, and the Sends caption.
   std::string dividerLine(int offset) const;
+  TrackStatus trackStatus(int track_id) const;
+  // The track status row: the track's stop button, the input it monitors and how far its clip has played (a pie for
+  // one that loops, a bar for a one-shot).
+  void putTrackStatus(const StyleProvider & styles, int y, int x, const TrackStatus & status, bool pressed);
   void putDialGroupRow(const StyleProvider & styles, int y, int x, int offset);
   // A column's level meter and peak marker in its last cell, over
   // whichever of its kMeterRows rows are on screen.
@@ -350,6 +380,8 @@ class ClipGrid : public UIElement {
   bool trackDrop(const cellui::Drop & e);
   std::string trackLabel(int track_id, bool editing = false) const;
   std::optional<int> track_drag_source_, track_drop_target_;
+  // A launch or stop glyph centred in the two cells after a slot's marker.
+  static void putButtonGlyph(cellui::Plane & plane, int y, int x, const char * glyph);
   static void putClipSlot(cellui::Plane & plane, int y, int x, const std::string & text, const std::string & label, int label_cols,
                           bool looping, bool edited, Color fg, Color bg);
   // The (track column, clip index) of the clip slot at a cell, on a real track.
@@ -377,7 +409,10 @@ class ClipGrid : public UIElement {
   // row that only picks the track (a label, a divider).
   struct Pressed {
     int column = -1, logical_row = 0, physical = -2, send = -1; // send: the dial on a Sends row
-    bool operator==(const Pressed & o) const { return column == o.column && logical_row == o.logical_row && send == o.send; }
+    bool launch = false;
+    bool operator==(const Pressed & o) const {
+      return column == o.column && logical_row == o.logical_row && send == o.send && launch == o.launch;
+    }
     bool operator!=(const Pressed & o) const { return !(*this == o); }
   };
   Pressed pressed_, current_pressed_;
@@ -396,6 +431,7 @@ class ClipGrid : public UIElement {
   bool dialWheel(int row, int col, bool up, bool shift);
   // What is under the screen position, if it is a column.
   Pressed hitTest(int screen_y, int screen_x, int num_tracks) const;
+  bool isStopButton(const Pressed & hit) const { return hit.launch && hit.physical == clipRowCount() + kTrackStatus; }
   bool isPressed(int column, int physical) const { return pressed_.column == column && pressed_.physical == physical; }
   // The "rename" command: the scene, clip or track under the cursor.
   void startRename();

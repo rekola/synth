@@ -2,6 +2,7 @@
 
 #include "PlaybackControlEvent.h"
 #include "../Controller.h"
+#include "../model/ChordStack.h"
 #include "../launchpad/LaunchpadTiming.h"
 #include "../model/ArrangementOps.h"
 #include "../model/Song.h"
@@ -114,6 +115,13 @@ ClipPlayer::triggerClip(int track_id, int clip_index) {
     }
     // A populated slot only launches, below.
   }
+  playSlot(track_id, clip_index);
+}
+
+void ClipPlayer::playSlot(int track_id, int clip_index) {
+  auto & song = controller_.getSong();
+  const bool has_clip = hasClipAt(song.getClips(track_id), clip_index);
+  if (!has_clip && !hasStopButtonAt(song.getClips(track_id), clip_index)) return;
 
   if (!controller_.isArrangementRecordArmed()) {
     if (!has_clip) {
@@ -220,11 +228,83 @@ ClipPlayer::launchScene(int clip_index, const vector<int> & track_ids) {
   if (!track_ids.empty()) {
     queueSceneChange(song.getSceneTempo(clip_index), song.getSceneTimeSignature(clip_index), false, clip_index);
   }
-  for (auto track_id : track_ids) triggerClip(track_id, clip_index);
+  triggerTracks(clip_index, track_ids);
   // A scene starts the transport even when every slot in it is empty.
   if (!track_ids.empty() && !controller_.isArrangementRecordArmed()) startTransport();
   if (!track_ids.empty()) recordSceneChange(clip_index);
   events.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::BATCH_END, controller_.getCurrentSongName()));
+}
+
+void ClipPlayer::launchClips(int clip_index, const vector<int> & track_ids) {
+  auto & events = controller_.getPlaybackEventQueue();
+  events.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::BATCH_BEGIN, controller_.getCurrentSongName()));
+  triggerTracks(clip_index, track_ids);
+  events.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::BATCH_END, controller_.getCurrentSongName()));
+}
+
+void ClipPlayer::triggerTracks(int clip_index, const vector<int> & track_ids) {
+  // The stack of an armed group goes as one, however its tracks came to be launched together.
+  vector<int> parts;
+  if (auto armed = controller_.getArmedTrack()) {
+    if (auto stack = ChordStack::of(controller_.getSong(), *armed)) parts = stack->children();
+  }
+  auto among = [](const vector<int> & ids, int id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); };
+  const bool as_group = !parts.empty() && std::all_of(parts.begin(), parts.end(), [&](int id) { return among(track_ids, id); });
+  if (as_group) triggerGroup(*controller_.getArmedTrack(), clip_index);
+  for (auto track_id : track_ids) {
+    if (!as_group || !among(parts, track_id)) triggerClip(track_id, clip_index);
+  }
+}
+
+void ClipPlayer::launchSlot(int column_id, int clip_index) {
+  auto & song = controller_.getSong();
+  if (!song.isGroupTrack(column_id)) {
+    triggerClip(column_id, clip_index);
+    return;
+  }
+  const auto under = song.getPlayableTrackIdsUnder(column_id);
+  if (controller_.getArmedTrack() == column_id && ChordStack::of(song, column_id)) {
+    const auto parts = ChordStack::of(song, column_id)->children();
+    const bool recording = std::any_of(parts.begin(), parts.end(), [&](int id) { return controller_.isClipRecording(id); });
+    const bool has_clip = std::any_of(under.begin(), under.end(), [&](int id) { return hasClipAt(song.getClips(id), clip_index); });
+    // A take, or the end of one, is the stack's alone: the group's other tracks play on.
+    if (recording || !has_clip) {
+      launchClips(clip_index, parts);
+      return;
+    }
+  }
+  launchClips(clip_index, under);
+}
+
+void ClipPlayer::triggerGroup(int group_id, int clip_index) {
+  auto & song = controller_.getSong();
+  const auto parts = ChordStack::of(song, group_id)->children();
+  // Pressing the slot being recorded into stops the take; nothing else launches over one.
+  bool recording = false;
+  for (auto id : parts) recording = recording || controller_.isClipRecording(id);
+  if (recording) {
+    for (auto id : parts) {
+      if (controller_.isClipRecording(id) && controller_.getClipRecordingClipIndex(id) == clip_index) queueTakeStop(id);
+    }
+    return;
+  }
+  const auto under = song.getPlayableTrackIdsUnder(group_id);
+  if (std::any_of(under.begin(), under.end(), [&](int id) { return hasClipAt(song.getClips(id), clip_index); })) {
+    // A populated slot only launches: a track with nothing there stops, it does not record.
+    for (auto id : parts) playSlot(id, clip_index);
+    return;
+  }
+  std::vector<int> taking;
+  for (auto id : parts) {
+    if (hasStopButtonAt(song.getClips(id), clip_index)) taking.push_back(id);
+  }
+  if (taking.empty()) return;
+  for (auto id : taking) {
+    queued_recording_[id] = QueuedRecording{QueuedRecording::FRESH_TAKE, clip_index, taking};
+    queueChange(id, LiveTrackInfo::kSilent); // a fresh take silences what the track was playing
+  }
+  holdTakeTrack(group_id);
+  startTransport();
 }
 
 void ClipPlayer::recordSceneChange(int clip_index) {
@@ -279,7 +359,10 @@ ClipPlayer::silenceAll() {
 }
 
 void ClipPlayer::holdTakeTrack(int track_id) {
-  controller_.getSong().setCurrentTrackId(track_id);
+  auto & song = controller_.getSong();
+  // A track recording with its group keeps the group selected.
+  if (auto armed = controller_.getArmedTrack(); armed && ChordStack::holds(song, *armed, track_id)) track_id = *armed;
+  song.setCurrentTrackId(track_id);
   controller_.syncTrackPin();
 }
 
@@ -402,7 +485,7 @@ ClipPlayer::advanceToRow(int step, int row) {
         controller_.trimClipRecordingClip(track_id);
         joinCompletedTakes(track_id);
       } else if (queued_value.kind == QueuedRecording::FRESH_TAKE) {
-        controller_.armClipTrackRecording(track_id, queued_value.clip_index);
+        controller_.armClipTrackRecording(track_id, queued_value.clip_index, queued_value.group);
       } else if (isLaunched(track_id) && liveTrack(track_id)->clip_index == queued_value.clip_index) {
         // The clip is still playing: record into it without restarting
         // it, the take's rows lining up with its loop.
@@ -446,6 +529,7 @@ ClipPlayer::playheads() const {
       auto clip = clips[static_cast<size_t>(live_track.clip_index)];
       playhead.clip_index = live_track.clip_index;
       playhead.row = clipPlayheadRow(info.getLiveClock(), live_track.launch_clock, clip.getLength(), clip.isLooping());
+      playhead.length = clip.getLength();
       playhead.looping = clip.isLooping();
       if (playhead.row >= 0) playhead.elapsed = info.getLiveClock() - live_track.launch_clock;
     }
@@ -477,6 +561,7 @@ ClipPlayer::playheads() const {
       auto & playhead = result[track_id];
       playhead.clip_index = active.clip_index;
       playhead.row = clipPlayheadRow(position, active.start_row, clip.getLength(), clip.isLooping());
+      playhead.length = clip.getLength();
       playhead.looping = clip.isLooping();
       playhead.elapsed = playhead.row >= 0 ? position - active.start_row : -1;
     }

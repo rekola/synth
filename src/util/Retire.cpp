@@ -75,6 +75,13 @@ void later(std::shared_ptr<void> object, std::function<bool()> ready) {
   }
 }
 
+void elsewhere(std::function<void()> work) {
+  later(std::shared_ptr<void>(), [work = std::move(work)] {
+    work();
+    return true;
+  });
+}
+
 size_t pending() { return retirer().count.load(std::memory_order_acquire); }
 
 void drain() {

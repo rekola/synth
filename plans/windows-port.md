@@ -16,8 +16,8 @@ terminal UI: its interactive UI is the graphical one, phase 2
   GCC vector extensions (`dsp/Vec8.h`, `ChannelBank.h`, `HalfbandFilter.h`,
   `__attribute__((vector_size))`/`__builtin_*`), which MSVC doesn't support,
   and the whole `-Werror=` flag set in `CMakeLists.txt` is GCC syntax. MSYS2
-  also packages every dependency (fmt, libsndfile, soundtouch, libunistring,
-  probably libmysofa); libunistring under MSVC/vcpkg is the awkward one.
+  also packages the dependencies (fmt, libsndfile, soundtouch, probably
+  libmysofa); utf8proc has no MSYS2 package, so cellui fetches and builds it.
   clang-cl/MSVC can be revisited later; nothing here should make it harder.
 - **CI**: GitHub's hosted Windows runner (pinned image, like the Linux jobs),
   `msys2/setup-msys2` with `msystem: UCRT64`, `-DSYNTH_MARCH=x86-64-v2`.
@@ -64,7 +64,7 @@ toolchain decision and the list of Linux-only code.
 1. Workflow: .github/workflows/ci-windows-x86_64.yml, modelled on the Linux
    x86-64 job: pinned Windows runner image, msys2/setup-msys2 with
    msystem UCRT64, packages for gcc, cmake, ninja, fmt, libsndfile,
-   soundtouch, libunistring (and libmysofa if MSYS2 has it - binaural is
+   soundtouch (and libmysofa if MSYS2 has it - binaural is
    optional either way). Configure with -DSYNTH_MARCH=x86-64-v2, build,
    run ctest, then render a few songs from songs/ (demo3.xml at least) with
    the built binary and fail if the WAV is missing or empty. Upload the

@@ -23,9 +23,11 @@
 #include <cellui/Application.h>
 #include <cellui/ImageSlot.h>
 #include "MeterSlotSink.h"
+#include <cellui/CellSlot.h>
 #include "SpectrumSlotSink.h"
+#include "WaveformSlotSink.h"
 #include "HeatmapSlotSink.h"
-#include <cellui/BufferPlane.h>
+#include <cellui/SurfacePlane.h>
 #include <cellui/CellBuffer.h>
 
 namespace cellui {
@@ -34,17 +36,19 @@ class StatusLine;
 }
 
 #include <cellui/UIMenu.h>
+#include "ScopePanel.h"
 #include <cellui/LineChart.h>
 #include <cellui/HeatmapChart.h>
-#include "ChannelMeter.h"
+#include "ChannelLevels.h"
+#include "TrackMeterIntervals.h"
 class InfoLine;
 class TransportButton;
 class PatternEditor;
 class ArrangementGrid;
 class ClipGrid;
-class ClipLengthStrip;
 class OutlineView;
 class MessagesView;
+class TerminalMenu;
 #include <cellui/Spinner.h>
 
 class InteractiveUI : public UI {
@@ -62,15 +66,17 @@ class InteractiveUI : public UI {
   std::shared_ptr<MeterSink> meterSink() override { return meter_sink_; }
   std::shared_ptr<SpectrumSink> spectrumSink() override { return spectrum_sink_; }
   std::shared_ptr<DiracSink> diracSink() override { return heatmap_sink_; }
+  std::shared_ptr<WaveformSink> waveformSink() override { return waveform_sink_; }
   Theme::Hints themeHints() const override;
   void setReducedMotion(bool reduced) override;
-  // The app's choices for a link class (see PerformanceProfile.h).
-  void applyProfile(cellui::LinkClass cls);
+  // The app's choices for a quality budget (see PerformanceProfile.h).
+  void applyProfile();
   // Uses this keymap instead of the one the display declares (the --keymap
   // option). Takes effect in initialize().
   void setKeymapProfile(cellui::KeymapProfile profile) { app_.setKeymapProfile(profile); }
-  // The link class is this whatever is measured; empty to measure it (--link-class).
-  void setLinkPin(std::optional<cellui::LinkClass> pin);
+  // Independent display policy pins; empty returns that policy to automatic.
+  void setQualityPin(std::optional<cellui::QualityLevel> pin);
+  void setCadencePin(std::optional<cellui::CadenceDivisor> pin);
   // Fullscreen on a display with a window of its own; false on one without.
   bool setFullscreen(bool on) { return backend_.setFullscreen(on); }
   void render() override;
@@ -82,6 +88,8 @@ class InteractiveUI : public UI {
   void showChoiceDialog(const std::string & title, std::vector<std::string> labels, int current,
                         std::function<void(int)> on_choose) override;
   void showSongSettings() override;
+  void showEffectSettings(int effect_id) override;
+  void showChordGraph() override;
   void showContextMenu(const struct OpenContextMenu & request);
 
   // Checks the active element's registry before UI's own (mirrors Emacs
@@ -110,7 +118,8 @@ class InteractiveUI : public UI {
   // handleLaunchpadChannelPressureEvent() is UI's own now - a pure
   // LaunchpadManager passthrough, with no widget dependency to override
   // here.
-  void handleVisualizationResultEvent(const VisualizationResultEvent & ev) override;
+  // A chord is still sounding out (arpeggio, audition, hammer-back wait): the control clock runs tighter.
+  bool musicalTimersActive() const;
 
  protected:
   friend struct UILoopAccess;  // a test runs the real loop
@@ -134,6 +143,7 @@ class InteractiveUI : public UI {
 
   void layout();
   bool renderComponents(bool refresh = false);
+  void tickControls();
   // Live View: keeps the clip grid and the pattern editor on the same
   // scene and track, whichever of them moved, and re-lays out when the
   // clip grid's height changes with the scene count. Returns whether the
@@ -151,62 +161,72 @@ class InteractiveUI : public UI {
   std::vector<std::shared_ptr<cellui::Widget>> focusableElements() const;
 
  private:
-  struct ClipLengthTarget {
+  struct ClipTarget {
     int track_id;
     int slot;
   };
-  enum class ClipLengthAction { SET,
-                                DOUBLE,
-                                HALVE };
-  std::optional<ClipLengthTarget> clipLengthTarget() const;
-  void changeClipLength(ClipLengthAction action);
-  bool renderClipLength(bool refresh);
-  std::shared_ptr<ClipLengthStrip> clip_length_strip_;
+  enum class ClipAction { NONE,
+                          DOUBLE,
+                          HALVE,
+                          FIT,
+                          QUANTIZE,
+                          HUMANIZE,
+                          DUPLICATE,
+                          LAUNCH,
+                          STOP,
+                          COPY,
+                          CUT,
+                          PASTE,
+                          DELETE_CLIP,
+                          MERGE,
+                          SAMPLE_DETAILS };
+  std::optional<ClipTarget> selectedClip() const;
+  void showClipProperties(bool focus_length = false);
+  void scaleClipLength(bool double_length);
+  void setClipLength(ClipTarget target, int length);
+  void runClipAction(ClipTarget target, ClipAction action);
 
   // The display, its root plane, charts, theme, input dispatcher and key reader are the application's.
   cellui::Application & app_;
   cellui::Backend & backend_;
   // A handler of something another thread posted wants the screen redrawn.
+  bool stepped_once_ = false;
+  // Whether a widget is mid-animation and wants another frame.
+  bool animating();
+  // A scope picture was published and no frame has loaded it yet.
+  bool scopePictureFresh() const;
   bool redraw_requested_ = false;
-  cellui::BufferPlane & root_plane_;
+  // Audio/visualization changes are coalesced until the autonomous frame is due.
+  bool audio_redraw_requested_ = false;
+  bool frame_loop_running_ = false;
+  void requestAutonomousFrame();
+  cellui::SurfacePlane & root_plane_;
 
-  std::shared_ptr<cellui::UIMenu> menu_;
-  std::shared_ptr<cellui::LineChart> chart_;
-  std::shared_ptr<ChannelMeter> volume_meter_;
-  // Where the display has pictures the meter is drawn on the visualization thread and shown through this slot
-  // (MeterSlotSink.h); the widget above draws it in cells otherwise, and as the background under the picture.
+  std::shared_ptr<TerminalMenu> menu_;
+  // The visualization thread publishes the meter through one of these slots
+  // (MeterSlotSink.h), according to the display's geometry.
   cellui::ImageSlot meter_slot_;
+  // Over the same rectangle, for a display that consumes cell grids.
+  cellui::CellSlot meter_cell_slot_;
   std::shared_ptr<MeterSlotSink> meter_sink_;
   cellui::ImageSlot spectrum_slot_;
+  cellui::CellSlot spectrum_cell_slot_;
   std::shared_ptr<SpectrumSlotSink> spectrum_sink_;
   cellui::ImageSlot heatmap_slot_;
+  cellui::CellSlot heatmap_cell_slot_;
   std::shared_ptr<HeatmapSlotSink> heatmap_sink_;
+  cellui::ImageSlot waveform_slot_;
+  cellui::CellSlot waveform_cell_slot_;
+  std::shared_ptr<WaveformSlotSink> waveform_sink_;
   int meter_row_ = 0, meter_col_ = 0, meter_rows_ = 0, meter_cols_ = 0;
-  std::shared_ptr<cellui::HeatmapChart> heatmap_;
   // The scopes in the versions this terminal shows.
   const cellui::Charts & charts_;
+  TrackMeterIntervals track_meter_intervals_;
+  std::string meter_buffer_;
   std::shared_ptr<cellui::StatusLine> status_line_;
 
   StyleProvider & styles_;
 
-  // Auto-scaling brightness reference for the DirAC heatmap - see
-  // handleVisualizationResultEvent()'s own comment on why this needs to
-  // persist across events rather than being derived fresh each time.
-  float dirac_running_max_ = 0.0f;
-  // The spectrum and the DirAC grid show their empty state; below the display floor they paint it once and
-  // then ask for no more frames until a value crosses the floor upward.
-  bool spectrum_blank_ = true, dirac_blank_ = true;
-  // What the scopes last drew, and when anything last moved: a silent,
-  // unchanged display needs no redraw (a pixel blit is the costly part).
-  std::vector<float> last_fft_, last_loudness_;
-  std::vector<int> last_brightness_, last_saturation_;
-  // Scope data waiting for the next frame: a result updates the smoothing and
-  // keeps the newest of each kind, and the frame draws it once.
-  std::vector<float> pending_fft_, pending_brightness_, pending_saturation_;
-  float pending_fft_hz_ = 0.0f;
-  bool fft_pending_ = false, grid_pending_ = false, meter_pending_ = false;
-  // Draws what waits; whether it drew anything.
-  bool drawPendingScopes();
   std::vector<uint64_t> last_playback_parts_; // SYNTH_UI_STATS only
   uint64_t last_playback_signature_ = 0;      // of the last playback snapshot that was drawn
 
@@ -222,6 +242,8 @@ class InteractiveUI : public UI {
   // time; only which ones are on screen changes.
   std::shared_ptr<ClipGrid> clip_grid_;
   std::shared_ptr<OutlineView> outline_view_;
+  // All of the workspace in the rack view.
+  std::shared_ptr<class EffectsRack> effects_rack_;
   // Opens the application's command palette (M-x and its desktop shortcut)
   // over the commands of every registry (commandCompletions()).
   void showCommandPalette();
@@ -234,35 +256,34 @@ class InteractiveUI : public UI {
   bool offerModalKeyUp(const cellui::KeyUp & e);
   bool offerKeyLayers(const cellui::KeyDown & e);
   bool offerKeyLayersUp(const cellui::KeyUp & e);
-  bool offerMenuCommand(bool taken);
   void activateAt(int row, int col);
   std::string bindingFor(const std::string & command) const;
   void raiseOverlays();
   // Arrangement view's scope row (toggle-scopes); Live View never
   // shows it - see layout().
   PerformanceProfile profile_;
-  // When the scopes (and the meter) were switched off by the link, and whether they have been cleared since.
-  std::chrono::steady_clock::time_point scopes_off_since_, meter_off_since_;
-  bool scopes_cleared_ = false, meter_cleared_ = false;
-  bool user_reduced_motion_ = false;
+  std::optional<std::pair<int, int>> pointer_position_;
+  bool spectrum_live_ = false, heatmap_live_ = false, waveform_live_ = false;
+  void updateScopeActivity(bool layout_changed = false);
+  void clearSpectrum();
+  void clearHeatmap();
+  void clearWaveform();
   bool scopes_visible_ = true;
-  // The meter is shown by its slot (the display has pictures), so result events leave it alone.
-  bool meterOnSlot() const { return meter_slot_.open() && meter_slot_.geometry().cell_width > 0; }
   // What the slot and its drawer may do now: from the view, the link's profile and the hold after it went off.
   void updateMeterSlot();
-  // The same for the spectrum, whose slot lies over its chart's rectangle in either view.
-  bool spectrumOnSlot() const { return spectrum_slot_.open() && spectrum_slot_.geometry().cell_width > 0; }
+  // The same for the spectrum, whose slot lies over its panel's content in either view.
   void updateSpectrumSlot();
   // The same for the heatmap.
-  bool heatmapOnSlot() const { return heatmap_slot_.open() && heatmap_slot_.geometry().cell_width > 0; }
   void updateHeatmapSlot();
-  // Whether the spectrum/heatmap are on screen, as of the last layout().
+  // The same for the waveform.
+  void updateWaveformSlot();
+  // Whether any scope is on screen, as of the last layout(), and which: each only where there is room for it.
   bool scopes_on_screen_ = true;
+  bool spectrum_on_screen_ = false, heatmap_on_screen_ = false, waveform_on_screen_ = false, level_on_screen_ = false;
   // Set when the scopes come back on screen: what they hold is from before
   // they were hidden, and a silent analysis sends nothing more to replace
   // it, so the next result starts them empty.
   bool scopes_stale_ = false;
-  std::string last_meter_label_; // the legend of the last result, for blanking
   void blankScopes();
   // What syncLiveView() last left both widgets showing.
   int synced_track_id_ = -1, laid_out_clip_grid_height_ = -1;
@@ -285,11 +306,8 @@ class InteractiveUI : public UI {
   // (20 * 1.5, rounded up to the nearest odd width) in Arrangement view.
   static constexpr int kScopeHeight = 5;
   static constexpr int kHeatmapWidth = 31;
-  // A scope's title bar, the same in both views: `width` cells from (row, col)
-  // on the panel colour (apart from the menu bar's), the text one cell in; with
-  // `ends_in_divider` (lines between the columns on) it ends in a half block
-  // over the divider column to its right.
-  void drawScopeTitle(int row, int col, int width, const std::string & text);
+  // A scope with its title bar, the same in both views: one plane that layout() places as a whole.
+  std::shared_ptr<ScopePanel> waveform_panel_, spectrum_panel_, heatmap_panel_, level_panel_;
   // The global octave stepper - see Spinner.h and Controller::
   // getGlobalOctave(). Lives inline in the info bar's own row (see
   // layout()), always-on and click-activatable like pattern_editor_.

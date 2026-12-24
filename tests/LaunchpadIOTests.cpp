@@ -1,7 +1,11 @@
 #include "TestFramework.h"
 
+#include "../src/Controller.h"
 #include "../src/launchpad/LaunchpadIO.h"
 #include "../src/launchpad/LaunchpadInput.h"
+#include "../src/launchpad/LaunchpadManager.h"
+#include "../src/model/Group.h"
+#include "../src/model/InstrumentTrack.h"
 #include "../src/util/StderrLogger.h"
 
 #include <cstdlib>
@@ -257,4 +261,41 @@ TEST(launchpad_io_without_a_midi_system_has_no_devices) {
   LaunchpadIO refused(make_unique<Refusing>());
   refused.initialize(logger);
   CHECK(refused.readySessionIds().empty());
+}
+
+// The performance grid plays the song's tracks, so its lit columns are those: a group has a column in Live View and none here.
+TEST(launchpad_performance_grid_lights_the_columns_that_have_a_track) {
+  Rig rig;
+  rig.fake->add(24, 1, "Launchpad X", "Launchpad X LPX MIDI In");
+  rig.start();
+  const auto device = rig.io->readySessionIds().at(0);
+
+  ChannelConfiguration config{44100, 1};
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  auto & song = controller.getSong();
+  auto group = make_unique<Group>();
+  for (int i = 0; i < 2; i++) group->addChild(make_unique<InstrumentTrack>(0));
+  const int group_id = song.addTrack(std::move(group)).getInternalId();
+  const auto tracks = song.getPlayableTrackIds();
+  CHECK(tracks.size() == 4);
+
+  LaunchpadManager manager;
+  manager.setLaunchpadIO(rig.io.get());
+  manager.handleRawButton(97, device, controller); // Custom mode
+  CHECK(manager.gridMode(device) == LaunchpadManager::GridMode::CUSTOM);
+  map<int, bool> lit; // by pad: a refresh sends only the pads that change
+  for (bool folded : {false, true}) {
+    if (folded) controller.toggleTrackCollapsed(group_id);
+    CHECK(song.getClipColumnIds().size() == (folded ? 3u : 5u));
+    LaunchpadManager::LiveWindow live;
+    live.track_ids = song.getClipColumnIds();
+    rig.log.clear();
+    manager.refresh(song, tracks, controller.getPlaybackInfo(), 0, controller, live);
+    for (auto & sent : rig.log) {
+      if (sent.bytes.size() < 12 || sent.bytes[6] != 0x03) continue;
+      for (size_t i = 7; i + 4 < sent.bytes.size(); i += 5) lit[sent.bytes[i + 1]] = sent.bytes[i + 2] || sent.bytes[i + 3] || sent.bytes[i + 4];
+    }
+    for (int x = 0; x < 8; x++) CHECK(lit[LaunchpadProtocol::padToNoteNumber(x, 0)] == (x < 4));
+  }
 }

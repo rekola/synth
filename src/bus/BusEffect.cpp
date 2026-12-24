@@ -6,6 +6,7 @@ BusEffect::loadParameters(const ParameterSource & input) {
   SongObject::loadParameters(input);
   setWetLevel(input.get<float>("wet", default_wet_level_));
   setChainSendLevel(input.get<float>("chainSend", default_chain_send_level_));
+  setEnabled(input.get<bool>("enabled", true));
 }
 
 void
@@ -13,6 +14,7 @@ BusEffect::storeParameters(ParameterSource & output) const {
   SongObject::storeParameters(output);
   output.set("wet", wet_level_, default_wet_level_);
   output.set("chainSend", chain_send_level_, default_chain_send_level_);
+  output.set("enabled", enabled_, true);
 }
 
 void

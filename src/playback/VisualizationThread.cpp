@@ -1,7 +1,6 @@
 #include "VisualizationThread.h"
 #include "../Controller.h"
 #include "AudioBlockEvent.h"
-#include "VisualizationResultEvent.h"
 #include "../ambisonic/Mixer.h"
 #include "../ambisonic/MixerFactory.h"
 
@@ -21,13 +20,9 @@ VisualizationThread::handleAudioBlockEvent(AudioBlockEvent & ev) {
     return;
   }
 
-  // Always produced (unlike the FFT/DirAC payloads below, each gated
-  // behind its own throttle) - the raw-channel volume meter tracks every
-  // audio block, since that's the cadence a level meter needs to read as
-  // live (see Player.cpp for why this scan runs here rather than on the
-  // real-time audio thread).
-  auto result = make_unique<VisualizationResultEvent>();
-
+  // The meter is fed for every block (unlike the FFT/DirAC payloads below, each gated
+  // behind its own throttle), the cadence a level meter needs to read as live
+  // (see Player.cpp for why this scan runs here rather than on the real-time audio thread).
   // Raw, pre-mixdown per-channel loudness for the UI's volume meter - the
   // ambisonic bus (whatever regular channel count is active), then
   // always AuxA/AuxB last (see SongState::renderBlock()'s aux_a_sum_/
@@ -59,12 +54,13 @@ VisualizationThread::handleAudioBlockEvent(AudioBlockEvent & ev) {
   // then aux -> col 5): "M1-9" + " " (col 4) + "A" (col 5) = "M1-9 A".
   // Order-3 (16 regular, even -> 8 cols, then aux -> col 8): "M1-16" + 3
   // spaces (cols 5-7) + "A" (col 8) = "M1-16   A".
+  std::string meter_label;
   switch (channel_loudness.size()) {
-  case 1: result->setMeterLabel("MA"); break;
-  case 4: result->setMeterLabel("M4A"); break;
-  case 9: result->setMeterLabel("M1-9 A"); break;
-  case 16: result->setMeterLabel("M1-16   A"); break;
-  default: result->setMeterLabel(""); break;
+  case 1: meter_label = "MA"; break;
+  case 4: meter_label = "M4A"; break;
+  case 9: meter_label = "M1-9 A"; break;
+  case 16: meter_label = "M1-16   A"; break;
+  default: break;
   }
 
   // Pad to an even count before appending AuxA/AuxB - the channel meter
@@ -80,10 +76,7 @@ VisualizationThread::handleAudioBlockEvent(AudioBlockEvent & ev) {
   auto aux_b = ev.getAuxB().hasChannel(Channel::Main) ? ev.getAuxB().calculateLoudness() : std::vector<float>{0.0f};
   channel_loudness.insert(channel_loudness.end(), aux_a.begin(), aux_a.end());
   channel_loudness.insert(channel_loudness.end(), aux_b.begin(), aux_b.end());
-  // A display with pictures has the meter drawn here and shown without the UI thread (MeterSink.h); the
-  // result still carries the levels, which the UI thread uses where there is no such display.
-  if (meter_sink_) meter_sink_->levels(channel_loudness, result->getMeterLabel());
-  result->setChannelLoudness(std::move(channel_loudness));
+  if (meter_sink_) meter_sink_->levels(channel_loudness, meter_label);
   if (spectrum_sink_) spectrum_sink_->flush();
   if (dirac_sink_) dirac_sink_->flush();
 
@@ -99,29 +92,36 @@ VisualizationThread::handleAudioBlockEvent(AudioBlockEvent & ev) {
     decode_mixer_type_ = controller_->getMixerType();
     decode_mixer_legacy_binaural_ = controller_->getUseLegacyBinaural();
     decode_mixer_ = createMixer(controller_->getChannelConfiguration(), decode_mixer_type_, decode_mixer_legacy_binaural_, controller_->getHrtf());
+    // Before the limiter, as the meter and DirAC are: how far a mix is over full scale is for the scopes to show.
+    decode_mixer_->setOutputBounded(false);
   }
   // With nothing on the bus the analyzers only have to be fed zeros until
   // they hold zeros themselves (and have said so); after that there is
-  // nothing left to compute and the result carries just the meter.
+  // nothing left to compute.
   if (silent && spectrum_.atRest() && dirac_zero_sent_) {
-    // Everything reads zero. The meter's bars need zeros for a while to fall
-    // to nothing; after that a repeat tells the UI nothing, so it is not sent
-    // and the UI sleeps until sound returns.
-    if (++rest_results_ > rest_results_limit_) return;
-    controller_->postToUI(move(*result));
+    if (waveform_sink_) {
+      mono_.assign(static_cast<size_t>(ev.getRawBus().numberOfFrames()), 0.0f);
+      waveform_sink_->samples(mono_, sample_rate_);
+    }
     return;
   }
-  rest_results_ = 0;
   if (!silent) dirac_zero_sent_ = false;
 
   decode_mixer_->reset();
   decode_mixer_->accumulate(ev.getRawBus());
   auto active_master = decode_mixer_->encode();
 
+  // The same signal as the spectrum's: decoded, both sides together.
+  if (waveform_sink_) {
+    const float * left = active_master.getChannelData(0), * right = active_master.getChannelData(1);
+    mono_.resize(static_cast<size_t>(active_master.numberOfFrames()));
+    for (size_t i = 0; i < mono_.size(); i++) mono_[i] = 0.5f * (left[i] + right[i]);
+    waveform_sink_->samples(mono_, sample_rate_);
+  }
+
   if (spectrum_.addData(active_master)) {
     spectrum_.reset();
-    result->setFFT(spectrum_.calculateFFT(), spectrum_.binHz());
-    if (spectrum_sink_) spectrum_sink_->fft(result->getFFT(), result->getFFTBinHz());
+    if (spectrum_sink_) spectrum_sink_->fft(spectrum_.calculateFFT(), spectrum_.binHz());
   }
 
   dirac_->process(ev.getRawBus());
@@ -134,12 +134,9 @@ VisualizationThread::handleAudioBlockEvent(AudioBlockEvent & ev) {
     array<float, DiracAnalyzer::kNumBands> diffuse_energy {};
     for (int b = 0; b < DiracAnalyzer::kNumBands; b++) diffuse_energy[static_cast<size_t>(b)] = dirac_->getDiffuseEnergy(b);
 
-    result->setDiracGrid(dirac_->getGrid(), diffuse_energy);
     if (dirac_sink_) dirac_sink_->grid(dirac_->getGrid(), diffuse_energy);
     dirac_zero_sent_ = dirac_->atRest();
   }
-
-  controller_->postToUI(move(*result));
 }
 
 void

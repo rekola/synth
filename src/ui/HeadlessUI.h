@@ -17,9 +17,10 @@
 // UI backend with no screen: plays the song and keeps the Launchpad working,
 // reporting status as timestamped lines on stderr.
 //
-// It runs on a cellui::Application over the headless or dumb platform: no
-// screen, the shutdown signals and, on dumb, a line prompt on stdin that runs
-// the commands. The application's loop is its loop, on every platform.
+// It runs on a cellui::Application over the headless or line platform: no
+// screen, the shutdown signals and, on line, commands read from stdin
+// (a line prompt on a terminal, plain lines from a pipe). The application's loop
+// is its loop, on every platform.
 class HeadlessUI : public UI {
  public:
   explicit HeadlessUI(cellui::Application & app) : app_(&app) {}
@@ -41,7 +42,6 @@ class HeadlessUI : public UI {
   // Plays incoming MIDI live on the current track; while arrangement recording is
   // armed and the transport plays, also records it at the playhead.
   void handleMidiEvent(const MidiEvent & ev) override;
-  void handleVisualizationResultEvent(const VisualizationResultEvent &) override {}
 
  protected:
   void startUI(AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad_io) override;
@@ -50,11 +50,14 @@ class HeadlessUI : public UI {
   void closeRequested() override { app_->quit(); }
 
 private:
-  // The once-per-frame work a visual backend does in renderComponents().
+  // Whether the platform's input is command lines: line (headless takes none).
+  bool hasCommandPrompt() const {
+    return app_->kind() == cellui::BackendKind::LINE;
+  }
+  // The musical/control work a visual backend does independently of presentation.
   void tick();
 
   cellui::Application * app_; // never null
-  StyleProvider styles_;
   MidiNoteInput midi_input_;
   // Clips this UI's own MIDI takes created (Controller::ensureNoteRecordingClip()).
   std::unordered_map<int, std::string> midi_record_clip_ids_;

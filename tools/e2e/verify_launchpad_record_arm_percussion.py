@@ -74,13 +74,10 @@ clip_grid_text = scr.dump()
 print("\n--- ClipGrid screen dump ---")
 print(clip_grid_text)
 
-# ClipGrid.cpp's own populated-clip icon ("▸"), as a row's own first
-# non-space character - not a plain substring search, since the status
-# line's own octave stepper "◂ 4 ▸" also contains "▸" - and not the pattern
-# editor's master heading ("▌▸ master"), which starts with one too
-# should its leading edge ever be missed in the dump.
+# The populated-clip icon as a row's own first non-space character - not a
+# plain substring search, which could match text elsewhere on the screen.
 lines = clip_grid_text.splitlines()
-populated_lines = [l for l in lines if l.strip().startswith("▸") and "master" not in l]
+populated_lines = [l for l in lines if l.strip().startswith(vk.CLIP_GLYPH)]
 check("the armed clip shows real, recorded content - the note reached the take, not the step grid's background pattern",
       len(populated_lines) == 1, populated_lines)
 

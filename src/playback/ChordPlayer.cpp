@@ -2,16 +2,13 @@
 
 #include "../Controller.h"
 #include "../model/Chords.h"
+#include "../model/LeafTrack.h"
 #include "../model/Song.h"
 
 #include <algorithm>
 #include <memory>
 
 using std::make_unique;
-
-void ChordPlayer::setWidth(int width) {
-  width_ = chords::cursorWidthOrBelow(std::clamp(width, 1, kMaxWidth));
-}
 
 std::optional<Tuning> ChordPlayer::tuningOf(int track_id) const {
   auto & song = controller_.getSong();
@@ -21,14 +18,35 @@ std::optional<Tuning> ChordPlayer::tuningOf(int track_id) const {
   return song.getTuningForTrack(*track);
 }
 
+bool ChordPlayer::isStack(int track_id) const {
+  return track_id != kPreviewTrack && controller_.getCurrentSong() && ChordStack::of(controller_.getSong(), track_id).has_value();
+}
+
+int ChordPlayer::widthOf(int track_id) const {
+  // The library preview has no cursor and always reaches the Alto.
+  if (track_id == kPreviewTrack) return chords::kAltoWidth;
+  return isStack(track_id) ? chords::kAltoWidth : 1;
+}
+
+int ChordPlayer::keyWidth(int track_id, bool shifted) const {
+  const int width = widthOf(track_id);
+  return width <= 1 || shifted ? width : chords::kTenorWidth;
+}
+
 bool ChordPlayer::completes(int track_id) const {
-  if (width_ <= 1) return false;
   if (track_id == kPreviewTrack) return !preview_instrument_.empty();
+  if (!isStack(track_id)) return false;
   auto tuning = tuningOf(track_id);
   return tuning && *tuning != Tuning::PERCUSSION;
 }
 
-void ChordPlayer::sendNote(int track_id, int column, int note, int velocity) {
+bool ChordPlayer::silencedChild(int track_id, int child_id) const {
+  if (child_id == track_id) return false;
+  auto child = dynamic_cast<const LeafTrack *>(controller_.getSong().getMasterTrack().getChildByInternalId(child_id));
+  return child && child->getMonitor() == LeafTrack::Monitor::OFF;
+}
+
+void ChordPlayer::sendNote(int track_id, int column, int note, int velocity, bool recorded) {
   auto & queue = controller_.getPlaybackEventQueue();
   if (track_id == kPreviewTrack) {
     // Prepared here, on the UI thread, as the single-note preview does.
@@ -39,19 +57,37 @@ void ChordPlayer::sendNote(int track_id, int column, int note, int velocity) {
     queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_COLUMN_NOTE, preview_instrument_, note, velocity, column));
     return;
   }
-  queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller_.getCurrentSongName(), track_id, column, note, velocity));
+  const auto cell = noteColumnOf(controller_.getSong(), track_id, column);
+  if (recorded && cell.first != track_id) controller_.recordTakeNote(cell.first, cell.second, note, velocity); // a group take
+  if (silencedChild(track_id, cell.first)) return;
+  queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller_.getCurrentSongName(), cell.first, cell.second, note, velocity));
+}
+
+void ChordPlayer::glideNote(int track_id, int column, int note, int code) {
+  auto & queue = controller_.getPlaybackEventQueue();
+  if (track_id == kPreviewTrack) {
+    queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_COLUMN_GLIDE, "", column, note, code));
+    return;
+  }
+  const auto cell = noteColumnOf(controller_.getSong(), track_id, column);
+  // A take has no glide: a hammered note is recorded as a new one.
+  if (cell.first != track_id) controller_.recordTakeNote(cell.first, cell.second, note, constants::DEFAULT_NOTE_ON_VELOCITY);
+  if (silencedChild(track_id, cell.first)) return; // the player would strike a silent column's glide as a note
+  queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::GLIDE_NOTE, controller_.getCurrentSongName(), cell.first, cell.second, note, code, constants::DEFAULT_NOTE_ON_VELOCITY));
 }
 
 void ChordPlayer::playNote(int track_id, int column, int note) {
   sendNote(track_id, column, note, constants::DEFAULT_NOTE_ON_VELOCITY);
 }
 
-void ChordPlayer::stopNote(int track_id, int column) {
+void ChordPlayer::stopNote(int track_id, int column, bool recorded) {
   if (track_id == kPreviewTrack) {
     controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_COLUMN_STOP, "", column));
     return;
   }
-  controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller_.getCurrentSongName(), track_id, column));
+  const auto cell = noteColumnOf(controller_.getSong(), track_id, column);
+  if (recorded && cell.first != track_id) controller_.recordTakeOff(cell.first, cell.second);
+  controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller_.getCurrentSongName(), cell.first, cell.second));
 }
 
 bool ChordPlayer::columnInUse(int track_id, int column) const {
@@ -71,7 +107,8 @@ bool ChordPlayer::columnInUse(int track_id, int column) const {
 
 int ChordPlayer::freeColumn(int track_id, int from) const {
   int column = from;
-  while (columnInUse(track_id, column)) column++;
+  const int step = voiceStep(track_id);
+  while (columnInUse(track_id, column)) column += step;
   return column;
 }
 
@@ -88,7 +125,7 @@ int ChordPlayer::velocityOf(int percent) {
 }
 
 void ChordPlayer::playLater(int track_id, int column, int note, int velocity, double seconds) {
-  const auto at = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
+  const auto at = controller_.now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
   later_.push_back({at, track_id, column, note, velocity});
 }
 
@@ -117,10 +154,11 @@ void ChordPlayer::playStack(Held * bass, const std::vector<chords::Column> & col
     bass->extra_values = values;
   }
   std::vector<int> taken;
+  const bool stack = isStack(track_id);
   for (size_t i = 0; i < columns.size(); i++) {
     if (!columns[i]) continue;
-    int column = freeColumn(track_id, first_column);
-    while (std::find(taken.begin(), taken.end(), column) != taken.end()) column = freeColumn(track_id, column + 1);
+    int column = freeColumn(track_id, stack ? first_column + static_cast<int>(i) : first_column);
+    while (std::find(taken.begin(), taken.end(), column) != taken.end()) column = freeColumn(track_id, column + voiceStep(track_id));
     taken.push_back(column);
     chords::Spread spread{0.0, 100};
     if (i < spreads.size()) {
@@ -136,7 +174,7 @@ void ChordPlayer::playStack(Held * bass, const std::vector<chords::Column> & col
 void ChordPlayer::sayBass(std::string text) {
   if (!said_) said_ = Said();
   said_->bass = std::move(text);
-  said_->due = std::chrono::steady_clock::now() + kSettleTime;
+  said_->due = controller_.now() + kSettleTime;
 }
 
 void ChordPlayer::sayChord(std::string text, std::function<std::string()> refine) {
@@ -144,7 +182,7 @@ void ChordPlayer::sayChord(std::string text, std::function<std::string()> refine
   said_->chord = std::move(text);
   said_->has_chord = true;
   said_->refine = std::move(refine);
-  said_->due = std::chrono::steady_clock::now() + kSettleTime;
+  said_->due = controller_.now() + kSettleTime;
 }
 
 // The name of the chord a key made, over the lowest root held now.
@@ -161,20 +199,24 @@ std::string ChordPlayer::chordStatus(int track_id, int note, std::optional<std::
   std::map<int, std::size_t> known;
   if (ratio) known[note] = *ratio;
   if (root->ratio) known[root->note] = *root->ratio;
-  auto levels = chords::chordLevels(scale, root->note, note, keyWidth(shifted), known);
-  if (shifted && width_ == chords::kTenorWidth && levels.message.empty()) levels.message = chords::kNoAlto;
+  auto levels = chords::chordLevels(scale, root->note, note, keyWidth(track_id, shifted), known);
+  if (shifted && widthOf(track_id) == chords::kTenorWidth && levels.message.empty()) levels.message = chords::kNoAlto;
   if (levels.status != chords::Status::OK) return "";
   return levels.message.empty() ? levels.chord.name : levels.chord.name + " (" + levels.message + ")";
 }
 
-void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, int bass_track_id, bool shifted) {
+void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, bool shifted) {
   const bool preview = track_id == kPreviewTrack;
   if (!preview && !controller_.isMonitoring(track_id)) return;
-  const bool split = bass_track_id >= 0;
   auto & song = controller_.getSong();
   auto tuning = tuningOf(track_id);
   if (!tuning) return;
-  if (release_reported && !split && completes(track_id) && hammerOn(key, track_id, first_column, note, ratio, root_only, bass_track_id)) return;
+  const auto stack = preview ? std::nullopt : ChordStack::of(song, track_id);
+  if (stack && !chords::hasChords(song.getScale())) {
+    controller_.log("A chord stack plays in an otonal, utonal or diamond scale");
+    return;
+  }
+  if (release_reported && completes(track_id) && hammerOn(key, track_id, first_column, note, ratio, root_only)) return;
   if (!release_reported) {
     // Nothing reports a release: no key is held, so a line cannot be.
     bass_line_ = Line();
@@ -183,7 +225,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   if (root_only || !completes(track_id)) {
     int column = freeColumn(track_id, first_column);
     // Shift moves a bass key up to its Tenor: the Bass itself does not sound.
-    const bool tenor_key = root_only && shifted && !split && completes(track_id) && width_ >= chords::kTenorWidth;
+    const bool tenor_key = root_only && shifted && completes(track_id) && widthOf(track_id) >= chords::kTenorWidth;
     if (!tenor_key) playNote(track_id, column, note);
     Held h{track_id, column};
     h.root = root_only;
@@ -197,7 +239,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
       std::map<int, std::size_t> known;
       if (ratio) known[note] = *ratio;
       const bool under_body = body_.track_id == track_id && !body_.chord.notes.empty();
-      auto levels = chords::shiftedBassLevels(scale, note, under_body ? &body_.chord : nullptr, width_, known);
+      auto levels = chords::shiftedBassLevels(scale, note, under_body ? &body_.chord : nullptr, widthOf(track_id), known);
       if (levels.status == chords::Status::OK) {
         sayBass(levels.chord.name);
         h.shifted = true;
@@ -234,25 +276,24 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   stopBody();
   chords::ScaleChords scale(song.getScale(), *tuning, song.getKey(), song.getBorrowedChords());
   // The lowest root held is the chord's bass; it has sounded and stays as it is.
-  // On two tracks the bass is on the other one: it never takes part in the chord, which keeps its own root.
-  const int bass_track = split ? bass_track_id : track_id;
   Held * root = nullptr;
   for (auto & [k, h] : held_) {
-    if (h.root && h.track_id == bass_track && (!root || h.note < root->note)) root = &h;
+    if (h.root && h.track_id == track_id && (!root || h.note < root->note)) root = &h;
   }
   std::map<int, std::size_t> known;
   if (ratio) known[note] = *ratio;
   if (root && root->ratio) known[root->note] = *root->ratio;
-  auto levels = chords::chordLevels(scale, root ? std::optional<int>(root->note) : std::nullopt, note, keyWidth(shifted), known);
-  if (shifted && width_ == chords::kTenorWidth && levels.message.empty()) levels.message = chords::kNoAlto;
+  auto levels = chords::chordLevels(scale, root ? std::optional<int>(root->note) : std::nullopt, note, keyWidth(track_id, shifted), known);
+  if (shifted && widthOf(track_id) == chords::kTenorWidth && levels.message.empty()) levels.message = chords::kNoAlto;
   // At a width of three the chord key's Tenor is spread: the lower note first, the higher softer and a little later.
   struct Voice {
     int value;
     chords::Spread spread;
+    int column;
   };
   std::vector<Voice> voices;
   for (size_t i = levels.from; i < levels.to && i < levels.upper.size(); i++) {
-    if (auto & column = levels.upper[i]) voices.push_back({column->value, i < levels.spread.size() ? levels.spread[i] : chords::Spread()});
+    if (auto & column = levels.upper[i]) voices.push_back({column->value, i < levels.spread.size() ? levels.spread[i] : chords::Spread(), first_column + levels.first + static_cast<int>(i)});
   }
   std::sort(voices.begin(), voices.end(), [](const Voice & a, const Voice & b) { return a.value < b.value; });
   std::vector<int> values;
@@ -276,9 +317,12 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   body_.note = note;
   arpeggio_ = Arpeggio();
   arpeggio_.track_id = track_id;
-  arpeggio_.from_column = first_column;
+  arpeggio_.from_column = stack ? first_column + levels.first : first_column;
   arpeggio_.values = values;
-  arpeggio_.next = std::chrono::steady_clock::now();
+  if (stack) {
+    for (auto & voice : voices) arpeggio_.columns.push_back(voice.column);
+  }
+  arpeggio_.next = controller_.now();
   if (!levels.spread.empty()) {
     for (auto & voice : voices) {
       arpeggio_.times.push_back(arpeggio_.next + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(voice.spread.seconds)));
@@ -298,6 +342,20 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     body_ = Body();
   }
   playArpeggio(arpeggio_.next);
+}
+
+std::vector<std::pair<int, int>> ChordPlayer::soundingCells(int key) const {
+  std::vector<std::pair<int, int>> cells;
+  auto it = held_.find(key);
+  if (it == held_.end()) return cells;
+  const auto & held = it->second;
+  auto add = [&](int track_id, int column) { cells.push_back(noteColumnOf(controller_.getSong(), track_id, column)); };
+  if (held.column >= 0 && !held.silent) add(held.track_id, held.column);
+  for (auto column : held.extra) add(held.track_id, column);
+  if (held.body && body_.key == key) {
+    for (auto column : body_.columns) add(body_.track_id, column);
+  }
+  return cells;
 }
 
 void ChordPlayer::release(int key) {
@@ -321,8 +379,9 @@ void ChordPlayer::release(int key) {
 
 void ChordPlayer::playArpeggio(std::chrono::steady_clock::time_point now) {
   while (!arpeggio_.values.empty() && now >= (arpeggio_.times.empty() ? arpeggio_.next : arpeggio_.times.front())) {
-    int column = freeColumn(arpeggio_.track_id, arpeggio_.from_column);
-    sendNote(arpeggio_.track_id, column, arpeggio_.values.front(), arpeggio_.velocities.empty() ? constants::DEFAULT_NOTE_ON_VELOCITY : arpeggio_.velocities.front());
+    int column = freeColumn(arpeggio_.track_id, arpeggio_.columns.empty() ? arpeggio_.from_column : arpeggio_.columns.front());
+    if (!arpeggio_.columns.empty()) arpeggio_.columns.erase(arpeggio_.columns.begin());
+    sendNote(arpeggio_.track_id, column, arpeggio_.values.front(), arpeggio_.velocities.empty() ? constants::DEFAULT_NOTE_ON_VELOCITY : arpeggio_.velocities.front(), arpeggio_.with_key || audition_.recorded);
     (arpeggio_.with_key ? body_.columns : audition_.columns).push_back(column);
     arpeggio_.values.erase(arpeggio_.values.begin());
     if (!arpeggio_.times.empty()) {
@@ -336,13 +395,13 @@ void ChordPlayer::playArpeggio(std::chrono::steady_clock::time_point now) {
 
 void ChordPlayer::endAudition() {
   if (!audition_.active) return;
-  for (auto column : audition_.columns) stopNote(audition_.track_id, column);
+  for (auto column : audition_.columns) stopNote(audition_.track_id, column, audition_.recorded);
   audition_ = Audition();
   if (!arpeggio_.with_key) arpeggio_ = Arpeggio();
 }
 
 void ChordPlayer::tick() {
-  auto now = std::chrono::steady_clock::now();
+  auto now = controller_.now();
   playArpeggio(now);
   for (bool bass : {true, false}) {
     Line & line = bass ? bass_line_ : chord_line_;
@@ -367,6 +426,28 @@ void ChordPlayer::tick() {
     said_.reset();
     controller_.logNotes(text);
   }
+}
+
+bool ChordPlayer::soundChord(int track_id, std::vector<int> notes) {
+  auto tuning = tuningOf(track_id);
+  if (!tuning || *tuning == Tuning::PERCUSSION || *tuning != controller_.getSong().getTuning()) return false;
+  endAudition();
+  std::sort(notes.begin(), notes.end());
+  if (arpeggio_.with_key) stopBody();
+  arpeggio_ = Arpeggio();
+  arpeggio_.track_id = track_id;
+  arpeggio_.values = std::move(notes);
+  if (isStack(track_id)) {
+    // Each note in a column of the Alto's, or the next that is there.
+    for (std::size_t i = 0; i < arpeggio_.values.size(); i++) arpeggio_.columns.push_back(chords::kAltoFirst + static_cast<int>(i));
+  }
+  arpeggio_.next = controller_.now();
+  audition_.active = true;
+  audition_.recorded = false;
+  audition_.track_id = track_id;
+  audition_.until = arpeggio_.next + kArpeggioStep * static_cast<int>(arpeggio_.values.size()) + kChordTime;
+  playArpeggio(arpeggio_.next);
+  return true;
 }
 
 void ChordPlayer::stopAll() {
@@ -423,7 +504,7 @@ bool ChordPlayer::startLine(Line & line, bool bass, int track_id) {
   }
   if (body_.key < 0 || body_.track_id != track_id || held_.count(body_.key) == 0) return false;
   // Notes still to sound have their columns now.
-  if (arpeggio_.with_key) playArpeggio(std::chrono::steady_clock::now() + std::chrono::hours(1));
+  if (arpeggio_.with_key) playArpeggio(controller_.now() + std::chrono::hours(1));
   line.track_id = track_id;
   line.shifted = body_.shifted;
   line.first_column = arpeggio_.from_column;
@@ -441,7 +522,7 @@ bool ChordPlayer::startLine(Line & line, bool bass, int track_id) {
 }
 
 // A key pressed while one of its kind is held: its notes are not struck, the sounding ones glide to its chord.
-bool ChordPlayer::hammerOn(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool root_only, int) {
+bool ChordPlayer::hammerOn(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool root_only) {
   Line & line = root_only ? bass_line_ : chord_line_;
   if (line.back) {
     const LineKey target = *line.back;
@@ -473,14 +554,14 @@ void ChordPlayer::hammerTo(Line & line, bool bass, const LineKey & target) {
   chords::Hammered result;
   if (bass) {
     markTopBass(line);
-    result = chords::hammeredBass(scale, target.note, line.shifted, width_, known, line.slots.size());
+    result = chords::hammeredBass(scale, target.note, line.shifted, widthOf(line.track_id), known, line.slots.size());
   } else {
     const Held * root = nullptr;
     for (auto & [k, h] : held_) {
       if (h.root && h.track_id == line.track_id && (!root || h.note < root->note)) root = &h;
     }
     if (root && root->ratio) known[root->note] = *root->ratio;
-    result = chords::hammeredChord(scale, root ? std::optional<int>(root->note) : std::nullopt, target.note, false, keyWidth(line.shifted), known, line.slots.size());
+    result = chords::hammeredChord(scale, root ? std::optional<int>(root->note) : std::nullopt, target.note, false, keyWidth(line.track_id, line.shifted), known, line.slots.size());
   }
   if (!result.ok) return;
   (bass ? sayBass(result.name) : sayChord(result.name));
@@ -492,20 +573,16 @@ void ChordPlayer::hammerTo(Line & line, bool bass, const LineKey & target) {
       aimed.push_back(aim ? std::optional<int>(aim->value) : std::nullopt);
     }
   }
-  // Every note moves as far as the root: what the new chord lacks ends, what the old one lacks starts.
+  // Voice leading sends each note to the nearest of the new chord; otherwise every note moves as far as the root.
   const int shift = target.note - line.root.value_or(line.keys.front().note);
   line.root = target.note;
-  aimed = hammer::retarget(sounding, aimed, shift);
+  aimed = voice_leading_ ? hammer::voiceLead(sounding, aimed) : hammer::retarget(sounding, aimed, shift);
   auto moves = hammer::plan(sounding, aimed);
   const int code = hammer::rowGlideCode(moves).value_or(1);
   for (size_t i = 0; i < moves.size(); i++) {
     auto & slot = line.slots[i];
     if (moves[i].glides()) {
-      if (line.track_id == kPreviewTrack) {
-        controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_COLUMN_GLIDE, "", slot.column, moves[i].to.value_or(0), code));
-      } else {
-        controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::GLIDE_NOTE, controller_.getCurrentSongName(), line.track_id, slot.column, moves[i].to.value_or(0), code, constants::DEFAULT_NOTE_ON_VELOCITY));
-      }
+      glideNote(line.track_id, slot.column, moves[i].to.value_or(0), code);
       slot.value = moves[i].to;
     } else if (moves[i].ends()) {
       cancelLater(line.track_id, slot.column);
@@ -514,8 +591,8 @@ void ChordPlayer::hammerTo(Line & line, bool bass, const LineKey & target) {
     } else if (moves[i].starts()) {
       std::vector<int> taken;
       for (auto & other : line.slots) taken.push_back(other.column);
-      int column = freeColumn(line.track_id, line.first_column);
-      while (std::find(taken.begin(), taken.end(), column) != taken.end()) column = freeColumn(line.track_id, column + 1);
+      int column = freeColumn(line.track_id, isStack(line.track_id) ? line.first_column + static_cast<int>(i) : line.first_column);
+      while (std::find(taken.begin(), taken.end(), column) != taken.end()) column = freeColumn(line.track_id, column + voiceStep(line.track_id));
       playNote(line.track_id, column, moves[i].to.value_or(0));
       slot.value = moves[i].to;
       slot.column = column;
@@ -545,7 +622,7 @@ bool ChordPlayer::releaseLine(int key) {
       line = Line();
     } else {
       // It waits a moment: all the keys let go at once make no hammer-off.
-      if (newest && !line.back) line.back_due = std::chrono::steady_clock::now() + hammer::kReleaseTogether;
+      if (newest && !line.back) line.back_due = controller_.now() + hammer::kReleaseTogether;
       if (newest || line.back) line.back = line.keys.back();
     }
     return true;

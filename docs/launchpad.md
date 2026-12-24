@@ -29,16 +29,20 @@ above it. It is described in [drums-and-sequencer.md](drums-and-sequencer.md).
 
 With nothing recording and no clip open for step editing, a pad also reaches the pattern editor, whichever widget has
 the keyboard (see [Edit arm](user-interface.md#edit-arm)). Armed, it enters its note at the cursor: the
-cursor steps down by the edit step, and a wide cursor turns pads held together into a chord. Disarmed, a wide cursor
+cursor steps down by the edit step, and on a group track pads held together make a chord. Disarmed, a group track
 still completes the pads held together to a chord, which is named and played and not written. Neither the device's
 mode nor where the notes go follows the window's focus. `toggle-edit-arm` arms and disarms it.
+
+On a Launchpad X or Pro MK3, pressing harder on a held pad is heard in the notes it sounds, those of a chord and of a
+group track's stack included. Where the pattern editor wrote the notes and the transport runs in the arrangement, the
+pressure is also stored after them, in the same columns. The Mini MK3 senses no pressure.
 
 ## Two Launchpads as a split keyboard
 
 `group-launchpads` makes the two lowest connected Launchpads a pair: the first is the root device (the left hand, its octave the keyboard's
-two octaves below, and its own octave buttons on top of that) and plays roots alone, the second the chord device. With two tracks selected
-(shift+click in Live View) the root device plays the lower track and the chord device the other, whole chords included; with one they both
-play the selected track and a root pad is never completed to a chord. `swap-launchpad-roles` exchanges them and `ungroup-launchpads` lets each follow the cursor again. As with the keyboard the split is played, not written.
+two octaves below, and its own octave buttons on top of that) and plays roots alone, the second the chord device. Both
+play the current track: on a group track the root device is the bass of its stack and the other its chords, and on
+any other track each pad plays one note. `swap-launchpad-roles` exchanges them and `ungroup-launchpads` lets each follow the cursor again.
 
 ## Grid modes
 
@@ -240,7 +244,8 @@ colour. 120 shows a blue 1, a white 2 and a blue 0, 50 a white 5 and an orange
 
 ## Live View
 
-Rows are a track's clip list, columns are the tracks. Every connected device
+Rows are a track's clip list, columns are the tracks, with a group's own column before the tracks it holds (a folded
+group's column alone): its pads launch and stop theirs together, and what needs one track's clips does nothing there. Every connected device
 follows one shared cursor track. Launching is quantized to the next bar and
 plays inside the one transport, per track: a launch takes the track over from
 the arrangement, a stop takes it over silently, and "back-to-arrangement"
@@ -250,6 +255,12 @@ the next bar.
 Pad lighting: green pulses while playing and flashes while queued. On an armed
 track the column is red instead: dim for an empty slot, flashing when queued
 to record, pulsing while recording.
+
+Arming a group that has a chord stack arms the group as one. A press on an empty slot of its column starts a take on
+every track of the stack, at the next bar. The pads then play the stack, and each note is recorded in the clip of the
+track that sounds it; the clips loop at one length. Pressing the slot again stops the take. A press on a slot that
+already holds clips launches them. A scene button treats the group's tracks the same way, and picking one of them in the
+Record Arm picker disarms the group. Glides are recorded as new notes.
 
 ### Session Record (98)
 

@@ -3,6 +3,16 @@ cmake_minimum_required(VERSION 3.10)
 # set the project name
 project(synth VERSION 0.1)
 
+# Compile through ccache where it is installed; -DCMAKE_CXX_COMPILER_LAUNCHER= turns it off.
+find_program(CCACHE_PROGRAM ccache)
+if(CCACHE_PROGRAM)
+  foreach(lang C CXX)
+    if(NOT DEFINED CMAKE_${lang}_COMPILER_LAUNCHER)
+      set(CMAKE_${lang}_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
+    endif()
+  endforeach()
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -111,6 +121,7 @@ add_library(synth_engine STATIC
 	src/instruments/SoundFont.cpp
 	src/instruments/SF2Modulator.cpp
 	src/model/Song.cpp
+	src/model/DefaultSong.cpp
 	src/model/PlaybackContent.cpp
 	src/model/PatternView.cpp
 	src/model/SampleStore.cpp
@@ -129,6 +140,7 @@ add_library(synth_engine STATIC
 	third_party/tinyxml2/tinyxml2.cpp
 	src/effects/ResonantFilter.cpp
 	src/effects/BiquadFilter.cpp
+	src/effects/Equalizer.cpp
 	src/effects/Distortion.cpp
 	src/effects/Tremolo.cpp
 	src/effects/Chorus.cpp
@@ -147,7 +159,10 @@ add_library(synth_engine STATIC
 	src/effects/Amplifier.cpp
 	src/effects/EnvelopeFilter.cpp
 	src/effects/Compressor.cpp
+	src/effects/EffectEdits.cpp
+	src/effects/EffectParameters.cpp
 	src/effects/TapeDegradation.cpp
+	src/effects/EffectRegistry.cpp
 	src/dsp/TapeTransport.cpp
 	src/playback/Player.cpp
 	src/playback/CallbackStats.cpp
@@ -166,7 +181,9 @@ add_library(synth_engine STATIC
 	src/audio/TimeStretcher.cpp
 	src/model/PatternBlockOps.cpp
 	src/model/JustIntonation.cpp
+	src/model/ChordMovement.cpp
 	src/model/Chords.cpp
+	src/model/ChordStack.cpp
 	src/model/PatternGrid.cpp
 	src/model/ArrangementOps.cpp
 	src/model/SeekIndex.cpp
@@ -218,7 +235,7 @@ endif()
 target_include_directories(synth_engine PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 
 # Cell UI (github.com/rekola/cellui): the UI library, which also owns the
-# libunistring dependency (grapheme-aware text width). Fetched at a pinned
+# utf8proc dependency (grapheme-aware text width). Fetched at a pinned
 # commit (bump it when cellui changes); to work on both at once, configure
 # with -DFETCHCONTENT_SOURCE_DIR_CELLUI=/path/to/cellui. Built with these
 # same flags.
@@ -274,7 +291,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG f20744b08ad1a0e08b3f4dd9196852fd746efbed)
+  GIT_TAG 4655b2e9c29958c8952c898b700b70494554003a)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
@@ -286,7 +303,7 @@ target_link_libraries(synth_engine PUBLIC cellui)
 # effect of a tempo-only correction is a correctness defect, not a
 # quality shortfall - see TimeStretcher.h's own comment), so there is no
 # degraded mode to fall back to. Same find_library/find_path shape as
-# libunistring above, for consistency, even though libsoundtouch-dev also
+# the other libraries here, even though libsoundtouch-dev also
 # ships a pkg-config file.
 find_library(SOUNDTOUCH_LIBRARY SoundTouch)
 find_path(SOUNDTOUCH_INCLUDE_DIR soundtouch/SoundTouch.h)
@@ -346,14 +363,6 @@ configure_file(
 	@ONLY
 )
 
-# Bakes the `make install`ed location of songs/welcome.xml into the binary
-# (main.cpp's default-song resolution) - see InstallPaths.h.in's own comment.
-configure_file(
-	${CMAKE_CURRENT_SOURCE_DIR}/InstallPaths.h.in
-	${CMAKE_CURRENT_BINARY_DIR}/generated/InstallPaths.h
-	@ONLY
-)
-
 if(SYNTH_BUILD_INTERACTIVE)
   # The UI layer (the app-level UI, the Launchpad logic, the headless
   # backend and, if built, the terminal UI) is a library of its own so the
@@ -371,10 +380,15 @@ if(SYNTH_BUILD_INTERACTIVE)
       target_sources(synth_ui PRIVATE src/util/StderrCapture.cpp)
     endif()
     target_sources(synth_ui PRIVATE
+      src/ui/ChordGraphDialog.cpp
+      src/ui/ClipProperties.cpp
+      src/ui/EffectsRack.cpp
+      src/ui/RackPanel.cpp
+      src/ui/RackPanels.cpp
       src/ui/InteractiveUI.cpp
-      src/ui/ChannelMeter.cpp
       src/ui/MeterSlotSink.cpp
       src/ui/SpectrumSlotSink.cpp
+      src/ui/WaveformSlotSink.cpp
       src/ui/HeatmapSlotSink.cpp
       src/ui/OutlineView.cpp
       src/ui/MessagesView.cpp
@@ -454,7 +468,6 @@ if(SYNTH_BUILD_BENCH AND NOT WIN32)
 endif()
 
 install(TARGETS synth RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(FILES songs/welcome.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/synth/songs)
 
 enable_testing()
 add_subdirectory(tests)

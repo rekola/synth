@@ -89,6 +89,11 @@ struct PresetSpec {
   uint16_t bank = 0;
 };
 
+// A part of the sample data with its own loop, for a region to play.
+struct SampleRange {
+  uint32_t start, end, loop_start, loop_end;
+};
+
 // Builds a minimal single-sample, N-preset (each with exactly one
 // instrument, one zone, no key/vel range restriction) .sf2 file and
 // writes it to `path`. Every preset shares the same sample data (a long
@@ -102,7 +107,10 @@ struct PresetSpec {
 // preset array (see SoundFont::createInstrumentByProgram()'s own doc
 // comment for why that distinction matters).
 // `samples`, when given, replaces the sine (at least 9000 of them, the loop's end).
-inline void writeMinimalSf2(const std::string & path, const std::vector<PresetSpec> & presets, const std::vector<int16_t> & samples = {}) {
+// `ranges`, when given, replaces the one sample header: region k of a preset
+// plays ranges[k] (which must cover every region).
+inline void writeMinimalSf2(const std::string & path, const std::vector<PresetSpec> & presets, const std::vector<int16_t> & samples = {},
+                            const std::vector<SampleRange> & ranges = {}) {
   // Shared sample: long enough that no test render runs off the end
   // even with a slightly modulated pitch ratio.
   std::vector<int16_t> pcm = samples;
@@ -116,21 +124,24 @@ inline void writeMinimalSf2(const std::string & path, const std::vector<PresetSp
   Bytes smpl_bytes;
   for (auto s : pcm) appendI16(smpl_bytes, s);
 
-  Bytes shdr_bytes;
-  appendName20(shdr_bytes, "sine");
-  appendU32(shdr_bytes, 0);            // start
-  appendU32(shdr_bytes, kSampleCount); // end
   // Real loop points, well inside the sample - harmless to every existing
   // test (none of them set GEN_LOOPMODE, so loop_mode stays NONE and
   // these are simply never read), but needed for the looping-voice
   // regression test below, which does opt a preset into looping.
-  appendU32(shdr_bytes, 1000);         // startLoop
-  appendU32(shdr_bytes, 9000);         // endLoop
-  appendU32(shdr_bytes, 44100);        // sampleRate
-  appendU8(shdr_bytes, 60);            // originalPitch (C4)
-  appendU8(shdr_bytes, 0);             // pitchCorrection
-  appendU16(shdr_bytes, 0);            // sampleLink
-  appendU16(shdr_bytes, 1);            // sampleType (monoSample)
+  const std::vector<SampleRange> headers = ranges.empty() ? std::vector<SampleRange>{{0, kSampleCount, 1000, 9000}} : ranges;
+  Bytes shdr_bytes;
+  for (const auto & range : headers) {
+    appendName20(shdr_bytes, "sine");
+    appendU32(shdr_bytes, range.start);
+    appendU32(shdr_bytes, range.end);
+    appendU32(shdr_bytes, range.loop_start);
+    appendU32(shdr_bytes, range.loop_end);
+    appendU32(shdr_bytes, 44100); // sampleRate
+    appendU8(shdr_bytes, 60);     // originalPitch (C4)
+    appendU8(shdr_bytes, 0);      // pitchCorrection
+    appendU16(shdr_bytes, 0);     // sampleLink
+    appendU16(shdr_bytes, 1);     // sampleType (monoSample)
+  }
   // Terminal "EOS" shdr record - name conventionally "EOS", fields unused.
   appendName20(shdr_bytes, "EOS");
   appendU32(shdr_bytes, 0); appendU32(shdr_bytes, 0); appendU32(shdr_bytes, 0); appendU32(shdr_bytes, 0); appendU32(shdr_bytes, 0);
@@ -179,10 +190,10 @@ inline void writeMinimalSf2(const std::string & path, const std::vector<PresetSp
         igen_index++;
       }
       // GenSampleID must be last in the zone's generator list (SF2
-      // convention this codebase's own parser relies on) and always
-      // references the one shared sample (index 0).
+      // convention this codebase's own parser relies on) and references the
+      // shared sample, or the region's own range.
       appendU16(igen_bytes, 53); // GenSampleID
-      appendU16(igen_bytes, 0);  // sample index
+      appendU16(igen_bytes, static_cast<uint16_t>(ranges.empty() ? 0 : region)); // sample index
       igen_index++;
 
       // Only the first zone's modulators matter for these fixtures

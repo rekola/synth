@@ -1,6 +1,7 @@
 #ifndef _INFOLINE_H_
 #define _INFOLINE_H_
 
+#include "Glyphs.h"
 #include "UIElement.h"
 #include "../Controller.h"
 #include "../state/SongState.h"
@@ -46,7 +47,7 @@ class InfoLine : public UIElement {
     auto is_playing = info.isPlaying();
     // The tempo and time signature in force at the position: the playing
     // tempo while the transport runs, else the arrangement's at the row.
-    auto tempo_text = fmt::format("♩{} {}", is_playing ? info.getTempo() : song.getArrangementTempoAt(new_position), song.getBarsAt(new_position).signature.toString());
+    auto tempo_text = fmt::format("{}{} {}", glyph::kQuarterNote, is_playing ? info.getTempo() : song.getArrangementTempoAt(new_position), song.getBarsAt(new_position).signature.toString());
     auto modified = getController().hasUnsavedChanges();
     // A file system question: asked again only when the buffer or its saved state changes.
     if (buffer_name != read_only_name_ || modified != current_modified_) {
@@ -80,17 +81,19 @@ class InfoLine : public UIElement {
       button_col_ = static_cast<int>(Utf8::displayWidth(prefix));
       // The transport's musical position (Song::formatPosition()).
       auto s = prefix + std::string(4, ' ') + fmt::format("{} {}{} voices:{}/{}", song.formatPosition(info.getAbsolutePosition()), tempo_text, latency, num_voices, num_allocated_voices);
-      while (s.size() < static_cast<size_t>(cols)) s += ' ';
-
-      putstr(0, 0, s);
+      const int used = Utf8::displayWidth(s);
+      putstr(0, 0, Utf8::padToWidth(s, cols));
 
       // setFgColor(styles.window_border_color);
       // setBgColor(styles.window_bg_color);
 
       // The link: right-aligned beside the octave selector.
       if (!link_text_.empty()) {
-        auto w = Utf8::displayWidth(link_text_);
-        putstr(0, std::max(0, cols - right_reserved_ - w - 1), link_text_);
+        // Longer backend diagnostics must not overwrite musical position,
+        // voice counts or the transport button on a narrow display.
+        const int room = std::max(0, cols - right_reserved_ - used - 2);
+        auto text = Utf8::truncateToWidth(link_text_, room);
+        if (!text.empty()) putstr(0, cols - right_reserved_ - Utf8::displayWidth(text) - 1, text);
       }
 
       current_version_ = new_version;

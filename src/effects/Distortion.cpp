@@ -1,6 +1,6 @@
 #include "Distortion.h"
 
-#include "EffectTrackState.h"
+#include "LiveEffectState.h"
 #include "EffectVoiceState.h"
 
 using namespace std;
@@ -121,7 +121,9 @@ public:
     return numChannels > 0;
   }
 
-private:
+  void carryFrom(const DistortionDsp & old) { encoder_ = old.encoder_; }
+
+ private:
   DistortionType type_;
   float param_, drymix_, drive_;
   AmbisonicVoiceEncoder encoder_;
@@ -132,27 +134,28 @@ private:
 // for why this can't rely on TrackState's/VoiceState's generic
 // children-gathering the way a transparent effect does.
 
-class DistortionTrackState : public EffectTrackState {
-public:
-  DistortionTrackState(const ChannelConfiguration & channel_config, const SphericalPosition & position, DistortionType type, float param, float drymix, float drive)
-    : EffectTrackState(channel_config), position_(position), dsp_(type, param, drymix, drive) { }
+// The DSP as a track's state runs it: on the children's mono sum, placed at the effect's position.
+struct DistortionOnTrack {
+  DistortionOnTrack(const ChannelConfiguration & config, const Distortion & model) : config_(config), position_(model.getPosition()), dsp_(model.getDistortionType(), model.getParam(), model.getDryMix(), model.getDrive()) {}
 
-  AudioBuffer render(int frames, const InstrumentPool & instruments, RenderContext & context) override {
-    auto reduced_config = reduceForEffect(getChannelConfiguration());
-    auto data = renderChildren(frames, instruments, context, reduced_config);
-    applyEffect(data);
-    return dsp_.reencodeIfNeeded(getChannelConfiguration(), position_, std::move(data));
+  AudioBuffer run(AudioBuffer data) {
+    const bool active = dsp_.applyEffect(data);
+    info_ = TrackInfo(active, data.isClipping());
+    return dsp_.reencodeIfNeeded(config_, position_, std::move(data));
+  }
+  AudioBuffer bypass(AudioBuffer data) { return config_.isMono() ? data : encodeMonoEffectAsPoint(config_, position_, dry_encoder_, std::move(data)); }
+  const TrackInfo & info() const { return info_; }
+  void carryFrom(const DistortionOnTrack & old) {
+    dsp_.carryFrom(old.dsp_);
+    dry_encoder_ = old.dry_encoder_;
   }
 
-protected:
-  void applyEffect(AudioBuffer & input) override {
-    setEffectActive(dsp_.applyEffect(input));
-    setTrackInfo(TrackInfo( isEffectActive(), input.isClipping() ));
-  }
-
-private:
+ private:
+  ChannelConfiguration config_;
   SphericalPosition position_;
   DistortionDsp dsp_;
+  AmbisonicVoiceEncoder dry_encoder_;
+  TrackInfo info_;
 };
 
 class DistortionVoiceState : public EffectVoiceState {
@@ -187,9 +190,16 @@ private:
 
 }
 
+float Distortion::shaped(DistortionType type, float x, float drive, float param) {
+  AudioBuffer one(1, 1);
+  one.getChannelData(0)[0] = x;
+  DistortionDsp(type, param, 0.0f, drive).applyEffect(one);
+  return one.getChannelData(0)[0];
+}
+
 std::unique_ptr<TrackState>
-Distortion::createState(const ChannelConfiguration & channel_config, const SongStructure & structure) const {
-  return make_unique<DistortionTrackState>(channel_config, getPosition(), type_, param_, drymix_, drive_);
+Distortion::createState(const ChannelConfiguration & channel_config, const SongStructure &) const {
+  return make_unique<LiveEffectState<Distortion, DistortionOnTrack>>(channel_config, *this);
 }
 
 std::unique_ptr<VoiceState>

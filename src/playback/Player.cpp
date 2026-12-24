@@ -33,6 +33,8 @@
 using namespace std;
 
 namespace {
+// A glide heard live takes its rate for as many rows as it needs to land; a recorded one is carried on by `G00` rows.
+constexpr int kLiveGlideRows = 64;
 
 // Self-contained (not TreeNode::decibelsToGain(), only reachable from
 // TreeNode<Derived> subclasses - VoiceState/TrackState, neither of which
@@ -65,6 +67,7 @@ buildState(const Song & song, const ChannelConfiguration & config, const Control
   live_config.setAsyncSampleVariants(true);
   auto state = std::make_unique<SongState>(live_config);
   state->initialize(song, reader_slot);
+  state->setBackgroundBusEffects(true);
   if (buffering.threads > 0 && block_frames > 0) {
     // The lead is a whole number of blocks: the tracks are rendered a block at a time.
     const int lead = (std::max(buffering.lead_frames, block_frames) + block_frames - 1) / block_frames * block_frames;
@@ -242,7 +245,8 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
       std::shared_ptr<Track> instrument = provider.tryGetByLiteralName(ev.getBufferName());
       if (!instrument) instrument = provider.resolvePath(ev.getBufferName());
       auto * song = songNamed(activeBufferName());
-      if (instrument && song) startPreviewNote(instrument.get(), song->readContent()->scalars.tuning, ev.getParameter1(), ev.getParameter2());
+      const Tuning tuning = isKitPath(ev.getBufferName()) ? Tuning::PERCUSSION : song ? song->readContent()->scalars.tuning : Tuning::EDO31;
+      if (instrument && song) startPreviewNote(instrument.get(), tuning, ev.getParameter1(), ev.getParameter2());
     }
     return;
 
@@ -287,7 +291,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
         column.voice->jumpPitchGlide();
       } else if (edo > 0 && row_samples > 0) {
         column.cents_per_frame = static_cast<double>(code) / 16.0 * 1200.0 / edo / row_samples;
-        column.frames_left = row_samples;
+        column.frames_left = row_samples * kLiveGlideRows;
       }
     }
     return;
@@ -561,7 +565,8 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
           // The rate of a 0Gxx row, kept for the row the command would have had.
           glide.has_glide = true;
           glide.glide_cents_per_frame = static_cast<float>(code) / 16.0f * 1200.0f / static_cast<float>(edo) / static_cast<float>(row_samples);
-          glide.glide_frames = row_samples;
+          // Held until it lands: a glide of several rows takes the rate for as long as it needs.
+          glide.glide_frames = row_samples * kLiveGlideRows;
           glide.glide_instant = code == 0xFF;
         }
         state.noteLiveInput(track->getInternalId());
@@ -775,10 +780,6 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     }
     break;
 
-  case PlaybackControlEvent::SET_BUS_EFFECT:
-    state.setBusEffectKind(ev.getParameter1(), static_cast<BusEffectKind>(ev.getParameter2()));
-    break;
-
   default:
     break; // TERMINATE/MIXER_CHANGED/BUFFER_KILLED/BUFFER_RENAMED/PREVIEW_* handled above
   }
@@ -911,13 +912,14 @@ Player::renderPreview(int frames) {
     else it = preview_voices_.erase(it); // release tail (if any) has fully finished
   }
 
-  bool has_main = false, has_aux_a = false, has_aux_b = false;
+  bool has_main = false;
+  AudioFlags metadata;
   for (auto & s : rendered) {
     has_main = has_main || s.hasChannel(Channel::Main);
-    has_aux_a = has_aux_a || s.hasChannel(Channel::AuxA);
-    has_aux_b = has_aux_b || s.hasChannel(Channel::AuxB);
+    metadata |= s.metadata();
   }
-  AudioBuffer data(has_main ? channel_config_.numberOfChannels() : 0, has_aux_a, has_aux_b, frames);
+  metadata.set(AudioFlag::Solo, false);
+  AudioBuffer data(has_main ? channel_config_.numberOfChannels() : 0, metadata, frames);
   data.zero();
   for (auto & s : rendered) data.mixNamed(s);
   return data;
@@ -1351,7 +1353,7 @@ Player::createPlaybackEvent(const string & buffer_name, const Song & song, const
 
   std::unordered_map<int, TrackInfo> effect_info;
   state.readTrackInfo(effect_info);
-  effect_info[song.readContent()->tracks->master->getInternalId()] = TrackInfo(state.getMasterMeterValue() > 0.0f, state.takeMasterClipping(), state.getMasterMeterValue());
+  effect_info[song.readContent()->tracks->master->getInternalId()] = TrackInfo(state.getMasterMeterValue() > 0.0f, state.takeMasterClipping(), state.getMasterMeterValue()).withFlags(state.takeMasterFlags());
   info.setTrackInfo(move(effect_info));
 
   std::unordered_map<int, std::vector<ActiveVoiceInfo> > active_voices;

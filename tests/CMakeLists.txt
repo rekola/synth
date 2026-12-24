@@ -13,7 +13,9 @@ add_executable(synth_tests
 	LevelMeterTests.cpp
 	TrackClipLatchTests.cpp
 	SpectrumCurveTests.cpp
+	WaveformCurveTests.cpp
 	AudioBufferTests.cpp
+	AudioFlagTests.cpp
 	RtHeapTests.cpp
 	RealtimeTests.cpp
 	TrackFifoTests.cpp
@@ -27,6 +29,7 @@ add_executable(synth_tests
 	DeviceLabelsTests.cpp
 	PatternBlockOpsTests.cpp
 	JustIntonationTests.cpp
+	ChordMovementTests.cpp
 	ChordsTests.cpp
 	ChordLevelsTests.cpp
 	HammerTests.cpp
@@ -74,6 +77,7 @@ add_executable(synth_tests
 	SF2ModulatorTests.cpp
 	InstrumentResolverTests.cpp
 	GeneratorOverrideTests.cpp
+	OutOfRangeTests.cpp
 	EnvelopeFilterTests.cpp
 	VoiceLoudnessTests.cpp
 	VelocityTests.cpp
@@ -98,6 +102,7 @@ add_executable(synth_tests
 	SendBusProcessorTests.cpp
 	StructuralSilenceTests.cpp
 	BusEffectLiveUpdateTests.cpp
+	TrackEffectLiveUpdateTests.cpp
 	HazeTests.cpp
 	FractionalDelayLineTests.cpp
 	TapeTransportTests.cpp
@@ -135,9 +140,9 @@ if(SYNTH_BUILD_INTERACTIVE)
   target_sources(synth_tests PRIVATE LaunchpadStepViewTests.cpp LaunchpadEditorEntryTests.cpp)
   target_link_libraries(synth_tests synth_ui)
 endif()
-# The terminal UI, driven on Cell UI's test terminal (which Windows lacks).
-if(SYNTH_BUILD_INTERACTIVE AND SYNTH_BUILD_TERMINAL_UI AND NOT WIN32)
-  target_sources(synth_tests PRIVATE InteractiveUITests.cpp InteractiveUIViewTests.cpp ChordEntryTests.cpp ChannelMeterTests.cpp ThemeTests.cpp)
+# The terminal UI, driven on Cell UI's test terminal (no tty or window, so it runs on every platform).
+if(SYNTH_BUILD_INTERACTIVE AND SYNTH_BUILD_TERMINAL_UI)
+  target_sources(synth_tests PRIVATE InteractiveUITests.cpp InteractiveUIViewTests.cpp ChordEntryTests.cpp ThemeTests.cpp MenuCommandTests.cpp)
 endif()
 target_compile_definitions(synth_tests PRIVATE
 	TESTS_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
@@ -160,8 +165,20 @@ find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
   add_test(NAME no_banned_randomness
 	   COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/check_no_banned_randomness.py)
+  add_test(NAME no_terminal_charts
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/check_no_terminal_charts.py)
   # No text-to-float conversion that consults the locale: use float_text::parse().
   add_test(NAME no_locale_numbers
 	   COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/check_no_locale_numbers.py)
+  # The real binary on pipes and a pty, as a person or a script uses it: commands in, plain text out (no test-only
+  # protocol). Linux only: the scripts have been run nowhere else, and the Windows jobs run their own smoke tests.
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET synth AND SYNTH_BUILD_INTERACTIVE)
+    foreach(script verify_dumb verify_headless)
+      add_test(NAME synth_pipe_${script}
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/e2e/${script}.py)
+      set_tests_properties(synth_pipe_${script} PROPERTIES
+        ENVIRONMENT "SYNTH_BINARY=$<TARGET_FILE:synth>" TIMEOUT 180)
+    endforeach()
+  endif()
 endif()
 

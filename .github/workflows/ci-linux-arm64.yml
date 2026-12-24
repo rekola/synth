@@ -6,30 +6,51 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    permissions:
+      pull-requests: read
+    uses: ./.github/workflows/changes.yml
+
   # Real cross-architecture coverage (separate CPU family entirely, not
   # just a different x86-64 feature level) - GitHub's own hosted arm64
   # Linux runner. Left at CMakeLists.txt's own default -march=native
-  # rather than pinned to a fixed ARM baseline: no ARM golden-render hash
-  # is captured (tests/RenderTests.cpp's own SYNTH_MARCH-gated check skips
-  # its exact-hash assertions on anything other than "x86-64-v2" - see the
-  # Linux x86-64 workflow), so there's nothing here that needs cross-run
-  # bit-exactness the way that job does - only "does this build and pass
-  # on real ARM hardware at all."
+  # rather than pinned to a fixed ARM baseline: the exact golden-render
+  # hashes are asserted only by the Linux x86-64 job (tests/RenderTests.cpp
+  # compares excerpts within a tolerance everywhere else), so nothing here
+  # needs cross-run bit-exactness.
   build-and-test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04-arm
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
 
     steps:
       - uses: actions/checkout@v4
+
+      # -march=native: ccache hashes the flag, not what it expands to, so an
+      # object from a runner with another CPU must not be found.
+      - name: Identify the CPU
+        id: cpu
+        run: echo "id=$(lscpu | grep -E '^(Model name|Flags)' | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-arm64-${{ steps.cpu.outputs.id }}-${{ github.sha }}
+          restore-keys: ccache-linux-arm64-${{ steps.cpu.outputs.id }}-
 
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            ccache \
             cmake \
             libfmt-dev \
             libsndfile1-dev \
             libasound2-dev \
-            libunistring-dev \
+            libutf8proc-dev \
             libsoundtouch-dev \
             libcairo2-dev \
             libgtk-4-dev \
@@ -47,6 +68,9 @@ jobs:
       # ("received a shutdown signal"). Cap at one job per core.
       - name: Build
         run: cmake --build build -j"$(nproc)"
+
+      - name: ccache statistics
+        run: ccache -s
 
       - name: Test
         run: ctest --test-dir build --output-on-failure

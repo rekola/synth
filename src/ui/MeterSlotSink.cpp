@@ -5,9 +5,28 @@
 #include <optional>
 
 void MeterSlotSink::levels(const std::vector<float> & rms, const std::string & label) {
-  if (!writer_.accepting() || !live_.load(std::memory_order_acquire)) return;
-  const auto snapshot = writer_.snapshot();
-  if (!snapshot->style || snapshot->geometry.empty() || snapshot->geometry.cell_width <= 0) return;
+  if (!live_.load(std::memory_order_acquire)) return;
+  // The UI thread allows one of the two slots; the picture slot when it has pixels to draw in.
+  const bool pictures = writer_.accepting();
+  const bool cells = !pictures && charts_ && cells_.accepting();
+  if (!pictures && !cells) return;
+  const auto snapshot = pictures ? writer_.snapshot() : cells_.snapshot();
+  if (!snapshot->style) return;
+  if (pictures ? (snapshot->geometry.empty() || snapshot->geometry.cell_width <= 0) : (snapshot->size.rows <= 0 || snapshot->size.cols <= 0)) return;
+  if (cells != on_cells_) {
+    // The other slot has not yet been drawn. Keep the measurements.
+    on_cells_ = cells;
+    has_drawn_ = false;
+    dirty_ = true;
+    drawn_generation_ = 0;
+  }
+  const bool direct = direct_.load(std::memory_order_acquire);
+  if (direct_applied_ != direct) {
+    direct_applied_ = direct;
+    levels_.setDirect(direct);
+    last_rms_.clear();
+    dirty_ = true;
+  }
   if (reset_.exchange(false, std::memory_order_acq_rel)) {
     levels_.clear();
     last_rms_.clear();
@@ -28,11 +47,30 @@ void MeterSlotSink::levels(const std::vector<float> & rms, const std::string & l
     last_label_ = label;
     dirty_ = true;
   }
-  if (!dirty_ || !writer_.wanted()) return;  // the last picture waits for its frame
-  if (!draw(*snapshot, label)) return;  // refused: still to draw, and nothing counted as drawn
+  if (!dirty_ || !(pictures ? writer_.wanted() : cells_.wanted())) return;  // the last picture waits for its frame
+  // Direct readings are consumed only by a successful presentation.
+  const auto pending = levels_;
+  levels_.present();
+  if (!(pictures ? draw(*snapshot, label) : drawCells(*snapshot, label))) {
+    levels_ = pending;
+    return;
+  }
   dirty_ = false;
   has_drawn_ = true;
   drawn_generation_ = snapshot->generation;
+}
+
+bool MeterSlotSink::drawCells(const cellui::WriterSnapshot & snapshot, const std::string & label) {
+  const int rows = snapshot.size.rows, cols = snapshot.size.cols;
+  bool fresh = false;
+  cellui::SurfacePlane & plane = canvas_.begin(snapshot, fresh);
+  auto readings = levels_.readings(static_cast<size_t>(2 * cols));
+  cellui::SparklineLook look{canvas_.style().window_bg_color, std::nullopt, label};
+  charts_->drawSparkline(plane, 0, 0, rows, readings, look, 0, rows, 1);
+  if (before_publish_) before_publish_();
+  if (!canvas_.publish(cells_)) return false;
+  drawn_.fetch_add(1, std::memory_order_relaxed);
+  return true;
 }
 
 bool MeterSlotSink::draw(const cellui::WriterSnapshot & snapshot, const std::string & label) {

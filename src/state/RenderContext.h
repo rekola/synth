@@ -138,6 +138,8 @@ struct SampleTrackEvent {
   bool is_background = false;
 };
 
+struct CompiledTracks;
+
 class RenderContext {
  public:
   RenderContext(ChannelConfiguration config) : channel_config_(config) { }
@@ -491,6 +493,14 @@ class RenderContext {
 
   // Drops everything queued for `frame` and after (block-relative): what the sequencer made
   // for a position the transport has left. Voices already sounding are not touched.
+  // The queued entries of another context, which are by track; the song-wide ones both have already.
+  void takeTrackEventsFrom(const RenderContext & from) {
+    RenderContext entries(from);
+    entries.pending_bpm_.clear();
+    entries.global_slides_.clear();
+    takeQueuedFrom(entries);
+  }
+
   void dropQueuedFrom(int frame) {
     auto drop = [frame](auto & timelines) {
       for (auto & [track_id, timeline] : timelines) timeline.erase(timeline.lower_bound(frame), timeline.end());
@@ -569,6 +579,11 @@ class RenderContext {
 
   const ChannelConfiguration & getChannelConfiguration() const { return channel_config_; }
 
+  // The tracks of the content being rendered, for a state that follows edits
+  // to its settings. Set before every render: good for that call only.
+  void setTracks(const CompiledTracks * tracks) { tracks_ = tracks; }
+  const CompiledTracks * getTracks() const { return tracks_; }
+
   // The tempo now, dropping any change still waiting (a song load).
   void setBpm(float bpm) {
     bpm_ = bpm;
@@ -599,6 +614,7 @@ class RenderContext {
   just_intonation::ScaleCorrections scale_corrections_;
   std::unordered_map<int, std::map<int, std::vector<SampleTrackEvent> > > pending_sample_events_;
   float bpm_ = 0.0f;
+  const CompiledTracks * tracks_ = nullptr;
   std::map<int, float> pending_bpm_;
   int transport_epoch_ = 0;
 

@@ -2,18 +2,20 @@
 #include <chrono>
 #include <atomic>
 #include <thread>
+#include "../src/effects/EffectRegistry.h"
 #include "../src/model/SendFader.h"
 #include "TestFramework.h"
-#include <cellui/BufferPlane.h>
+#include <cellui/SurfacePlane.h>
 #include <cellui/ImageSlot.h>
 #include <cellui/Utf8.h>
 
 #include "InteractiveUIFixture.h"
 #include "../src/model/ArrangementOps.h"
+#include "../src/model/InstrumentTrack.h"
 #include "../src/model/LeafTrack.h"
 #include "../src/ui/CommandDescriptions.h"
-#include "../src/playback/VisualizationResultEvent.h"
 #include "../src/ui/SpectrumSlotSink.h"
+#include "../src/ui/WaveformSlotSink.h"
 #include "../src/ui/HeatmapSlotSink.h"
 #ifndef _WIN32
 #include <unistd.h>
@@ -22,6 +24,7 @@
 #include "../src/launchpad/LaunchpadIO.h"
 #include "../src/midi/MidiInput.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -190,6 +193,17 @@ TEST(terminal_ui_emacs_keybindings_reach_their_commands) {
   CHECK(patternLine(f, "01") == row01);
 }
 
+// Ctrl+Right through every track, the ones with only an effect column included, and on to the locator, which Enter edits.
+TEST(terminal_ui_cursor_crosses_tracks_without_note_columns_to_the_locator) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT);
+  f.otherWindow();
+  for (int i = 0; i < 20; i++) f.press(Key::Right, cellui::kModCtrl);
+  f.press(Key::Enter);
+  f.type("hello note");
+  f.press(Key::Enter);
+  CHECK(f.text().find("hello note") != std::string::npos);
+}
+
 // C-x C-c asks before discarding a dirty buffer, and then quits.
 TEST(terminal_ui_quit_asks_about_a_dirty_buffer_then_ends_the_ui) {
   UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT);
@@ -297,19 +311,81 @@ TEST(terminal_ui_outline_rhythm_target_picker) {
   CHECK(target_line() != before);
 }
 
+// A note key with Shift, as the window reports it (the shifted character and the key without Shift), sounds the
+// library instrument like the plain key does.
+TEST(terminal_ui_library_instrument_previews_a_shifted_number_key) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  f.controller->getSong().setScale(Scale::OTONAL); // the number row has notes
+  for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();
+  CHECK(f.terminal.info().focus == "outline-view");
+  auto previews = [&] {
+    int count = 0;
+    auto & queue = f.controller->getPlaybackEventQueue();
+    while (queue.hasEvents()) {
+      auto event = queue.pop();
+      if (event && (event->getType() == PlaybackControlEvent::PREVIEW_NOTE || event->getType() == PlaybackControlEvent::PREVIEW_COLUMN_NOTE)) count++;
+    }
+    return count;
+  };
+  // Down to a Library > Instruments row: the first one a plain note key previews.
+  bool on_library_row = false;
+  for (int i = 0; i < 800 && !on_library_row; i++) {
+    f.press(Key::Down);
+    f.press(Key::Right); // opens a heading
+    previews();
+    f.press('q');
+    on_library_row = previews() > 0;
+  }
+  CHECK(on_library_row);
+  f.terminal.push(cellui::BackendEvent::makeInput(cellui::keyInput('@', cellui::kModShift).withBaseId('2')));
+  f.ui->step();
+  CHECK(previews() > 0);
+}
+
+// A drum kit previews on the percussion rack: 'z' is note 36 whatever the song's tuning.
+TEST(terminal_ui_library_drum_kit_previews_the_percussion_rack) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  // No SoundFont here, so a kit path is registered by hand before the outline lists it.
+  auto & provider = const_cast<InstrumentProvider &>(f.controller->getInstrumentProvider());
+  provider.registerPath("kit.test", provider.resolvePath("pad.warm"));
+  for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();
+  CHECK(f.terminal.info().focus == "outline-view");
+  int kit_note = -1;
+  bool chord_on_kit = false;
+  auto scan = [&] {
+    auto & queue = f.controller->getPlaybackEventQueue();
+    while (queue.hasEvents()) {
+      auto event = queue.pop();
+      if (!event) continue;
+      const bool kit = isKitPath(event->getBufferName());
+      if (kit && event->getType() == PlaybackControlEvent::PREVIEW_NOTE) kit_note = event->getParameter1();
+      if (kit && event->getType() == PlaybackControlEvent::PREVIEW_COLUMN_NOTE) chord_on_kit = true;
+    }
+  };
+  for (int i = 0; i < 1500 && kit_note < 0; i++) {
+    f.press(Key::Down);
+    f.press(Key::Right);
+    scan();
+    f.press('z');
+    scan();
+  }
+  CHECK(kit_note == 36);
+  CHECK(!chord_on_kit);
+}
+
 // The palette takes the pointer: a click on a listed command runs it, a click
 // outside closes it, and the wheel scrolls the list.
 TEST(terminal_ui_command_palette_click_chooses_a_row_and_outside_cancels) {
   UIFixture f;
   f.meta('x');
-  f.type("tgv");
+  f.type("nextv");
   auto row_of = [&](const std::string & word) {
     auto all = f.lines();
     for (size_t y = 0; y < all.size(); y++)
       if (all[y].find(word) != std::string::npos) return static_cast<int>(y);
     return -1;
   };
-  int y = row_of("toggle-view");
+  int y = row_of("next-view");
   CHECK(y >= 0);
   auto click = [&](int row, int col) {
     f.terminal.pushMouse(row, col, cellui::Key::Button1);
@@ -317,7 +393,7 @@ TEST(terminal_ui_command_palette_click_chooses_a_row_and_outside_cancels) {
     f.terminal.pushMouse(row, col, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
     f.ui->step();
   };
-  click(y, static_cast<int>(f.lines()[static_cast<size_t>(y)].find("toggle-view")) + 2);
+  click(y, static_cast<int>(f.lines()[static_cast<size_t>(y)].find("next-view")) + 2);
   CHECK(f.terminal.info().focus == "pattern-editor"); // Live View -> Arrangement view, as Enter does
 
   UIFixture g;
@@ -395,6 +471,19 @@ TEST(terminal_ui_note_entry_steps_a_row_per_note_with_key_releases_and_chords_wi
   CHECK(row(without, " 01 ").find("C-4") != std::string::npos);
 }
 
+// The outline must populate both its tree and its row commands on the
+// first frame, even when focus starts in another Live View widget.
+TEST(terminal_ui_outline_is_populated_before_first_click) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  CHECK(f.terminal.info().focus != "outline-view");
+  std::string outline;
+  for (size_t y = 1; y < 38; y++) outline += f.line(y).substr(0, kOutlineCols) + "\n";
+  CHECK(outline.find("Outline") != std::string::npos);
+  CHECK(outline.find("Tracks") != std::string::npos);
+  CHECK(outline.find("T0") != std::string::npos);
+  CHECK(outline.find("Navigate") != std::string::npos);
+}
+
 // A click on an outline row moves its cursor there (resolved on release).
 TEST(terminal_ui_outline_click_moves_the_cursor_to_the_row) {
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
@@ -455,7 +544,7 @@ TEST(terminal_ui_live_view_layout_and_the_clip_grid_cursor) {
   f.otherWindow();  // the outline panel
   f.press(Key::Down);
   f.press(Key::Down);  // a Song > Instruments row
-  for (const char * button : { "[Del] Delete", "[a] Stop", "[?] Info" }) CHECK(f.text().find(button) != std::string::npos);
+  for (const char * button : { "[Delete] Delete", "[`] Stop", "[?] Info" }) CHECK(f.text().find(button) != std::string::npos);
 
   f.type("?");
   CHECK(f.text().find("Details") != std::string::npos && f.text().find("Play note keys to preview") != std::string::npos);
@@ -487,6 +576,8 @@ TEST(terminal_ui_smooth_scroll_moves_the_arrangement_grid_between_bars) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   {
     // More bars than the grid is wide, so there is something to scroll to.
     auto & song = f.controller->getSong();
@@ -522,6 +613,9 @@ TEST(terminal_ui_smooth_scroll_moves_the_outline_tree_under_its_heading) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
+  f.ui->step();
   auto shift = [&]() -> std::optional<double> {
     for (const auto & layer : f.terminal.info().backdrops) {
       if (layer.scroll && layer.scroll->shift_rows > 0) return layer.scroll->shift_rows;
@@ -560,6 +654,8 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_rows_under_their_header) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   {
     // More clip rows than the grid is tall, so there is something to scroll to.
     auto & song = f.controller->getSong();
@@ -599,6 +695,8 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_columns_sideways) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   auto shift = [&]() -> std::optional<double> {
     for (const auto & layer : f.terminal.info().backdrops) {
       if (layer.scroll && layer.scroll->shift_cols > 0 && layer.scroll->col >= kOutlineCols) return layer.scroll->shift_cols;
@@ -622,6 +720,55 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_columns_sideways) {
   CHECK(f.line(1) != header); // the columns, header with them, moved
 }
 
+TEST(clip_grid_scroll_obeys_motion_preference_and_quality_not_cadence) {
+  cellui::DisplayInfo display;
+  display.smooth_scroll = true;
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  auto shifted = [&]() {
+    for (const auto & layer : f.terminal.info().backdrops) {
+      if (layer.scroll && layer.scroll->shift_cols > 0 && layer.scroll->col >= kOutlineCols) return true;
+    }
+    return false;
+  };
+  auto setQuality = [&](cellui::QualityLevel quality) {
+    f.ui->setQualityPin(quality);
+    // The test drives rendering directly; Application synchronizes motion at present().
+    f.ui->step();
+    f.ui->step();
+  };
+  cellui::LinkStatus status;
+  status.cadence = cellui::graphicalCadence(120, cellui::RefreshSource::MODE);
+  f.terminal.setLinkStatus(status);
+  f.ui->setCadencePin(4);
+  setQuality(cellui::QualityLevel::FULL);
+  CHECK(f.app->styles().reducedMotion()); // fixture's explicit preference
+  auto header = f.line(1);
+  f.wheelSideways(10, kOutlineCols + 3);
+  CHECK(!shifted());
+  CHECK(f.line(1) != header);
+
+  f.ui->setReducedMotion(false);
+  setQuality(cellui::QualityLevel::LOW);
+  CHECK(f.app->styles().reducedMotion());
+  CHECK(!f.app->styles().reduced_motion); // quality did not overwrite the user preference
+  header = f.line(1);
+  f.wheelSideways(10, kOutlineCols + 3, false);
+  CHECK(!shifted());
+  CHECK(f.line(1) != header);
+
+  setQuality(cellui::QualityLevel::FULL);
+  CHECK(!f.app->styles().reducedMotion());
+  CHECK(f.terminal.linkStatus().cadence.physical_swap_interval == 4);
+  f.wheelSideways(10, kOutlineCols + 3);
+  bool animated = false;
+  for (int i = 0; i < 20; i++) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(8));
+    f.ui->step();
+    animated = animated || shifted();
+  }
+  CHECK(animated);
+}
+
 // A column scrolled partly out at the left still shows the dials that are in view.
 TEST(terminal_ui_clip_grid_keeps_the_dials_of_a_column_cut_at_the_left) {
   cellui::DisplayInfo display;
@@ -630,6 +777,8 @@ TEST(terminal_ui_clip_grid_keeps_the_dials_of_a_column_cut_at_the_left) {
   display.cell_px_height = 16;
   display.cell_px_width = 8;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   for (int i = 0; i < 20; i++) f.ui->step();
   auto sendsRow = [&]() {
     for (int y = 0; y < 30; y++) {
@@ -655,6 +804,8 @@ TEST(terminal_ui_smooth_scroll_keeps_the_outline_cursor_in_place_at_the_edge) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   int heading = -1;
   for (size_t y = 0; y < 6; y++) {
     if (f.line(y).find("Outline") == 1) heading = static_cast<int>(y);
@@ -702,6 +853,8 @@ TEST(terminal_ui_smooth_scroll_cursor_appears_on_the_clicked_row) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   auto band_row = [&]() {
     for (const auto & layer : f.terminal.info().backdrops) {
       if (layer.scroll && layer.scroll->band) return layer.scroll->row + layer.scroll->band->row;
@@ -792,7 +945,8 @@ namespace {
 bool findOctaveGlyph(UIFixture & f, const char * glyph, int & row, int & col) {
   auto lines = f.lines();
   // The info bar is the row above the status line, which may be blank and so not listed.
-  for (size_t y = lines.size(); y-- > 0 && y + 3 >= lines.size();) {
+  for (size_t below = 0; below < std::min<size_t>(3, lines.size()); below++) {
+    const size_t y = lines.size() - 1 - below;
     auto at = lines[y].rfind(glyph);
     if (at == std::string::npos) continue;
     int cells = 0;
@@ -1216,9 +1370,9 @@ TEST(terminal_ui_command_palette_filters_and_runs_a_command) {
   CHECK(f.terminal.info().focus == "command-palette");
   CHECK(f.text().find("about") != std::string::npos); // the list starts alphabetically
   // A fuzzy query: the letters in order, not adjacent.
-  f.type("tgv");
-  CHECK(f.text().find("toggle-view") != std::string::npos);
-  CHECK(f.text().find("Switch between Live View and the arrangement") != std::string::npos);
+  f.type("nextv");
+  CHECK(f.text().find("next-view") != std::string::npos);
+  CHECK(f.text().find("Go to the next view") != std::string::npos);
   CHECK(f.text().find("toggle-mute") == std::string::npos);
   CHECK(f.text().find("TAB") != std::string::npos);
   f.press(cellui::Key::Enter);
@@ -1270,9 +1424,9 @@ TEST(every_command_has_a_description) {
 TEST(terminal_ui_command_palette_tab_completes_a_prefix) {
   UIFixture f;
   f.meta('x');
-  f.type("toggle-v");
+  f.type("next-v");
   f.press(cellui::Key::Tab);
-  CHECK(f.text().find("M-x toggle-view") != std::string::npos);
+  CHECK(f.text().find("M-x next-view") != std::string::npos);
   f.press(cellui::Key::Escape);
 }
 
@@ -1285,10 +1439,10 @@ TEST(terminal_ui_switching_views_hides_the_clip_grid_in_arrangement_view) {
     return !planes.empty() && planes[0].visible;
   };
   CHECK(clip_grid_visible());
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 6; i++) { // live, arrangement, rack and round again
     f.press(cellui::Key::Tab);
     f.ui->step();
-    CHECK(clip_grid_visible() == (i % 2 == 1));
+    CHECK(clip_grid_visible() == (i % 3 == 2));
   }
 }
 
@@ -1313,6 +1467,8 @@ TEST(terminal_ui_smooth_scroll_moves_the_pattern_editor_rows_under_their_heading
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   auto shift = [&]() -> std::optional<double> {
     for (const auto & layer : f.terminal.info().backdrops) {
       if (layer.scroll && layer.scroll->shift_rows > 0) return layer.scroll->shift_rows;
@@ -1367,6 +1523,8 @@ TEST(terminal_ui_smooth_scroll_moves_live_view_pattern_columns_each_by_itself) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   for (int i = 0; i < 6 && f.terminal.info().focus != "pattern-editor"; i++) f.otherWindow();
   CHECK(f.terminal.info().focus == "pattern-editor");
   auto heading_line = [&]() {
@@ -1413,6 +1571,8 @@ TEST(terminal_ui_smooth_scroll_pattern_editor_rows_show_after_leaving_live_view)
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   for (int i = 0; i < 5; i++) {
     f.ui->step();
   }
@@ -1434,6 +1594,8 @@ TEST(terminal_ui_smooth_scroll_live_view_columns_do_not_blank_each_other) {
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   for (int i = 0; i < 5; i++) {
     f.ui->step();
   }
@@ -1460,6 +1622,8 @@ TEST(terminal_ui_smooth_scroll_live_view_line_band_holds_still_while_the_rows_sc
   cellui::DisplayInfo display;
   display.smooth_scroll = true;
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->setReducedMotion(false);
   for (int i = 0; i < 6 && f.terminal.info().focus != "pattern-editor"; i++) f.otherWindow();
   CHECK(f.terminal.info().focus == "pattern-editor");
   auto first_band_row = [&]() -> std::optional<double> {
@@ -1718,13 +1882,32 @@ TEST(terminal_ui_arrangement_grid_locator_names_may_be_wide) {
   CHECK(cellui::utf8::displayWidth(between) == f.controller->getSong().getArrangementBars().barIndex(4 * 8));
 }
 
+namespace {
+
+// One analysis as the visualization thread gives it: a spectrum and a DirAC grid (empty: none).
+struct ScopeReading {
+  std::vector<float> fft;
+  float bin_hz = 0.0f;
+  bool has_grid = false;
+  std::array<float, DiracAnalyzer::kGridSize> grid{};
+  std::array<float, DiracAnalyzer::kNumBands> diffuse{};
+};
+
+// The readings go to the sinks, which draw on a slot of their own (cells where the display has no pictures).
+void deliverScopes(UIFixture & f, const ScopeReading & ev) {
+  if (auto spectrum = f.ui->spectrumSink(); spectrum && !ev.fft.empty()) spectrum->fft(ev.fft, ev.bin_hz);
+  if (auto dirac = f.ui->diracSink(); dirac && ev.has_grid) dirac->grid(ev.grid, ev.diffuse);
+}
+
+}  // namespace
+
 TEST(a_scope_result_with_a_spectrum_is_drawn) {
   UIFixture f("", UI::View::ARRANGEMENT);
   auto blank = f.text();
-  VisualizationResultEvent ev;
-  ev.setFFT(std::vector<float>(512, -6.0f), 50.0f);
-  ev.setChannelLoudness({0.0f});
-  f.ui->handleVisualizationResultEvent(ev);
+  ScopeReading ev;
+  ev.fft.assign(512, -6.0f);
+  ev.bin_hz = 50.0f;
+  deliverScopes(f, ev);
   f.ui->step();
   CHECK(f.text() != blank);
 }
@@ -1732,46 +1915,109 @@ TEST(a_scope_result_with_a_spectrum_is_drawn) {
 namespace {
 
 // A scope result: a spectrum and a DirAC grid, both scaled by `level` (0: nothing), with a little jitter.
-VisualizationResultEvent scopeResult(float level, int jitter) {
-  VisualizationResultEvent ev;
+ScopeReading scopeResult(float level, int jitter) {
+  ScopeReading ev;
   float db = level > 0.0f ? -6.0f + 20.0f * std::log10(level) : -100.0f;
-  ev.setFFT(std::vector<float>(512, db + 0.01f * static_cast<float>(jitter % 3)), 50.0f);
-  std::array<float, DiracAnalyzer::kGridSize> grid{};
-  grid[10] = 100.0f * level * (1.0f + 0.01f * static_cast<float>(jitter % 3));
-  ev.setDiracGrid(grid, std::array<float, DiracAnalyzer::kNumBands>{});
-  ev.setChannelLoudness({0.0f});
+  ev.fft.assign(512, db + 0.01f * static_cast<float>(jitter % 3));
+  ev.bin_hz = 50.0f;
+  ev.grid[10] = 100.0f * level * (1.0f + 0.01f * static_cast<float>(jitter % 3));
+  ev.has_grid = true;
   return ev;
 }
 
 } // namespace
+
+TEST(scopes_pause_independently_on_hover_at_low_quality_and_entirely_at_minimal_quality) {
+  UIFixture f("", UI::View::ARRANGEMENT);
+  f.ui->setQualityPin(cellui::QualityLevel::LOW);
+  f.ui->step();
+  CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
+  CHECK(f.text().find("DirAC - Paused") != std::string::npos);
+  // Arrangement scope band on the 120-column test display.
+  f.terminal.pushMotion(3, 43);
+  f.ui->step();
+  CHECK(f.text().find("Spectrum - Paused") == std::string::npos);
+  CHECK(f.text().find("DirAC - Paused") != std::string::npos);
+  auto empty = f.text();
+  deliverScopes(f, scopeResult(1.0f, 0));
+  f.ui->step();
+  CHECK(f.text() != empty);
+  f.terminal.pushMotion(3, 80);
+  f.ui->step();
+  CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
+  CHECK(f.text().find("DirAC - Paused") == std::string::npos);
+  f.terminal.push(cellui::BackendEvent::makePointerLeave());
+  f.ui->step();
+  CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
+  CHECK(f.text().find("DirAC - Paused") != std::string::npos);
+  f.terminal.pushMotion(3, 80);
+  f.ui->step();
+  CHECK(f.text().find("DirAC - Paused") == std::string::npos);
+  f.ui->setQualityPin(cellui::QualityLevel::MINIMAL);
+  f.ui->step();
+  f.terminal.pushMotion(3, 43);
+  f.ui->step();
+  CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
+  CHECK(f.text().find("DirAC - Paused") != std::string::npos);
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->step();
+  CHECK(f.text().find("Paused") == std::string::npos);
+  f.terminal.push(cellui::BackendEvent::makePointerLeave());
+  f.ui->step();
+  CHECK(f.text().find("Paused") == std::string::npos);
+}
+
+TEST(slow_graphical_cadence_does_not_pause_full_quality_scopes) {
+  UIFixture f("", UI::View::ARRANGEMENT);
+  cellui::LinkStatus status;
+  status.cadence = cellui::graphicalCadence(30, cellui::RefreshSource::MODE);
+  status.quality_level = cellui::QualityLevel::FULL;
+  f.terminal.setLinkStatus(status);
+  f.ui->setCadencePin(7);
+  f.ui->step();
+  CHECK(f.terminal.linkStatus().cadence.physical_swap_interval == 4);
+  CHECK(f.text().find("Spectrum - Paused") == std::string::npos);
+  CHECK(f.text().find("DirAC - Paused") == std::string::npos);
+  f.ui->setQualityPin(cellui::QualityLevel::LOW);
+  f.ui->step();
+  CHECK(f.text().find("Spectrum - Paused") != std::string::npos);
+  CHECK(f.text().find("DirAC - Paused") != std::string::npos);
+  CHECK(f.terminal.linkStatus().cadence.requested_divisor == 7);
+}
 
 // Once the sound has died to nothing the scopes paint their empty state once and then ask for no frames,
 // whatever the analysers' remnants wobble by; a sound returning draws again.
 TEST(scopes_that_have_gone_silent_paint_once_and_then_ask_for_no_frames) {
   UIFixture f("", UI::View::ARRANGEMENT);
   for (int i = 0; i < 20; i++) {
-    f.ui->handleVisualizationResultEvent(scopeResult(1.0f, i));
+    deliverScopes(f, scopeResult(1.0f, i));
     f.ui->step();
   }
   auto loud = f.text();
   // The decay ends far under the display floors: the empty state is painted.
-  f.ui->handleVisualizationResultEvent(scopeResult(1e-7f, 0));
+  deliverScopes(f, scopeResult(1e-7f, 0));
   f.ui->step();
   CHECK(f.text() != loud);
 
   // From here on, what asks for a frame is counted.
   size_t asked = 0;
   f.terminal.setFrameHandler([&](int64_t) { asked++; });
-  f.terminal.eventLoop().iterate(false); // what was asked for before is let go
+  // Drain both stages: the picture-slot requester is consumed on a turn
+  // after the backend's frame gate has already run.
+  f.terminal.eventLoop().iterate(false);
+  f.terminal.eventLoop().iterate(false);
+  CHECK(!f.terminal.nextDeadline());
   asked = 0;
   for (int i = 0; i < 100; i++) {
-    f.ui->handleVisualizationResultEvent(scopeResult(1e-7f * static_cast<float>(1 + i % 5), i));
+    deliverScopes(f, scopeResult(1e-7f * static_cast<float>(1 + i % 5), i));
     f.terminal.eventLoop().iterate(false);
   }
   CHECK(asked == 0);
 
   // A sound returning asks again.
-  f.ui->handleVisualizationResultEvent(scopeResult(1.0f, 0));
+  deliverScopes(f, scopeResult(1.0f, 0));
+  // The sinks publish from the calling thread here; the requester's wake and its answer are two turns.
+  f.terminal.eventLoop().iterate(false);
   f.terminal.eventLoop().iterate(false);
   CHECK(asked == 1);
 }
@@ -1833,30 +2079,42 @@ TEST(the_channel_meter_slot_shows_nothing_in_live_view_and_after_a_cleared_hold)
   display.cell_px_height = 16;
   display.cell_px_width = 8;
   UIFixture f("", UI::View::ARRANGEMENT, display);
-  auto sink = f.ui->meterSink();
-  auto pictures = [&] {
-    size_t n = 0;
-    for (auto & p : f.terminal.images()) if (!p.image->stretched()) n++;
-    return n;
+  auto & sink = static_cast<MeterSlotSink &>(*f.ui->meterSink());
+  // Identify the picture published by the meter slot, not static chart
+  // or dial images that may be recreated when the layout changes.
+  std::vector<uint64_t> before;
+  for (const auto & p : f.terminal.images()) before.push_back(p.key);
+  sink.levels({0.5f, 0.25f}, "MA");
+  f.ui->step();
+  std::vector<uint64_t> added;
+  const int meter_col = f.terminal.cols() - static_cast<int>(ChannelLevels::kMaxChannels / 2);
+  for (const auto & p : f.terminal.images()) {
+    if (!p.image->stretched() && p.row == 2 && p.col == meter_col &&
+        std::find(before.begin(), before.end(), p.key) == before.end())
+      added.push_back(p.key);
+  }
+  CHECK(added.size() == 1);
+  if (added.size() != 1) return;
+  const auto meter_key = added.front();
+  auto shows_meter = [&] {
+    return std::any_of(f.terminal.images().begin(), f.terminal.images().end(),
+                       [&](const auto & p) { return p.key == meter_key; });
   };
-  size_t before = pictures();
-  sink->levels({0.5f, 0.25f}, "MA");
+  CHECK(shows_meter());
+  const auto drawn = sink.drawn();
+  f.execute("live-view"); // The meter is not on screen.
   f.ui->step();
-  CHECK(pictures() == before + 1);
-  f.press(Key::Tab);  // Live View: the meter is not on screen, so its picture is gone (the dials are pictures too)
+  CHECK(!shows_meter());
+  sink.levels({0.5f, 0.25f}, "MA");  // a writer that was late: refused, not kept
   f.ui->step();
-  size_t in_live = pictures();
-  sink->levels({0.5f, 0.25f}, "MA");  // a writer that was late: refused, not kept
+  CHECK(!shows_meter() && sink.drawn() == drawn);
+  f.execute("arrangement-view"); // and back: nothing shows until the next publish
   f.ui->step();
-  CHECK(pictures() == in_live);
-  f.press(Key::Tab);  // and back: nothing shows until the next publish
-  f.ui->step();
-  CHECK(pictures() == before);
-  // The next block's levels draw it (the writer's own rate limit holds back the first, a frame's time after the last).
+  CHECK(!shows_meter());
   std::this_thread::sleep_for(std::chrono::milliseconds(40));
-  sink->levels({0.5f, 0.25f}, "MA");
+  sink.levels({0.5f, 0.25f}, "MA");
   f.ui->step();
-  CHECK(pictures() == before + 1);
+  CHECK(shows_meter() && sink.drawn() == drawn + 1);
 }
 
 // A dialog's blurred backdrop over the meter pauses it: its picture stays, and the visualization thread draws no more
@@ -1897,7 +2155,7 @@ TEST(the_channel_meter_is_paused_under_a_dialogs_backdrop_and_resumes_after) {
 TEST(the_channel_meter_redraws_after_a_refused_publish_once_the_slot_resumes) {
   cellui::StyleProvider styles;
   cellui::CellBuffer cells(10, 40);
-  cellui::BufferPlane root(cells, styles);
+  cellui::SurfacePlane root(cells, styles);
   root.setCellPixelSize(16, 8);
   cellui::ImageSlot slot(root, 0, 0, 2, 9);
   slot.setAllowed(true);
@@ -1936,11 +2194,36 @@ TEST(the_synth_style_provider_snapshots_as_itself_and_the_copy_never_changes) {
   CHECK(!(live.clip_playing_color == clip) || live.window_bg_color != mine->window_bg_color);
 }
 
+TEST(graphical_meter_direct_mode_retains_transient_until_the_next_picture) {
+  cellui::StyleProvider styles;
+  cellui::CellBuffer cells(5, 9);
+  cellui::SurfacePlane root(cells, styles);
+  root.setCellPixelSize(16, 8);
+  cellui::ImageSlot slot(root, 0, 0, 5, 9);
+  slot.setAllowed(true);
+  MeterSlotSink sink(slot.writer());
+  sink.setLive(true);
+  sink.setDirect(true);
+  sink.levels({0.0f, 0.0f}, "MA"); // blank picture, awaiting composition
+  CHECK(sink.drawn() == 1);
+  sink.levels({1.0f, 0.0f}, "MA");
+  sink.levels({0.0f, 0.0f}, "MA");
+  CHECK(sink.drawn() == 1);
+  root.refresh();
+  CHECK(root.images().size() == 1);
+  if (root.images().empty()) return;
+  const auto blank = root.images()[0].image->pixels;
+  sink.levels({0.0f, 0.0f}, "MA");
+  root.refresh();
+  CHECK(sink.drawn() == 2);
+  CHECK(!root.images().empty() && root.images()[0].image->pixels != blank);
+}
+
 // A new theme is a new snapshot: the meter is drawn again in the new colours with no change in its level.
 TEST(the_channel_meter_redraws_in_the_new_colours_after_a_theme_change) {
   cellui::StyleProvider styles;
   cellui::CellBuffer cells(10, 40);
-  cellui::BufferPlane root(cells, styles);
+  cellui::SurfacePlane root(cells, styles);
   root.setCellPixelSize(16, 8);
   cellui::ImageSlot slot(root, 0, 0, 2, 9);
   slot.setAllowed(true);
@@ -1965,13 +2248,14 @@ TEST(the_channel_meter_redraws_in_the_new_colours_after_a_theme_change) {
   CHECK(root.images()[0].image->width < width);
 }
 
-// A display with no pictures keeps the meter in cells, fed by the result events, and the sink takes nothing.
+// A display with no pictures keeps the meter in cells, which the sink draws and publishes on a cell slot.
 TEST(the_channel_meter_stays_in_cells_where_the_display_has_no_pictures) {
   UIFixture f("", UI::View::ARRANGEMENT);
   auto sink = f.ui->meterSink();
-  CHECK(sink && !sink->takesMeter());
+  CHECK(sink && sink->takesMeter());
+  f.ui->step();
   sink->levels({0.5f, 0.25f}, "MA");
-  CHECK(static_cast<MeterSlotSink &>(*sink).drawn() == 0);
+  CHECK(static_cast<MeterSlotSink &>(*sink).drawn() > 0);
 }
 
 namespace {
@@ -2078,17 +2362,13 @@ TEST(the_spectrum_slot_draws_a_held_back_analysis_on_the_next_flush) {
   CHECK(!sink.pendingForTest());
 }
 
-// Result events leave the spectrum to the slot, and a slot whose scopes are off screen takes nothing.
+// A slot whose scopes are off screen takes nothing.
 TEST(the_spectrum_slot_is_left_the_spectrum_and_follows_the_scopes_off_screen) {
   UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
   auto & sink = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
   sink.fft(flatSpectrum(-10.0f), 50.0f);
   f.ui->step();
   size_t shown = placedPictures(f);
-  VisualizationResultEvent ev;
-  ev.setFFT(flatSpectrum(-30.0f, -20.0f), 50.0f);
-  ev.setChannelLoudness({0.0f});
-  f.ui->handleVisualizationResultEvent(ev);  // the cell chart is not fed
   f.ui->step();
   CHECK(placedPictures(f) == shown);
   f.execute("toggle-scopes");  // off screen: the picture goes and a late writer is refused
@@ -2165,9 +2445,79 @@ TEST(the_spectrum_is_drawn_on_another_thread_while_the_ui_runs_frames_and_change
 TEST(the_spectrum_stays_in_cells_where_the_display_has_no_pictures) {
   UIFixture f("", UI::View::ARRANGEMENT);
   auto sink = f.ui->spectrumSink();
-  CHECK(sink && !sink->takesSpectrum());
+  CHECK(sink && sink->takesSpectrum());
+  f.ui->step();
   sink->fft(flatSpectrum(-10.0f), 50.0f);
-  CHECK(static_cast<SpectrumSlotSink &>(*sink).drawn() == 0);
+  CHECK(static_cast<SpectrumSlotSink &>(*sink).drawn() > 0);
+}
+
+namespace {
+
+// A block of a sine at `level`: long enough to fill the waveform's window at once.
+std::vector<float> toneBlock(float level) {
+  std::vector<float> block(4096);
+  for (size_t i = 0; i < block.size(); i++) block[i] = level * std::sin(static_cast<float>(i) * 0.05f);
+  return block;
+}
+
+}  // namespace
+
+// A narrower or shorter screen has fewer scopes, never ones squeezing the grid or the outline away.
+TEST(each_scope_shows_only_where_there_is_room_for_it) {
+  auto shown = [](UIFixture & f, int rows, int cols) {
+    f.terminal.resize(rows, cols);
+    f.ui->step();
+    std::string names;
+    for (const char * name : {"Level", "Spectrum", "DirAC", "Waveform"}) {
+      if (f.text().find(std::string(" ") + name) != std::string::npos) names += name[0];
+    }
+    return names;
+  };
+  UIFixture arrangement(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  CHECK(shown(arrangement, 40, 200) == "LSDW");
+  CHECK(shown(arrangement, 40, 130) == "LSD");
+  CHECK(shown(arrangement, 40, 100) == "LS");
+  CHECK(shown(arrangement, 40, 70) == "L");
+  CHECK(shown(arrangement, 40, 45) == "");
+  CHECK(shown(arrangement, 40, 200) == "LSDW");
+  arrangement.execute("toggle-scopes");
+  CHECK(shown(arrangement, 40, 200) == "");
+
+  UIFixture live(fixture("center_note.xml"), UI::View::LIVE);
+  CHECK(shown(live, 50, 120) == "SDW");
+  CHECK(shown(live, 40, 120) == "SD");
+  CHECK(shown(live, 30, 120) == "S");
+  CHECK(shown(live, 28, 120) == "");
+}
+
+TEST(the_waveform_is_drawn_while_it_sounds_and_silence_once) {
+  for (bool pictures : {true, false}) {
+    UIFixture f("", UI::View::ARRANGEMENT, pictures ? pictureDisplay() : cellui::DisplayInfo{});
+    auto & sink = static_cast<WaveformSlotSink &>(*f.ui->waveformSink());
+    sink.samples(toneBlock(0.5f), 44100);
+    CHECK(sink.drawn() == 0);  // no room for it yet
+    f.terminal.resize(40, 200);
+    f.ui->step();
+    const std::vector<float> silence(4096, 0.0f);
+    sink.samples(silence, 44100);
+    CHECK(sink.drawn() == 0);  // never before a sound
+    sink.samples(toneBlock(0.5f), 44100);
+    CHECK(sink.drawn() == 1);
+    consumeFrame(f);
+    sink.samples(toneBlock(0.5f), 44100);  // the same picture
+    CHECK(sink.drawn() == 1);
+    sink.samples(toneBlock(0.9f), 44100);
+    CHECK(sink.drawn() == 2);
+    for (int i = 0; i < 5; i++) {
+      consumeFrame(f);
+      sink.samples(silence, 44100);
+    }
+    CHECK(sink.drawn() == 3);
+    f.execute("toggle-scopes");
+    consumeFrame(f);
+    sink.samples(toneBlock(0.5f), 44100);
+    CHECK(sink.drawn() == 3);
+  }
 }
 
 namespace {
@@ -2182,6 +2532,130 @@ std::array<float, DiracAnalyzer::kGridSize> hotCell(size_t cell, float level) {
 const std::array<float, DiracAnalyzer::kNumBands> kNoDiffuse{};
 
 } // namespace
+
+TEST(both_scopes_remain_live_without_hover_at_economy_and_reduced_quality) {
+  for (auto display : {cellui::DisplayInfo{}, pictureDisplay()}) {
+    for (auto quality : {cellui::QualityLevel::ECONOMY, cellui::QualityLevel::REDUCED}) {
+      UIFixture f("", UI::View::ARRANGEMENT, display);
+      f.ui->setQualityPin(quality);
+      f.ui->step();
+      CHECK(f.text().find("Spectrum - Paused") == std::string::npos);
+      CHECK(f.text().find("DirAC - Paused") == std::string::npos);
+      auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
+      auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
+      spectrum.fft(flatSpectrum(-10.0f), 50.0f);
+      heatmap.grid(hotCell(100, 50.0f), kNoDiffuse);
+      CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
+    }
+  }
+}
+
+TEST(scope_paint_limits_keep_pending_analysis_and_recovery_flushes_it) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
+  auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
+  spectrum.fft(flatSpectrum(-10.0f), 50.0f);
+  heatmap.grid(hotCell(100, 50.0f), kNoDiffuse);
+  consumeFrame(f);
+  CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
+  // Use a long interval so this check does not depend on test machine speed.
+  spectrum.setUpdatePeriod(std::chrono::hours(1));
+  heatmap.setUpdatePeriod(std::chrono::hours(1));
+  spectrum.fft(flatSpectrum(-50.0f), 50.0f);
+  heatmap.grid(hotCell(200, 50.0f), kNoDiffuse);
+  spectrum.flush();
+  heatmap.flush();
+  CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
+  CHECK(spectrum.pendingForTest() && heatmap.pendingForTest());
+  spectrum.fft(flatSpectrum(-30.0f), 50.0f);
+  heatmap.grid(hotCell(300, 50.0f), kNoDiffuse);
+  spectrum.setUpdatePeriod(std::chrono::milliseconds(0));
+  heatmap.setUpdatePeriod(std::chrono::milliseconds(0));
+  spectrum.flush();
+  heatmap.flush();
+  CHECK(spectrum.drawn() == 2 && heatmap.drawn() == 2);
+  CHECK(!spectrum.pendingForTest() && !heatmap.pendingForTest());
+}
+
+TEST(picture_scope_writers_obey_hover_and_the_meter_stays_graphical) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
+  auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
+  auto & meter = static_cast<MeterSlotSink &>(*f.ui->meterSink());
+  f.ui->setQualityPin(cellui::QualityLevel::LOW);
+  f.ui->step();
+  spectrum.fft(flatSpectrum(-10.0f), 50.0f);
+  heatmap.grid(hotCell(100, 50.0f), kNoDiffuse);
+  CHECK(spectrum.drawn() == 0 && heatmap.drawn() == 0);
+  f.terminal.pushMotion(3, 43);
+  f.ui->step();
+  consumeFrame(f);
+  spectrum.fft(flatSpectrum(-10.0f), 50.0f);
+  heatmap.grid(hotCell(100, 50.0f), kNoDiffuse);
+  CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 0);
+  f.terminal.pushMotion(3, 80);
+  f.ui->step();
+  consumeFrame(f);
+  spectrum.fft(flatSpectrum(-50.0f), 50.0f);
+  heatmap.grid(hotCell(100, 50.0f), kNoDiffuse);
+  CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
+  f.terminal.push(cellui::BackendEvent::makePointerLeave());
+  f.ui->step();
+  consumeFrame(f);
+  spectrum.fft(flatSpectrum(-30.0f), 50.0f);
+  heatmap.grid(hotCell(100, 100.0f), kNoDiffuse);
+  CHECK(spectrum.drawn() == 1 && heatmap.drawn() == 1);
+  // Every quality, including recovery, must retain the meter's picture slot.
+  const int meter_col = f.terminal.cols() - static_cast<int>(ChannelLevels::kMaxChannels / 2);
+  auto meterPicture = [&]() -> const cellui::ImagePlacement * {
+    for (const auto & p : f.terminal.images())
+      if (!p.image->stretched() && p.row == 2 && p.col == meter_col) return &p;
+    return nullptr;
+  };
+  for (auto quality : {cellui::QualityLevel::FULL, cellui::QualityLevel::ECONOMY, cellui::QualityLevel::REDUCED,
+                       cellui::QualityLevel::LOW, cellui::QualityLevel::MINIMAL, cellui::QualityLevel::FULL}) {
+    f.ui->setQualityPin(quality);
+    consumeFrame(f);
+    const auto before = meter.drawn();
+    meter.levels({1.0f, 0.5f}, "MA");
+    consumeFrame(f);
+    CHECK(meter.drawn() > before);
+    CHECK(meterPicture() != nullptr);
+    CHECK(f.terminal.frame().at(2, meter_col).image != 0);
+  }
+
+}
+
+TEST(graphical_track_meters_keep_pictures_in_the_clip_grid_and_pattern_header) {
+  UIFixture f(fixture("center_note.xml"), UI::View::LIVE, pictureDisplay());
+  // Make both the ClipGrid's Main/Direction rows and the pattern heading visible.
+  f.terminal.resize(70, 120);
+  f.ui->step();
+  f.ui->setQualityPin(cellui::QualityLevel::MINIMAL);
+  f.ui->step();
+  std::set<uint64_t> quiet;
+  for (const auto & p : f.terminal.images()) quiet.insert(p.key);
+  const int track = f.controller->getSong().getPlayableTrackIds().front();
+  auto info = f.controller->getPlaybackInfo();
+  info.setTrackInfo({{track, TrackInfo(true, false, 1.0f)}});
+  f.controller->setPlaybackInfo(info);
+  f.ui->step();
+  auto metersArePictures = [&] {
+    bool heading = false, clip = false;
+    for (const auto & p : f.terminal.images()) {
+      if (quiet.contains(p.key) || p.image->stretched() || p.image->width != 8) continue;
+      heading |= p.image->height == 16;
+      clip |= p.image->height == 6 * 16;
+    }
+    return heading && clip;
+  };
+  CHECK(metersArePictures());
+  for (auto quality : {cellui::QualityLevel::LOW, cellui::QualityLevel::REDUCED, cellui::QualityLevel::FULL}) {
+    f.ui->setQualityPin(quality);
+    f.ui->step();
+    CHECK(metersArePictures());
+  }
+}
 
 TEST(the_heatmap_is_drawn_by_the_visualization_thread_and_shown_without_a_result_event) {
   UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
@@ -2247,10 +2721,6 @@ TEST(the_heatmap_slot_is_left_the_heatmap_and_follows_the_scopes_off_screen) {
   sink.grid(hotCell(100, 50.0f), kNoDiffuse);
   f.ui->step();
   size_t shown = placedPictures(f);
-  VisualizationResultEvent ev;
-  ev.setDiracGrid(hotCell(700, 80.0f), kNoDiffuse);
-  ev.setChannelLoudness({0.0f});
-  f.ui->handleVisualizationResultEvent(ev);  // the cell heatmap is not fed
   f.ui->step();
   CHECK(placedPictures(f) == shown);
   f.execute("toggle-scopes");
@@ -2323,9 +2793,10 @@ TEST(the_heatmap_is_drawn_on_another_thread_while_the_ui_runs_frames_and_changes
 TEST(the_heatmap_stays_in_cells_where_the_display_has_no_pictures) {
   UIFixture f("", UI::View::ARRANGEMENT);
   auto sink = f.ui->diracSink();
-  CHECK(sink && !sink->takesGrid());
+  CHECK(sink && sink->takesGrid());
+  f.ui->step();
   sink->grid(hotCell(100, 50.0f), kNoDiffuse);
-  CHECK(static_cast<HeatmapSlotSink &>(*sink).drawn() == 0);
+  CHECK(static_cast<HeatmapSlotSink &>(*sink).drawn() > 0);
 }
 
 // --- Dragging a clip in the clip grid (the window only) ---
@@ -2397,7 +2868,6 @@ TEST(terminal_ui_clip_length_resizes_the_selected_slot_without_losing_content) {
   f.ui->step();
 
   CHECK(f.terminal.info().focus == "clip-grid");
-  CHECK(f.text().find("Length [13] rows (1 bar 1 row)") != std::string::npos);
   f.press(Key::Down, kModCtrl);
   CHECK(song.getClips(track)[0].getLength() == 6);
   CHECK(song.getClips(track)[1].getLength() == 13);
@@ -2411,31 +2881,95 @@ TEST(terminal_ui_clip_length_resizes_the_selected_slot_without_losing_content) {
   f.press(Key::Up, kModCtrl);
   CHECK(song.getClips(track)[0].getLength() == 12);
 
-  // The field's actual screen coordinates, through the same hit test as the terminal.
-  auto lines = f.lines();
-  auto strip = std::find_if(lines.begin(), lines.end(), [](const auto & line) {
-    return line.find("Length [12]") != std::string::npos;
-  });
-  CHECK(strip != lines.end());
-  int y = static_cast<int>(strip - lines.begin());
-  int x = cellui::utf8::displayWidth(strip->substr(0, strip->find("[12]"))) + 1;
-  f.terminal.pushMouse(y, x, Key::Button1);
-  f.terminal.pushMouse(y, x, Key::Button1, 0, cellui::Input::Kind::RELEASE);
-  f.ui->step();
-  f.type("16");
-  f.press(Key::Enter);
+  auto edit_length = [&](const char * value, int finish) {
+    f.inModal([&] {
+      f.ui->step();
+      CHECK(f.text().find("Length (rows)") != std::string::npos);
+      CHECK(f.text().find("1 bar") != std::string::npos);
+      f.press(Key::Home);
+      f.ctrl('k');
+      f.type(value);
+      f.press(finish);
+    });
+    execute("set-clip-length");
+  };
+  edit_length("16", Key::Enter);
   CHECK(song.getClips(track)[0].getLength() == 16);
   CHECK(f.terminal.info().focus == "clip-grid");
   CHECK(resolveInstanceAt(song, track, second + 12).clip_index == 0);
 
-  execute("set-clip-length");
-  f.type("0");
-  f.press(Key::Enter);
+  edit_length("0", Key::Enter);
   CHECK(song.getClips(track)[0].getLength() == 16);
-  execute("set-clip-length");
-  f.type("24");
-  f.press(Key::Escape);
+  edit_length("24", Key::Escape);
   CHECK(song.getClips(track)[0].getLength() == 16);
+}
+
+TEST(terminal_ui_clip_properties_can_edit_the_selected_clip_without_launching) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, dragDisplay());
+  putNoteClip(f, 0, 0);
+  putNoteClip(f, 0, 1);
+  auto & song = f.controller->getSong();
+  const int track = song.getPlayableTrackIds().front();
+  auto clip = song.getClips(track)[1];
+  auto original_name = std::string(clip.getName());
+  auto original_loop = clip.isLooping();
+  auto click = [&](int x) {
+    f.terminal.pushMouse(slotY(1), x, Key::Button1);
+    f.terminal.pushMouse(slotY(1), x, Key::Button1, 0, cellui::Input::Kind::RELEASE);
+    f.ui->step();
+  };
+  click(slotX(0) + 2); // clip body
+  CHECK(!f.controller->getClipPlayer().clipInUse(track, 1));
+  f.inModal([&] {
+    f.ui->step();
+    CHECK(f.text().find("Scene 2") != std::string::npos);
+    f.press(Key::Home);
+    f.ctrl('k');
+    f.type("Variation");
+    f.press(Key::Tab);
+    f.press(Key::Tab);
+    f.press(' ');
+    f.press(Key::Enter);
+  });
+  f.execute("clip-properties");
+  CHECK(clip.getName() == "Variation");
+  CHECK(clip.isLooping() != original_loop);
+  f.execute("undo");
+  CHECK(clip.getName() == original_name);
+  CHECK(clip.isLooping() == original_loop);
+
+  click(slotX(0) - 2); // launch glyph
+  CHECK(f.controller->getClipPlayer().clipInUse(track, 1));
+}
+
+TEST(terminal_ui_clip_properties_runs_the_chosen_clip_action) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, dragDisplay());
+  putNoteClip(f, 0, 0);
+  auto & song = f.controller->getSong();
+  auto clip = song.getClips(song.getPlayableTrackIds().front())[0];
+  clip.setLength(8);
+  auto pattern = clip.getLeafPattern();
+  Note delayed(60, 100);
+  delayed.setDelay(192);
+  pattern.setNote(0, 0, delayed);
+  f.inModal([&] {
+    f.ui->step();
+    CHECK(f.text().find("Clip Properties") != std::string::npos);
+    f.press(Key::Escape);
+  });
+  f.terminal.pushMouse(slotY(0), slotX(0), Key::Button3);
+  f.ui->step();
+
+  f.inModal([&] {
+    for (int i = 0; i < 4; ++i) f.press(Key::Tab);
+    f.press('q');
+    f.press(Key::Enter);
+  });
+  f.execute("clip-properties");
+  CHECK(pattern.getNote(1, 0).isNoteOn());
+  CHECK(pattern.getNote(1, 0).getDelay() == 0);
+  f.execute("undo");
+  CHECK(pattern.getNote(0, 0).getDelay() == 192);
 }
 
 TEST(terminal_ui_clip_length_history_clamps_before_the_next_note) {
@@ -2489,7 +3023,18 @@ TEST(terminal_ui_clip_length_extends_a_legacy_sample_clip_without_replacing_audi
   auto clip = song.getClips(track)[0];
   auto samples = clip.getSampleContent().getBuffer();
   CHECK(clip.getLength() == 0);
-  CHECK(f.text().find("Length [1]") != std::string::npos);
+  f.inModal([&] {
+    f.ui->step();
+    CHECK(f.text().find("Source tempo") != std::string::npos);
+    CHECK(f.text().find("1 row") != std::string::npos);
+    for (int i = 0; i < 5; ++i) f.press(Key::Tab);
+    f.press(Key::Home);
+    f.ctrl('k');
+    f.type("100");
+    f.press(Key::Enter);
+  });
+  f.execute("clip-properties");
+  CHECK(clip.sampleLayer(0).getOriginalTempo() == 100);
   f.execute("double-clip-length");
   CHECK(clip.getLength() == 2);
   CHECK(clip.getSampleContent().getBuffer() == samples);
@@ -2987,19 +3532,64 @@ TEST(a_scope_writer_under_a_paused_slot_draws_nothing_and_once_after_the_resume)
 }
 
 #ifndef _WIN32
-struct UILoopAccess {
-  static void start(InteractiveUI & ui, AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad) { ui.startUI(audio, midi, launchpad); }
-};
+// A delayed note must sound on its musical deadline without waiting for
+// the next autonomous presentation. A key then bypasses that same skip.
+TEST(musical_control_and_input_do_not_wait_for_a_slow_graphical_cadence) {
+  UIFixture f;
+  f.modal_turns.disconnect();
+  f.terminal.eventLoop().setBefore(nullptr);
+  cellui::LinkStatus status;
+  status.cadence = cellui::graphicalCadence(50, cellui::RefreshSource::MODE, 100);
+  f.terminal.setLinkStatus(status);
 
-// The real loop (startUI()) at a 15 Hz pacer: three writers fed flat out get one frame each per presented frame, and the
+  using Clock = std::chrono::steady_clock;
+  std::optional<Clock::time_point> started;
+  bool injected = false, completed = false;
+  size_t before = 0, before_input = 0;
+  auto probe = f.terminal.eventLoop().onFrame([&] {
+    auto now = Clock::now();
+    if (!started) {
+      started = now;
+      before = f.terminal.frameCount();
+      auto & controller = *f.controller;
+      controller.chordPlayer().playLater(controller.getSong().getCurrentTrackId(), 0, 48, 100, 0.05);
+      CHECK(controller.chordPlayer().active());
+      // An autonomous producer is waiting for the two-second cadence.
+      f.app->requestAutonomousFrame();
+    } else if (!injected && now - *started >= std::chrono::milliseconds(200)) {
+      CHECK(!f.controller->chordPlayer().active());
+      CHECK(f.terminal.frameCount() == before);
+      before_input = f.terminal.frameCount();
+      f.terminal.pushKey(Key::Right);
+      injected = true;
+    } else if (injected && f.terminal.frameCount() > before_input) {
+      completed = true;
+      f.terminal.eventLoop().quit();
+    }
+    if (started && now - *started >= std::chrono::seconds(1)) f.terminal.eventLoop().quit();
+  });
+  const int saved_stderr = dup(STDERR_FILENO);
+  NullAudio audio(44100, 2);
+  SilentMidiInput midi;
+  LaunchpadIO launchpad(nullptr);
+  UILoopAccess::start(*f.ui, audio, midi, launchpad);
+  dup2(saved_stderr, STDERR_FILENO);
+  close(saved_stderr);
+  CHECK(completed);
+}
+
+// The real loop (startUI()) on a 240 Hz display with divisor 16: three writers fed flat out get one frame each per presented frame, and the
 // display is shown at most 15 a second. A publish asks for a frame through the frame requester, so this is what shows the
 // frame hook and the pacer, not the writers, hold the cap.
-TEST(the_real_loop_shows_at_most_15_frames_a_second_for_three_writers_fed_flat_out) {
+TEST(the_real_loop_obeys_graphical_divisor_for_three_writers_fed_flat_out) {
   UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
   f.modal_turns.disconnect();
   f.terminal.eventLoop().setBefore(nullptr);
-  f.terminal.setLinkPin(cellui::LinkClass::HZ_15);
-  f.terminal.setMinFrameInterval(std::chrono::microseconds(1000000 / 15));
+  // Native cadence must limit worker requests even at full picture quality.
+  cellui::LinkStatus status;
+  status.cadence = cellui::graphicalCadence(240, cellui::RefreshSource::MODE, 16);
+  f.terminal.setLinkStatus(status);
+  f.terminal.setQualityPin(cellui::QualityLevel::FULL);
   auto & meter = static_cast<MeterSlotSink &>(*f.ui->meterSink());
   auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
   auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());
@@ -3052,3 +3642,324 @@ TEST(the_real_loop_shows_at_most_15_frames_a_second_for_three_writers_fed_flat_o
   CHECK(readings.load() > 10 * shown);
 }
 #endif
+
+// The Stop chip names Caps Lock where the display delivers it and the backtick where not, on every row that has one, whatever the keymap.
+TEST(outline_stop_chip_follows_whether_the_display_delivers_caps_lock) {
+  using cellui::KeymapProfile;
+  for (auto [reports, profile] : { std::pair{ true, KeymapProfile::TERMINAL }, std::pair{ false, KeymapProfile::DESKTOP },
+                                   std::pair{ true, KeymapProfile::DESKTOP }, std::pair{ false, KeymapProfile::TERMINAL } }) {
+    cellui::DisplayInfo display;
+    display.keymap_profile = profile;
+    display.caps_lock_key = reports;
+    UIFixture f(repoSong("demo3.xml"), UI::View::LIVE, display);
+    auto chipsRight = [&] {
+      return (f.text().find("[⇪] Stop") != std::string::npos) == reports && (f.text().find("[`] Stop") != std::string::npos) == !reports;
+    };
+    f.terminal.pushMouse(5, 6, cellui::Key::Button1);  // a click on a Song > Instruments row gives the outline the focus (the desktop keymap has no key for that)
+    f.terminal.pushMouse(5, 6, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+    f.app->settle();
+    f.press(Key::Down);
+    f.press(Key::Up);  // back on the clicked row
+    CHECK(chipsRight());
+    // A Library > Rhythms row, whose bar has Preview as well.
+    for (int i = 0; i < 400 && f.text().find("Preview") == std::string::npos; i++) f.press(Key::Down);
+    CHECK(f.text().find("Preview") != std::string::npos);
+    CHECK(chipsRight());
+  }
+}
+
+TEST(terminal_ui_outline_commands_are_listed_with_descriptions_and_bound) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();
+  CHECK(f.terminal.info().focus == "outline-view");
+  auto names = f.controller->commandCompletions("outline-");
+  for (auto name : {"outline-info", "outline-delete-row", "outline-context-menu", "outline-add-effect", "outline-effect-settings", "outline-move-up", "outline-move-down", "outline-promote", "outline-demote", "outline-preview-rhythm", "outline-choose-target-track", "outline-stop-preview"}) {
+    CHECK(std::find(names.begin(), names.end(), name) != names.end());
+    CHECK(!commandDescription(name).empty());
+  }
+  auto trees = f.controller->commandCompletions("tree-");
+  CHECK(std::find(trees.begin(), trees.end(), "tree-next") != trees.end());
+  for (auto & name : trees) CHECK(!commandDescription(name).empty());
+  // M-x reaches them: the cursor moves.
+  for (int i = 0; i < 3; i++) f.execute("tree-next");  // down to a pool instrument, whose bar offers Delete
+  CHECK(f.text().find("Delete") != std::string::npos);
+  // The button bar names the key from the keymap.
+  for (int i = 0; i < 400 && f.text().find("Preview") == std::string::npos; i++) f.press(Key::Down);
+  CHECK(f.text().find("Preview") != std::string::npos);
+}
+
+// --- Restructuring the song in the outline ---
+
+namespace {
+
+constexpr int kEqualizerChoice = 9; // its place in the list of effects
+
+struct OutlineFixture : UIFixture {
+  explicit OutlineFixture(cellui::DisplayInfo display = {}) : UIFixture(repoSong("demo3.xml"), UI::View::LIVE, std::move(display)) {
+    for (int i = 0; i < 4 && terminal.info().focus != "outline-view"; i++) otherWindow();
+    CHECK(terminal.info().focus == "outline-view");
+  }
+  Song & song() { return controller->getSong(); }
+  // The screen row whose outline part names `word`, or -1.
+  int rowOf(const std::string & word) {
+    auto all = lines();
+    for (size_t y = 2; y < all.size(); y++)
+      if (all[y].substr(0, static_cast<size_t>(kOutlineCols)).find(word) != std::string::npos) return static_cast<int>(y);
+    return -1;
+  }
+  // Clicks the row that names `word`.
+  void click(const std::string & word) {
+    auto y = rowOf(word);
+    CHECK(y >= 0);
+    terminal.pushMouse(y, 10, cellui::Key::Button1);
+    ui->step();
+    terminal.pushMouse(y, 10, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+    ui->step();
+  }
+  void drag(const std::string & from, const std::string & onto) {
+    auto y = rowOf(from), to = rowOf(onto);
+    CHECK(y >= 0 && to >= 0);
+    terminal.pushMouse(y, 10, cellui::Key::Button1);
+    ui->step();
+    terminal.pushMotion(to, 10);
+    ui->step();
+    terminal.pushMouse(to, 10, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+    ui->step();
+  }
+  // Opens the menu of the row that names `word` and runs `body` in it.
+  void menu(const std::string & word, std::function<void()> body) {
+    menuAt(rowOf(word), std::move(body));
+  }
+  void menuAt(int y, std::function<void()> body) {
+    CHECK(y >= 0);
+    inModal([this, y, body = std::move(body)] {
+      terminal.pushMouse(y, 10, cellui::Key::Button3, 0, cellui::Input::Kind::RELEASE); // the menu stays up
+      ui->step();
+      body();
+    });
+    terminal.pushMouse(y, 10, cellui::Key::Button3);
+    ui->step();
+    CHECK(!modal_body); // it opened
+  }
+  // Clicks an item of the open menu; what it opens runs `then`.
+  void pick(const std::string & label, std::function<void()> then = nullptr) {
+    auto all = lines();
+    for (size_t y = 0; y < all.size(); y++) {
+      auto at = all[y].find(label);
+      if (at == std::string::npos) continue;
+      if (then) inModal(std::move(then));
+      auto x = cellui::utf8::displayWidth(all[y].substr(0, at));
+      terminal.pushMouse(static_cast<int>(y), x, cellui::Key::Button1);
+      ui->step();
+      terminal.pushMouse(static_cast<int>(y), x, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+      ui->step();
+      return;
+    }
+    CHECK(!"no such item");
+  }
+  void choose(const std::string & word, const std::string & label) {
+    menu(word, [this, label] { pick(label); });
+  }
+  // Puts the effect at `index` of the list around the row that names `word`.
+  void addEffect(const std::string & word, int index) {
+    menu(word, [this, index] {
+      pick("Add Effect...", [this, index] {
+        ui->step();
+        for (int i = 0; i < index; i++) press(Key::Down);
+        press(Key::Enter);
+      });
+    });
+  }
+  const Track & root(size_t index) { return *song().getMasterTrack().getChildren()[index]; }
+};
+
+} // namespace
+
+TEST(outline_adds_an_effect_around_the_track_and_takes_it_away_again) {
+  OutlineFixture f;
+  auto tracks = f.song().getPlayableTrackIds();
+  f.addEffect("T0", 2);
+  CHECK(std::string(f.root(0).getElementName()) == "chorus");
+  CHECK(f.root(0).getChildren()[0]->getInternalId() == tracks[0]);
+  CHECK(f.rowOf("Chorus") >= 0);
+  CHECK(f.rowOf("T0") == f.rowOf("Chorus") + 1);
+  // The cursor is on the effect: Delete takes it, and only it, away.
+  f.press(Key::Delete);
+  CHECK(f.root(0).getInternalId() == tracks[0]);
+  CHECK(f.song().getPlayableTrackIds() == tracks);
+  CHECK(f.song().undo());
+  CHECK(std::string(f.root(0).getElementName()) == "chorus");
+}
+
+TEST(outline_effect_list_cancelled_changes_nothing) {
+  OutlineFixture f;
+  auto version = f.song().getMajorVersion();
+  f.menu("T0", [&] {
+    f.pick("Add Effect...", [&] {
+      f.ui->step();
+      f.ctrl('g');
+    });
+  });
+  CHECK(f.song().getMajorVersion() == version);
+}
+
+TEST(outline_moves_a_track_with_the_keys_and_the_cursor_goes_along) {
+  OutlineFixture f;
+  auto ids = f.song().getPlayableTrackIds();
+  f.click("T0");
+  f.press(Key::Down, kModAlt);
+  f.press(Key::Down, kModAlt);
+  CHECK(f.root(2).getInternalId() == ids[0]);
+  f.press(Key::Up, kModAlt);
+  CHECK(f.root(1).getInternalId() == ids[0]);
+  CHECK(f.root(0).getInternalId() == ids[1]);
+  f.press(Key::Up, kModAlt);
+  f.press(Key::Up, kModAlt); // at the top already
+  CHECK(f.song().getPlayableTrackIds() == ids);
+}
+
+TEST(outline_moves_a_track_into_the_effect_above_it_and_out_again) {
+  OutlineFixture f;
+  auto ids = f.song().getPlayableTrackIds();
+  f.addEffect("T0", 0);
+  auto effect = f.root(0).getInternalId();
+  f.press(Key::Left); // closed: moving into it opens it
+  f.choose("T1", "Move Into Low-pass filter");
+  CHECK(f.root(0).getChildren().size() == 2);
+  CHECK(f.root(0).getChildren()[1]->getInternalId() == ids[1]);
+  CHECK(f.rowOf("T1") >= 0);
+  f.choose("T1", "Move Out of Low-pass filter");
+  CHECK(f.root(0).getInternalId() == effect);
+  CHECK(f.root(0).getChildren().size() == 1);
+  CHECK(f.root(1).getInternalId() == ids[1]);
+}
+
+TEST(outline_menu_offers_what_the_row_can_do) {
+  OutlineFixture f;
+  auto offers = [&](const std::string & label) { return f.text().find(label) != std::string::npos; };
+  f.menu("T0", [&] {
+    CHECK(offers("Delete Track"));
+    CHECK(!offers("Move Into")); // nothing above it holds tracks
+    CHECK(!offers("Move Out of"));
+    f.press(Key::Escape);
+  });
+  f.addEffect("T0", 2);
+  f.menu("Chorus", [&] {
+    CHECK(offers("Remove Effect"));
+    CHECK(!offers("Delete Track"));
+    f.press(Key::Escape);
+  });
+  f.menu("T0", [&] {
+    CHECK(offers("Move Out of Chorus"));
+    f.press(Key::Escape);
+  });
+  f.menu("T1", [&] {
+    CHECK(offers("Move Into Chorus"));
+    f.press(Key::Escape);
+  });
+  f.menu("Pick", [&] {
+    CHECK(offers("Delete Instrument"));
+    CHECK(!offers("Add Effect..."));
+    f.press(Key::Escape);
+  });
+  // The first row does not go further up: choosing it does nothing, and the menu stays.
+  auto ids = f.song().getPlayableTrackIds();
+  f.menu("Chorus", [&] {
+    f.pick("Move Up");
+    f.press(Key::Escape);
+  });
+  CHECK(f.song().getPlayableTrackIds() == ids);
+}
+
+TEST(outline_menu_opens_the_settings_of_that_equalizer) {
+  OutlineFixture f;
+  f.addEffect("T0", kEqualizerChoice);
+  f.addEffect("T1", kEqualizerChoice);
+  // T1's, while the current track is T0.
+  f.song().setCurrentTrackId(f.song().getPlayableTrackIds()[0]);
+  f.menuAt(f.rowOf("T1") - 1, [&] { f.pick("Settings..."); });
+  f.ui->step();
+  CHECK(f.ui->getView() == UI::View::RACK);
+  CHECK(f.terminal.info().focus == "effects-rack");
+  f.execute("toggle-effect");
+  CHECK(!effectedit::isEnabled(f.song(), EffectPlace::track(f.root(1).getInternalId())));
+  CHECK(effectedit::isEnabled(f.song(), EffectPlace::track(f.root(0).getInternalId())));
+}
+
+TEST(outline_menu_settings_only_on_effects_that_have_them) {
+  OutlineFixture f;
+  f.menu("T0", [&] {
+    CHECK(f.text().find("Settings...") == std::string::npos);
+    f.press(Key::Escape);
+  });
+  f.addEffect("T0", 2);
+  f.menu("Chorus", [&] {
+    f.pick("Settings..."); // dimmed: nothing happens and the menu stays
+    CHECK(f.text().find("Remove Effect") != std::string::npos);
+    f.press(Key::Escape);
+  });
+}
+
+TEST(outline_menu_opens_from_the_keyboard_at_the_cursor) {
+  OutlineFixture f;
+  auto ids = f.song().getPlayableTrackIds();
+  f.click("T1");
+  f.inModal([&] {
+    f.ui->step();
+    f.pick("Move Up");
+  });
+  f.press(Key::F10, cellui::kModShift);
+  CHECK(f.root(0).getInternalId() == ids[1]);
+}
+
+TEST(outline_moves_a_pool_instrument_and_the_tracks_keep_theirs) {
+  OutlineFixture f;
+  auto & song = f.song();
+  auto first = song.getInstrumentPool().getInstruments()[0]->getId();
+  auto track = song.getPlayableTrackIds()[0];
+  auto instrument_of = [&] {
+    auto & t = dynamic_cast<const InstrumentTrack &>(*song.getMasterTrack().getChildByInternalId(track));
+    return song.getInstrumentPool().getInstruments()[static_cast<size_t>(t.getInstrumentId())]->getId();
+  };
+  CHECK(instrument_of() == first);
+  for (int i = 0; i < 3; i++) f.execute("tree-previous");
+  f.press(Key::Home);
+  f.press(Key::Down);
+  f.press(Key::Down); // Song, Instruments, the first one
+  f.press(Key::Down, kModAlt);
+  CHECK(song.getInstrumentPool().getInstruments()[1]->getId() == first);
+  CHECK(instrument_of() == first);
+}
+
+TEST(outline_drags_tracks_among_and_into_and_out_of_an_effect) {
+  OutlineFixture f(dragDisplay());
+  auto ids = f.song().getPlayableTrackIds();
+  f.drag("T0", "T2");
+  CHECK(f.root(2).getInternalId() == ids[0]);
+  f.drag("T2", "T0");
+  CHECK(f.song().getPlayableTrackIds() == ids);
+
+  f.addEffect("T0", 2);
+  f.drag("T1", "Chorus");
+  CHECK(f.root(0).getChildren().size() == 2);
+  CHECK(f.root(0).getChildren()[1]->getInternalId() == ids[1]);
+  f.drag("T1", "Tracks");
+  CHECK(f.root(0).getChildren().size() == 1);
+  CHECK(f.song().getMasterTrack().getChildren().back()->getInternalId() == ids[1]);
+  // Never into itself.
+  auto version = f.song().getMajorVersion();
+  f.drag("Chorus", "T0");
+  f.drag("T0", "Rhythms");
+  CHECK(f.song().getMajorVersion() == version);
+}
+
+TEST(a_nested_track_is_named_in_the_arrangement_grid) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT);
+  auto id = f.controller->getSong().getPlayableTrackIds()[0];
+  f.controller->getSong().editTrack(id, [](Track & track) { track.setName("Lead"); });
+  f.ui->step();
+  CHECK(f.text().find("T0 Lead") != std::string::npos);
+  f.controller->getSong().wrapTrack(id, makeEffect(effectRegistry()[0]));
+  f.ui->step();
+  CHECK(f.text().find("T0 Lead") != std::string::npos);
+}

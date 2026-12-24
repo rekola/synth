@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <mutex>
 
 using namespace std;
 
@@ -138,13 +139,7 @@ constexpr int kReferenceSamples = 4096;
 
 using GainTable = array<array<float, kBiasSteps>, kDriveSteps>;
 
-const GainTable & compensationTable(SaturatorShape shape) {
-  static array<GainTable, 4> tables{};
-  static array<bool, 4> computed{ false, false, false, false };
-
-  size_t idx = static_cast<size_t>(shape);
-  if (computed[idx]) return tables[idx];
-
+GainTable computeCompensation(SaturatorShape shape) {
   array<float, kReferenceSamples> reference{};
   NoiseGenerator noise(0xD5A7c0deu);
   PinkNoiseFilter pink;
@@ -154,7 +149,7 @@ const GainTable & compensationTable(SaturatorShape shape) {
   for (float s : reference) refEnergy += static_cast<double>(s) * s;
   float refRms = static_cast<float>(sqrt(refEnergy / kReferenceSamples));
 
-  auto & table = tables[idx];
+  GainTable table{};
   array<float, kReferenceSamples> shaped{};
   for (int d = 0; d < kDriveSteps; d++) {
     float driveLinear = dbToLinear(static_cast<float>(d) * kDriveStepDb);
@@ -183,8 +178,16 @@ const GainTable & compensationTable(SaturatorShape shape) {
       table[static_cast<size_t>(d)][static_cast<size_t>(b)] = outRms > 1e-6f ? refRms / outRms : 1.0f;
     }
   }
-  computed[idx] = true;
   return table;
+}
+
+// Effects are made on several threads (the UI's, the ones preparing playback).
+const GainTable & compensationTable(SaturatorShape shape) {
+  static array<GainTable, 4> tables{};
+  static array<once_flag, 4> computed;
+  auto idx = static_cast<size_t>(shape);
+  call_once(computed[idx], [&] { tables[idx] = computeCompensation(shape); });
+  return tables[idx];
 }
 
 float interpolateCompensation(SaturatorShape shape, float driveDb, float bias) {
@@ -216,66 +219,87 @@ float interpolateCompensation(SaturatorShape shape, float driveDb, float bias) {
 }
 
 Haze::Haze(int sampleRate)
-  : BusEffect(sampleRate),
-    hpf_(FilterType::highpass), lpf_(FilterType::lowpass),
-    tiltLow_(FilterType::lowshelf), tiltHigh_(FilterType::highshelf),
-    diffuseEncoder_(sampleRate, kDiffuseEncoderSalt) {
+    : BusEffect(sampleRate),
+      diffuseEncoder_(sampleRate, kDiffuseEncoderSalt) {
   predelayBuffer_.assign(static_cast<size_t>(kMaxPredelaySeconds * static_cast<float>(sampleRate)) + 1, 0.0f);
   auto d = presetValues(HazePreset::DEFAULT);
   setParameters(d.driveDb, d.shape, d.bias, d.hpfHz, d.lpfHz, d.tiltDb, 0.0f, d.predelay, d.diffusion);
 }
 
+float Haze::transfer(float x, SaturatorShape shape, float bias) {
+  return applyShape(x, shape, bias);
+}
+
 void
 Haze::setParameters(float driveDb, SaturatorShape shape, float bias, float hpfHz, float lpfHz, float tiltDb, float trimDb, HazePreDelayDivision predelay, float diffusion) {
+  if (shape != shape_) warm_ = false;
   shape_ = shape;
-  bias_ = bias < 0.0f ? 0.0f : (bias > 1.0f ? 1.0f : bias);
-  driveLinear_ = dbToLinear(driveDb);
   oversampleStages_ = oversampleStagesForShape(shape_);
   rawDriveDb_ = driveDb;
-
-  float sr = static_cast<float>(getSampleRate());
-  if (hpfHz < 1.0f) hpfHz = 1.0f;
-  if (lpfHz > sr * 0.49f) lpfHz = sr * 0.49f;
-  hpf_.set(hpfHz / sr, kFilterQ);
-  lpf_.set(lpfHz / sr, kFilterQ);
-  rawHpfHz_ = hpfHz;
-  rawLpfHz_ = lpfHz;
-
-  tiltLow_.set(kTiltPivotHz / sr, kFilterQ, -tiltDb * 0.5f);
-  tiltHigh_.set(kTiltPivotHz / sr, kFilterQ, tiltDb * 0.5f);
+  rawBias_ = clamp(bias, 0.0f, 1.0f);
+  rawHpfHz_ = max(hpfHz, 1.0f);
+  rawLpfHz_ = min(lpfHz, static_cast<float>(getSampleRate()) * 0.49f);
   rawTiltDb_ = tiltDb;
-
-  autoGainCompensation_ = interpolateCompensation(shape_, driveDb, bias_);
-  trimLinear_ = dbToLinear(trimDb);
   rawTrimDb_ = trimDb;
+  diffusion_ = clamp(diffusion, 0.0f, 1.0f);
 
-  diffusion_ = diffusion < 0.0f ? 0.0f : (diffusion > 1.0f ? 1.0f : diffusion);
+  Tone tone;
+  tone.driveDb = rawDriveDb_;
+  tone.bias = rawBias_;
+  tone.hpfHz = rawHpfHz_;
+  tone.lpfHz = rawLpfHz_;
+  tone.tiltDb = rawTiltDb_;
+  tone.postGain = interpolateCompensation(shape_, driveDb, rawBias_) * dbToLinear(trimDb);
+  wanted_ = tone;
+  if (!warm_) {
+    glide_left_ = 0;
+    tone_ = tone;
+    setFilters();
+    setLevels(1.0f);
+  } else if (glide_left_ == 0 && !(tone == tone_)) {
+    beginGlide();
+  }
 
   predelayDivision_ = predelay;
   recomputePredelaySamples();
+}
 
-  // Warm up the whole downstream chain (oversampler/decimator FIR
-  // history, DC blocker) against silence before any real audio reaches
-  // it. Whenever bias > 0, literal silence still resolves to a real,
-  // nonzero steady-state DC term inside the shaper (see applyShape()'s
-  // own comment) - every piece of state between the shaper and the
-  // output (the halfband chain's own zero-initial history, the DC
-  // blocker) starts cold and has to settle into that new steady state,
-  // and letting that settling happen against real audio produces a
-  // genuine, audible broadband transient right at the start of playback
-  // (confirmed by direct measurement: silence in, ~0.2 amplitude two
-  // samples later, with the default "glue" preset - an analytically
-  // pre-seeded DC-blocker state alone isn't enough, since the halfband
-  // chain's own settling reaches the blocker gradually, not as an
-  // already-converged constant). kWarmUpFrames comfortably exceeds both
-  // the halfband chain's own settle time and the longest possible
-  // pre-delay, so the pre-delay line's ring buffer has fully cycled past
-  // whatever transient this writes into it too. Harmless to repeat on
-  // every setParameters() call (including a live preset switch, not just
-  // construction) - this class already snaps every other coefficient
-  // instantly with no smoothing, so a settle-again moment here is no new
-  // kind of artifact, and avoiding it would need tracking "is this really
-  // the first call" state for no real benefit.
+void Haze::setFilters() {
+  float sr = static_cast<float>(getSampleRate());
+  filters_.hpf.set(tone_.hpfHz / sr, kFilterQ);
+  filters_.lpf.set(tone_.lpfHz / sr, kFilterQ);
+  filters_.tiltLow.set(kTiltPivotHz / sr, kFilterQ, -tone_.tiltDb * 0.5f);
+  filters_.tiltHigh.set(kTiltPivotHz / sr, kFilterQ, tone_.tiltDb * 0.5f);
+}
+
+// What is not a filter, `progress` of the way from the old settings to the new.
+void Haze::setLevels(float progress) {
+  const float t = progress * progress * (3.0f - 2.0f * progress);
+  auto between = [t](float a, float b) { return t < 1.0f ? a + (b - a) * t : b; };
+  driveLinear_ = dbToLinear(between(tone_from_.driveDb, tone_.driveDb));
+  bias_ = between(tone_from_.bias, tone_.bias);
+  postGain_ = between(tone_from_.postGain, tone_.postGain);
+  mix_ = t;
+}
+
+void Haze::beginGlide() {
+  tone_from_ = tone_;
+  tone_ = wanted_;
+  old_filters_ = filters_;
+  setFilters();
+  mix_ = 0.0f;
+  glide_left_ = glide_total_ = glideFrames();
+}
+
+// Settles the whole chain on silence before any real audio reaches it. With
+// bias > 0 silence is a nonzero steady DC term inside the shaper, and every
+// piece of state behind it (the halfband filters, the DC blocker) starts at
+// zero; left to settle against real audio it is a click at the start.
+// kWarmUpFrames is well past the filters' settling and the longest pre-delay,
+// so the pre-delay line has been filled past that click too.
+void Haze::prepare() {
+  if (warm_) return;
+  warm_ = true;
   constexpr int kWarmUpFrames = 4096;
   std::vector<float> silence(static_cast<size_t>(kWarmUpFrames), 0.0f);
   process(silence.data(), kWarmUpFrames);
@@ -308,20 +332,73 @@ Haze::recomputePredelaySamples() {
   if (samples < 1) samples = 1;
   if (samples >= cap) samples = cap - 1;
   predelaySamples_ = samples;
+  if (warm_)
+    predelay_.glideTo(samples, glideFrames());
+  else
+    predelay_.snapTo(samples);
 }
 
 void
 Haze::process(const float * input, int frames) {
+  if (!warm_) prepare();
   if (static_cast<int>(bandpassed_.size()) != frames) bandpassed_.resize(static_cast<size_t>(frames));
   if (static_cast<int>(coreOutput_.size()) != frames) coreOutput_.resize(static_cast<size_t>(frames));
+  if (static_cast<int>(predelayed_.size()) != frames) predelayed_.resize(static_cast<size_t>(frames));
   for (int s = 0; s < kMaxOversampleStages; s++) {
     size_t size = static_cast<size_t>(frames) << (s + 1); // 2x, 4x, 8x
     if (oversampled_[static_cast<size_t>(s)].size() != size) oversampled_[static_cast<size_t>(s)].resize(size);
   }
 
-  for (int i = 0; i < frames; i++) bandpassed_[static_cast<size_t>(i)] = input[i] * driveLinear_;
-  hpf_.apply(static_cast<size_t>(frames), bandpassed_.data());
-  lpf_.apply(static_cast<size_t>(frames), bandpassed_.data());
+  // While the settings glide, in short pieces.
+  for (int done = 0; done < frames;) {
+    const bool gliding = glide_left_ > 0;
+    const int n = gliding ? min({kGlidePiece, glide_left_, frames - done}) : frames - done;
+    const float drive = driveLinear_, bias = bias_, gain = postGain_, mix = mix_;
+    if (gliding) {
+      glide_left_ -= n;
+      setLevels(1.0f - static_cast<float>(glide_left_) / static_cast<float>(glide_total_));
+    }
+    processPiece(input + done, coreOutput_.data() + done, n, drive, bias, gain, mix, gliding);
+    if (gliding && glide_left_ == 0 && !(wanted_ == tone_)) beginGlide();
+    done += n;
+  }
+
+  // The pre-delay: a delay line read before it is written, so the read is of
+  // what was there before this sample.
+  int bufLen = static_cast<int>(predelayBuffer_.size());
+  for (int i = 0; i < frames; i++) {
+    predelayed_[static_cast<size_t>(i)] = predelay_.read(predelayBuffer_.data(), bufLen, predelayWritePos_);
+    predelayBuffer_[static_cast<size_t>(predelayWritePos_)] = coreOutput_[static_cast<size_t>(i)];
+    predelayWritePos_++;
+    if (predelayWritePos_ >= bufLen) predelayWritePos_ = 0;
+  }
+}
+
+// Drive, bias, gain and the filters' crossfade ramp from the values given to the current ones.
+void Haze::processPiece(const float * input, float * output, int frames, float from_drive, float from_bias, float from_gain, float from_mix, bool gliding) {
+  // Two filters in a row, and during a glide the old ones too, faded out.
+  auto filter = [&](Biquad<float> Filters::*first, Biquad<float> Filters::*second, float * data) {
+    float before[kGlidePiece];
+    const auto count = static_cast<size_t>(frames);
+    if (gliding) {
+      std::copy(data, data + frames, before);
+      (old_filters_.*first).apply(count, before);
+      (old_filters_.*second).apply(count, before);
+    }
+    (filters_.*first).apply(count, data);
+    (filters_.*second).apply(count, data);
+    if (!gliding) return;
+    const float step = (mix_ - from_mix) / static_cast<float>(frames);
+    for (int i = 0; i < frames; i++) data[i] = before[i] + (data[i] - before[i]) * (from_mix + step * static_cast<float>(i));
+  };
+
+  if (from_drive == driveLinear_) {
+    for (int i = 0; i < frames; i++) bandpassed_[static_cast<size_t>(i)] = input[i] * driveLinear_;
+  } else {
+    const float step = (driveLinear_ - from_drive) / static_cast<float>(frames);
+    for (int i = 0; i < frames; i++) bandpassed_[static_cast<size_t>(i)] = input[i] * (from_drive + step * static_cast<float>(i));
+  }
+  filter(&Filters::hpf, &Filters::lpf, bandpassed_.data());
 
   // Oversample.
   const float * upIn = bandpassed_.data();
@@ -334,7 +411,12 @@ Haze::process(const float * input, int frames) {
 
   // Waveshape in place on the final (most-oversampled) buffer.
   float * shaped = oversampled_[static_cast<size_t>(oversampleStages_ - 1)].data();
-  for (int i = 0; i < upFrames; i++) shaped[i] = applyShape(shaped[i], shape_, bias_);
+  if (from_bias == bias_) {
+    for (int i = 0; i < upFrames; i++) shaped[i] = applyShape(shaped[i], shape_, bias_);
+  } else {
+    const float step = (bias_ - from_bias) / static_cast<float>(upFrames);
+    for (int i = 0; i < upFrames; i++) shaped[i] = applyShape(shaped[i], shape_, from_bias + step * static_cast<float>(i));
+  }
 
   // Decimate back down - stage s reads from the current rate and writes
   // into either the next-lower oversample buffer or, at s==0, back into
@@ -377,28 +459,16 @@ Haze::process(const float * input, int frames) {
     if (fabsf(blocked) < 1e-4f) blocked = 0.0f;
     dcBlockX1_ = x;
     dcBlockY1_ = blocked;
-    coreOutput_[static_cast<size_t>(i)] = blocked;
+    output[i] = blocked;
   }
 
-  tiltLow_.apply(static_cast<size_t>(frames), coreOutput_.data());
-  tiltHigh_.apply(static_cast<size_t>(frames), coreOutput_.data());
+  filter(&Filters::tiltLow, &Filters::tiltHigh, output);
 
-  float postGain = autoGainCompensation_ * trimLinear_;
-  for (int i = 0; i < frames; i++) coreOutput_[static_cast<size_t>(i)] *= postGain;
-
-  // Tempo-synced pre-delay: reads coreOutput_ back predelaySamples_ ago
-  // through a single delay line - same read-before-write ordering
-  // FDNReverb's/MultiTapDelay's own delay lines use, so this block's taps
-  // reflect the buffer's genuine prior state, not this block's own writes.
-  if (static_cast<int>(predelayed_.size()) != frames) predelayed_.resize(static_cast<size_t>(frames));
-  int bufLen = static_cast<int>(predelayBuffer_.size());
-  for (int i = 0; i < frames; i++) {
-    int readPos = predelayWritePos_ - predelaySamples_;
-    if (readPos < 0) readPos += bufLen;
-    predelayed_[static_cast<size_t>(i)] = predelayBuffer_[static_cast<size_t>(readPos)];
-    predelayBuffer_[static_cast<size_t>(predelayWritePos_)] = coreOutput_[static_cast<size_t>(i)];
-    predelayWritePos_++;
-    if (predelayWritePos_ >= bufLen) predelayWritePos_ = 0;
+  if (from_gain == postGain_) {
+    for (int i = 0; i < frames; i++) output[i] *= postGain_;
+  } else {
+    const float step = (postGain_ - from_gain) / static_cast<float>(frames);
+    for (int i = 0; i < frames; i++) output[i] *= from_gain + step * static_cast<float>(i);
   }
 }
 
@@ -419,7 +489,14 @@ Haze::getPredelayedMono(float * out, int frames) const {
 void
 Haze::encodeDirect(AudioBuffer & busAmbisonic, int frames) {
   if (static_cast<int>(predelayed_.size()) != frames) return; // process() hasn't run yet for this frame count
-  diffuseEncoder_.encode(busAmbisonic, predelayed_.data(), frames, diffusion_, getWetLevel());
+  diffuseEncoder_.encode(busAmbisonic, predelayed_.data(), frames, diffusion_, getPlayingWetLevel());
+}
+
+void Haze::copyParameters(const BusEffect & from) {
+  BusEffect::copyParameters(from);
+  auto & other = static_cast<const Haze &>(from);
+  preset_ = other.preset_;
+  setParameters(other.getDriveDb(), other.getShape(), other.getBias(), other.getHpf(), other.getLpf(), other.getTilt(), other.getTrim(), other.getPredelayDivision(), other.getDiffusion());
 }
 
 void
@@ -458,7 +535,7 @@ Haze::storeParameters(ParameterSource & output) const {
   // Deviation-only - HazePreset::DEFAULT's to_string() is "" specifically
   // so this stays quiet for it, matching every other implicit-default
   // attribute this class writes below.
-  if (preset_ != HazePreset::DEFAULT) output.set("preset", to_string(preset_));
+  output.set("preset", to_string(preset_), std::string());
 
   auto d = presetValues(preset_);
   output.set("drive", getDriveDb(), d.driveDb);

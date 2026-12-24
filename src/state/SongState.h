@@ -8,8 +8,10 @@
 #include "TrackSummary.h"
 #include "ControlQueue.h"
 #include "../playback/RenderWorkers.h"
+#include "../model/InstrumentTrack.h"
 #include "InstrumentTrackState.h"
 #include "SampleTrackState.h"
+#include "TrackGraft.h"
 #include "RenderContext.h"
 #include "LiveTrackInfo.h"
 #include "../model/NoteCoordinate.h"
@@ -79,6 +81,13 @@ class SongState : public TrackState {
     master_clipped_since_snapshot_ = false;
     return clipped;
   }
+  // The flags of everything that sounded in any block since this was last asked: the union of every
+  // track's, since each block's tracks are summed into one buffer that carries them (see AudioFlags).
+  AudioFlags takeMasterFlags() const {
+    AudioFlags flags = master_flags_since_snapshot_;
+    master_flags_since_snapshot_ = {};
+    return flags;
+  }
 
   void initialize(const Song & song, size_t reader_slot = 0) {
     auto content_reader = song.readContent(reader_slot);
@@ -114,16 +123,11 @@ class SongState : public TrackState {
     float row_duration = getChannelConfiguration().getRowDuration(tempo_);
 
     for (int slot = 0; slot < 2; slot++) {
-      auto & descriptor = findBusEffectDescriptor(tracks.bus[slot].kind);
-      auto effect = descriptor.factory(real_sample_rate);
-
-      MemoryParameterSource params;
-      tracks.bus[slot].effect->storeParameters(params);
-      effect->loadParameters(params);
-
-      effect->setRowDuration(row_duration); // no-op except for MultiTapDelay
-
+      auto & wanted = tracks.bus[slot];
+      auto effect = wanted.effect->isEnabled() ? makeBusEffect(wanted, real_sample_rate) : nullBusEffect();
+      effect->setRowDuration(row_duration);
       send_bus_.setSlotEffect(slot, std::move(effect));
+      bus_slots_[static_cast<size_t>(slot)] = {wanted.effect->isEnabled() ? wanted.node : 0, wanted.node, wanted.revision, nullptr};
     }
   }
 
@@ -140,32 +144,90 @@ class SongState : public TrackState {
     for (int slot = 0; slot < 2; slot++) send_bus_.getSlotEffect(slot).setRowDuration(row_duration);
   }
 
-  // Runtime slot reconfiguration, unlike initialize()'s "load-time-only"
-  // per-slot construction above: swaps this slot's live BusEffect for a
-  // fresh, default-parameter instance of `kind`, at this SongState's own
-  // already-resolved sample rate/row duration. No MemoryParameterSource
-  // round-trip from the Song model here (unlike initialize()'s loop) -
-  // this always starts a slot at its type's construction defaults, the
-  // same state Controller::setBusEffectKind() puts the model side into via
-  // Song::setBusSlotKind() right before pushing the PlaybackControlEvent
-  // (SET_BUS_EFFECT) that reaches this method - so there's nothing
-  // authored yet to round-trip. Only ever called from
-  // Player::handlePlaybackControlEvent(), i.e. the audio thread's own
-  // single-threaded event-draining loop, the same thread renderBlock()
-  // (and thus send_bus_.process()) itself always runs on - no lock needed.
-  void setBusEffectKind(int slot, BusEffectKind kind) {
-    auto & descriptor = findBusEffectDescriptor(kind);
-    auto effect = descriptor.factory(getChannelConfiguration().getAudioOutSampleRate());
-    effect->setRowDuration(getChannelConfiguration().getRowDuration(tempo_)); // no-op except for MultiTapDelay
-    send_bus_.setSlotEffect(slot, std::move(effect));
-  }
+  // The engine: a bus effect that has to be made is made on another thread and
+  // heard when it is there, a few blocks later. Otherwise at once (offline, tests).
+  void setBackgroundBusEffects(bool on) { background_bus_effects_ = on; }
 
-  // Exposed purely so tests can verify setBusEffectKind() (and
-  // initialize()'s own per-slot construction) actually reached the live
-  // send_bus_ slot, the same "debug accessor added purely for tests"
-  // precedent GranularCloud's own *ForTest() accessors establish.
+  // Tests: the effect that is running in a slot.
   const BusEffect & getSlotEffectForTest(int slot) const { return send_bus_.getSlotEffect(slot); }
 
+ private:
+  // What runs in a slot of the send bus, by the document node and revision it was last brought in line with.
+  struct RunningBusSlot {
+    uint64_t live_node = 0; // the node the running effect was made for; 0 for none
+    uint64_t node = 0, revision = 0;
+    struct Making {
+      std::atomic<bool> ready{false};
+      uint64_t node = 0;
+      std::unique_ptr<BusEffect> effect;
+    };
+    std::shared_ptr<Making> making;
+  };
+  std::array<RunningBusSlot, 2> bus_slots_;
+  bool background_bus_effects_ = false;
+
+  // An effect as the song has it, able to run at `sample_rate`.
+  static std::unique_ptr<BusEffect> makeBusEffect(const CompiledTracks::BusSlot & slot, int sample_rate) {
+    auto effect = findBusEffectDescriptor(slot.kind).factory(sample_rate);
+    MemoryParameterSource params;
+    slot.effect->storeParameters(params);
+    effect->loadParameters(params);
+    effect->prepare();
+    return effect;
+  }
+  std::unique_ptr<BusEffect> nullBusEffect() const { return std::make_unique<NullBusEffect>(getChannelConfiguration().getAudioOutSampleRate()); }
+
+  void replaceBusEffect(int slot, std::unique_ptr<BusEffect> effect) {
+    effect->setRowDuration(getChannelConfiguration().getRowDuration(tempo_));
+    send_bus_.replaceSlotEffect(slot, std::move(effect));
+  }
+
+  // Brings the send bus in line with the song: other settings of the effect that runs are glided to, another
+  // effect takes its place. Whatever changed the song (a knob, a preset, undo) is seen here.
+  void updateBus(const CompiledTracks & tracks) {
+    for (int slot = 0; slot < 2; slot++) {
+      auto & wanted = tracks.bus[slot];
+      auto & running = bus_slots_[static_cast<size_t>(slot)];
+      if (running.making) {
+        if (!running.making->ready.load(std::memory_order_acquire)) continue;
+        auto made = std::move(running.making);
+        running.making = nullptr;
+        if (made->node == wanted.node && wanted.effect->isEnabled() && !made->effect->needsNewInstance(*wanted.effect)) {
+          made->effect->copyParameters(*wanted.effect); // edited while it was being made
+          replaceBusEffect(slot, std::move(made->effect));
+          running = {wanted.node, wanted.node, wanted.revision, nullptr};
+        } else {
+          retire::later(std::move(made));
+        }
+      }
+      if (running.node == wanted.node && running.revision == wanted.revision) continue;
+      const bool audible = wanted.effect->isEnabled() && wanted.kind != BusEffectKind::None;
+      if (audible && (running.live_node != wanted.node || send_bus_.getSlotEffect(slot).needsNewInstance(*wanted.effect))) {
+        const int sample_rate = getChannelConfiguration().getAudioOutSampleRate();
+        if (background_bus_effects_) {
+          auto making = std::make_shared<typename RunningBusSlot::Making>();
+          making->node = wanted.node;
+          running.making = making;
+          retire::elsewhere([making, wanted, sample_rate] {
+            making->effect = makeBusEffect(wanted, sample_rate);
+            making->ready.store(true, std::memory_order_release);
+          });
+          continue;
+        }
+        replaceBusEffect(slot, makeBusEffect(wanted, sample_rate));
+        running.live_node = wanted.node;
+      } else if (audible) {
+        send_bus_.getSlotEffect(slot).copyParameters(*wanted.effect);
+      } else if (running.live_node != 0) {
+        replaceBusEffect(slot, nullBusEffect());
+        running.live_node = 0;
+      }
+      running.node = wanted.node;
+      running.revision = wanted.revision;
+    }
+  }
+
+ public:
   // Every command at `pattern_row` of `pattern`, for `track_id`, starting
   // `frame_offset` frames into this block. Every column at the row is
   // processed, not just one - a row can carry more than one
@@ -287,6 +349,7 @@ class SongState : public TrackState {
   void setBuffered(bool on) {
     quiesceWorkers();
     buffered_ = on;
+    playing_out_.clear();
     if (!on) {
       fifos_.clear();
       ahead_.clear();
@@ -552,6 +615,7 @@ class SongState : public TrackState {
   // sample events and the control timelines in render_context_, the
   // scheduler's own state (tempo, scenes, launches). Touches no audio.
   void scheduleBlock(int frames, const Song & song, const PlaybackContent & content) {
+    updateBus(*content.tracks);
     // Rebuilt whenever song.getMajorVersion() has moved on since the last
     // build, not just once in initialize() - adding/removing/reordering a
     // track while this SongState is already playing, or between a stop
@@ -563,6 +627,7 @@ class SongState : public TrackState {
       structure_tracks_generation_ = content.tracks->generation;
       song_structure_ = SongStructure(*content.tracks->master);
       song_structure_version_ = song.getMajorVersion();
+      restructureTracks(*content.tracks, frames); // looks the old owners up, so before they are rebuilt
       rebuildContextOwners(content);
       swing_ = content.scalars.swing;
       launch_quantization_ = content.scalars.launch_quantization;
@@ -669,17 +734,16 @@ class SongState : public TrackState {
     // schedules while stopped, so "as soon as this is known" already is
     // frame 0. Unconditional over every SampleTrack rather than only
     // ones this SongState currently believes are active - stopVoices() is
-    // a safe no-op against a voice that isn't sounding, and every track
-    // is already a direct child of the master track (no nesting to walk
-    // to find one some other way). Both of a SampleTrack's own voices
+    // a safe no-op against a voice that isn't sounding. Both of a SampleTrack's own voices
     // (SampleTrackState's own doc comment) get one each - the background
     // bed has no pause-awareness of its own either. Instrument voices are
     // left as they are, a launched clip's included.
     if (!isPlaying() && was_playing_) {
-      for (auto * track : track_snapshot) {
-	if (track->getType() == TrackType::SAMPLE) {
-          contextFor(track->getInternalId()).addPendingSampleStop(track->getInternalId(), 0, false);
-          contextFor(track->getInternalId()).addPendingSampleStop(track->getInternalId(), 0, true);
+      for (int track_id : song_structure_.getOrderedTrackIds()) {
+        auto track = content.tracks->master->getChildByInternalId(track_id);
+        if (track && track->getType() == TrackType::SAMPLE) {
+          contextFor(track_id).addPendingSampleStop(track_id, 0, false);
+          contextFor(track_id).addPendingSampleStop(track_id, 0, true);
         }
       }
     }
@@ -1154,9 +1218,12 @@ class SongState : public TrackState {
     auto phase_start = phase_times_ ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
     auto context_of = [&](int track_id) -> RenderContext & {
       render_profile::current = track_id; // for the benchmark's split of a track's time
-      return contextFor(track_id);
+      auto & context = contextFor(track_id);
+      context.setTracks(content.tracks.get());
+      return context;
     };
     auto data = buffered_ ? renderBuffered(frames, content.tracks) : renderChildren(frames, *content.tracks->pool, context_of, getChannelConfiguration());
+    master_flags_since_snapshot_ |= data.flags();
     if (phase_times_) phase_times_->tracks_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - phase_start).count();
     // The master's Send Main scales the dry mix, not the aux sends feeding
     // the send bus - its returns have their own levels (below).
@@ -1851,6 +1918,7 @@ private:
     // A cursor moved while stopped changes nothing that is heard: nothing is being scheduled.
     if (!is_playing_) return;
     epoch_++;
+    for (auto & left : playing_out_) left.fifo->cut(play_position_ + TrackFifo::kFadeFrames, epoch_);
     for (auto & [id, fifo] : fifos_) {
       fifo->cut(play_position_ + TrackFifo::kFadeFrames, epoch_);
       data_expected_from_[id] = play_position_ + aheadOf(id); // the first chunk of the new position
@@ -2006,18 +2074,19 @@ private:
     for (auto & [id, context] : track_contexts_) context.setScheduleLead(render_ahead_ - aheadOf(id));
   }
 
-  AudioBuffer renderFed(TrackState & child, int id, int frames, const InstrumentPool & pool) {
+  AudioBuffer renderFed(TrackState & child, int id, int frames, const CompiledTracks & tracks) {
     auto & context = feedRenderContext(id);
+    context.setTracks(&tracks);
     render_profile::current = id;
-    auto data = child.render(frames, pool, context);
+    auto data = child.renderJoined(frames, *tracks.pool, context);
     context.updateFrameOffset(-frames);
     return data;
   }
 
   // Hands a track's block to its worker: the sequencer's queued entries
   // (moved out of its context), the song-wide changes, and what is needed to
-  // render and file the chunk. The worker owns the track's state until the
-  // tree changes (quiesceWorkers()).
+  // render and file the chunk. The worker owns the track's state until
+  // its jobs have run and the tree changes, or it is retired.
   void postToWorker(TrackState & child, int id, int frames, const std::shared_ptr<const CompiledTracks> & tracks,
                     const std::shared_ptr<const std::vector<std::function<void(RenderContext &)>>> & ops, const std::shared_ptr<TrackFifo> & fifo_ref) {
     std::shared_ptr<const std::vector<std::function<void(RenderContext &)>>> job_ops = ops;
@@ -2066,7 +2135,8 @@ private:
       if (job_ops)
         for (auto & op : *job_ops) op(*context);
       context->takeQueuedFrom(*entries);
-      auto data = track->render(frames, pool, *context);
+      context->setTracks(tracks.get());
+      auto data = track->renderJoined(frames, pool, *context);
       context->updateFrameOffset(-frames);
       auto summary = track->summarize(id);
       const auto rendered = std::chrono::steady_clock::now();
@@ -2233,7 +2303,7 @@ private:
       if (auto queue = control_queues_.find(id); queue != control_queues_.end()) drainControls(*queue->second, *child, pool);
       if (ahead == 0 && target == 0) {
         const auto began = std::chrono::steady_clock::now();
-        heard.push_back(renderFed(*child, id, frames, pool));
+        heard.push_back(renderFed(*child, id, frames, *tracks));
         summaryFor(id).publish(child->summarize(id));
         realtime_block_ns_ += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - began).count();
         realtime_in_block_++;
@@ -2255,7 +2325,7 @@ private:
       const auto began = std::chrono::steady_clock::now();
       for (int done = 0; done < total;) {
         const int n = std::min(frames, total - done);
-        fifo.push(play_position_ + ahead + done, renderFed(*child, id, n, pool), epoch_);
+        fifo.push(play_position_ + ahead + done, renderFed(*child, id, n, *tracks), epoch_);
         done += n;
       }
       if (ahead == 0 || target == 0) { // moving to or from the playhead: the callback's own work
@@ -2266,6 +2336,8 @@ private:
       summaryFor(id).publish(child->summarize(id));
       heard.push_back(fifo.read(play_position_, frames, getChannelConfiguration()));
     }
+    for (auto & left : playing_out_) heard.push_back(left.fifo->read(play_position_, frames, getChannelConfiguration()));
+    playing_out_.erase(std::remove_if(playing_out_.begin(), playing_out_.end(), [&](auto & left) { return play_position_ + frames >= left.until; }), playing_out_.end());
     block_ops_.clear();
     block_op_seek_.clear();
     realtime_total_ns_ += realtime_block_ns_;
@@ -2385,6 +2457,235 @@ private:
   }
   std::vector<int> top_level_ids_;
 
+  // Whether `state` is still what `track` would be made into: the same tracks in the same nesting (their
+  // order does not matter to what they sound like) and the same pool instruments.
+  static bool matchesTrack(const TrackState & state, const Track & track) {
+    if (track.getType() == TrackType::INSTRUMENT_CONTROL) {
+      auto * instrument_state = dynamic_cast<const InstrumentTrackState *>(&state);
+      if (!instrument_state || instrument_state->getInstrumentId() != static_cast<const InstrumentTrack &>(track).getInstrumentId()) return false;
+    }
+    if (state.getChildren().size() != track.getChildren().size()) return false;
+    for (auto & child : track.getChildren()) {
+      auto & states = state.getChildren();
+      auto it = std::find_if(states.begin(), states.end(), [&](const auto & entry) { return entry.first == child->getInternalId(); });
+      if (it == states.end() || !matchesTrack(*it->second, *child)) return false;
+    }
+    return true;
+  }
+
+  // The tracks were added, removed, wrapped, unwrapped or moved: makes the states of the top-level tracks this
+  // touched anew, with the parts of the old ones that still have a place, so what is sounding goes on. A
+  // track that is gone loses its state.
+  void restructureTracks(const CompiledTracks & content, int frames) {
+    auto & tracks = content.master->getChildren();
+    std::vector<int> stale;
+    for (auto & [id, state] : getChildren()) {
+      auto it = std::find_if(tracks.begin(), tracks.end(), [wanted = id](const auto & track) { return track->getInternalId() == wanted; });
+      if (it == tracks.end() || !matchesTrack(*state, **it)) stale.push_back(id);
+    }
+    if (stale.empty()) return;
+
+    TrackGraft graft;
+    struct Old {
+      size_t place;
+      Splice::Frame last;
+      std::vector<int> ids; // of the tracks in it
+      bool taken = false;   // its queues, FIFO and place in time went to a new top-level track
+    };
+    std::map<int, Old> olds;
+    for (int id : stale) {
+      if (!workerIsDone(id, frames)) { // it is late: what it holds can't be used, and is given up
+        if (auto state = getChildByInternalId(id)) forgetScheduled(id, *state);
+        retireTrackState(id);
+        continue;
+      }
+      auto & children = getChildren();
+      auto it = std::find_if(children.begin(), children.end(), [id](const auto & entry) { return entry.first == id; });
+      auto & old = olds[id];
+      old.place = static_cast<size_t>(it - children.begin()) + olds.size() - 1;
+      auto state = releaseChild(id);
+      if (auto queue = control_queues_.find(id); queue != control_queues_.end()) drainControls(*queue->second, *state, *content.pool);
+      old.last = state->splice().last();
+      collectIds(id, *state, old.ids);
+      graft.add(id, std::move(state));
+    }
+
+    struct New {
+      size_t place;
+      int id;
+      std::unique_ptr<TrackState> state;
+    };
+    std::vector<New> made;
+    for (auto & track : tracks) {
+      const int id = track->getInternalId();
+      if (std::any_of(getChildren().begin(), getChildren().end(), [id](const auto & entry) { return entry.first == id; })) continue;
+      std::vector<int> ids;
+      collectTrackIds(*track, ids);
+      // The old top-level tracks whose parts this one has, the one that was this track first.
+      std::vector<int> sources;
+      for (auto & [old_id, old] : olds) {
+        if (std::any_of(old.ids.begin(), old.ids.end(), [&](int part) { return graft.holds(part) && std::find(ids.begin(), ids.end(), part) != ids.end(); })) sources.push_back(old_id);
+      }
+      if (sources.empty()) continue; // a new track: made when the block looks it up
+      std::stable_partition(sources.begin(), sources.end(), [id](int source) { return source == id; });
+      auto state = graft.graft(id, track->createStateTree(getChannelConfiguration(), song_structure_));
+      state->splice().joinTo(takeOver(sources, id, olds));
+      made.push_back({olds[sources.front()].place, id, std::move(state)});
+    }
+    old_contexts_.clear();
+    std::stable_sort(made.begin(), made.end(), [](const New & a, const New & b) { return a.place < b.place; });
+    for (auto & entry : made) {
+      auto & children = getChildren();
+      children.emplace(children.begin() + static_cast<std::ptrdiff_t>(std::min(entry.place, children.size())), entry.id, std::move(entry.state));
+    }
+    for (auto & [id, state] : graft.takeLoose()) {
+      forgetScheduled(id, *state);
+      retire::later(std::move(state));
+    }
+    for (auto & state : graft.takeLeftOver()) retire::later(std::move(state));
+    for (auto & [id, old] : olds) {
+      if (!old.taken && !std::any_of(getChildren().begin(), getChildren().end(), [wanted = id](const auto & entry) { return entry.first == wanted; })) forgetTopLevel(id);
+    }
+  }
+
+  // Whether the state of a top-level track may be taken from its worker. The jobs posted so far
+  // have usually run by now; one that hasn't is given part of a block.
+  bool workerIsDone(int top, int frames) {
+    auto it = job_progress_.find(top);
+    if (it == job_progress_.end() || it->second->finished()) return true;
+    const auto block = std::chrono::microseconds(static_cast<int64_t>(1e6 * frames / std::max(1, getChannelConfiguration().getAudioOutSampleRate())));
+    const auto until = std::chrono::steady_clock::now() + std::min<std::chrono::microseconds>(block / 2, std::chrono::milliseconds(4));
+    while (!it->second->finished()) {
+      if (std::chrono::steady_clock::now() >= until) return false;
+      std::this_thread::sleep_for(std::chrono::microseconds(50));
+    }
+    return true;
+  }
+
+  static void collectIds(int id, const TrackState & state, std::vector<int> & ids) {
+    ids.push_back(id);
+    for (auto & [child_id, child] : state.getChildren()) collectIds(child_id, *child, ids);
+  }
+  static void collectTrackIds(const Track & track, std::vector<int> & ids) {
+    ids.push_back(track.getInternalId());
+    for (auto & child : track.getChildren()) collectTrackIds(*child, ids);
+  }
+
+  // The top-level track `to` goes on where the ones it was made from are: with the queued events
+  // and what is rendered ahead of the first of them that no other has taken, and the events of the
+  // rest, whose rendered sound plays out beside it. Returns the sample its sound goes on from.
+  template <typename Olds>
+  Splice::Frame takeOver(const std::vector<int> & sources, int to, Olds & olds) {
+    Splice::Frame last;
+    bool leads = false;
+    for (int from : sources) {
+      auto & old = olds[from];
+      if (old.taken) { // split: the events of all its tracks are in its contexts, wherever they went
+        if (!leads) copyContexts(old_contexts_[from], to);
+        continue;
+      }
+      old.taken = true;
+      old_contexts_[from] = contextsOf(from);
+      if (!leads) {
+        leads = true;
+        last = old.last;
+        moveTopLevel(from, to);
+        continue;
+      }
+      copyContexts(old_contexts_[from], to);
+      const bool ahead = buffered_ && aheadOf(from) > 0;
+      if (auto fifo = fifos_.find(from); ahead && fifo != fifos_.end() && aheadOf(to) >= aheadOf(from)) {
+        playing_out_.push_back({fifo->second, play_position_ + aheadOf(from)});
+      } else if (!ahead) {
+        if (last.size() < old.last.size()) last.resize(old.last.size());
+        for (size_t s = 0; s < old.last.size(); s++) last[s] += old.last[s];
+      }
+      forgetTopLevel(from);
+    }
+    return last;
+  }
+
+  struct Contexts {
+    std::optional<RenderContext> queued, rendering;
+  };
+  Contexts contextsOf(int top) {
+    Contexts contexts;
+    if (auto it = track_contexts_.find(top); it != track_contexts_.end()) contexts.queued = it->second;
+    if (auto it = render_contexts_.find(top); it != render_contexts_.end()) contexts.rendering = *it->second;
+    return contexts;
+  }
+  void copyContexts(const Contexts & from, int to) {
+    if (from.queued) {
+      auto [it, fresh] = track_contexts_.try_emplace(to, *from.queued);
+      if (!fresh) it->second.takeTrackEventsFrom(*from.queued);
+    }
+    if (from.rendering) {
+      auto it = render_contexts_.find(to);
+      if (it == render_contexts_.end())
+        render_contexts_.emplace(to, std::make_shared<RenderContext>(*from.rendering));
+      else
+        it->second->takeTrackEventsFrom(*from.rendering);
+    }
+  }
+  std::map<int, Contexts> old_contexts_; // while restructureTracks() runs
+
+  template <typename Map>
+  static void moveKey(Map & map, int from, int to) {
+    auto node = map.extract(from);
+    if (node.empty()) return;
+    map.erase(to);
+    node.key() = to;
+    map.insert(std::move(node));
+  }
+  void moveTopLevel(int from, int to) {
+    // What was called on the old states has been done, and the worker's jobs have run.
+    control_queues_.erase(from);
+    if (from == to) return;
+    worker_owned_.erase(from);
+    job_progress_.erase(from);
+    moveKey(track_contexts_, from, to);
+    moveKey(render_contexts_, from, to);
+    moveKey(fifos_, from, to);
+    moveKey(summaries_, from, to);
+    moveKey(ahead_, from, to);
+    moveKey(lateness_, from, to);
+    moveKey(data_expected_from_, from, to);
+    moveKey(carried_ops_, from, to);
+    moveKey(delayed_ops_, from, to);
+    moveKey(ops_block_, from, to);
+    moveKey(realtime_entries_, from, to);
+  }
+  void forgetTopLevel(int top) {
+    control_queues_.erase(top);
+    worker_owned_.erase(top);
+    job_progress_.erase(top);
+    track_contexts_.erase(top);
+    render_contexts_.erase(top);
+    fifos_.erase(top);
+    summaries_.erase(top);
+    ahead_.erase(top);
+    lateness_.erase(top);
+    data_expected_from_.erase(top);
+    carried_ops_.erase(top);
+    delayed_ops_.erase(top);
+    ops_block_.erase(top);
+    if (auto it = realtime_entries_.find(top); it != realtime_entries_.end() && !it->second.wanted) realtime_entries_.erase(it);
+  }
+  // What was rendered ahead for a track that has gone into another, which renders it from there on.
+  struct PlayingOut {
+    std::shared_ptr<TrackFifo> fifo;
+    int64_t until;
+  };
+  std::vector<PlayingOut> playing_out_;
+
+  // A clip or bed that is playing starts again, where it has got to, in the state made next.
+  void forgetScheduled(int track_id, const TrackState & state) {
+    last_active_clip_index_by_track_.erase(track_id);
+    last_background_by_track_.erase(track_id);
+    last_notes_.erase(track_id);
+    for (auto & [id, child] : state.getChildren()) forgetScheduled(id, *child);
+  }
+
   void rebuildContextOwners(const PlaybackContent & content) {
     context_owner_.clear();
     top_level_ids_.clear();
@@ -2421,6 +2722,7 @@ private:
   SendLevels master_sends_;
   float master_meter_value_ = -1.0f;
   mutable bool master_clipped_since_snapshot_ = false;
+  mutable AudioFlags master_flags_since_snapshot_;
 
   static void scaleRegularChannels(AudioBuffer & buffer, float gain) {
     if (gain == 1.0f) return;

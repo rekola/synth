@@ -6,13 +6,23 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    permissions:
+      pull-requests: read
+    uses: ./.github/workflows/changes.yml
+
   # MSYS2 UCRT64 (MinGW-w64 GCC), not MSVC: the DSP code uses GCC vector
   # extensions and the whole warning set in CMakeLists.txt is GCC syntax. The full `synth` is built here, UI included
   # (it runs in cellui's Win32 window); --ui headless is what the smoke test runs. x86-64-v2 and a pinned image for the same reason as the Linux
   # x86-64 job: every run must compile to the same instructions for the
   # golden-render hash to be meaningful.
   build-and-test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: windows-2022
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
 
     defaults:
       run:
@@ -21,18 +31,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-windows-x86_64-${{ github.sha }}
+          restore-keys: ccache-windows-x86_64-
+
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
           update: true
           install: >-
+            mingw-w64-ucrt-x86_64-ccache
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-fmt
             mingw-w64-ucrt-x86_64-libsndfile
             mingw-w64-ucrt-x86_64-soundtouch
-            mingw-w64-ucrt-x86_64-libunistring
             mingw-w64-ucrt-x86_64-python
             git
 
@@ -42,16 +58,23 @@ jobs:
       - name: Build
         run: cmake --build build
 
+      - name: ccache statistics
+        run: ccache -s
+
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
       - name: Headless smoke test
         run: python tools/smoke_headless.py ./build/synth.exe songs/demo3.xml 8
 
+      # The dumb prompt reads stdin on a thread of its own on Windows.
+      - name: Dumb prompt smoke test
+        run: python tools/smoke_dumb.py ./build/synth.exe songs/demo3.xml
+
       - name: Render songs
         run: |
           mkdir -p rendered
-          for song in demo3 welcome; do
+          for song in demo3 trance_test; do
             ./build/synth --render "rendered/$song.wav" "songs/$song.xml"
             # A WAV header alone is 44+ bytes; a real render is far larger.
             size=$(stat -c %s "rendered/$song.wav")

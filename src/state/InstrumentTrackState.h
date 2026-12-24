@@ -40,6 +40,8 @@
                         return instruments.getByIndex(instrument_id_);
                       }
 
+                      int getInstrumentId() const { return instrument_id_; }
+
                       void setSpatialMode(SpatialMode mode) { spatial_mode_ = mode; }
 
                       AudioBuffer render(int frames, const InstrumentPool & instruments, RenderContext & context) override {
@@ -195,13 +197,14 @@
                           applyAllControls(context, frames);
                         }
 
-                        bool has_main = false, has_aux_a = false, has_aux_b = false;
+                        bool has_main = false;
+                        AudioFlags metadata;
                         for (auto & [pos, s] : chunks) {
                           has_main = has_main || s.hasChannel(Channel::Main);
-                          has_aux_a = has_aux_a || s.hasChannel(Channel::AuxA);
-                          has_aux_b = has_aux_b || s.hasChannel(Channel::AuxB);
+                          metadata |= s.metadata();
                         }
-                        AudioBuffer data(has_main ? getChannelConfiguration().numberOfChannels() : 0, has_aux_a, has_aux_b, frames, isSolo());
+                        metadata.set(AudioFlag::Solo, isSolo());
+                        AudioBuffer data(has_main ? getChannelConfiguration().numberOfChannels() : 0, metadata, frames);
                         data.setBpm(context.getBpm(frames - 1));
                         data.zero();
                         for (auto & [pos, s] : chunks) data.assignNamed(s, pos);
@@ -213,7 +216,7 @@
                         // so this overwrite of that call's own TrackInfo (real RMS/clipping
                         // now known for the whole block, not just one chunk) still carries
                         // the live values forward correctly.
-                        setTrackInfo(TrackInfo(isActive(), data.isClipping(), data.calculateMainRMS(), getSends().main, getSends().a, getSends().b, getPosition().azimuth, true));
+                        setTrackInfo(TrackInfo(isActive(), data.isClipping(), data.calculateMainRMS(), getSends().main, getSends().a, getSends().b, getPosition().azimuth, true).withFlags(data.flags()));
 
                         // Where a note auditioned before the next block starts.
                         global_cents_ = context.globalPitchCents(frames);

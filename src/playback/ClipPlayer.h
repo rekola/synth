@@ -56,6 +56,10 @@ class ClipPlayer {
   // next bar, along with the scene's own tempo if it has one
   // (Song::getSceneTempo()).
   void launchScene(int clip_index, const std::vector<int> & track_ids);
+  // One slot of each of `track_ids` on the same bar, without the scene's tempo or time signature.
+  void launchClips(int clip_index, const std::vector<int> & track_ids);
+  // A press on a Live View column's slot: triggerClip() for a track, the slots of all its tracks for a group.
+  void launchSlot(int column_id, int clip_index);
   // With Record Arm on, a launched scene's tempo and time signature are
   // written into the arrangement at the bar its clips are placed on, when
   // they differ from what the arrangement has there.
@@ -112,6 +116,7 @@ class ClipPlayer {
   struct Playhead {
     int clip_index = -1; // the clip playing, or -1 if none
     int row = -1; // its current row (kept while paused); -1 for a track with no launched clip, or a finished one-shot
+    int length = 0; // the clip's, in rows; 0 for a fresh take, which has none yet
     bool looping = false;
     int elapsed = -1; // rows since the clip started, not wrapped by its length - continuous across a loop; -1 as row
     std::optional<int> queued_clip; // a pending launch (clip index) or stop/return (-1), taking effect at the next bar
@@ -171,8 +176,21 @@ class ClipPlayer {
   // A pending take. STOP ends just the in-flight take, leaving the track
   // armed; FRESH_TAKE carries the pressed empty slot; OVERDUB the playing
   // clip to record into without restarting it.
-  struct QueuedRecording { enum Kind { STOP, FRESH_TAKE, OVERDUB } kind; int clip_index = 0; };
+  struct QueuedRecording {
+    enum Kind { STOP,
+                FRESH_TAKE,
+                OVERDUB } kind;
+    int clip_index = 0;
+    std::vector<int> group = {};
+  };
   std::unordered_map<int, QueuedRecording> queued_recording_;
+  // Launches or stops a track at a slot, whether or not it is armed: queued for the next bar, or written into the
+  // arrangement with Record Arm on.
+  void playSlot(int track_id, int clip_index);
+  // triggerClip() for each of the tracks, an armed group's stack among them triggered as one.
+  void triggerTracks(int clip_index, const std::vector<int> & track_ids);
+  // An armed group's stack at a slot: its tracks record, stop or launch together.
+  void triggerGroup(int group_id, int clip_index);
   // Selects the track of a take just queued and pins the selection to it until the take ends.
   void holdTakeTrack(int track_id);
 

@@ -208,7 +208,7 @@ ScenePatternSource::setPlayheads(std::unordered_map<int, Playhead> playheads) {
     moved[track_id] = rows;
     if (old.scene == playhead.scene && old.looping && playhead.looping && playhead.elapsed > old.elapsed &&
         playhead.elapsed / loopLength(track_id, playhead.scene) != old.elapsed / loopLength(track_id, playhead.scene)) {
-      pass_changed_[track_id] = std::chrono::steady_clock::now();
+      pass_changed_[track_id] = clock_();
     }
     if (track_id == cursor_track_id_) cursor_jump = between - rows;
   }
@@ -406,7 +406,7 @@ float
 ScenePatternSource::fadeProgress(int track_id) const {
   auto it = pass_changed_.find(track_id);
   if (it == pass_changed_.end() || reduced_motion_) return 1.0f;
-  auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - it->second);
+  auto elapsed = std::chrono::duration<float>(clock_() - it->second);
   return std::min(1.0f, elapsed / std::chrono::duration<float>(kPassFade));
 }
 
@@ -495,14 +495,18 @@ void ScenePatternSource::collectTrackInfo(RowAddress, int, std::unordered_map<in
 }
 
 void
-ScenePatternSource::insertRow(int track_id, RowAddress address) {
+ScenePatternSource::shiftRows(int track_id, RowAddress address, bool insert, std::optional<int> column) {
   address = trackAddress(track_id, address);
   if (address.row < 0) return;
   SceneGrid grid(song(), address.block, 0);
   auto clip = grid.clipFor(track_id);
   int pattern_row;
   if (auto pattern = grid.find(track_id, address.row, pattern_row)) {
-    pattern->insertRow(pattern_row, clip->getLength() > 0 ? clip->getLength() : 1);
+    int length = std::max(clip->getLength(), 1);
+    if (pattern->getLength() > 0) length = std::min(length, pattern->getLength());
+    if (column) pattern->shiftNoteColumn(pattern_row, length, *column, insert);
+    else if (insert) pattern->insertRow(pattern_row, length);
+    else pattern->deleteRow(pattern_row, length);
   }
 }
 

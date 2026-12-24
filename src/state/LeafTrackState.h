@@ -68,6 +68,23 @@ public:
     voices_[column].push_back(std::move(voice));
   }
 
+  // A voice made when the track's sound was mono and is no longer, or the other way
+  // round (an effect that sums to mono was put over it or taken away): heard as the
+  // track is now, until it ends.
+  AudioBuffer inOwnShape(AudioBuffer data, int column) {
+    const int regular = data.regularChannelCount(), wanted = getChannelConfiguration().numberOfChannels();
+    if (regular == 0 || regular == wanted) return data;
+    if (regular == 1) return encodeMonoEffectAsPoint(getChannelConfiguration(), position_, former_mono_encoders_[column], std::move(data));
+    AudioBuffer omni(1, data.hasChannel(Channel::AuxA), data.hasChannel(Channel::AuxB), data.numberOfFrames());
+    omni.zero();
+    omni.addFlags(data.flags());
+    std::copy_n(data.getChannelData(0), data.numberOfFrames(), omni.getChannelData(0));
+    for (auto ch : {Channel::AuxA, Channel::AuxB}) {
+      if (auto * from = data.getChannel(ch)) std::copy_n(from, data.numberOfFrames(), omni.getChannel(ch));
+    }
+    return omni;
+  }
+
   // Combines this track's own currently-sounding voices_ into one buffer -
   // not an override of anything on TrackState (which has no voice-shaped
   // render() any more - voices_ is VoiceState-typed, not TrackState-typed);
@@ -98,28 +115,29 @@ public:
 	if (voice->isActive()) {
 	  auto s = voice->render(frames);
 	  is_active = true;
-	  if (!isMuted()) rendered.push_back(std::move(s));
-	}
+          if (!isMuted()) rendered.push_back(inOwnShape(std::move(s), column));
+        }
       }
     }
 
-    bool has_main = false, has_aux_a = false, has_aux_b = false;
+    bool has_main = false;
+    AudioFlags metadata;
     for (auto & s : rendered) {
       has_main = has_main || s.hasChannel(Channel::Main);
-      has_aux_a = has_aux_a || s.hasChannel(Channel::AuxA);
-      has_aux_b = has_aux_b || s.hasChannel(Channel::AuxB);
+      metadata |= s.metadata();
     }
     const int regular = has_main ? getChannelConfiguration().numberOfChannels() : 0;
     // A voice buffer that already has the accumulator's shape becomes the
     // accumulator, saving an allocation, a zeroing and a mix.
     size_t first = 0;
     AudioBuffer data;
-    if (!rendered.empty() && rendered[0].hasShape(regular, has_aux_a, has_aux_b) && rendered[0].numberOfFrames() == frames) {
+    if (!rendered.empty() && rendered[0].hasShape(regular, metadata) && rendered[0].numberOfFrames() == frames) {
       data = std::move(rendered[0]);
       data.setSolo(isSolo());
       first = 1;
     } else {
-      data = AudioBuffer(regular, has_aux_a, has_aux_b, frames, isSolo());
+      metadata.set(AudioFlag::Solo, isSolo());
+      data = AudioBuffer(regular, metadata, frames);
       data.zero();
     }
 
@@ -138,7 +156,7 @@ public:
     // value (the advanceSendRamps()/advanceAzimuthRamp() calls above), so
     // it's current even if some future subclass never gets around to
     // overwriting this with its own call.
-    setTrackInfo(TrackInfo( is_active, data.isClipping(), -1.0f, sends_.main, sends_.a, sends_.b, position_.azimuth, true ));
+    setTrackInfo(TrackInfo( is_active, data.isClipping(), -1.0f, sends_.main, sends_.a, sends_.b, position_.azimuth, true ).withFlags(data.flags()));
 
     return data;
   }
@@ -465,34 +483,35 @@ protected:
   // chokeExclusiveClasses(), pushChannelPressureToVoices()) iterates it
   // directly.
   std::unordered_map<int, std::vector<std::unique_ptr<VoiceState> > > voices_;
+  std::unordered_map<int, AmbisonicVoiceEncoder> former_mono_encoders_; // by column, see inOwnShape()
 
-private:
- void applyControl(const RenderContext::TrackControl & c) {
-   using Kind = RenderContext::TrackControl::Kind;
-   switch (c.kind) {
-     case Kind::SET_SEND_MAIN:
-       setSendMain(c.value);
-       break;
-     case Kind::SET_AZIMUTH:
-       setAzimuth(c.value);
-       break;
-     case Kind::SET_EXTENT:
-       setExtent(c.value);
-       break;
-     case Kind::GLIDE_SEND_MAIN:
-       glideSendMain(c.value, c.frames);
-       break;
-     case Kind::GLIDE_SEND_A:
-       glideSendA(c.value, c.frames);
-       break;
-     case Kind::GLIDE_SEND_B:
-       glideSendB(c.value, c.frames);
-       break;
-     case Kind::GLIDE_AZIMUTH:
-       glideAzimuth(c.value, c.frames);
-       break;
-   }
- }
+ private:
+  void applyControl(const RenderContext::TrackControl & c) {
+    using Kind = RenderContext::TrackControl::Kind;
+    switch (c.kind) {
+      case Kind::SET_SEND_MAIN:
+        setSendMain(c.value);
+        break;
+      case Kind::SET_AZIMUTH:
+        setAzimuth(c.value);
+        break;
+      case Kind::SET_EXTENT:
+        setExtent(c.value);
+        break;
+      case Kind::GLIDE_SEND_MAIN:
+        glideSendMain(c.value, c.frames);
+        break;
+      case Kind::GLIDE_SEND_A:
+        glideSendA(c.value, c.frames);
+        break;
+      case Kind::GLIDE_SEND_B:
+        glideSendB(c.value, c.frames);
+        break;
+      case Kind::GLIDE_AZIMUTH:
+        glideAzimuth(c.value, c.frames);
+        break;
+    }
+  }
  bool hasPerformanceOverlay() const {
    return perf_duck_.getCurrentValue() != 1.0f || perf_throw_a_.getCurrentValue() != 0.0f || perf_throw_b_.getCurrentValue() != 0.0f ||
           orbit_offset_ != 0.0f;

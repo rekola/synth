@@ -162,6 +162,15 @@ GranularCloud::process(const float * monoInput, int frames) {
   }
 }
 
+void GranularCloud::copyParameters(const BusEffect & from) {
+  BusEffect::copyParameters(from);
+  auto & other = static_cast<const GranularCloud &>(from);
+  preset_ = other.preset_;
+  setParameters(other.getGrainSizeMs(), other.getDensity(), other.getScanPosition(), other.getScanJitter(), other.getPitchScatter(), other.getDirectionScatter(),
+                other.getCenterAzimuth(), other.getCenterElevation(), other.getAmplitudeJitter());
+  setFreeze(other.getFreeze());
+}
+
 void
 GranularCloud::loadParameters(const ParameterSource & input) {
   BusEffect::loadParameters(input); // wet/chainSend, generically
@@ -212,7 +221,7 @@ GranularCloud::storeParameters(ParameterSource & output) const {
   // Deviation-only - GranularPreset::DEFAULT's to_string() is ""
   // specifically so this stays quiet for it, matching every other
   // implicit-default attribute this class writes below.
-  if (preset_ != GranularPreset::DEFAULT) output.set("preset", to_string(preset_));
+  output.set("preset", to_string(preset_), std::string());
 
   PresetValues d = presetValues(preset_);
   output.set("grainSize", getGrainSizeMs(), d.grainSizeMs);
@@ -224,7 +233,7 @@ GranularCloud::storeParameters(ParameterSource & output) const {
   output.set("azimuth", getCenterAzimuth(), d.azimuth);
   output.set("elevation", getCenterElevation(), d.elevation);
   output.set("amplitudeJitter", getAmplitudeJitter(), d.amplitudeJitter);
-  if (getFreeze()) output.set("freeze", 1);
+  output.set("freeze", getFreeze() ? 1 : 0, 0);
 }
 
 float GranularCloud::idleAfterSeconds() const {

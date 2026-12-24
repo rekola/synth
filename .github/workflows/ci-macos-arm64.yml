@@ -6,6 +6,11 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    permissions:
+      pull-requests: read
+    uses: ./.github/workflows/changes.yml
+
   # Build, test and render only: there is no macOS audio or MIDI backend yet
   # (ALSA is Linux only, WASAPI/WinMM Windows only), so the interactive
   # program is off (SYNTH_BUILD_INTERACTIVE=OFF, the render-only `synth`).
@@ -14,18 +19,28 @@ jobs:
   # be built by GCC) and the same C++ library as Homebrew's fmt and SoundTouch. -march is pinned to a fixed
   # baseline; no ARM golden-render hash is captured (see the Linux ARM64 job).
   build-and-test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: macos-26
 
     # Clang does not search /opt/homebrew on its own.
     env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
       CPATH: /opt/homebrew/include
       LIBRARY_PATH: /opt/homebrew/lib
 
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-macos-arm64-${{ github.sha }}
+          restore-keys: ccache-macos-arm64-
+
       - name: Install dependencies
-        run: brew install cmake ninja pkg-config fmt libsndfile sound-touch libunistring
+        run: brew install ccache cmake ninja pkg-config fmt libsndfile sound-touch utf8proc
 
       - name: Configure
         run: |
@@ -36,6 +51,9 @@ jobs:
       # -k 0: report every compile error in one run, not just the first.
       - name: Build
         run: cmake --build build -- -k 0
+
+      - name: ccache statistics
+        run: ccache -s
 
       - name: Test
         run: |
@@ -48,7 +66,7 @@ jobs:
       - name: Render songs
         run: |
           mkdir -p rendered
-          for song in demo3 welcome; do
+          for song in demo3 trance_test; do
             ./build/synth --render "rendered/$song.wav" "songs/$song.xml"
             # A WAV header alone is 44+ bytes; a real render is far larger.
             size=$(stat -f %z "rendered/$song.wav")

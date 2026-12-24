@@ -2,6 +2,7 @@
 #define _TRACKSTATE_H_
 
 #include "../model/TreeNode.h"
+#include "Splice.h"
 #include "TrackInfo.h"
 #include "ActiveVoiceInfo.h"
 #include "TrackSummary.h"
@@ -35,7 +36,15 @@ class TrackState : public TreeNode<TrackState> {
     return renderChildren(frames, instruments, context, getChannelConfiguration());
   }
 
-protected:
+  // render(), joined without a click to the state this one took over from.
+  AudioBuffer renderJoined(int frames, const InstrumentPool & instruments, RenderContext & context) {
+    return splice_.apply(render(frames, instruments, context), getChannelConfiguration().numberOfChannels(), getChannelConfiguration().getAudioOutSampleRate());
+  }
+  Splice & splice() { return splice_; }
+  // It was put around tracks that are sounding: what it does to them is to come in without a click.
+  virtual void enterPlaying() {}
+
+ protected:
   AudioBuffer renderChildren(int frames, const InstrumentPool & instruments, RenderContext & context, const ChannelConfiguration & accumulator_config) {
     return renderChildren(frames, instruments, [&](int) -> RenderContext & { return context; }, accumulator_config);
   }
@@ -45,7 +54,7 @@ protected:
   AudioBuffer renderChildren(int frames, const InstrumentPool & instruments, ContextOf && context_of, const ChannelConfiguration & accumulator_config) {
     std::vector<AudioBuffer> rendered;
     for (auto & [ id, child ] : getChildren()) {
-      rendered.push_back(child->render(frames, instruments, context_of(id)));
+      rendered.push_back(child->renderJoined(frames, instruments, context_of(id)));
     }
 
     return sumChildren(rendered, frames, accumulator_config);
@@ -53,25 +62,23 @@ protected:
 
   // The solo-aware sum of children's rendered buffers.
   static AudioBuffer sumChildren(std::vector<AudioBuffer> & rendered, int frames, const ChannelConfiguration & accumulator_config) {
-    bool has_main = false, has_aux_a = false, has_aux_b = false;
-    for (auto & s : rendered) {
+    bool has_main = false;
+    AudioFlags metadata;
+    for (const auto & s : rendered) {
+      // The first solo child replaces the shape of the non-solo mix; even
+      // a silent solo child excludes its siblings.
+      if (s.isSolo() && !metadata.has(AudioFlag::Solo)) {
+        metadata = {};
+        has_main = false;
+      }
+      if (metadata.has(AudioFlag::Solo) && !s.isSolo()) continue;
       has_main = has_main || s.hasChannel(Channel::Main);
-      has_aux_a = has_aux_a || s.hasChannel(Channel::AuxA);
-      has_aux_b = has_aux_b || s.hasChannel(Channel::AuxB);
+      metadata |= s.metadata();
     }
-    AudioBuffer sd(has_main ? accumulator_config.numberOfChannels() : 0, has_aux_a, has_aux_b, frames);
+    AudioBuffer sd(has_main ? accumulator_config.numberOfChannels() : 0, metadata, frames);
     sd.zero();
-
-    bool child_has_solo = false;
-    for (auto & s : rendered) {
-      if (s.isSolo() && !child_has_solo) {
-	child_has_solo = true;
-	sd.zero();
-	sd.setSolo(true);
-      }
-      if (s.isSolo() || !child_has_solo) {
-	sd.mixNamed(s);
-      }
+    for (const auto & s : rendered) {
+      if (!sd.isSolo() || s.isSolo()) sd.mixNamed(s);
     }
 
     return sd;
@@ -144,19 +151,23 @@ protected:
   // every several blocks, so it would see few of them: a clip is remembered until a snapshot has reported it.
   void setTrackInfo(TrackInfo track_info) {
     clipped_since_snapshot_ = clipped_since_snapshot_ || track_info.isClipping();
+    flags_since_snapshot_ |= track_info.getFlags();
     track_info_ = std::move(track_info);
   }
 
   // What a snapshot reports: the latest reading, clipping if any block clipped since the last snapshot.
   TrackInfo snapshotTrackInfo() const {
-    TrackInfo info = track_info_.withClipping(clipped_since_snapshot_);
+    TrackInfo info = track_info_.withClipping(clipped_since_snapshot_).withFlags(flags_since_snapshot_);
     clipped_since_snapshot_ = false;
+    flags_since_snapshot_ = {};
     return info;
   }
 
 private:
-  TrackInfo track_info_;
-  mutable bool clipped_since_snapshot_ = false;
+ Splice splice_;
+ TrackInfo track_info_;
+ mutable bool clipped_since_snapshot_ = false;
+ mutable AudioFlags flags_since_snapshot_;
 };
 
 #endif

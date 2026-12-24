@@ -37,17 +37,18 @@ TEST(keyboard_notes_otonal_and_utonal_have_a_key_for_each_note) {
     CHECK(played.size() == 18);
     CHECK(played == std::set<std::string>(names.begin(), names.end()));
   }
-  CHECK(keyToMidiNote(key('0'), Tuning::EDO53, Scale::OTONAL) == "D𝄪'");
-  CHECK(keyToMidiNote(key('+'), Tuning::EDO53, Scale::OTONAL) == "F𝄪'");
-  CHECK(keyToMidiNote(key('+'), Tuning::EDO53, Scale::UTONAL) == "F𝄫'");
-  CHECK(keyToMidiNote(key('9'), Tuning::EDO53, Scale::UTONAL) == "B♯");
+  CHECK(keyToMidiNote(key('4'), Tuning::EDO53, Scale::OTONAL) == "D𝄪");
+  CHECK(keyToMidiNote(key('6'), Tuning::EDO53, Scale::OTONAL) == "F𝄪");
+  CHECK(keyToMidiNote(key('4'), Tuning::EDO53, Scale::UTONAL) == "F𝄫");
+  CHECK(keyToMidiNote(key('0'), Tuning::EDO53, Scale::UTONAL) == "B♯");
+  CHECK(keyToMidiNote(key('+'), Tuning::EDO53, Scale::UTONAL) == "D𝄫'");
   CHECK(keyToMidiNote(key('2'), Tuning::EDO53, Scale::OTONAL) == "D♭↓");
   CHECK(keyToMidiNote(key('2'), Tuning::EDO53, Scale::UTONAL) == "D♭↓");
   CHECK(keyToMidiNote(key('3'), Tuning::EDO53, Scale::OTONAL) == "D");
   CHECK(keyToMidiNote(key('3'), Tuning::EDO53, Scale::UTONAL) == "D↓");
   // The tritone is the key between F and G in both scales.
-  CHECK(keyToMidiNote(key('5'), Tuning::EDO53, Scale::OTONAL) == "F♯↑");
-  CHECK(keyToMidiNote(key('5'), Tuning::EDO53, Scale::UTONAL) == "G♭↓");
+  CHECK(keyToMidiNote(key('t'), Tuning::EDO53, Scale::OTONAL) == "F♯↑");
+  CHECK(keyToMidiNote(key('t'), Tuning::EDO53, Scale::UTONAL) == "G♭↓");
   // The dead key ´ has no note.
   CHECK(keyToMidiNote(key(0xB4), Tuning::EDO53, Scale::OTONAL).empty());
   CHECK(keyToMidiNote(key(0xB4), Tuning::EDO53, Scale::UTONAL).empty());
@@ -66,26 +67,25 @@ TEST(keyboard_notes_otonal_and_utonal_have_a_key_for_each_note) {
 
 TEST(keyboard_notes_scale_with_the_edo_per_octave) {
   Note edo_31_a(keyToMidiNote(key('q'), Tuning::EDO31, Scale::OTONAL), Tuning::EDO31);
-  Note edo_31_b(keyToMidiNote(key('i'), Tuning::EDO31, Scale::OTONAL), Tuning::EDO31);
+  Note edo_31_b(keyToMidiNote(key('o'), Tuning::EDO31, Scale::OTONAL), Tuning::EDO31);
 
   Note edo_53_a(keyToMidiNote(key('q'), Tuning::EDO53, Scale::OTONAL), Tuning::EDO53);
-  Note edo_53_b(keyToMidiNote(key('i'), Tuning::EDO53, Scale::OTONAL), Tuning::EDO53);
+  Note edo_53_b(keyToMidiNote(key('o'), Tuning::EDO53, Scale::OTONAL), Tuning::EDO53);
 
   CHECK(edo_31_b.getValue() - edo_31_a.getValue() == 31);
   CHECK(edo_53_b.getValue() - edo_53_a.getValue() == 53);
 }
 
 // The drum keys are the Launchpad's 4x4 rack: notes 36-51, left to right and
-// then bottom to top, on the x, s, w and 2 rows.
+// then bottom to top, on the z, a, q and 1 rows.
 TEST(keyboard_drums_are_the_launchpad_rack) {
-  const char keys[] = "xcvbsdfgwert2345";
+  const char keys[] = "zxcvasdfqwer1234";
   for (int i = 0; i < 16; i++) {
     Note note(keyToMidiNote(key(keys[i]), Tuning::PERCUSSION, Scale::NONE), Tuning::PERCUSSION);
     CHECK(note.getValue() == 36 + i);
   }
-  CHECK(keyToMidiNote(key('a'), Tuning::PERCUSSION, Scale::NONE) == ""); // note-off
-  CHECK(keyToMidiNote(key('z'), Tuning::PERCUSSION, Scale::NONE) == "");
-  CHECK(keyToMidiNote(key('1'), Tuning::PERCUSSION, Scale::NONE) == "");
+  CHECK(keyToMidiNote(key('5'), Tuning::PERCUSSION, Scale::NONE) == "");
+  CHECK(keyToMidiNote(key('b'), Tuning::PERCUSSION, Scale::NONE) == "");
 }
 
 // The Pythagorean scales run in ascending order on q..p; Phrygian tonos has ten
@@ -150,7 +150,7 @@ TEST(keyboard_notes_give_ratios_above_the_tonic_in_any_key) {
 TEST(keyboard_notes_in_a_otonal_spell_the_ratios_above_a) {
   // 5/4 above A is C♯; 3/2 is E; 7/4 is G♯↑ (A + 43 steps).
   CHECK(Note::keyToString(Tuning::EDO53, noteAt('e', Scale::OTONAL, kA).value % 53) == "C♯");
-  CHECK(Note::keyToString(Tuning::EDO53, noteAt('t', Scale::OTONAL, kA).value % 53) == "E");
+  CHECK(Note::keyToString(Tuning::EDO53, noteAt('y', Scale::OTONAL, kA).value % 53) == "E");
   CHECK(Note::keyToString(Tuning::EDO53, noteAt('q', Scale::OTONAL, kA).value % 53) == "A");
   // The correction is the one of the ratio: 5/4 is 13.7 cents below its step.
   const double five_four = Ratio(5, 4).cents() - 17 * 1200.0 / 53;
@@ -182,9 +182,9 @@ TEST(keyboard_notes_count_the_octave_from_the_tonic) {
   for (int octave : {3, 4, 6}) {
     auto q = noteAt('q', Scale::OTONAL, kA, octave);
     CHECK(q.value == (octave + 1) * 53 + kA);
-    CHECK(noteAt('t', Scale::OTONAL, kA, octave).value - q.value == 31);
-    CHECK(noteAt('i', Scale::OTONAL, kA, octave).value - q.value == 53);
-    CHECK(noteAt('p', Scale::OTONAL, kA, octave).value - q.value == 53 + 17);
+    CHECK(noteAt('y', Scale::OTONAL, kA, octave).value - q.value == 31);
+    CHECK(noteAt('o', Scale::OTONAL, kA, octave).value - q.value == 53);
+    CHECK(noteAt('p', Scale::OTONAL, kA, octave).value - q.value == 53 + 12);
   }
 }
 
@@ -200,7 +200,7 @@ TEST(keyboard_notes_other_layouts_give_no_ratio) {
 TEST(keyboard_notes_root_keys_mirror_the_chord_keys) {
   for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
     CHECK(rootKeyName('z', scale) == keyToMidiNote('q', Tuning::EDO53, scale));
-    CHECK(rootKeyName(',', scale) == "C'");
+    CHECK(rootKeyName('.', scale) == "C'");
     CHECK(rootKeyName('-', scale) == keyToMidiNote('p', Tuning::EDO53, scale));
     CHECK(rootKeyName('k', scale) == keyToMidiNote('8', Tuning::EDO53, scale));
     CHECK(rootKeyName('s', scale) == "D♭↓");
@@ -209,12 +209,12 @@ TEST(keyboard_notes_root_keys_mirror_the_chord_keys) {
     CHECK(!isRootKey('q', scale));
   }
   CHECK(!isRootKey('z', Scale::DIAMOND));
-  CHECK(rootKeyName('f', Scale::OTONAL) == "F♭");
-  CHECK(rootKeyName('h', Scale::OTONAL) == "G𝄪");
-  CHECK(rootKeyName('j', Scale::OTONAL) == "B♭");
-  CHECK(rootKeyName('l', Scale::OTONAL) == "B♯");
+  CHECK(rootKeyName('f', Scale::OTONAL) == "D𝄪");
+  CHECK(rootKeyName('h', Scale::OTONAL) == "F𝄪");
+  CHECK(rootKeyName('j', Scale::OTONAL) == "G𝄪");
+  CHECK(rootKeyName('l', Scale::OTONAL) == "B");
   CHECK(rootKeyName('d', Scale::UTONAL) == "D↓");
-  CHECK(rootKeyName(0xF6, Scale::UTONAL) == "G♯");
+  CHECK(rootKeyName(0xF6, Scale::UTONAL) == "B♯");
   CHECK(rootKeyName('\'', Scale::OTONAL).empty());
   CHECK(rootKeyName('<', Scale::OTONAL).empty());
 }

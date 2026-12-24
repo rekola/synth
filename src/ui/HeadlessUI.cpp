@@ -1,6 +1,5 @@
 #include "HeadlessUI.h"
 
-#include <cellui/Plane.h>
 #include "WaitSources.h"
 #include "CommandDescriptions.h"
 
@@ -11,7 +10,6 @@
 #include "../audio/AudioAPI.h"
 #include "../playback/LogEvent.h"
 #include "../playback/MidiEvent.h"
-#include "../playback/VisualizationResultEvent.h"
 #include "../playback/PlaybackControlEvent.h"
 #include "../playback/PlaybackEvent.h"
 #include "../playback/ClipPlayer.h"
@@ -32,32 +30,6 @@ using namespace std;
 
 namespace {
 
-// Draws nothing and takes no input; exists only because UIElement reaches
-// the Controller through its plane.
-class HeadlessPlane : public cellui::Plane {
- public:
-  using cellui::Plane::Plane;
-
-  using cellui::Plane::setBgColor;
-  using cellui::Plane::setFgColor;
-  void setFgColor(const Color &) override {}
-  void setBgColor(const Color &) override {}
-  void setUnderline(bool) override {}
-  void erase() override { }
-  void putstr(int, int, const std::string &, const cellui::TextFace &) override {}
-  std::unique_ptr<cellui::Plane> createChild() override { return std::make_unique<HeadlessPlane>(getAppContext(), getStyles()); }
-  void drawBorder() override { }
-  bool offerKey(const cellui::KeyDown &) override { return false; }
-  void showReader(const std::string &, int, int, int, int, const std::string &, std::optional<Color>) override { }
-  std::string closeReader() override { return ""; }
-  bool readerActive() const override { return false; }
-  std::string getReaderContents() const override { return ""; }
-  void setReaderContents(const std::string &) override { }
-  void showReaderIndicator(int, const std::string &) override { }
-  void hideReaderIndicator() override {}
-  void refresh() override { }
-};
-
 // Roughly a frame at 50 Hz - how often the clip player and Launchpad
 // LEDs get serviced when no event wakes the loop sooner.
 constexpr int kTickIntervalMs = 20;
@@ -66,14 +38,15 @@ constexpr int kTickIntervalMs = 20;
 
 void
 HeadlessUI::initialize(std::shared_ptr<Controller> & controller) {
-  setPlane(std::make_unique<HeadlessPlane>(controller, styles_));
+  setUiContext(app_->uiContext());
+  uiContext()->setAppContext(controller);
   // Controller-level commands that name something it doesn't know itself
   // (shared UI commands like "toggle-playing") land here.
   controller->setCommandFallback([this](std::string_view name) { return executeCommand(name); });
   controller_connections_.push_back(controller->status_message.connect([this](const cellui::StyledLine & line) { setStatus(line); }));
   // The end of the program (a shutdown signal, the end of the input) ends the loop.
   controller_connections_.push_back(app_->closed.connect([this] { close_ui_ = true; }));
-  if (app_->kind() != cellui::BackendKind::DUMB) return;
+  if (!hasCommandPrompt()) return;
   // At a line prompt the commands are the Controller's own and this UI's, as M-x reaches them.
   getController().setCommandCompleter([this](std::string_view prefix) {
     syncSceneCommands();
@@ -127,7 +100,7 @@ HeadlessUI::showStatus(const cellui::StyledLine & line) {
 
 void
 HeadlessUI::reply(const std::string & text) {
-  if (app_->kind() == cellui::BackendKind::DUMB) app_->print(text);
+  if (hasCommandPrompt()) app_->print(text);
   else setStatus(text);
 }
 
@@ -137,7 +110,7 @@ HeadlessUI::showInfoDialog(const std::string & title, const std::string & markdo
 }
 
 void HeadlessUI::showChoiceDialog(const std::string & title, std::vector<std::string> labels, int current, std::function<void(int)>) {
-  if (!app_ || app_->kind() != cellui::BackendKind::DUMB) {
+  if (!app_ || !hasCommandPrompt()) {
     setStatus(title + ": choosing needs the terminal UI (see --list-devices)");
     return;
   }
@@ -169,8 +142,8 @@ void HeadlessUI::handleMidiEvent(const MidiEvent & ev) {
 }
 
 void HeadlessUI::handlePlaybackEvent(const PlaybackEvent & ev) {
-  getController().receivePlaybackSnapshot(ev.getBufferName(), ev.getInfo());
   noteTransport(ev);
+  getController().receivePlaybackSnapshot(ev.getBufferName(), ev.getInfo());
   if (ev.getBufferName() != getController().getCurrentSongName()) return;
 
   // Same ordering requirement as the terminal backend: row-advance work
@@ -221,9 +194,9 @@ HeadlessUI::tick() {
   if (launchpad_manager_) {
     auto track_ids = song.getPlayableTrackIds();
     LaunchpadManager::LiveWindow live;
-    live.track_ids = track_ids;
+    live.track_ids = song.getClipColumnIds();
     launchpad_manager_->refresh(song, track_ids, controller.getPlaybackInfo(),
-      track_ids.empty() ? -1 : indexOfTrack(track_ids, song.getCurrentTrackId()), controller, live);
+                                track_ids.empty() ? -1 : currentTrackIndex(song, track_ids), controller, live);
   }
 }
 

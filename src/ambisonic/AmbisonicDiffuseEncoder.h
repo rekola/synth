@@ -90,6 +90,8 @@ class AmbisonicDiffuseEncoder {
   };
 
   std::array<Chain, kAmbisonicChannelCount> chains_;
+  std::array<float, kAmbisonicChannelCount> weights_{}; // the last block's; a new one is ramped to
+  bool seeded_ = false;
   std::vector<float> scratch_; // one channel's worth of chain output, reused per channel per encode() call
 };
 

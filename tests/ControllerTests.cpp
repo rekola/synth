@@ -1,5 +1,6 @@
 #include "TestFramework.h"
 
+#include "../src/effects/EffectEdits.h"
 #include "../src/Controller.h"
 #include "../src/model/Song.h"
 #include "../src/model/SampleTrack.h"
@@ -2345,4 +2346,20 @@ TEST(playing_rows_do_not_make_later_snapshots_win_over_a_cursor_step) {
   controller.moveEditPosition(1); // the engine has not drained the event yet
   snapshot();
   CHECK(controller.getPlaybackInfo().getAbsolutePosition() == row + 1);
+}
+
+TEST(an_effect_drag_is_one_undo_step_however_many_edits_it_makes) {
+  ChannelConfiguration config(44100, 1);
+  Controller controller(config);
+  CHECK(controller.openSong(std::string(TESTS_FIXTURES_DIR) + "/equalizer_flat.xml"));
+  auto & song = controller.getSong();
+  const auto place = EffectPlace::track(song.getMasterTrack().getChild(0).getInternalId());
+  auto gain = [&] { return effectNumber(effectedit::values(song, place), "b5Gain"); };
+  effectedit::setValues(song, place, {{"b5Gain", "9"}});
+  controller.beginEffectGesture("change effect");
+  for (auto db : {"1", "2", "3"}) effectedit::setValues(song, place, {{"b5Gain", db}});
+  controller.endEffectGesture();
+  CHECK_NEAR(gain(), 3.0f, 1e-6f);
+  controller.sendCommand("undo");
+  CHECK_NEAR(gain(), 9.0f, 1e-6f);
 }

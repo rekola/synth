@@ -3,6 +3,7 @@
 
 #include "../ambisonic/ChannelConfiguration.h"
 #include "../dsp/Vec8.h"
+#include "AudioFlags.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -57,20 +58,10 @@ class AudioBuffer final {
   AudioBuffer() noexcept
     : channels_(0), frames_(0), stride_(0), data_(0) { }
   explicit AudioBuffer(short channels, int frames, bool is_solo = false) noexcept
-    : channels_(channels), frames_(frames), stride_(strideFor(frames)), is_solo_(is_solo) {
-    data_ = allocate(channels_, stride_);
-  }
-  // Regular (ambisonic) channels only, no aux - config.numberOfChannels()
-  // is already the raw channel count (0 = W, 1 = Y, ... in ACN order), so
-  // there's nothing left to mark present the way the old per-channel enum
-  // needed.
+    : AudioBuffer(channels, false, false, frames, is_solo) { }
+  // Regular (ambisonic) channels only, no aux.
   explicit AudioBuffer(ChannelConfiguration config, int frames, bool is_solo = false) noexcept
-    : channels_(config.numberOfChannels()),
-    frames_(frames),
-    stride_(strideFor(frames)),
-    is_solo_(is_solo) {
-    data_ = allocate(channels_, stride_);
-  }
+    : AudioBuffer(config.numberOfChannels(), false, false, frames, is_solo) { }
   // `regular_channels` ambisonic channels (raw indices 0..regular_channels-1,
   // in ACN order - 0 is a valid value, meaning Main is absent entirely, see
   // hasChannel()) plus AuxA and/or AuxB if the caller asks for them - e.g. a
@@ -79,17 +70,20 @@ class AudioBuffer final {
   // A, ditto AuxB }. Aux channels always land immediately after the
   // regular channels, AuxA before AuxB (see indexOf()).
   explicit AudioBuffer(int regular_channels, bool aux_a, bool aux_b, int frames, bool is_solo = false) noexcept
-    : channels_(static_cast<short>(regular_channels + (aux_a ? 1 : 0) + (aux_b ? 1 : 0))),
-    frames_(frames), stride_(strideFor(frames)), is_solo_(is_solo), has_aux_a_(aux_a), has_aux_b_(aux_b) {
+    : AudioBuffer(regular_channels, AudioFlags::forBuffer(aux_a, aux_b, is_solo), frames) { }
+  // Allocate the shape selected by an aggregate of buffer metadata.
+  explicit AudioBuffer(int regular_channels, AudioFlags metadata, int frames) noexcept
+    : channels_(static_cast<short>(regular_channels + metadata.has(AudioFlag::HasAuxA) + metadata.has(AudioFlag::HasAuxB))),
+    frames_(frames), stride_(strideFor(frames)), flags_(metadata) {
     data_ = allocate(channels_, stride_);
   }
   AudioBuffer(const AudioBuffer & other) noexcept
-    : channels_(other.channels_), frames_(other.frames_), stride_(other.stride_), is_solo_(other.is_solo_), bpm_(other.bpm_), has_aux_a_(other.has_aux_a_), has_aux_b_(other.has_aux_b_) {
+    : channels_(other.channels_), frames_(other.frames_), stride_(other.stride_), bpm_(other.bpm_), flags_(other.flags_) {
     data_ = allocate(channels_, stride_);
     if (data_ && other.data_) memcpy(data_, other.data_, allocationBytes(channels_, stride_));
   }
   AudioBuffer(AudioBuffer && other) noexcept
-    : channels_(other.channels_), frames_(other.frames_), stride_(other.stride_), data_(std::exchange(other.data_, nullptr)), is_solo_(other.is_solo_), bpm_(other.bpm_), has_aux_a_(other.has_aux_a_), has_aux_b_(other.has_aux_b_) {
+    : channels_(other.channels_), frames_(other.frames_), stride_(other.stride_), data_(std::exchange(other.data_, nullptr)), bpm_(other.bpm_), flags_(other.flags_) {
   }
   ~AudioBuffer() {
     alignedFree(data_);
@@ -99,10 +93,8 @@ class AudioBuffer final {
       channels_ = other.channels_;
       frames_ = other.frames_;
       stride_ = other.stride_;
-      is_solo_ = other.is_solo_;
       bpm_ = other.bpm_;
-      has_aux_a_ = other.has_aux_a_;
-      has_aux_b_ = other.has_aux_b_;
+      flags_ = other.flags_;
 
       auto new_data = allocate(channels_, stride_);
       if (new_data && other.data_) memcpy(new_data, other.data_, allocationBytes(channels_, stride_));
@@ -119,10 +111,8 @@ class AudioBuffer final {
       channels_ = other.channels_;
       frames_ = other.frames_;
       stride_ = other.stride_;
-      is_solo_ = other.is_solo_;
       bpm_ = other.bpm_;
-      has_aux_a_ = other.has_aux_a_;
-      has_aux_b_ = other.has_aux_b_;
+      flags_ = other.flags_;
 
       data_ = std::exchange(other.data_, nullptr);
     }
@@ -144,7 +134,7 @@ class AudioBuffer final {
   // can never drift out of sync the way a separate flag could.
   bool hasChannel(Channel ch) const {
     if (ch == Channel::Main) return channels_ - auxCount() > 0;
-    return ch == Channel::AuxA ? has_aux_a_ : has_aux_b_;
+    return flags_.has(ch == Channel::AuxA ? AudioFlag::HasAuxA : AudioFlag::HasAuxB);
   }
 
   // Channel::Main returns a pointer to channel 0 (the first of however
@@ -160,7 +150,11 @@ class AudioBuffer final {
 
   // Same regular channel count and the same aux channels present.
   bool hasShape(int regular_channels, bool aux_a, bool aux_b) const {
-    return regularChannelCount() == regular_channels && has_aux_a_ == aux_a && has_aux_b_ == aux_b;
+    return regularChannelCount() == regular_channels && hasChannel(Channel::AuxA) == aux_a && hasChannel(Channel::AuxB) == aux_b;
+  }
+
+  bool hasShape(int regular_channels, AudioFlags metadata) const {
+    return hasShape(regular_channels, metadata.has(AudioFlag::HasAuxA), metadata.has(AudioFlag::HasAuxB));
   }
 
   int auxCount() const { return (hasChannel(Channel::AuxA) ? 1 : 0) + (hasChannel(Channel::AuxB) ? 1 : 0); }
@@ -168,9 +162,11 @@ class AudioBuffer final {
 
   void zero() {
     if (data_) memset(data_, 0, allocationBytes(channels_, stride_));
+    flags_ = flags_.structural();
   }
 
   void clear() {
+    flags_ = flags_.structural();
     alignedFree(data_);
     data_ = 0;
     frames_ = 0;
@@ -202,6 +198,7 @@ class AudioBuffer final {
   }
 
   void assign(const AudioBuffer & other, int position) {
+    addFlags(other.flags());
     if (other.empty() || position >= numberOfFrames()) return;
     assert(channels_ == other.channels_);
     assert(position >= 0);
@@ -230,6 +227,7 @@ class AudioBuffer final {
   // (already zeroed by the caller, e.g. before assembling chunks that
   // don't all carry the same aux channels - see InstrumentTrackState::render).
   void assignNamed(const AudioBuffer & other, int position) {
+    addFlags(other.flags());
     if (other.empty() || position >= numberOfFrames()) return;
     assert(position >= 0);
 
@@ -256,6 +254,7 @@ class AudioBuffer final {
   }
 
   void mix(const AudioBuffer & other) {
+    addFlags(other.flags());
     if (other.empty()) return;
     if (!bpm_) bpm_ = other.bpm_;
 
@@ -295,6 +294,7 @@ class AudioBuffer final {
   // rather than asserting, unlike a genuine regular-channel mismatch
   // (still an assert(0), same as mix()).
   void mixNamed(const AudioBuffer & other) {
+    addFlags(other.flags());
     if (other.empty()) return;
     if (!bpm_) bpm_ = other.bpm_;
 
@@ -369,8 +369,14 @@ class AudioBuffer final {
     return peak > 1.0f;
   }
 
-  bool isSolo() const { return is_solo_; }
-  void setSolo(bool s) { is_solo_ = s; }
+  bool isSolo() const { return flags_.has(AudioFlag::Solo); }
+  void setSolo(bool s) { flags_.set(AudioFlag::Solo, s); }
+
+  // Full metadata for planning a new buffer's shape. The diagnostic API
+  // intentionally excludes layout and solo, even when passed full metadata.
+  AudioFlags metadata() const { return flags_; }
+  AudioFlags flags() const { return flags_.diagnostics(); }
+  void addFlags(AudioFlags flags) { flags_ |= flags.diagnostics(); }
 
   void setBpm(float bpm) { bpm_ = bpm; }
   float getBpm() const { return bpm_; }
@@ -412,7 +418,7 @@ private:
   int indexOf(Channel ch) const {
     if (ch == Channel::Main) return 0;
     int idx = regularChannelCount();
-    if (ch == Channel::AuxB && has_aux_a_) idx++;
+    if (ch == Channel::AuxB && hasChannel(Channel::AuxA)) idx++;
     return idx;
   }
 
@@ -420,9 +426,8 @@ private:
   int frames_;
   int stride_; // samples between the starts of consecutive channels
   float * data_;
-  bool is_solo_ = false;
   float bpm_ = 0.0f;
-  bool has_aux_a_ = false, has_aux_b_ = false;
+  AudioFlags flags_;
 };
 
 #endif

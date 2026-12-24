@@ -19,6 +19,10 @@ struct CompiledTracks {
   std::shared_ptr<const InstrumentPool> pool;
   struct BusSlot {
     BusEffectKind kind = BusEffectKind::None;
+    // Which effect this is and which settings of it: another node is another
+    // effect, a newer revision of the same node the same one changed.
+    uint64_t node = 0;
+    uint64_t revision = 0;
     // Only holds and (de)serializes the slot's parameters; never process()'d.
     std::shared_ptr<const BusEffect> effect;
   };

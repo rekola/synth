@@ -1,7 +1,9 @@
 #include "TestFramework.h"
+#include "Sf2LayersFixture.h"
 
 #include "../src/model/Song.h"
 #include "../src/model/SampleTrack.h"
+#include "../src/effects/Equalizer.h"
 #include "../src/model/Clip.h"
 #include "../src/model/InstrumentTrack.h"
 #include "../src/instruments/Oscillator.h"
@@ -23,12 +25,18 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <format>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <filesystem>
 
 #ifndef TESTS_FIXTURES_DIR
 #define TESTS_FIXTURES_DIR "."
+#endif
+#ifndef TESTS_SCRATCH_DIR
+#define TESTS_SCRATCH_DIR "."
 #endif
 
 namespace {
@@ -63,6 +71,23 @@ std::string findSystemSoundFont() {
     if (fs::is_regular_file(path, ec)) return path;
   }
   return "";
+}
+
+// Whether that font has a preset "Harp" of at least two regions for middle C,
+// which the harp fixtures need; says why when not. Not every GM font does
+// (TimGM6mb calls its program 46 "Harp LP", of one region).
+bool hasLayeredHarp(const std::string & sf2_path) {
+  if (!sf2_path.empty()) {
+    InstrumentProvider provider;
+    provider.loadSoundFont(sf2_path);
+    if (auto harp = provider.tryGetByLiteralName("native:Harp")) {
+      auto voice = harp->playNote(ChannelConfiguration(44100, 1), {}, SpatialMode{}, Tuning::EDO12, 1.0f, 0.8f, 60, SendLevels{}, NoteCoordinate{});
+      // A group counts itself besides its regions.
+      if (voice && voice->getVoiceCount() > 2) return true;
+    }
+  }
+  std::printf("  SKIP: no system SoundFont with a multi-region preset \"Harp\" (found \"%s\")\n", sf2_path.c_str());
+  return false;
 }
 
 // Like loadFixture(), but loads a real GM SoundFont into the provider
@@ -183,7 +208,140 @@ class RecordingMixer : public Mixer {
   AudioBuffer empty_;
 };
 
+// The generated multi-region SoundFont (Sf2LayersFixture.h), written once per run.
+const std::string & layersSoundFont() {
+  static const std::string path = [] {
+    std::string p = std::string(TESTS_SCRATCH_DIR) + "/synth_test_layers.sf2";
+    sf2fixture::writeLayersSf2(p);
+    return p;
+  }();
+  return path;
+}
+
+// One of the fixture songs on that font, ready to render block by block.
+struct LayersRender {
+  explicit LayersRender(const char * fixture)
+      : config(sf2fixture::kSampleRate, 1),
+        loaded(loadFixtureWithSoundFont(fixture, layersSoundFont())),
+        state(config),
+        mixer(static_cast<short>(config.numberOfChannels()), config.getAudioOutSampleRate()) {
+    state.initialize(loaded.song);
+  }
+
+  InstrumentTrackState & track() {
+    auto & t = *loaded.song.getMasterTrack().getChildren()[0];
+    return dynamic_cast<InstrumentTrackState &>(t.getState(state, state.getSongStructure()));
+  }
+
+  // Renders up to `seconds` from the start, keeping the W channel in `mono`.
+  void renderUntil(float seconds) {
+    const auto target = static_cast<size_t>(seconds * sf2fixture::kSampleRate);
+    while (mono.size() < target) {
+      constexpr int kBlock = 256;
+      mixer.reset();
+      state.renderBlock(kBlock, loaded.song, mixer);
+      std::vector<float> block(kBlock, 0.0f);
+      for (auto & data : mixer.accumulated) {
+        if (!data.hasChannel(Channel::Main)) continue;
+        auto * w = data.getChannelData(0);
+        for (int i = 0; i < data.numberOfFrames(); i++) block[static_cast<size_t>(i)] += w[i];
+      }
+      mono.insert(mono.end(), block.begin(), block.end());
+    }
+  }
+
+  float amplitude(float seconds, float hz) const {
+    return sf2fixture::amplitudeAt(mono, static_cast<size_t>(seconds * sf2fixture::kSampleRate), hz);
+  }
+
+  ChannelConfiguration config;
+  Loaded loaded;
+  SongState state;
+  RecordingMixer mixer;
+  std::vector<float> mono;
+};
+
+constexpr float kLayerAudible = 0.01f;
+constexpr float kLayerSilent = 0.0001f;
+// The fixtures' OFF is on row 4 of a 120 bpm song.
+constexpr float kLayersOffSeconds = 0.5f;
+
+// With the note held: the three regions sound, and the sustain loop has not
+// reached the data past it.
+void checkLayersHeld(const LayersRender & r, float at) {
+  CHECK(r.amplitude(at, sf2fixture::kContinuousHz) > kLayerAudible);
+  CHECK(r.amplitude(at, sf2fixture::kSustainLoopHz) > kLayerAudible);
+  CHECK(r.amplitude(at, sf2fixture::kUnloopedHz) > kLayerAudible);
+  CHECK(r.amplitude(at, sf2fixture::kSustainTailHz) < kLayerSilent);
+}
+
+// After a note-off at kLayersOffSeconds, against the same render without one.
+void checkLayersReleased(LayersRender & released, LayersRender & held) {
+  released.renderUntil(1.5f);
+  held.renderUntil(1.5f);
+
+  checkLayersHeld(released, 0.3f);
+  // Just after the OFF the sustain loop has been left for its tail.
+  CHECK(released.amplitude(kLayersOffSeconds + 0.03f, sf2fixture::kSustainTailHz) > kLayerSilent * 10.0f);
+  // Past the release every region is gone, each checked by its own frequency
+  // so a note-off reaching only some of them shows.
+  const float after = kLayersOffSeconds + sf2fixture::kReleaseSeconds + 0.1f;
+  for (float hz : {sf2fixture::kContinuousHz, sf2fixture::kSustainLoopHz, sf2fixture::kUnloopedHz, sf2fixture::kSustainTailHz}) {
+    const float amplitude = released.amplitude(after, hz);
+    CHECK(amplitude >= 0.0f && amplitude < kLayerSilent);
+  }
+  CHECK(released.state.getVoiceCount() == 0);
+
+  // Without the OFF none of that happens by itself.
+  checkLayersHeld(held, after);
+  CHECK(held.state.getVoiceCount() > 0);
+}
+
 } // namespace
+
+// The preconditions of the two tests below: the generated font loads, the
+// intended preset resolves and one note starts one voice per region.
+TEST(render_sf2_fixture_preset_starts_one_voice_per_region) {
+  LayersRender r("sf2_layers_no_note_off.xml");
+  CHECK(r.loaded.ok);
+  auto instrument = r.track().getInstrumentSource(r.loaded.song.getInstrumentPool());
+  CHECK(instrument != nullptr);
+  if (!instrument) return;
+
+  InstrumentProvider provider;
+  provider.loadSoundFont(layersSoundFont());
+  auto preset = provider.tryGetByLiteralName("native:SynthTest Layers");
+  CHECK(preset != nullptr);
+  if (!preset) return;
+  auto voice = preset->playNote(r.config, {}, SpatialMode{}, Tuning::EDO12, 1.0f, 0.8f, 60, SendLevels{}, NoteCoordinate{});
+  CHECK(voice != nullptr);
+  // The group and its three regions.
+  if (voice) CHECK(voice->getVoiceCount() == 1 + sf2fixture::kRegions);
+}
+
+TEST(render_sf2_fixture_pattern_note_off_releases_every_region) {
+  LayersRender released("sf2_layers_note_off.xml"), held("sf2_layers_no_note_off.xml");
+  CHECK(released.loaded.ok && held.loaded.ok);
+  released.state.setIsPlaying(true);
+  held.state.setIsPlaying(true);
+  checkLayersReleased(released, held);
+}
+
+// The live-audition path: noteOn()/noteOff() directly, as Player's
+// PLAY_NOTE/STOP_NOTE do.
+TEST(render_sf2_fixture_live_note_off_releases_every_region) {
+  LayersRender released("sf2_layers_no_note_off.xml"), held("sf2_layers_no_note_off.xml");
+  CHECK(released.loaded.ok && held.loaded.ok);
+  for (auto * r : {&released, &held}) {
+    auto instrument = r->track().getInstrumentSource(r->loaded.song.getInstrumentPool());
+    CHECK(instrument != nullptr);
+    if (!instrument) return;
+    r->track().noteOn(0, *instrument, Tuning::EDO12, 0.8f, 60, NoteCoordinate{});
+    r->renderUntil(kLayersOffSeconds);
+  }
+  released.track().noteOff(0);
+  checkLayersReleased(released, held);
+}
 
 // A note's own Rxy fx retriggers just that note, like a 0Rxy command does.
 TEST(render_note_fx_retrigger_restarts_the_note_within_its_row) {
@@ -863,7 +1021,7 @@ blocksUntilSilent(SongState & state, const Song & song, Mixer & mixer, int max_b
 // should arrive noticeably earlier with it than without.
 TEST(render_sf2_multi_region_note_off_actually_shortens_the_tail) {
   auto sf2_path = findSystemSoundFont();
-  if (sf2_path.empty()) return;
+  if (!hasLayeredHarp(sf2_path)) return;
 
   ChannelConfiguration config(44100, 1);
   constexpr int kMaxBlocks = 20 * 44100 / 256; // 20s budget
@@ -876,7 +1034,7 @@ TEST(render_sf2_multi_region_note_off_actually_shortens_the_tail) {
   RecordingMixer mixer_with_off(static_cast<short>(config.numberOfChannels()), config.getAudioOutSampleRate());
   int row_samples = config.getSampleInterval(with_off.song.getTempo());
   state_with_off.renderBlock(row_samples, with_off.song, mixer_with_off); // row 0: note on
-  CHECK(state_with_off.getVoiceCount() > 1); // genuinely multi-region, not a degenerate single-region preset
+  CHECK(state_with_off.getVoiceCount() > 0);
   for (int row = 1; row <= 4; row++) state_with_off.renderBlock(row_samples, with_off.song, mixer_with_off); // rows 1-4 (4 = OFF)
   auto blocks_with_off = blocksUntilSilent(state_with_off, with_off.song, mixer_with_off, kMaxBlocks);
 
@@ -901,7 +1059,7 @@ TEST(render_sf2_multi_region_note_off_actually_shortens_the_tail) {
 // one comes out different, the live path itself is where to keep looking.
 TEST(render_sf2_multi_region_live_note_off_actually_shortens_the_tail) {
   auto sf2_path = findSystemSoundFont();
-  if (sf2_path.empty()) return;
+  if (!hasLayeredHarp(sf2_path)) return;
 
   ChannelConfiguration config(44100, 1);
   constexpr int kMaxBlocks = 20 * 44100 / 256; // 20s budget
@@ -917,7 +1075,7 @@ TEST(render_sf2_multi_region_live_note_off_actually_shortens_the_tail) {
   RecordingMixer mixer_with_off(static_cast<short>(config.numberOfChannels()), config.getAudioOutSampleRate());
   track_state_with_off.noteOn(0, *instrument_with_off, Tuning::EDO12, 0.8f, 60, NoteCoordinate{});
   state_with_off.renderBlock(256, with_off.song, mixer_with_off);
-  CHECK(state_with_off.getVoiceCount() > 1); // genuinely multi-region
+  CHECK(state_with_off.getVoiceCount() > 0);
   track_state_with_off.noteOff(0);
   auto blocks_with_off = blocksUntilSilent(state_with_off, with_off.song, mixer_with_off, kMaxBlocks);
 
@@ -1954,63 +2112,153 @@ TEST(render_pattern_shorter_than_song_repeats) {
   CHECK(windowedRms(result, 0, 0.41f, 0.46f) < 1e-4f);   // rows 6-7: off again
 }
 
-// Golden-render regression test - hashes raw output samples for fixtures
-// that exercise every HashField-derived randomization site (the oscillator array's
-// unison/detune jitter and pattern note start-phase -
-// ambisonic_envelopefilter_array.xml; TapeDegradation's
-// per-instance seed plus the per-sample hiss/dropout/click stream that
-// seed drives - tape_degradation_all_presets.xml). Not a claim that
-// these specific hash values are "correct" in any musical sense, just
-// that they're what this exact build deterministically produces - this
-// test's job is to catch an *accidental* change: a stray call reordered,
-// a miscomputed coordinate, or a reintroduced rand()/non-portable
-// <random> distribution landing back in the render path.
+// Golden-render regression tests, over fixtures that exercise every
+// HashField-derived randomization site: the oscillator array's unison/detune
+// jitter and pattern note start phases
+// (ambisonic_envelopefilter_array.xml), and TapeDegradation's per-instance
+// seed with the per-sample hiss/dropout/click streams it drives
+// (tape_degradation_all_presets.xml). The values are not "correct" in a
+// musical sense, only what the render deterministically produces; a change
+// shows an accidental one (a reordered draw, a wrong coordinate, a new seed).
 //
-// Bit-exact output isn't claimed across every possible build - -ffast-math
-// permits reassociation that can vary by compiler/optimization level, and
-// even a fixed, portable -march target (CMakeLists.txt's SYNTH_MARCH) only
-// pins *which instructions get used*, not identical results across
-// genuinely different CPU architectures (x86-64 vs ARM's FPUs don't
-// promise bit-identical rounding for the same portable C++ source, no
-// matter how "portable" that source is). So the constants below are only
-// meaningful, and only checked, against one specific canonical
-// configuration - "SYNTH_MARCH=x86-64-v2" (what CI pins) - matched via the
-// SYNTH_MARCH compile definition (tests/CMakeLists.txt). Any other build
-// (a local dev build's default -march=native, a future ARM CI job, ...)
-// skips the exact-hash assertions below - still renders and checks
-// finiteness, just doesn't expect to match a hash computed on different
-// hardware. Update the constants (rebuild with -DSYNTH_MARCH=x86-64-v2 to
-// reproduce them) in the same commit as any change that legitimately
-// alters one of these fixtures' rendered output.
+// Two levels, since bit-exact output depends on the toolchain: -ffast-math
+// lets each compiler reassociate differently, and one ULP of difference is
+// enough to change every later bit - the tape fixture's low cut, a float
+// biquad close to z = 1, turns it into round-off noise around -69 dB.
 //
-TEST(render_golden_hash_catches_randomization_regressions) {
-  bool canonical_arch = std::string(SYNTH_MARCH) == "x86-64-v2";
-#ifdef _WIN32
-  // The Windows toolchain (MSYS2) is rolling: its compiler and C library
-  // change under a fixed -march, and the output differs from the Linux one
-  // in the last bits. The cause is not isolated yet; the renders are still
-  // checked for finiteness.
-  canonical_arch = false;
-#endif
+//  - Exact hashes: only in the canonical configuration below. CI's Linux
+//    x86-64 job sets SYNTH_REQUIRE_CANONICAL_GOLDEN, which makes the test
+//    fail when its build is not that one, so an image or flag change cannot
+//    switch the comparison off unnoticed.
+//  - Excerpts within a tolerance: every build. Short windows where toolchains
+//    stay within about 1e-6 of the canonical render, while another seed,
+//    phase or draw order moves the samples by far more.
+//
+// A change that legitimately alters these renders updates both, from the
+// canonical configuration.
+namespace {
 
+// Canonical: Ubuntu 26.04's GCC 15 and glibc 2.43 on x86-64, a Release build
+// with -march=x86-64-v2 and fast math, without sanitizers.
+constexpr bool isCanonicalGoldenBuild(std::string_view march) {
+#if defined(__linux__) && defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__) && defined(__GLIBC__) && defined(__FAST_MATH__) && defined(__OPTIMIZE__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+  return __GNUC__ == 15 && __GLIBC__ == 2 && __GLIBC_MINOR__ == 43 && march == "x86-64-v2";
+#else
+  (void)march;
+  return false;
+#endif
+}
+
+struct GoldenRenders {
+  OfflineRenderResult envelope, tape;
+};
+
+GoldenRenders renderGoldenFixtures() {
   ChannelConfiguration config(44100, 1);
+  auto envelope = loadFixture("ambisonic_envelopefilter_array.xml");
+  auto tape = loadFixture("tape_degradation_all_presets.xml");
+  CHECK(envelope.ok && tape.ok);
+  return {renderSongOffline(envelope.song, config, MixerType::AMBISONIC_STEREO), renderSongOffline(tape.song, config)};
+}
+
+// clang-format off
+// Interleaved stereo frames from frame 2000.
+constexpr float kEnvelopeExcerpt[] = {
+  0.536454797f, 0.190738395f, 0.554551482f, 0.205989212f, 0.572648048f, 0.221240044f,
+  0.590744674f, 0.23649089f, 0.608841419f, 0.251741797f, 0.626937926f, 0.266992509f,
+  0.645034552f, 0.282243401f, 0.663131237f, 0.297494292f, 0.681227803f, 0.312745094f,
+  0.699324489f, 0.327995896f, 0.701573431f, 0.327399075f, 0.683222413f, 0.306202292f,
+  0.677829623f, 0.297963649f, 0.696130633f, 0.313418955f, 0.718471885f, 0.332914352f,
+  0.737400889f, 0.348997593f, 0.754908383f, 0.363659322f, 0.772735596f, 0.378640682f,
+  0.790882349f, 0.39394173f, 0.809037566f, 0.409251094f, 0.827137113f, 0.424504846f,
+  0.845223784f, 0.439745784f, 0.863318026f, 0.454994142f, 0.0564913601f, 0.0324255973f,
+  0.0745886937f, 0.0476771221f, 0.0926852971f, 0.0629278868f, 0.110781699f, 0.078178525f,
+  0.12887837f, 0.0934294015f, 0.131127298f, 0.0928325728f, 0.112776294f, 0.071635738f,
+  0.107383415f, 0.0633970797f, 0.125684619f, 0.0788525045f,
+};
+// The same render from frame 8820, late enough for the members' slow pitch
+// drift to have moved their phases.
+constexpr float kEnvelopeLateExcerpt[] = {
+  -0.679994583f, -0.218992427f, -0.662072718f, -0.203888819f, -0.644150853f, -0.188785225f,
+  -0.62622875f, -0.173681408f, -0.608306706f, -0.158577621f, -0.590384543f, -0.143473759f,
+  -0.57246238f, -0.128369883f, -0.554540098f, -0.113265954f, -0.536617815f, -0.0981619433f,
+  -0.518695533f, -0.0830579028f, -0.500773013f, -0.0679538175f, -0.482850581f, -0.0528497025f,
+  -0.464928061f, -0.0377455205f, -0.44700554f, -0.0226413347f, -0.4290829f, -0.00753706181f,
+  -0.411160231f, 0.00756722596f, -0.393237501f, 0.0226715859f, -0.375314713f, 0.0377759486f,
+  -0.357391953f, 0.0528804101f, -0.339469045f, 0.067984879f, -0.321546137f, 0.0830893591f,
+  -0.30362317f, 0.0981938913f, -0.285700142f, 0.113298498f, -0.267777026f, 0.128403157f,
+  -0.249853924f, 0.143507868f, -0.231930718f, 0.158612579f, -0.214007467f, 0.17371735f,
+  -0.196084216f, 0.18882218f, -0.178160921f, 0.20392704f, -0.160237491f, 0.219031915f,
+  -0.142314032f, 0.234136879f, -0.124390528f, 0.249241874f,
+};
+// Interleaved stereo frames from frame 132300.
+constexpr float kTapeExcerpt[] = {
+  -0.000644029351f, -0.000644029351f, -0.00128892402f, -0.00128892402f, -0.00152663188f, -0.00152663188f,
+  -0.00157238368f, -0.00157238368f, -0.00195412291f, -0.00195412291f, -0.0025098226f, -0.0025098226f,
+  -0.00257601216f, -0.00257601216f, -0.00255379337f, -0.00255379337f, -0.00249234121f, -0.00249234121f,
+  -0.00272250175f, -0.00272250175f, -0.00373967015f, -0.00373967015f, -0.00464897789f, -0.00464897789f,
+  -0.00417177659f, -0.00417177659f, -0.00282743992f, -0.00282743992f, -0.00272548944f, -0.00272548944f,
+  -0.00369497808f, -0.00369497808f, -0.00446463982f, -0.00446463982f, -0.00551885553f, -0.00551885553f,
+  -0.00638628006f, -0.00638628006f, -0.0057204999f, -0.0057204999f, -0.00422214577f, -0.00422214577f,
+  -0.00263967807f, -0.00263967807f, -0.00100363081f, -0.00100363081f, 9.92212372e-05f, 9.92212372e-05f,
+  8.24270974e-05f, 8.24270974e-05f, -0.000801955233f, -0.000801955233f, -0.00139194308f, -0.00139194308f,
+  -0.00166477822f, -0.00166477822f, -0.00242764899f, -0.00242764899f, -0.00312881311f, -0.00312881311f,
+  -0.00243577245f, -0.00243577245f, -0.00120615226f, -0.00120615226f,
+};
+// clang-format on
+
+// Above the spread between toolchains and architectures, far below the signal
+// in any window (peaks 0.86, 0.68 and 0.006).
+constexpr float kExcerptTolerance = 2e-5f;
+
+template <size_t N>
+void checkExcerpt(const char * name, const OfflineRenderResult & result, size_t start_frame, const float (&expected)[N]) {
+  const size_t start = start_frame * static_cast<size_t>(result.channels);
+  CHECK(start + N <= result.interleaved.size());
+  if (start + N > result.interleaved.size()) return;
+  float worst = 0.0f;
+  for (size_t i = 0; i < N; i++) worst = std::max(worst, std::fabs(result.interleaved[start + i] - expected[i]));
+  if (worst > kExcerptTolerance) std::fputs(std::format("golden excerpt of {}: off by {}\n", name, worst).c_str(), stderr);
+  CHECK(worst <= kExcerptTolerance);
+}
+
+} // namespace
+
+TEST(render_golden_hash_catches_randomization_regressions) {
+  const bool canonical = isCanonicalGoldenBuild(SYNTH_MARCH);
+  const char * required = std::getenv("SYNTH_REQUIRE_CANONICAL_GOLDEN");
+  if (required && *required) CHECK(canonical);
+  if (!canonical) {
+    std::printf("  SKIP exact hashes: not the canonical golden build (the excerpt test still runs)\n");
+    return;
+  }
   // A mismatch says what the render hashed to, so the constant can be updated from a CI log.
   auto checkHash = [](const char * name, uint64_t actual, uint64_t expected) {
-    if (actual != expected) fprintf(stderr, "golden hash of %s: got 0x%016llxull\n", name, static_cast<unsigned long long>(actual));
+    if (actual != expected) std::fprintf(stderr, "golden hash of %s: got 0x%016llxull\n", name, static_cast<unsigned long long>(actual));
     CHECK(actual == expected);
   };
+  auto renders = renderGoldenFixtures();
+  checkHash("notemultiplier", hashSamples(renders.envelope), 0x10a2b5bd45a678ccull);
+  checkHash("tape", hashSamples(renders.tape), 0x10002807457b71fdull);
+}
 
-  auto notemultiplier = loadFixture("ambisonic_envelopefilter_array.xml");
-  CHECK(notemultiplier.ok);
-  auto notemultiplier_result = renderSongOffline(notemultiplier.song, config, MixerType::AMBISONIC_STEREO);
-  CHECK(!hasNonFiniteSample(notemultiplier_result));
-  if (canonical_arch) checkHash("notemultiplier", hashSamples(notemultiplier_result), 0x10a2b5bd45a678ccull);
+TEST(render_golden_excerpts_match_in_every_build) {
+  auto renders = renderGoldenFixtures();
+  CHECK(!hasNonFiniteSample(renders.envelope));
+  CHECK(!hasNonFiniteSample(renders.tape));
+  checkExcerpt("envelope start", renders.envelope, 2000, kEnvelopeExcerpt);
+  checkExcerpt("envelope end of hold", renders.envelope, 8820, kEnvelopeLateExcerpt);
+  // Past every note's envelope: only the tapes' own seeded noise is left.
+  checkExcerpt("tape", renders.tape, 3 * 44100, kTapeExcerpt);
+}
 
-  auto tape = loadFixture("tape_degradation_all_presets.xml");
-  CHECK(tape.ok);
-  auto tape_result = renderSongOffline(tape.song, config);
-  CHECK(!hasNonFiniteSample(tape_result));
-  if (canonical_arch) checkHash("tape", hashSamples(tape_result), 0x10002807457b71fdull);
+// Rendering the same song again, in a process that has since made other
+// objects, gives the same bits.
+TEST(render_golden_fixtures_are_deterministic) {
+  auto first = renderGoldenFixtures();
+  auto second = renderGoldenFixtures();
+  CHECK(hashSamples(first.envelope) == hashSamples(second.envelope));
+  CHECK(hashSamples(first.tape) == hashSamples(second.tape));
 }
 
 // The master's Send Main is the song's volume: half of it halves the
@@ -2165,4 +2413,146 @@ TEST(every_fixture_renders_identically_with_its_tracks_rebuilt_from_their_nodes)
     compared++;
   }
   CHECK(compared > 50);
+}
+
+// A flat <equalizer> (every band at 0 dB) leaves the signal alone; a strong
+// high-shelf cut lowers the level of a bright saw.
+TEST(render_equalizer_flat_is_transparent_and_high_shelf_cut_attenuates) {
+  auto flat = loadFixture("equalizer_flat.xml");
+  auto cut = loadFixture("equalizer_high_cut.xml");
+  CHECK(flat.ok);
+  CHECK(cut.ok);
+
+  ChannelConfiguration config(44100, 1);
+  auto flat_result = renderSongOffline(flat.song, config);
+  auto cut_result = renderSongOffline(cut.song, config);
+
+  CHECK(!hasNonFiniteSample(flat_result));
+  CHECK(!hasNonFiniteSample(cut_result));
+  auto flat_rms = rms(flat_result, 0), cut_rms = rms(cut_result, 0);
+  CHECK(flat_rms > 1e-3f);
+  CHECK(cut_rms < flat_rms * 0.7f);
+}
+
+// The reported response matches what the bands are set to.
+TEST(equalizer_response_follows_band_settings) {
+  Equalizer eq;
+  CHECK_NEAR(eq.responseDb(1000.0f, 44100.0f), 0.0f, 1e-3f); // flat by default
+
+  auto band = eq.getBand(4); // peak at 2500 Hz
+  band.gain_db = 12.0f;
+  eq.setBand(4, band);
+  CHECK_NEAR(eq.responseDb(2500.0f, 44100.0f), 12.0f, 0.1f);
+  CHECK(std::fabs(eq.responseDb(100.0f, 44100.0f)) < 0.5f);
+
+  band.gain_db = 0.0f;
+  eq.setBand(4, band);
+  auto hp = eq.getBand(0);
+  hp.on = true;
+  hp.freq = 1000.0f;
+  eq.setBand(0, hp);
+  CHECK(eq.responseDb(50.0f, 44100.0f) < -20.0f);
+  CHECK_NEAR(eq.responseDb(1000.0f, 44100.0f), -3.0f, 0.5f);
+}
+
+// A shelf reaches its gain on its own side and half of it at its frequency,
+// and its Q sets how it gets there.
+TEST(equalizer_shelf_follows_gain_and_q) {
+  for (int b : {1, 6}) {
+    for (float gain : {12.0f, -12.0f}) {
+      Equalizer wide, narrow;
+      auto band = wide.getBand(b);
+      band.freq = 1000.0f;
+      band.gain_db = gain;
+      band.q = 0.3f;
+      wide.setBand(b, band);
+      band.q = 1.5f;
+      narrow.setBand(b, band);
+      const float in = b == 1 ? 20.0f : 20000.0f, out = b == 1 ? 20000.0f : 20.0f;
+      CHECK_NEAR(narrow.responseDb(in, 48000.0f), gain, 0.2f);
+      CHECK_NEAR(narrow.responseDb(out, 48000.0f), 0.0f, 0.2f);
+      CHECK_NEAR(narrow.responseDb(1000.0f, 48000.0f), gain / 2.0f, 0.05f);
+      CHECK_NEAR(wide.responseDb(1000.0f, 48000.0f), gain / 2.0f, 0.05f);
+      const float inside = b == 1 ? 500.0f : 2000.0f;
+      CHECK(std::fabs(narrow.responseDb(inside, 48000.0f)) > std::fabs(wide.responseDb(inside, 48000.0f)) + 2.0f);
+    }
+  }
+}
+
+// A band's frequency may lie past half the device's sample rate: the filter
+// stays stable and the song keeps the frequency.
+TEST(equalizer_band_past_half_the_sample_rate_stays_finite) {
+  auto loaded = loadFixture("equalizer_flat.xml");
+  CHECK(loaded.ok);
+  int id = loaded.song.getMasterTrack().getChild(0).getInternalId();
+  loaded.song.editTrack(id, [](Track & track) {
+    auto & eq = dynamic_cast<Equalizer &>(track);
+    auto low = eq.getBand(7);
+    low.on = true;
+    low.freq = 18000.0f;
+    eq.setBand(7, low);
+    auto high = eq.getBand(6);
+    high.freq = 20000.0f;
+    high.gain_db = 12.0f;
+    eq.setBand(6, high);
+  });
+  auto & eq = dynamic_cast<const Equalizer &>(loaded.song.getMasterTrack().getChild(0));
+  CHECK_NEAR(eq.getBand(7).freq, 18000.0f, 1e-3f);
+  CHECK(std::isfinite(eq.responseDb(20000.0f, 32000.0f)));
+  auto result = renderSongOffline(loaded.song, ChannelConfiguration(32000, 1));
+  CHECK(!hasNonFiniteSample(result));
+  CHECK(rms(result, 0) > 1e-3f);
+  CHECK(rms(result, 0) < 1.0f);
+}
+
+// The equalizer follows edits made while it plays, whichever thread renders
+// its track. The state is built once, so an edit has to arrive through the
+// published tracks, which later edits free.
+TEST(render_equalizer_follows_band_edits_mid_playback) {
+  enum Mode { DIRECT,
+              BUFFERED,
+              WORKERS };
+  auto run = [](Mode mode, bool edit) {
+    auto loaded = loadFixture("equalizer_live.xml");
+    CHECK(loaded.ok);
+    auto & song = loaded.song;
+    song.publishContent();
+    ChannelConfiguration config(48000, 1);
+    SongState state(config);
+    state.initialize(song);
+    if (mode != DIRECT) {
+      state.setBuffered(true);
+      state.setRenderAhead(1024);
+    }
+    if (mode == WORKERS) {
+      state.setRenderWorkers(2);
+      state.setWorkersLockstep(true);
+    }
+    state.setIsPlaying(true);
+    const int id = song.getMasterTrack().getChild(0).getInternalId();
+    RecordingMixer mixer(static_cast<short>(config.numberOfChannels()), config.getAudioOutSampleRate());
+    double sum = 0.0;
+    for (int block = 0; block < 60; block++) {
+      if (edit && block >= 5 && block < 15) {
+        song.editTrack(id, [&](Track & track) {
+          auto & eq = dynamic_cast<Equalizer &>(track);
+          auto band = eq.getBand(6);
+          band.freq = 500.0f;
+          band.gain_db = -2.4f * static_cast<float>(block - 4);
+          eq.setBand(6, band);
+        });
+      }
+      mixer.accumulated.clear();
+      state.renderBlock(128, song, mixer);
+      if (block < 30 || mixer.accumulated.empty() || mixer.accumulated[0].numberOfChannels() == 0) continue;
+      auto data = mixer.accumulated[0].getChannelData(0);
+      for (int i = 0; i < mixer.accumulated[0].numberOfFrames(); i++) sum += static_cast<double>(data[i]) * static_cast<double>(data[i]);
+    }
+    return std::sqrt(sum);
+  };
+  for (Mode mode : {DIRECT, BUFFERED, WORKERS}) {
+    double flat = run(mode, false), cut = run(mode, true);
+    CHECK(flat > 1e-3);
+    CHECK(cut < flat * 0.7);
+  }
 }

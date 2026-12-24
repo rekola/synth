@@ -204,7 +204,7 @@ trigger-live (off) vs assign-into-the-arrangement (on). Playback semantics
   reads the take's empty note pattern as "nothing recorded" and resets the
   audio length to one bar.
 - An empty pad queues a stop unless its stop button was removed
-  (`Clip::hasStopButton()`, no ⏹ in the clip grid): then launching it, alone
+  (`Clip::hasStopButton()`, no ◼ in the clip grid): then launching it, alone
   or in its scene, leaves the track alone.
 
 ## Track-picker overlay

@@ -3,7 +3,12 @@
 #include "../playback/MeterSink.h"
 #include "ChannelLevels.h"
 
+#include "CellCanvas.h"
+
+#include <cellui/CellSlot.h>
+#include <cellui/Charts.h>
 #include <cellui/ImageSlot.h>
+#include <cellui/SurfacePlane.h>
 
 #include <atomic>
 #include <chrono>
@@ -14,19 +19,22 @@
 // its own canvas context and publishes it to the meter's image slot, which the compositor shows with no hop
 // through the UI thread. The UI thread decides whether it is worth drawing (setLive(), and the slot's allowed
 // flag); it draws once for each frame composed (wanted() is false while the last picture waits); where the display has no pictures the slot has no pixels, wanted() is
-// false and the UI thread draws the meter in cells as before.
+// false and the meter goes to the cell slot instead, using an independent renderer from the backend.
+// Measurement quality never controls the transport or renderer.
 class MeterSlotSink : public MeterSink {
  public:
-  explicit MeterSlotSink(cellui::ImageSlotWriter writer) : writer_(std::move(writer)) {}
+  explicit MeterSlotSink(cellui::ImageSlotWriter writer, cellui::CellSlotWriter cells = {}, std::unique_ptr<cellui::Charts> charts = {})
+    : writer_(std::move(writer)), cells_(std::move(cells)), charts_(std::move(charts)) {}
 
   // UI thread.
   // The meter is being fed (the link allows it and Arrangement view shows it). Off, what is shown stays as it is.
   void setLive(bool live) { live_.store(live, std::memory_order_release); }
+  void setDirect(bool direct) { direct_.store(direct, std::memory_order_release); }
   // Forget the bars, as when the meter comes back after being cleared.
   void reset() { reset_.store(true, std::memory_order_release); }
 
-  // Whether the slot can show the meter: a display with pictures, the slot open.
-  bool takesMeter() const override { return writer_.open() && writer_.snapshot()->geometry.cell_width > 0; }
+  // Whether a slot can show the meter: the picture slot on a display with pictures, or the cell slot.
+  bool takesMeter() const override { return (writer_.open() && writer_.snapshot()->geometry.cell_width > 0) || (charts_ && cells_.open()); }
 
   // Visualization thread.
   void levels(const std::vector<float> & rms, const std::string & label) override;
@@ -40,8 +48,16 @@ class MeterSlotSink : public MeterSink {
   // False when the slot refused the picture (paused or closed since wanted()): nothing is then recorded as drawn.
   bool draw(const cellui::WriterSnapshot & snapshot, const std::string & label);
 
+  // The cell version, for when the picture slot is not the one allowed. False when refused, like draw().
+  bool drawCells(const cellui::WriterSnapshot & snapshot, const std::string & label);
+
   cellui::ImageSlotWriter writer_;
-  std::atomic<bool> live_{false}, reset_{false};
+  cellui::CellSlotWriter cells_;
+  std::unique_ptr<cellui::Charts> charts_;
+  CellCanvas canvas_;  // the private plane the cells are drawn on
+  bool on_cells_ = false;  // which slot the last reading went to
+  std::atomic<bool> live_{false}, reset_{false}, direct_{false};
+  bool direct_applied_ = false;
   std::atomic<uint64_t> drawn_{0};
 
   // The visualization thread's alone.

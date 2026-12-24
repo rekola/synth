@@ -1,7 +1,7 @@
 # Headless mode
 
-Headless, daemon and dumb mode are cellui's no-screen platforms (`cellui/NoScreenBackend.h`);
-synth's `HeadlessUI` runs on them. `--ui dumb` is described [at the end](#dumb-mode).
+Headless, daemon and line mode are cellui's no-screen platforms (`cellui/NoScreenBackend.h`);
+synth's `HeadlessUI` runs on them. `--ui line` is described [at the end](#line-mode).
 
 `synth --ui headless` runs without a terminal UI: it opens the song, plays it
 through the audio device and keeps a connected Launchpad working. It is meant
@@ -21,6 +21,7 @@ Launchpad LEDs cleared) with exit status 0.
 | Option | Meaning |
 |---|---|
 | `--ui headless` | No terminal UI; status lines on stderr. |
+| `--ui line` | A command prompt on stdin and stdout; see [Line mode](#line-mode). |
 | `--autoplay` | Start the transport once running (any UI). |
 | `--null-audio` | No sound device: blocks are discarded at the pace of the clock. For machines without audio hardware and for tests. |
 | `--daemon` | `--ui headless`, detached from the terminal. |
@@ -38,18 +39,24 @@ example the song doesn't load) it exits 1 and the reason is in the log file.
 The working directory is left unchanged, so relative song paths still work.
 Stop a daemon with `kill $(cat F)`.
 
-If no song is given, `songs/welcome.xml` is used as in the terminal UI.
+If no song is given, the default song is used as in the terminal UI.
 
-## Dumb mode
+## Line mode
 
-`synth --ui dumb` is the same program with a line prompt on stdin and stdout,
-for terminals that cannot be addressed: teleprinters, `TERM=dumb`, Emacs
-`M-x shell`, pipes. `--ui terminal` and `auto` pick it, with no `dumb` needed, where `TERM` is unset,
+`synth --ui line` is the same program with a line prompt on stdin and stdout.
+On a terminal that can be addressed (not on Windows) the line is edited where it
+stands: cursor keys, Meta keys, paste, a history on Up/Down, Tab completes a
+command name and a second Tab lists the choices, Ctrl-G clears the line, and
+Ctrl-D on an empty line quits. There is no full-screen interface and no
+alternate screen. Elsewhere the prompt is plain: teleprinters, `TERM=dumb`, Emacs
+`M-x shell`, pipes. `--ui terminal` and `auto` pick it, unasked, where `TERM` is unset,
 empty or `dumb`, the terminfo entry has no cursor addressing or is hardcopy, or
-stdin or stdout is not a tty; `--ui dumb` asks for it on any terminal, and so does `CELLUI_PLATFORM=dumb`. Each line
+stdin or stdout is not a tty; `TERM=dumb synth --ui line` asks for the plain prompt
+on any terminal. Each line
 is a command name (any unambiguous start of it) and nothing else yet: every
-command M-x lists runs, and `help`, `quit`, `version` and `info` are the
-prompt's own. Replies are plain ASCII, wrapped to `COLUMNS` (else the terminfo
+command M-x lists runs, and `help`, `version` and `info` are the
+prompt's own. `quit` is `save-buffers-kill-terminal`: with unsaved changes it needs
+`quit yes`. The plain prompt's replies are plain ASCII, wrapped to `COLUMNS` (else the terminfo
 width, else 72); status lines still go to stderr. The end of input, Ctrl-C and
 SIGTERM quit. The song and the Launchpad keep running while it waits for a line.
 `find-file FILE` opens a song in a new buffer (or switches to it if it is open already); a name with no file starts a new one, as in Emacs, and a save writes it. `play` and `pause` start and pause the transport (saying one twice is harmless), and `launch-scene-1`, `launch-scene-2`, ... launch each scene at the next bar, in any view. Commands that need a screen or a prompt of their own do not work yet.
@@ -59,11 +66,11 @@ SIGTERM quit. The song and the Launchpad keep running while it waits for a line.
 Windows builds have no terminal UI, so `--ui headless` is how to run the program
 there (`synth.exe --ui headless --autoplay songs\demo3.xml`). Audio goes through
 WASAPI and MIDI and a Launchpad through WinMM. Ctrl-C and Ctrl-Break end the
-run cleanly. `--daemon` is not supported (Windows has no daemons). `--ui dumb` and headless run on the same cellui no-screen platform as elsewhere: a thread reads the lines (a console cannot be waited on) and Ctrl-C and Ctrl-Break are its signals. With no pickers, choose devices with
+run cleanly. `--daemon` is not supported (Windows has no daemons). `--ui line` and headless run on the same cellui no-screen platform as elsewhere: a thread reads the lines (a console cannot be waited on) and Ctrl-C and Ctrl-Break are its signals. With no pickers, choose devices with
 `--list-devices` and the `--playback-device`/`--capture-device`/`--midi-input`
 options, or write the choice to `%APPDATA%\synth\devices.conf` (the format
 is in `docs/devices.md`). Audio and MIDI have not been tried on real hardware (CI compiles them and plays with `--null-audio`).
-The Windows CI job runs `--ui headless` for real, stopped with Ctrl-Break, so the console handler and the loop are exercised; `--ui dumb`'s line-reading thread is compiled there but never run; a Launchpad is not recognised on Windows until its port names are known.
+The Windows CI job runs `--ui headless` for real, stopped with Ctrl-Break, so the console handler and the loop are exercised; `--ui line` is run there too, on pipes, so the line-reading thread is exercised (`tools/smoke_dumb.py`); a Launchpad is not recognised on Windows until its port names are known.
 
 ## Limitations
 
@@ -79,3 +86,4 @@ job uses it.
 
 `tools/e2e/verify_headless.py` runs headless mode against `build/synth`
 using ALSA's `null` PCM, so it needs no sound card.
+`tools/e2e/verify_dumb.py` and `tools/e2e/verify_line.py` do the same for the dumb prompt (pipes and a pty) and the line prompt (a pty).

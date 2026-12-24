@@ -1,3 +1,4 @@
+#include "Glyphs.h"
 #include "ArrangementGrid.h"
 #include <cellui/InputDispatcher.h>
 
@@ -41,7 +42,8 @@ ArrangementGrid::moveCursorBar(int delta) {
 }
 
 ArrangementGrid::ArrangementGrid(cellui::Plane & parent) : UIElement(parent) {
-  getPlane().setName("arrangement-grid");
+  setName("arrangement-grid");
+  getPlane().setDebugLabel("arrangement-grid");  // existing visual diagnostics
   getPlane().setMouseCursor(cellui::MouseCursor::POINTER);
   // Deliberate no-ops, not left undefined: a Launchpad's CC91/92 ("move-
   // row-up"/"move-row-down") reach here via UI::executeCommand()'s
@@ -52,8 +54,8 @@ ArrangementGrid::ArrangementGrid(cellui::Plane & parent) : UIElement(parent) {
   // even though this widget's own cursor is meant to stay local and
   // passive. Defining (even empty) commands here absorbs the dispatch
   // instead.
-  commands_.define("move-row-up", []() {});
-  commands_.define("move-row-down", []() {});
+  commands_.define(cellui::Command{"move-row-up"}, []() {});
+  commands_.define(cellui::Command{"move-row-down"}, []() {});
 
   assertCommandBindingsValid();
 
@@ -126,7 +128,7 @@ ArrangementGrid::ArrangementGrid(cellui::Plane & parent) : UIElement(parent) {
     bool sideways = e.dx != 0;
     int direction = sideways ? (e.dx > 0 ? 1 : -1) : (e.dy > 0 ? -1 : 1);
     bool along_bars = sideways || !e.mods.shift;
-    viewport_.wheel(direction, along_bars, along_bars ? wheel_acceleration_.step(kWheelBars) : 1);
+    viewport_.wheel(direction, along_bars, along_bars ? wheel_acceleration_.step(kWheelBars, uiNow()) : 1);
     return cellui::Handled::yes;
   }));
 }
@@ -295,7 +297,7 @@ void ArrangementGrid::startTrackDrag(const DragCandidate & candidate, const cell
     plane.setLift(st.theme.elevation.card);
     plane.setFgColor(color);
     plane.setBgColor(st.window_bg_color);
-    plane.putstr(y, x, "▌");
+    plane.putstr(y, x, glyph::kLeftHalfBlock);
     plane.setFgColor(st.window_fg_color);
     plane.putstr(y, x + 1, cellui::utf8::padToWidth(cellui::utf8::truncateToWidth(label, kNameWidth - 2), kNameWidth - 1));
   });
@@ -602,7 +604,7 @@ ArrangementGrid::render(const StyleProvider & styles, bool refresh, bool focused
   }
   bars_plane_->setVisible(shown_);
   viewport_.rows.setSmooth(false);
-  viewport_.cols.setSmooth(getPlane().smoothScroll());
+  viewport_.cols.setSmooth(getPlane().smoothScroll() && !styles.reducedMotion());
 
   // Exactly one of the two ever drives the scroll position in a given
   // frame, never both (letting both run unconditionally, one after the
@@ -630,10 +632,10 @@ ArrangementGrid::render(const StyleProvider & styles, bool refresh, bool focused
                                cursor_track_index_ != current_cursor_track_index_)) viewport_.attach();
   auto follow_cursor = !playback_info.isPlaying() && focused && !viewport_.detached();
   // How focused the widget is, eased: its cursor fades between the focused and unfocused look.
-  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reduced_motion);
+  focus_ = fades_.value(0, focused ? 1.0f : 0.0f, !styles.reducedMotion(), uiNow());
   // One more frame after it ends draws the final state.
-  bool focus_fading = fades_.active() || focus_fade_drawn_;
-  focus_fade_drawn_ = fades_.active();
+  bool focus_fading = fades_.active(uiNow()) || focus_fade_drawn_;
+  focus_fade_drawn_ = fades_.active(uiNow());
   fades_.sweep();
   ensureCursorVisible(bar_count, visible_tracks, visible_cols, num_tracks, follow_cursor);
 
@@ -656,7 +658,7 @@ ArrangementGrid::render(const StyleProvider & styles, bool refresh, bool focused
     if (getController().getClipPlayer().isTakenOver(id)) taken_over.push_back(id);
   {
     // The view follows where it was scrolled to.
-    auto now = std::chrono::steady_clock::now();
+    auto now = uiNow();
     viewport_.tick(std::min(0.1, std::chrono::duration<double>(now - last_tick_).count()));
     last_tick_ = now;
   }
@@ -712,12 +714,13 @@ ArrangementGrid::render(const StyleProvider & styles, bool refresh, bool focused
 
   // The names, as the outline shows them.
   std::unordered_map<int, string> labels;
-  for (auto & track : song.getMasterTrack().getChildren()) {
-    auto & baseline = structure.getBaselineInfo(track->getInternalId());
-    if (baseline.color_ordinal_ < 0) continue;
+  for (int track_id : structure.getOrderedTrackIds()) {
+    auto & baseline = structure.getBaselineInfo(track_id);
+    auto track = song.getMasterTrack().getChildByInternalId(track_id);
+    if (!track || baseline.color_ordinal_ < 0) continue;
     auto label = "T" + to_string(baseline.color_ordinal_);
     if (!track->getName().empty()) label += " " + track->getName();
-    labels[track->getInternalId()] = label;
+    labels[track_id] = label;
   }
 
   // The header: the ruler (a bar number every fourth bar) and the locators,
@@ -755,7 +758,7 @@ ArrangementGrid::render(const StyleProvider & styles, bool refresh, bool focused
     slot += (slot.empty() ? "" : " ") + text;
   };
   for (auto & [locator_row, name] : locators) add_header(locator_row, "›" + name);
-  for (auto & [change_row, bpm] : song.getTempoChanges()) add_header(change_row, "♩" + to_string(bpm));
+  for (auto & [change_row, bpm] : song.getTempoChanges()) add_header(change_row, std::string(glyph::kQuarterNote) + to_string(bpm));
   for (auto & [change_row, signature] : song.getSignatureChanges()) add_header(change_row, signature.toString());
   vector<pair<int, string>> locator_texts;
   for (auto & [locator_bar, text] : header_by_bar) {
@@ -812,11 +815,11 @@ ArrangementGrid::render(const StyleProvider & styles, bool refresh, bool focused
                               : styles.window_bg_color;
     setFgColor(color);
     setBgColor(name_bg);
-    putstr(y, 0, "▌");
+    putstr(y, 0, glyph::kLeftHalfBlock);
     bool disabled = std::find(taken_over.begin(), taken_over.end(), track_id) != taken_over.end();
     if (disabled) {
       setFgColor(styles.window_border_color);
-      putstr(y, 0, "▌");
+      putstr(y, 0, glyph::kLeftHalfBlock);
     }
     setFgColor(lifted || disabled ? styles.window_border_color : styles.window_fg_color);
     putstr(y, 1, cellui::utf8::padToWidth(cellui::utf8::truncateToWidth(labels[track_id], kNameWidth - 2), kNameWidth - 1));

@@ -15,6 +15,10 @@ namespace retire {
 
 void later(std::shared_ptr<void> object, std::function<bool()> ready = nullptr);
 
+// Does `work` on that thread, soon (it looks for some every 20 ms or oftener).
+// For what the audio thread needs but must not make; lock-free, as later() is.
+void elsewhere(std::function<void()> work);
+
 template <typename T>
 void later(std::unique_ptr<T> object, std::function<bool()> ready = nullptr) {
   later(std::shared_ptr<void>(std::shared_ptr<T>(std::move(object))), std::move(ready));

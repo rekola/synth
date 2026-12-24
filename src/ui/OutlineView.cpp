@@ -1,4 +1,6 @@
 #include "../playback/KeyboardNotes.h"
+#include "Glyphs.h"
+#include "TrackDrag.h"
 #include "OutlineView.h"
 
 #include "../Controller.h"
@@ -6,6 +8,7 @@
 #include "../model/SongStructure.h"
 #include "../model/PercussionTrack.h"
 #include "../model/RhythmPatternLibrary.h"
+#include "../effects/EffectRegistry.h"
 #include "../instruments/GenericInstrument.h"
 #include "../instruments/GmInstrumentDescriptions.h"
 #include "../instruments/Instrument.h"
@@ -14,6 +17,7 @@
 #include "../util/constants.h"
 #include "../util/Utf8.h"
 #include <cellui/Markdown.h>
+#include "ContextMenu.h"
 #include "StyleProvider.h"
 
 #include <algorithm>
@@ -39,6 +43,34 @@ string poolInstrumentDescription(const Track * instrument) {
   return {};
 }
 
+bool holdsTracks(const Track & track) {
+  return track.getType() == TrackType::GROUP || track.getType() == TrackType::EFFECT;
+}
+
+// The track that has `id` directly under it (null for the master and for no such track), and where.
+pair<const Track *, int> parentOf(const Track & track, int id) {
+  auto & children = track.getChildren();
+  for (size_t i = 0; i < children.size(); i++) {
+    if (children[i]->getInternalId() == id) return {&track, static_cast<int>(i)};
+    if (auto found = parentOf(*children[i], id); found.first) return found;
+  }
+  return {nullptr, -1};
+}
+
+// The group or effect the track is in, null at the top.
+const Track * containerOf(const Track & master, int id) {
+  auto parent = parentOf(master, id).first;
+  return parent != &master ? parent : nullptr;
+}
+
+// The group or effect just before the track among its siblings, or null.
+const Track * containerAbove(const Track & master, int id) {
+  auto [parent, index] = parentOf(master, id);
+  if (!parent || index < 1) return nullptr;
+  auto & above = parent->getChild(index - 1);
+  return holdsTracks(above) ? &above : nullptr;
+}
+
 } // namespace
 
 bool
@@ -52,13 +84,12 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
   if (!focused && click_pending_) {
     click_pending_ = false;
     pressed_ = ClickTarget();
-    tree_.setPressed(-1);
     details_dirty_ = true;
   }
 
-  // The tree is a plane of its own, under the overlay's: the heading and the
-  // button bar are drawn on the overlay over it, and only the tree
-  // scrolls by parts of a row.
+  // The tree is a plane of its own between the heading and the button bar,
+  // which are drawn on the overlay, and only the tree scrolls by parts of a
+  // row.
   if (!panel_ready_) {
     panel_ready_ = true;
     getPlane().setMouseCursor(cellui::MouseCursor::POINTER);
@@ -66,31 +97,48 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
     getPlane().moveToTop();
     overlay_ = getPlane().createChild();
     overlay_->makeTransparent();
+    bar_ = getPlane().createChild();
+    bar_->setCornerRadius(kBarCornerRadius);
   }
   placeChild(*overlay_, 0, 0);
   if (overlay_->getDim() != getDim()) overlay_->resize(getDim().first, getDim().second);
-  tree_.setArea(kTreeTop, 0, treeRows(), getDim().second);
+  bar_->setVisible(buttonBarRows() > 0);
+  if (buttonBarRows() > 0) {
+    placeChild(*bar_, buttonBarTop(), 0);
+    if (bar_->getDim() != std::pair{buttonBarRows(), getDim().second}) bar_->resize(buttonBarRows(), getDim().second);
+  }
+  auto tree_rows = treeRows();
+  tree_.resize(tree_rows, getDim().second).placeIn(getPlane(), kTreeTop, 0);
+  if (tree_rows != tree_area_rows_ && tree_.cursor() >= 0) tree_.setCursor(tree_.cursor());
+  tree_area_rows_ = tree_rows;
   tree_.setVisible(true);
-  // Focusing the panel puts the cursor on the first row in view - unless
-  // a click did, which picks its own row.
-  if (focused && !click_pending_) tree_.ensureCursor();
-  bool tree_changed = tree_.render(styles, focused);
+  // Preserve the original focus-time selection and navigation semantics.
+  if (focused && tree_.view().pressed() < 0) tree_.view().ensureCursor();
+  tree_.setFocused(focused);
+  // First layout can occur after setRows() rendered into a zero-sized
+  // tree. Rendering here also keeps its own plane current on layout.
+  if (refresh) tree_.view().invalidate();
+  tree_.render();
 
   if (song.getMajorVersion() != current_song_version_ || focused != current_focused_) render_all = true;
   bool cursor_changed = tree_.cursor() != current_cursor_row_;
 
-  bool need_refresh = tree_changed;
-  // The button bar overlays the tree and depends on which row the cursor is
+  bool need_refresh = false;
+  // The button bar depends on which row the cursor is
   // on (a different kind may show completely different actions, or none), so
   // it is drawn again whenever the cursor, the row's details (the target-track
   // picker committing a choice, the popup opening or closing) or the view
   // changed.
-  if (render_all || cursor_changed || details_dirty_ || tree_changed) {
-    swapPlane(overlay_);
+  if (render_all || cursor_changed || details_dirty_) {
+    swapPlane(overlay_, false);  // not owned: it must not take the tree's pointer events
     erase();
     renderHeading(styles);
-    renderButtonBar(styles);
-    swapPlane(overlay_);
+    swapPlane(overlay_, false);
+    if (buttonBarRows() > 0) {
+      swapPlane(bar_, false);
+      renderButtonBar(styles);
+      swapPlane(bar_, false);
+    }
     renderInfoPopup(styles);
     need_refresh = true;
   }
@@ -101,6 +149,40 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
   details_dirty_ = false;
 
   return need_refresh;
+}
+
+// The tracks in `parent`, each followed by those in it.
+void OutlineView::appendTrackRows(const Track & parent, const SongStructure & structure, int level) {
+  // "T<N>" (N = color_ordinal_, the same 0-based, color-eligible-leaf-only
+  // count PatternEditor/ClipGrid/ArrangementGrid already show next to
+  // this exact track elsewhere - see PatternEditor.cpp's own header-row
+  // comment) followed by the artist's own name, mirroring that same
+  // convention exactly; a Group or Effect, not itself color-eligible, has
+  // just its name, or what it is.
+  unordered_map<string, int> used;
+  for (auto & track : parent.getChildren()) {
+    auto & baseline = structure.getBaselineInfo(track->getInternalId());
+    string label;
+    if (baseline.color_ordinal_ >= 0) {
+      label = "T" + to_string(baseline.color_ordinal_);
+      if (!track->getName().empty()) label += " " + track->getName();
+    } else if (track->getType() == TrackType::EFFECT) {
+      label = effectDisplayName(*track);
+    } else {
+      label = track->getDisplayName();
+      if (label.empty()) label = "Group";
+    }
+    // The tree knows a row by its label among its siblings.
+    if (auto count = ++used[label]; count > 1) label += " " + to_string(count);
+    outline_row_s row;
+    row.level = level;
+    row.type = track->getType();
+    row.kind = OutlineRowKind::TRACK;
+    row.label = label;
+    row.ref_id = track->getInternalId();
+    all_.push_back(std::move(row));
+    appendTrackRows(*track, structure, level + 1);
+  }
 }
 
 void OutlineView::buildRows() {
@@ -121,32 +203,7 @@ void OutlineView::buildRows() {
     all_.push_back(std::move(row));
   }
   all_.push_back({1, TrackType::UNKNOWN, OutlineRowKind::SECTION, "Tracks"});
-  // "T<N>" (N = color_ordinal_, the same 0-based, color-eligible-leaf-only
-  // count PatternEditor/ClipGrid/ArrangementGrid already show next to
-  // this exact track elsewhere - see PatternEditor.cpp's own header-row
-  // comment) followed by the artist's own name, mirroring that same
-  // convention exactly; a track with no color ordinal at all (a top-level
-  // Group/Effect wrapper, not itself color-eligible) just falls back to
-  // its own display name, with no "T<N>" to show.
-  SongStructure structure(song);
-  for (size_t i = 0; i < song.getMasterTrack().getChildren().size(); i++) {
-    auto & track = song.getMasterTrack().getChildren()[i];
-    auto & baseline = structure.getBaselineInfo(track->getInternalId());
-    string label;
-    if (baseline.color_ordinal_ >= 0) {
-      label = "T" + to_string(baseline.color_ordinal_);
-      if (!track->getName().empty()) label += " " + track->getName();
-    } else {
-      label = track->getDisplayName();
-    }
-    outline_row_s row;
-    row.level = 2;
-    row.type = track->getType();
-    row.kind = OutlineRowKind::TRACK;
-    row.label = label;
-    row.ref_id = track->getInternalId();
-    all_.push_back(std::move(row));
-  }
+  appendTrackRows(song.getMasterTrack(), SongStructure(song), 2);
   all_.push_back({0, TrackType::UNKNOWN, OutlineRowKind::SECTION, "Library"});
   // One level-1 heading per RhythmPatternTemplate::group actually present
   // (today just "Rhythms") - a direct child of Library, not nested under
@@ -202,15 +259,13 @@ void OutlineView::buildRows() {
 }
 int
 OutlineView::treeRows() const {
-  // Everything under the heading; the button bar is drawn over its bottom rows.
-  return std::max(0, getDim().first - kTreeTop);
+  // Everything between the heading and the button bar.
+  return std::max(0, getDim().first - kTreeTop - buttonBarRows());
 }
 int
 OutlineView::buttonBarRows() const {
-  if (!cursorRow()) return 0;
-  int rows = 0;
-  for (auto & button : placeButtons((*cursorRow()))) rows = std::max(rows, button.row + 1);
-  return rows;
+  // Fixed, so the tree's area (and the cursor's edge in it) does not move with the row's kind.
+  return std::clamp(getDim().first - kTreeTop, 0, kButtonBarRows);
 }
 
 void
@@ -260,10 +315,10 @@ OutlineView::infoMarkdown(const outline_row_s & row) const {
 
 vector<OutlineView::ButtonPlacement>
 OutlineView::placeButtons(const outline_row_s & row) const {
-  auto cols = getDim().second;
+  auto cols = std::max(0, getDim().second - 2 * kBarPadding);
   vector<pair<DetailsAction, string>> buttons;
   for (auto & line : buildDetailsLines(row)) buttons.push_back({ line.action, line.text });
-  if (!infoMarkdown(row).empty()) buttons.push_back({ DetailsAction::TOGGLE_INFO, "[?] Info" });
+  if (!infoMarkdown(row).empty()) buttons.push_back({ DetailsAction::TOGGLE_INFO, keyChip("outline-info", "?") + " Info" });
 
   vector<ButtonPlacement> placed;
   int bar_row = 0, x = 0;
@@ -283,36 +338,72 @@ OutlineView::placeButtons(const outline_row_s & row) const {
 void
 OutlineView::renderButtonBar(const StyleProvider & styles) {
   auto cols = getDim().second;
-  auto top = buttonBarTop();
 
-  // Overlays the tree's bottom rows, only as many as the buttons need, on a
-  // panel color so it reads as separate from the tree.
-  string blank(static_cast<size_t>(cols), ' ');
-  setFgColor(styles.window_fg_color);
-  setBgColor(styles.window_accent_bg_color);
-  for (int row = 0; row < buttonBarRows(); row++) putstr(top + row, 0, blank);
+  // The tree's surface, set apart by a border, hatched where nothing is written. The panel is swapped in while it
+  // is drawn.
+  erase();
+  getPlane().setHatch(cellui::Hatch{styles.panel_border_color, styles.window_bg_color});
+  getPlane().setBorder(styles.panel_border_color, kBarBorderWidth);
 
-  if (!cursorRow()) return;
+  // Every button's own text is "[Key] Label": the "[Key]" part is a coloured chip, so it reads as the pressable
+  // key. The label is written word by word, so the hatching runs through its spaces too. A label may hold a
+  // multibyte glyph, but ']' and the space are ASCII, so finding them by byte is safe.
+  auto draw_button = [&](int row, int col, const string & text, const cellui::Color & chip_bg) {
+    auto bracket_end = text.find(']');
+    auto key_part = bracket_end != string::npos ? text.substr(0, bracket_end + 1) : string();
+    auto rest_part = text.substr(key_part.size());
+    setFgColor(styles.button_fg_color);
+    setBgColor(chip_bg);
+    putstr(row, col, key_part);
+    setFgColor(styles.window_fg_color);
+    setBgColor(styles.window_bg_color);
+    auto rest_col = col + Utf8::displayWidth(key_part);
+    for (size_t start = rest_part.find_first_not_of(' '); start != string::npos;) {
+      auto end = std::min(rest_part.find(' ', start), rest_part.size());
+      putstr(row, rest_col + Utf8::displayWidth(rest_part.substr(0, start)), rest_part.substr(start, end - start));
+      start = rest_part.find_first_not_of(' ', end);
+    }
+  };
+
+  // Before focus, show the available navigation commands rather than
+  // pretending that a row has been selected.
+  if (!cursorRow()) {
+    draw_button(0, kBarPadding, Utf8::truncateToWidth(keyChip("tree-next", "Down") + " Navigate", std::max(0, cols - 2 * kBarPadding)),
+                styles.key_go_bg_color);
+    return;
+  }
   for (auto & button : placeButtons((*cursorRow()))) {
-    // Every button's own text is "[Key] Label" - only the "[Key]" part
-    // gets the colored chip, so it reads as the pressable key rather than
-    // coloring the whole label. All button labels are plain ASCII, so a
-    // byte-index find of ']' is safe here.
-    auto bracket_end = button.text.find(']');
-    auto key_part = bracket_end != string::npos ? button.text.substr(0, bracket_end + 1) : string();
-    auto rest_part = button.text.substr(key_part.size());
     if (pressed_.action == button.action) {
       setFgColor(styles.button_fg_color);
       setBgColor(styles.button_pressed_bg_color);
-      putstr(top + button.row, button.x, button.text);
+      putstr(button.row, kBarPadding + button.x, button.text);
       continue;
     }
-    setFgColor(styles.button_fg_color);
-    setBgColor(styles.button_bg_color);
-    putstr(top + button.row, button.x, key_part);
-    setFgColor(styles.window_fg_color);
-    setBgColor(styles.window_accent_bg_color);
-    putstr(top + button.row, button.x + Utf8::displayWidth(key_part), rest_part);
+    const cellui::Color * chip_bg = &styles.key_info_bg_color;
+    switch (button.action) {
+      case DetailsAction::ADD_TO_SONG:
+        chip_bg = &styles.key_go_bg_color;
+        break;
+      case DetailsAction::PREVIEW:
+        chip_bg = &styles.key_play_bg_color;
+        break;
+      case DetailsAction::STOP:
+      case DetailsAction::DELETE:
+        chip_bg = &styles.key_stop_bg_color;
+        break;
+      case DetailsAction::TOGGLE_TARGET_PICKER:
+        chip_bg = &styles.key_pick_bg_color;
+        break;
+      case DetailsAction::TOGGLE_INFO:
+      case DetailsAction::ADD_EFFECT:
+      case DetailsAction::EFFECT_SETTINGS:
+      case DetailsAction::MOVE_UP:
+      case DetailsAction::MOVE_DOWN:
+      case DetailsAction::PROMOTE:
+      case DetailsAction::DEMOTE:
+        break;
+    }
+    draw_button(button.row, kBarPadding + button.x, button.text, *chip_bg);
   }
 }
 
@@ -357,25 +448,25 @@ OutlineView::buildDetailsLines(const outline_row_s & row) const {
   vector<DetailsLine> lines;
   switch (row.kind) {
   case OutlineRowKind::TRACK:
-    lines.push_back({ "[Del] Delete", DetailsAction::DELETE });
+    lines.push_back({keyChip("outline-delete-row", "Del") + (row.type == TrackType::EFFECT ? " Remove" : " Delete"), DetailsAction::DELETE});
     break;
   case OutlineRowKind::POOL_INSTRUMENT:
-    lines.push_back({ "[Del] Delete", DetailsAction::DELETE });
-    lines.push_back({ "[a] Stop", DetailsAction::STOP });
+    lines.push_back({ keyChip("outline-delete-row", "Del") + " Delete", DetailsAction::DELETE });
+    lines.push_back({ keyChip("outline-stop-preview", "a") + " Stop", DetailsAction::STOP });
     break;
   case OutlineRowKind::LIBRARY_INSTRUMENT:
-    lines.push_back({ "[Enter] Add to Song", DetailsAction::ADD_TO_SONG });
-    lines.push_back({ "[a] Stop", DetailsAction::STOP });
+    lines.push_back({ keyChip("tree-toggle-or-activate", "Enter") + " Add to Song", DetailsAction::ADD_TO_SONG });
+    lines.push_back({ keyChip("outline-stop-preview", "a") + " Stop", DetailsAction::STOP });
     break;
   case OutlineRowKind::LIBRARY_RHYTHM:
-    lines.push_back({ "[Enter] Add to Song", DetailsAction::ADD_TO_SONG });
+    lines.push_back({ keyChip("tree-toggle-or-activate", "Enter") + " Add to Song", DetailsAction::ADD_TO_SONG });
     // Shows Add to Song's own current destination - 't' or a click opens
     // a real floating picker plane over this one to change it
     // (openTargetPicker()), always this row's own fixed screen position
     // (that method relies on it staying exactly the second line here).
-    lines.push_back({ "[t] Target: " + targetTrackLabel(resolveTargetTrackId()), DetailsAction::TOGGLE_TARGET_PICKER });
-    lines.push_back({ "[p] Preview", DetailsAction::PREVIEW });
-    lines.push_back({ "[a] Stop", DetailsAction::STOP });
+    lines.push_back({ keyChip("outline-choose-target-track", "t") + " Target: " + targetTrackLabel(resolveTargetTrackId()), DetailsAction::TOGGLE_TARGET_PICKER });
+    lines.push_back({ keyChip("outline-preview-rhythm", "p") + " Preview", DetailsAction::PREVIEW });
+    lines.push_back({ keyChip("outline-stop-preview", "a") + " Stop", DetailsAction::STOP });
     break;
   case OutlineRowKind::SECTION:
     break;
@@ -395,7 +486,10 @@ OutlineView::addSelectedLibraryInstrumentToPool() {
   // contract for every other pool entry (see GenericInstrument::prepare()'s
   // own doc comment).
   instrument->prepare(getController().getInstrumentProvider());
-  getController().getSong().addInstrument(std::move(instrument));
+  auto & song = getController().getSong();
+  song.addInstrument(std::move(instrument));
+  // Heard from the next note on, so its tables are built here, not on the audio thread.
+  getController().prewarmSongInstruments(song);
 }
 
 vector<const outline_row_s *>
@@ -419,12 +513,8 @@ OutlineView::resolveTargetTrackId() const {
 
 string
 OutlineView::targetTrackLabel(int track_id) const {
-  if (track_id != kNewTrackTargetId) {
-    for (auto & candidate : all_) {
-      if (candidate.kind == OutlineRowKind::TRACK && candidate.ref_id == track_id) return candidate.label;
-    }
-  }
-  return "New track";
+  auto label = track_id != kNewTrackTargetId ? rowLabel(track_id) : string();
+  return label.empty() ? "New track" : label;
 }
 
 void
@@ -461,19 +551,14 @@ OutlineView::addSelectedLibraryRhythmToSong() {
   Song::Edit edit(song, "add rhythm to song");
 
   // The target track picker's own current choice (see this class's own
-  // header comment) - an existing root PercussionTrack, or a freshly
+  // header comment) - an existing PercussionTrack, or a freshly
   // created one (the same plain default-constructed PercussionTrack
   // "add-percussion-track", PatternEditor.cpp, itself creates) if it
   // resolves to kNewTrackTargetId.
   auto target_id = resolveTargetTrackId();
   const Track * percussion_track = nullptr;
   if (target_id != kNewTrackTargetId) {
-    for (auto & track : song.getMasterTrack().getChildren()) {
-      if (track->getInternalId() == target_id) {
-        percussion_track = track.get();
-        break;
-      }
-    }
+    percussion_track = song.getMasterTrack().getChildByInternalId(target_id);
   }
   if (!percussion_track) percussion_track = &song.addTrack(make_unique<PercussionTrack>());
   // Sticks the picker to whatever track actually got used - covers both
@@ -519,50 +604,343 @@ OutlineView::deleteSelectedRow() {
   auto & song = getController().getSong();
 
   if (row.kind == OutlineRowKind::TRACK) {
-    // The last playable track stays (Song::removeTrack() refuses it).
-    if (song.removeTrack(row.ref_id) && getController().getRecordingTrackId() == row.ref_id) getController().setRecordingTrackId(0);
+    // An effect's tracks outlive it. The last playable track stays (Song::removeTrack() refuses it).
+    const bool removed = row.type == TrackType::EFFECT ? song.unwrapTrack(row.ref_id) : song.removeTrack(row.ref_id);
+    auto recording = getController().getRecordingTrackId();
+    if (removed && recording > 0 && !song.getMasterTrack().getChildByInternalId(recording)) getController().setRecordingTrackId(0);
   } else if (row.kind == OutlineRowKind::POOL_INSTRUMENT) {
     song.removeInstrument(row.ref_id);
   }
 }
 
+void OutlineView::openEffectPicker() {
+  if (!choose_ || !cursorRow() || cursorRow()->kind != OutlineRowKind::TRACK) return;
+  vector<pair<string, int>> entries;
+  for (auto & descriptor : effectRegistry()) entries.push_back({descriptor.name, static_cast<int>(entries.size())});
+  auto track_id = cursorRow()->ref_id;
+  choose_("Effect for " + cursorRow()->label, std::move(entries), 0, [this, track_id](const int & choice) {
+    auto effect_id = getController().getSong().wrapTrack(track_id, makeEffect(effectRegistry()[static_cast<size_t>(choice)]));
+    if (effect_id >= 0) selectRow(OutlineRowKind::TRACK, effect_id);
+  });
+}
+
+void OutlineView::moveSelectedRow(int delta) {
+  if (!cursorRow()) return;
+  auto row = *cursorRow();
+  auto & song = getController().getSong();
+  if (row.kind == OutlineRowKind::POOL_INSTRUMENT) {
+    if (song.moveInstrument(row.ref_id, row.ref_id + delta)) selectRow(row.kind, row.ref_id + delta);
+  } else if (row.kind == OutlineRowKind::TRACK) {
+    auto [parent, index] = parentOf(song.getMasterTrack(), row.ref_id);
+    if (!parent || index + delta < 0) return;
+    if (song.reparentTrack(row.ref_id, parent->getInternalId(), index + delta)) selectRow(row.kind, row.ref_id);
+  }
+}
+
+void OutlineView::promoteSelectedRow() {
+  if (!cursorRow() || cursorRow()->kind != OutlineRowKind::TRACK) return;
+  auto id = cursorRow()->ref_id;
+  auto & song = getController().getSong();
+  auto parent = containerOf(song.getMasterTrack(), id);
+  if (!parent) return;
+  auto [above, index] = parentOf(song.getMasterTrack(), parent->getInternalId());
+  if (above && song.reparentTrack(id, above->getInternalId(), index + 1)) selectRow(OutlineRowKind::TRACK, id);
+}
+
+void OutlineView::demoteSelectedRow() {
+  if (!cursorRow() || cursorRow()->kind != OutlineRowKind::TRACK) return;
+  auto id = cursorRow()->ref_id;
+  auto & song = getController().getSong();
+  auto into = containerAbove(song.getMasterTrack(), id);
+  if (!into) return;
+  auto count = static_cast<int>(into->getChildren().size());
+  if (song.reparentTrack(id, into->getInternalId(), count)) selectRow(OutlineRowKind::TRACK, id);
+}
+
+bool OutlineView::openContextMenu(int screen_y, int screen_x) {
+  if (!cursorRow()) return false;
+  using Item = ContextMenuItem;
+  auto row = *cursorRow();
+  auto & song = getController().getSong();
+  OpenContextMenu menu{{}, screen_y, screen_x};
+  auto & items = menu.items;
+  auto add_moves = [&items](int index, int count) {
+    items.push_back(Item::named("Move Up", "outline-move-up"));
+    items.back().enabled = index > 0;
+    items.push_back(Item::named("Move Down", "outline-move-down"));
+    items.back().enabled = index + 1 < count;
+  };
+  switch (row.kind) {
+    case OutlineRowKind::TRACK: {
+      auto & master = song.getMasterTrack();
+      auto [parent, index] = parentOf(master, row.ref_id);
+      if (!parent) return false;
+      if (row.type == TrackType::EFFECT) {
+        items.push_back(Item::named("Settings...", "outline-effect-settings"));
+      }
+      items.push_back(Item::named("Add Effect...", "outline-add-effect"));
+      items.push_back(Item::line());
+      add_moves(index, static_cast<int>(parent->getChildren().size()));
+      if (auto container = containerOf(master, row.ref_id)) items.push_back(Item::named("Move Out of " + rowLabel(container->getInternalId()), "outline-promote"));
+      if (auto container = containerAbove(master, row.ref_id)) items.push_back(Item::named("Move Into " + rowLabel(container->getInternalId()), "outline-demote"));
+      items.push_back(Item::line());
+      items.push_back(Item::named(row.type == TrackType::EFFECT ? "Remove Effect" : row.type == TrackType::GROUP ? "Delete Group" : "Delete Track", "outline-delete-row"));
+      break;
+    }
+    case OutlineRowKind::POOL_INSTRUMENT:
+      add_moves(row.ref_id, static_cast<int>(song.getInstrumentPool().getInstruments().size()));
+      items.push_back(Item::line());
+      items.push_back(Item::named("Delete Instrument", "outline-delete-row"));
+      break;
+    case OutlineRowKind::LIBRARY_INSTRUMENT:
+      items = {{"Add to Song", [this] { runDetailsAction(DetailsAction::ADD_TO_SONG); }}};
+      break;
+    case OutlineRowKind::LIBRARY_RHYTHM:
+      items = {{"Add to Song", [this] { runDetailsAction(DetailsAction::ADD_TO_SONG); }},
+               Item::named("Target: " + targetTrackLabel(resolveTargetTrackId()) + "...", "outline-choose-target-track"),
+               Item::line(),
+               Item::named("Preview", "outline-preview-rhythm"),
+               Item::named("Stop Preview", "outline-stop-preview")};
+      break;
+    case OutlineRowKind::SECTION:
+      return false;
+  }
+  if (!infoMarkdown(row).empty()) {
+    items.push_back(Item::line());
+    items.push_back(Item::named("Details", "outline-info"));
+  }
+  postToRoot(std::move(menu));
+  return true;
+}
+
+void OutlineView::openContextMenuAtCursor() {
+  auto [top, left] = screenPosition();
+  for (int y = top + kTreeTop; y < top + getDim().first; y++) {
+    if (tree_.view().rowAt(y, left) != tree_.cursor()) continue;
+    openContextMenu(y, left + kMenuIndent);
+    return;
+  }
+}
+
+string OutlineView::rowLabel(int track_id) const {
+  auto found = find_if(all_.begin(), all_.end(), [&](const outline_row_s & row) { return row.kind == OutlineRowKind::TRACK && row.ref_id == track_id; });
+  return found != all_.end() ? found->label : string();
+}
+
+void OutlineView::selectRow(OutlineRowKind kind, int ref_id) {
+  buildRows();
+  auto found = find_if(all_.begin(), all_.end(), [&](const outline_row_s & row) { return row.kind == kind && row.ref_id == ref_id; });
+  if (found == all_.end()) return;
+  auto source = static_cast<int>(found - all_.begin());
+  auto & view = tree_.view();
+  // Each pass opens the innermost shown heading over it, and shows at least one level more.
+  while (view.shownIndex(source) < 0) {
+    auto above = source;
+    for (int i = source - 1; i >= 0 && view.shownIndex(above) < 0; i--) {
+      if (all_[static_cast<size_t>(i)].level < all_[static_cast<size_t>(above)].level) above = i;
+    }
+    auto shown = view.shownIndex(above);
+    if (shown < 0 || !view.collapsed(shown)) return;
+    view.toggle(shown);
+  }
+  tree_.setCursor(view.shownIndex(source));
+  details_dirty_ = true;
+}
+
+int OutlineView::sourceRowAt(int screen_y, int screen_x) const {
+  return tree_.view().sourceIndex(tree_.view().rowAt(screen_y, screen_x));
+}
+
+void OutlineView::connectDragging() {
+  using cellui::EventContext;
+  using cellui::Handled;
+  using cellui::Phase;
+  connections_.push_back(on<cellui::MouseDown>([this](const cellui::MouseDown & e, EventContext &) {
+    drag_candidate_.reset();
+    if (e.button == 3) {
+      // The menu is about the row under the pointer, so the cursor goes there.
+      auto shown = info_open_ ? -1 : tree_.view().rowAt(e.row, e.col);
+      if (shown < 0) return Handled::no;
+      tree_.setCursor(shown);
+      details_dirty_ = true;
+      return openContextMenu(e.row, e.col) ? Handled::yes : Handled::no;
+    }
+    auto source = e.button == 1 && !info_open_ ? sourceRowAt(e.row, e.col) : -1;
+    if (source >= 0) {
+      auto kind = all_[static_cast<size_t>(source)].kind;
+      if (kind == OutlineRowKind::TRACK || kind == OutlineRowKind::POOL_INSTRUMENT) drag_candidate_ = DragCandidate{source, e.y, e.x};
+    }
+    return Handled::no;
+  },
+                                               Phase::capture));
+  connections_.push_back(on<cellui::MouseMove>([this](const cellui::MouseMove & e, EventContext &) {
+    if (!drag_candidate_ || !(e.buttons & 1u) || !cellui::dragStarted(drag_candidate_->y, drag_candidate_->x, e.y, e.x)) return Handled::no;
+    return startRowDrag(e) ? Handled::yes : Handled::no;
+  },
+                                               Phase::capture));
+  connections_.push_back(on<cellui::MouseUp>([this](const cellui::MouseUp &, EventContext &) {
+    drag_candidate_.reset();
+    return Handled::no;
+  },
+                                             Phase::capture));
+  connections_.push_back(on<cellui::DragOver>([this](const cellui::DragOver & e, EventContext &) { return dragOver(e) ? Handled::yes : Handled::no; }));
+  connections_.push_back(on<cellui::Drop>([this](const cellui::Drop & e, EventContext &) { return drop(e) ? Handled::yes : Handled::no; }));
+  // Said to the widget that was under the pointer, the tree.
+  connections_.push_back(tree_.on<cellui::DragLeave>([this](const cellui::DragLeave &, EventContext &) {
+    showDropTarget(-1);
+    return Handled::no;
+  }));
+  connections_.push_back(on<cellui::DragMove>([this](const cellui::DragMove & e, EventContext &) {
+    if (ghost_) {
+      ghost_->setAccepted(e.accepted);
+      ghost_->moveTo(e.y, e.x);
+    }
+    return Handled::yes;
+  }));
+  connections_.push_back(on<cellui::DragEnd>([this](const cellui::DragEnd &, EventContext &) {
+    ghost_.reset();
+    return Handled::yes;
+  }));
+}
+
+// A ghost of the row's name follows the pointer.
+bool OutlineView::startRowDrag(const cellui::MouseMove & e) {
+  if (!drag_candidate_) return false;
+  auto candidate = *drag_candidate_;
+  drag_candidate_.reset();
+  if (candidate.source_row >= static_cast<int>(all_.size())) return false;
+  auto row = all_[static_cast<size_t>(candidate.source_row)];
+  auto payload = row.kind == OutlineRowKind::TRACK ? cellui::DragPayload{"track", TrackDrag{row.ref_id}}
+                                                   : cellui::DragPayload{"instrument", PoolInstrumentDrag{row.ref_id}};
+  if (postToRoot(cellui::StartDrag{this, std::move(payload)}) != cellui::Handled::yes) return false;
+  showDropTarget(-1); // the press that began it
+  auto width = std::clamp(Utf8::displayWidth(row.label) + 2, 3, std::max(3, getDim().second));
+  ghost_ = make_unique<cellui::DragGhost>(overlayParent(), 1, width, e.y - static_cast<float>(e.row), 1.0f, [label = row.label, width](cellui::Plane & plane, int y, int x, bool) {
+    auto & styles = ::synthStyles(plane);
+    plane.setLift(styles.theme.elevation.card);
+    plane.setFgColor(styles.window_accent_fg_color);
+    plane.setBgColor(styles.heading_bg_color);
+    plane.putstr(y, x, string(static_cast<size_t>(width), ' '));
+    plane.putText(y, x + 1, width - 1, label, cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS});
+  });
+  ghost_->moveTo(e.y, e.x);
+  return true;
+}
+
+optional<OutlineView::TrackPlace>
+OutlineView::trackDropPlace(int track_id, int source_row) const {
+  if (source_row < 0) return nullopt;
+  auto & song = getController().getSong();
+  auto & master = song.getMasterTrack();
+  auto & row = all_[static_cast<size_t>(source_row)];
+  TrackPlace place{master.getInternalId(), static_cast<int>(master.getChildren().size())};
+  if (row.kind == OutlineRowKind::TRACK) {
+    auto onto = master.getChildByInternalId(row.ref_id);
+    if (!onto) return nullopt;
+    if (row.ref_id != track_id && holdsTracks(*onto)) {
+      place = {row.ref_id, static_cast<int>(onto->getChildren().size())};
+    } else {
+      auto [parent, index] = parentOf(master, row.ref_id);
+      if (!parent) return nullopt;
+      place = {parent->getInternalId(), index};
+    }
+  } else if (source_row + 1 >= static_cast<int>(all_.size()) || all_[static_cast<size_t>(source_row) + 1].kind != OutlineRowKind::TRACK) {
+    return nullopt; // not the Tracks heading, which always has a track after it
+  }
+  if (!song.canReparentTrack(track_id, place.parent_id)) return nullopt;
+  return place;
+}
+
+bool OutlineView::acceptsDrop(const cellui::DragPayload & payload, int source_row) const {
+  if (source_row < 0) return false;
+  if (auto * track = payload.get<TrackDrag>()) return trackDropPlace(track->track_id, source_row).has_value();
+  return payload.get<PoolInstrumentDrag>() && all_[static_cast<size_t>(source_row)].kind == OutlineRowKind::POOL_INSTRUMENT;
+}
+
+// The row a drop would act on is shown as a pressed one is.
+void OutlineView::showDropTarget(int shown_row) {
+  tree_.view().setPressed(shown_row);
+  tree_.render();
+}
+
+bool OutlineView::dragOver(const cellui::DragOver & e) {
+  auto accepted = acceptsDrop(e.payload, sourceRowAt(e.row, e.col));
+  showDropTarget(accepted ? tree_.view().rowAt(e.row, e.col) : -1);
+  return accepted;
+}
+
+bool OutlineView::drop(const cellui::Drop & e) {
+  auto source = sourceRowAt(e.row, e.col);
+  showDropTarget(-1);
+  if (!acceptsDrop(e.payload, source)) return false;
+  auto & song = getController().getSong();
+  if (auto * track = e.payload.get<TrackDrag>()) {
+    auto place = trackDropPlace(track->track_id, source);
+    if (place && song.reparentTrack(track->track_id, place->parent_id, place->index)) getController().log("Moved track");
+    selectRow(OutlineRowKind::TRACK, track->track_id);
+  } else if (auto * instrument = e.payload.get<PoolInstrumentDrag>()) {
+    auto to = all_[static_cast<size_t>(source)].ref_id;
+    if (song.moveInstrument(instrument->index, to)) getController().log("Moved instrument");
+    selectRow(OutlineRowKind::POOL_INSTRUMENT, to);
+  }
+  return true;
+}
+
 void
 OutlineView::runDetailsAction(DetailsAction action) {
   switch (action) {
-  case DetailsAction::DELETE:
-    deleteSelectedRow();
-    break;
-  case DetailsAction::ADD_TO_SONG:
-    // Exactly one of these actually does anything, depending on which
-    // kind of Library row the cursor is on - both no-op harmlessly
-    // otherwise (see each one's own guard).
-    addSelectedLibraryInstrumentToPool();
-    addSelectedLibraryRhythmToSong();
-    break;
-  case DetailsAction::PREVIEW:
-    // Only a Library > Rhythms row actually has a PREVIEW action to run
-    // (see buildDetailsLines()) - a Library > Instruments row's own
-    // preview is driven by note keys instead, not this action, so
-    // there's nothing to guard against here beyond the row still
-    // actually being a rhythm.
-    if (cursorRow() &&
-        (*cursorRow()).kind == OutlineRowKind::LIBRARY_RHYTHM) {
-      auto & name = (*cursorRow()).ref_name;
-      getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_RHYTHM, name));
-    }
-    break;
-  case DetailsAction::STOP:
-    held_preview_key_ = -1;
-    getController().chordPlayer().stopAll();
-    getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_STOP));
-    break;
-  case DetailsAction::TOGGLE_TARGET_PICKER:
-    openTargetPicker();
-    break;
-  case DetailsAction::TOGGLE_INFO:
-    info_open_ = !info_open_;
-    details_dirty_ = true;
-    break;
+    case DetailsAction::ADD_EFFECT:
+      openEffectPicker();
+      break;
+    case DetailsAction::EFFECT_SETTINGS:
+      if (auto row = cursorRow(); row && row->kind == OutlineRowKind::TRACK && row->type == TrackType::EFFECT && open_settings_) open_settings_(int{row->ref_id});
+      break;
+    case DetailsAction::MOVE_UP:
+      moveSelectedRow(-1);
+      break;
+    case DetailsAction::MOVE_DOWN:
+      moveSelectedRow(1);
+      break;
+    case DetailsAction::PROMOTE:
+      promoteSelectedRow();
+      break;
+    case DetailsAction::DEMOTE:
+      demoteSelectedRow();
+      break;
+    case DetailsAction::DELETE:
+      deleteSelectedRow();
+      break;
+    case DetailsAction::ADD_TO_SONG:
+      // Exactly one of these actually does anything, depending on which
+      // kind of Library row the cursor is on - both no-op harmlessly
+      // otherwise (see each one's own guard).
+      addSelectedLibraryInstrumentToPool();
+      addSelectedLibraryRhythmToSong();
+      break;
+    case DetailsAction::PREVIEW:
+      // Only a Library > Rhythms row actually has a PREVIEW action to run
+      // (see buildDetailsLines()) - a Library > Instruments row's own
+      // preview is driven by note keys instead, not this action, so
+      // there's nothing to guard against here beyond the row still
+      // actually being a rhythm.
+      if (cursorRow() &&
+          (*cursorRow()).kind == OutlineRowKind::LIBRARY_RHYTHM) {
+        auto & name = (*cursorRow()).ref_name;
+        getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_RHYTHM, name));
+      }
+      break;
+    case DetailsAction::STOP:
+      held_preview_key_ = -1;
+      getController().chordPlayer().stopAll();
+      getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_STOP));
+      break;
+    case DetailsAction::TOGGLE_TARGET_PICKER:
+      openTargetPicker();
+      break;
+    case DetailsAction::TOGGLE_INFO:
+      info_open_ = !info_open_;
+      details_dirty_ = true;
+      break;
   }
 }
 
@@ -575,24 +953,17 @@ bool OutlineView::handleClick(int screen_y, int screen_x, bool release) {
   if (!release) {
     click_pending_ = true;
     pressed_ = target;
-    tree_.setPressed(target.data_row);
     details_dirty_ = true;
     return true;
   }
   auto pressed = pressed_;
   click_pending_ = false;
   pressed_ = ClickTarget();
-  tree_.setPressed(-1);
   details_dirty_ = true;
 
-  if (target.action) {
-    // Only what was shown pressed - a terminal that doesn't report drags
-    // never moved it here.
-    if (target == pressed) runDetailsAction(*target.action);
-  } else if (target.data_row >= 0) {
-    // The cursor goes to the row, and a heading opens or closes.
-    tree_.click(target.data_row);
-  }
+  // Only what was shown pressed - a terminal that doesn't report drags never
+  // moved it here.
+  if (target.action && target == pressed) runDetailsAction(*target.action);
   return true;
 }
 
@@ -605,12 +976,12 @@ OutlineView::hitTest(int screen_y, int screen_x) const {
   if (y < kTreeTop || y >= rows || x < 0 || x >= cols) return target; // outside, or the heading row
 
   auto bar_row = y - buttonBarTop();
-  if (bar_row < 0) {
-    target.data_row = tree_.rowAt(screen_y, screen_x);
-  } else if (cursorRow()) {
+  // Above the bar is the tree's, which takes its own pointer.
+  if (bar_row >= 0 && cursorRow()) {
     // The exact same placements renderButtonBar() just drew.
     for (auto & button : placeButtons((*cursorRow()))) {
-      if (button.row == bar_row && x >= button.x && x < button.x + Utf8::displayWidth(button.text)) {
+      auto left = kBarPadding + button.x;
+      if (button.row == bar_row && x >= left && x < left + Utf8::displayWidth(button.text)) {
         target.action = button.action;
         break;
       }
@@ -641,14 +1012,67 @@ bool OutlineView::wheel(const cellui::Wheel & e) {
 bool OutlineView::keyUp(const cellui::KeyUp & e) {
   // A held preview-note key's release stops it, even with a popup open.
   auto & chord_player = getController().chordPlayer();
-  if (const int note_key = e.base_key > 0 ? e.base_key : e.key; chord_player.holds(note_key)) {
+  const int note_key = e.base_key > 0 ? e.base_key : e.key;
+  if (chord_player.holds(note_key)) {
     chord_player.release(note_key);
     return true;
   }
-  if (e.key != held_preview_key_) return false;
+  if (note_key != held_preview_key_) return false;
   held_preview_key_ = -1;
   getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_STOP));
   return true;
+}
+
+void OutlineView::defineCommands() {
+  using cellui::Command;
+  using cellui::Shortcut;
+  auto define = [this](const char * name, const char * description, DetailsAction action) {
+    commands_.define(Command{name}, description, [this, action] { runDetailsAction(action); });
+  };
+  define("outline-info", "Show or hide the details of the outline row", DetailsAction::TOGGLE_INFO);
+  define("outline-delete-row", "Delete the outline row's track or pool instrument, or take its effect away", DetailsAction::DELETE);
+  define("outline-add-effect", "Put an effect around the outline row's track", DetailsAction::ADD_EFFECT);
+  define("outline-effect-settings", "Open the settings of the outline row's effect", DetailsAction::EFFECT_SETTINGS);
+  define("outline-move-up", "Move the outline row's track or pool instrument up", DetailsAction::MOVE_UP);
+  define("outline-move-down", "Move the outline row's track or pool instrument down", DetailsAction::MOVE_DOWN);
+  define("outline-promote", "Move the outline row's track out of its group or effect", DetailsAction::PROMOTE);
+  define("outline-demote", "Move the outline row's track into the group or effect above it", DetailsAction::DEMOTE);
+  define("outline-preview-rhythm", "Loop the rhythm under the cursor", DetailsAction::PREVIEW);
+  define("outline-choose-target-track", "Choose the track a library rhythm is added to", DetailsAction::TOGGLE_TARGET_PICKER);
+  define("outline-stop-preview", "Stop the outline's previews", DetailsAction::STOP);
+  commands_.define(Command{"outline-context-menu"}, "Open the menu of the outline row", [this] { openContextMenuAtCursor(); });
+  // The tree's own commands, so M-x reaches them while the outline has the focus (its keys stay the tree's).
+  for (auto & name : tree_.commandNames("tree-")) {
+    commands_.define(Command{name}, [this, name] {
+      tree_.executeCommand(name);
+      tree_.render();
+    });
+  }
+  keymap_.bind(Shortcut{"?"}, Command{"outline-info"});
+  keymap_.bind(Shortcut{"Delete"}, Command{"outline-delete-row"});
+  keymap_.bind(Shortcut{"Backspace"}, Command{"outline-delete-row"});
+  keymap_.bind(Shortcut{.terminal = "S-F10", .desktop = "Shift+F10"}, Command{"outline-context-menu"});
+  keymap_.bind(Shortcut{.terminal = "M-Up", .desktop = "Alt+Up"}, Command{"outline-move-up"});
+  keymap_.bind(Shortcut{.terminal = "M-Down", .desktop = "Alt+Down"}, Command{"outline-move-down"});
+  keymap_.bind(Shortcut{"p"}, Command{"outline-preview-rhythm"});
+  keymap_.bind(Shortcut{"t"}, Command{"outline-choose-target-track"});
+  keymap_.bind(Shortcut{"CapsLock"}, Command{"outline-stop-preview"});
+  keymap_.bind(Shortcut{"`"}, Command{"outline-stop-preview"});
+  keymap_.bind(Shortcut{"§"}, Command{"outline-stop-preview"});
+  assertCommandBindingsValid();
+}
+
+std::string OutlineView::keyChip(const std::string & command, const std::string & fallback) const {
+  // Where the display delivers Caps Lock the chip names it; elsewhere it shows the key that works there.
+  if (command == "outline-stop-preview" && getPlane().displayReportsCapsLock()) return std::string("[") + glyph::kCapsLock + "]";
+  auto binding = command.rfind("tree-", 0) == 0 ? tree_.bindingFor(command) : bindingFor(command);
+  return "[" + (binding.empty() ? fallback : binding) + "]";
+}
+
+bool OutlineView::commandKeyApplies(const cellui::KeyDown & e) const {
+  if (e.mods.ctrl || e.mods.alt || e.mods.meta) return true;
+  if (e.key != 'p' && e.key != 't') return true;
+  return cursorRow() && (*cursorRow()).kind == OutlineRowKind::LIBRARY_RHYTHM;
 }
 
 bool OutlineView::keyDown(const cellui::KeyDown & e) {
@@ -659,51 +1083,11 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
     return true;
   }
 
-  if (e.key == '?') {
-    // Not a note key (InputEvent::toMidiNote()), so it never shadows a
-    // preview.
-    runDetailsAction(DetailsAction::TOGGLE_INFO);
-    return true;
-  } else if (tree_.keyDown(e)) {
-    // Up, Down, Left, Right, the page keys and Enter: the tree's.
-    return true;
-  } else if (e.key == Key::Delete || e.key == Key::Backspace) {
-    runDetailsAction(DetailsAction::DELETE);
-    return true;
-  } else if (e.key == 'p' && cursorRow() &&
-             (*cursorRow()).kind == OutlineRowKind::LIBRARY_RHYTHM) {
-    // Loops the rhythm under the cursor (PlaybackControlEvent::
-    // PREVIEW_RHYTHM) - 'p' rather than a note key, since a whole rhythm
-    // pattern has no single pitch to bind to a keyboard note the way a
-    // Library > Instruments row's audition does. Retriggering (pressing
-    // 'p' again, even on the same row) restarts it cleanly from row 0 -
-    // see Player.h's own preview_rhythm_pattern_ comment. Caps Lock (below)
-    // stops it, the same universal stop every other preview already uses.
-    if (e.repeat) return true;
-    runDetailsAction(DetailsAction::PREVIEW);
-    return true;
-  } else if (e.key == 't' && cursorRow() &&
-             (*cursorRow()).kind == OutlineRowKind::LIBRARY_RHYTHM) {
-    // Opens the rhythm's own target-track picker (openTargetPicker()) - a
-    // real floating plane, closed by picking a candidate, Enter, or
-    // Ctrl-g (see this method's own handling of the open picker up top).
-    if (e.repeat) return true;
-    runDetailsAction(DetailsAction::TOGGLE_TARGET_PICKER);
-    return true;
-  } else if (e.key == Key::CapsLock || e.key == '`' || e.key == 0xA7) {
-    // The dedicated note-off key (matches PatternEditor's own note-entry
-    // convention - see its own is_off comment; Caps Lock is no key of
-    // InputEvent::toMidiNote()'s pitched-note table for exactly this
-    // reason, so stealing it here never shadows a real note). Always
-    // available, not gated on the cursor still sitting on the library row
-    // that started the preview - RELEASE alone (above) can't reliably
-    // stop a sustained instrument, since a terminal with no Kitty
-    // keyboard protocol never sends one at all (see held_preview_key_'s
-    // own comment) - this is the one way to stop it that works
-    // regardless. A harmless no-op if nothing is previewing.
-    runDetailsAction(DetailsAction::STOP);
-    return true;
-  } else if (cursorRow() &&
+  // A held p or t does not repeat its command.
+  if (e.repeat && !e.mods.ctrl && (e.key == 'p' || e.key == 't') && commandKeyApplies(e)) return true;
+  if (commandKeyApplies(e) && dispatchCommand(e.key, e.mods)) return true;
+  if (tree_.keyDown(e)) return true;
+  if (cursorRow() &&
              ((*cursorRow()).kind == OutlineRowKind::LIBRARY_INSTRUMENT ||
               (*cursorRow()).kind == OutlineRowKind::POOL_INSTRUMENT)) {
     // A held key's terminal-generated auto-repeat must not retrigger a
@@ -716,26 +1100,30 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
     int midi_note;
     std::optional<std::size_t> key_ratio; // the key's note in the gamut, where it has one
     // Bass keys sound in the root octave, as they do in the pattern editor.
-    const bool root_key = isRootKey(e.key, preview_song.getScale());
-    const int preview_octave = routeKey({}, -1, root_key, getController().getGlobalOctave()).octave;
-    if (auto key_note = keyToNote(e.key, preview_song.getTuning(), preview_song.getScale(), preview_song.getKey(), preview_octave)) {
+    // Shift moves a key up a register on any layout: the key is the one without Shift where the display says which ('1' for Shift+1).
+    const bool shifted = e.mods.shift && !e.mods.ctrl && !e.mods.alt && !e.mods.meta;
+    const int note_key = shifted && e.base_key > 0 ? e.base_key : e.key;
+    auto & row = (*cursorRow());
+    // A drum kit's notes are drum numbers: the keys are the percussion rack, one note each.
+    const bool kit = row.kind == OutlineRowKind::LIBRARY_INSTRUMENT && isKitPath(row.ref_name);
+    const Tuning key_tuning = kit ? Tuning::PERCUSSION : preview_song.getTuning();
+    const bool root_key = !kit && isRootKey(note_key, preview_song.getScale());
+    const int preview_octave = routeKey(-1, root_key, getController().getGlobalOctave()).octave;
+    if (auto key_note = kit ? std::nullopt : keyToNote(note_key, preview_song.getTuning(), preview_song.getScale(), preview_song.getKey(), preview_octave)) {
       midi_note = key_note->value;
       key_ratio = key_note->gamut_index;
     } else {
-      auto input_note = keyToMidiNote(e.key, preview_song.getTuning(), preview_song.getScale());
+      auto input_note = keyToMidiNote(note_key, key_tuning, preview_song.getScale());
       if (input_note.empty()) return false;
-      midi_note = Note(input_note, preview_song.getTuning(), 0x28, 0, preview_octave).getValue();
+      midi_note = Note(input_note, key_tuning, 0x28, 0, preview_octave).getValue();
     }
 
-    auto & row = (*cursorRow());
-    if (row.kind == OutlineRowKind::LIBRARY_INSTRUMENT) {
-      // At a width above one the keys are completed as in the pattern editor, Shift and hammering included.
+    if (row.kind == OutlineRowKind::LIBRARY_INSTRUMENT && !kit) {
+      // The cursor's width does not matter here: a chord key sounds its Tenor, with Shift its Alto, and Shift and hammering work as in the pattern editor.
       auto & chord_player = getController().chordPlayer();
       chord_player.setPreviewInstrument(row.ref_name);
       if (chord_player.completes(ChordPlayer::kPreviewTrack)) {
-        const int note_key = e.base_key > 0 ? e.base_key : e.key;
-        const bool shifted = e.mods.shift && !e.mods.ctrl && !e.mods.alt && !e.mods.meta;
-        chord_player.press(note_key, ChordPlayer::kPreviewTrack, 0, midi_note, key_ratio, e.release_reported, root_key, -1, shifted);
+        chord_player.press(note_key, ChordPlayer::kPreviewTrack, 0, midi_note, key_ratio, e.release_reported, root_key, shifted);
         return true;
       }
     }
@@ -748,7 +1136,7 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
       auto & provider = getController().getInstrumentProvider();
       shared_ptr<Track> track_instrument = provider.tryGetByLiteralName(row.ref_name);
       if (!track_instrument) track_instrument = provider.resolvePath(row.ref_name);
-      getController().prewarmInstrumentForPreview(track_instrument.get(), midi_note);
+      getController().prewarmInstrumentForPreview(track_instrument.get(), midi_note, kit ? std::optional<Tuning>(Tuning::PERCUSSION) : std::nullopt);
       getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(
           PlaybackControlEvent::PREVIEW_NOTE, row.ref_name, midi_note, constants::DEFAULT_NOTE_ON_VELOCITY));
     } else {
@@ -771,7 +1159,7 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
     // held_preview_key_ must stay untouched (a fresh PREVIEW_NOTE/
     // PREVIEW_POOL_NOTE replaces the sounding voice outright either way -
     // see Player.h's own comment on preview_note_voice_).
-    if (e.release_reported) held_preview_key_ = e.key;
+    if (e.release_reported) held_preview_key_ = note_key;
     return true;
   }
 

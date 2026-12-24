@@ -1,6 +1,8 @@
 #ifndef _SCENEPATTERNSOURCE_H_
 #define _SCENEPATTERNSOURCE_H_
 
+#include <functional>
+
 #include "PatternSource.h"
 #include "../model/Version.h"
 
@@ -68,7 +70,7 @@ class ScenePatternSource : public PatternSource {
 
   std::optional<int> locatorRow(RowAddress) const override { return std::nullopt; }
 
-  void insertRow(int track_id, RowAddress address) override;
+  void shiftRows(int track_id, RowAddress address, bool insert, std::optional<int> column) override;
   bool hasInstance(int, RowAddress) const override { return false; }
   bool stopInstance(int, RowAddress) override { return false; }
   const SampleContent * sampleBackground(int, int) const override { return nullptr; }
@@ -123,6 +125,8 @@ class ScenePatternSource : public PatternSource {
   float loopPassDim(int track_id, RowAddress address) const override;
   bool isFading() const override;
   void setReducedMotion(bool reduced) override { reduced_motion_ = reduced; }
+  // The UI time the pass fade runs by.
+  void setClock(std::function<std::chrono::steady_clock::time_point()> now) { clock_ = std::move(now); }
   // How far the cursor track's position jumped back (or forward) as its
   // loop wrapped, beyond the rows it played; reset by the call. The view
   // moves by the same so the line carries on down the screen.
@@ -159,6 +163,7 @@ class ScenePatternSource : public PatternSource {
   int cursor_track_id_ = -1;
   // When each looping track's playhead last crossed into its next pass.
   std::unordered_map<int, std::chrono::steady_clock::time_point> pass_changed_;
+  std::function<std::chrono::steady_clock::time_point()> clock_ = [] { return std::chrono::steady_clock::now(); };
   float fadeProgress(int track_id) const;
   bool reduced_motion_ = false;
   int cursor_jump_ = 0;

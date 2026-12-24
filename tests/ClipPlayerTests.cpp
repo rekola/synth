@@ -1,10 +1,13 @@
 #include "TestFramework.h"
 
 #include "../src/Controller.h"
+#include "../src/model/Group.h"
+#include "../src/playback/ChordPlayer.h"
 #include "../src/model/Song.h"
 #include "../src/model/Clip.h"
 #include "../src/model/ArrangementOps.h"
 #include "../src/model/InstrumentTrack.h"
+#include "../src/model/LeafTrack.h"
 #include "../src/instruments/Oscillator.h"
 #include "../src/instruments/WaveformType.h"
 #include "../src/ambisonic/ChannelConfiguration.h"
@@ -570,4 +573,164 @@ TEST(a_scene_that_matches_the_arrangement_writes_no_change_while_recording) {
   f.player().launchScene(1, {track});
   f.playRows(5);
   CHECK(f.song().getSignatureChanges().empty());
+}
+
+// An armed group records as one: each track of its chord stack takes what it sounds, and they loop at one length.
+TEST(clip_player_take_on_an_armed_group_records_into_its_tracks) {
+  LiveFixture f;
+  auto group = std::make_unique<Group>();
+  const int low = group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  const int high = group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  const int group_id = f.song().addTrack(std::move(group)).getInternalId();
+  f.song().setCurrentTrackId(group_id);
+  f.song().setScale(Scale::OTONAL);
+  f.controller.armTrack(group_id);
+  CHECK(f.controller.isTrackArmed(low));
+  CHECK(f.controller.isTrackArmed(high));
+
+  f.player().launchSlot(group_id, 0); // an empty slot: a take on both
+  CHECK(f.player().clipHighlight(low, 0) == ClipHighlight::RECORD_QUEUED);
+  CHECK(f.player().clipHighlight(high, 0) == ClipHighlight::RECORD_QUEUED);
+  f.playRows(1);
+  CHECK(f.controller.getTakeGroup() == group_id);
+
+  // A note on the first column of the stack is the lower track's.
+  f.controller.chordPlayer().press(1, group_id, 0, 64, std::nullopt, true, true); // a bass key: the lowest column
+  CHECK(f.song().getClips(low)[0].getLeafPattern().getNote(1, 0).getValue() == 64);
+
+  f.player().launchSlot(group_id, 0); // the slot being recorded: stop the take
+  f.playRows(4);
+  CHECK(!f.controller.getTakeGroup());
+
+  CHECK(f.song().getClips(low)[0].getLength() == f.song().getClips(high)[0].getLength());
+}
+
+namespace {
+struct ArmedStack {
+  int low, high, group;
+};
+
+// A group of two instruments, selected, in a scale with chords.
+ArmedStack addStack(LiveFixture & f) {
+  auto group = std::make_unique<Group>();
+  ArmedStack stack{};
+  stack.low = group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  stack.high = group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId();
+  stack.group = f.song().addTrack(std::move(group)).getInternalId();
+  f.song().setCurrentTrackId(stack.group);
+  f.song().setScale(Scale::OTONAL);
+  return stack;
+}
+} // namespace
+
+TEST(clip_player_a_scene_takes_an_armed_group_as_one) {
+  LiveFixture f;
+  auto stack = addStack(f);
+  f.controller.armTrack(stack.group);
+  f.player().launchScene(0, f.song().getPlayableTrackIds());
+  f.playRows(1);
+  CHECK(f.controller.getTakeGroup() == stack.group);
+
+  // Notes for the lower track alone, two bars apart from each other: both tracks get a clip, as long as the notes need.
+  auto & player = f.controller.chordPlayer();
+  for (int key : {1, 2}) {
+    player.press(key, stack.group, 0, 64, std::nullopt, true, true);
+    f.playRows(1);
+    player.release(key);
+    f.playRows(8);
+  }
+  f.player().launchScene(0, f.song().getPlayableTrackIds()); // the slot being recorded: stop the take
+  f.playRows(5);
+  CHECK(!f.controller.getTakeGroup());
+  auto low = f.song().getClips(stack.low), high = f.song().getClips(stack.high);
+  CHECK(low.size() == 1 && high.size() == 1);
+  if (low.size() != 1 || high.size() != 1) return;
+  CHECK(low[0].getLength() > 4);
+  CHECK(low[0].getLength() == high[0].getLength());
+}
+
+TEST(clip_player_a_scene_with_a_clip_in_an_armed_group_records_nothing) {
+  LiveFixture f;
+  auto stack = addStack(f);
+  Clip clip(stack.low);
+  clip.setLength(4);
+  clip.getLeafPattern().setNote(0, 0, Note(60, 100, 0));
+  f.song().addClip(std::move(clip));
+  f.controller.armTrack(stack.group);
+  f.player().launchScene(0, f.song().getPlayableTrackIds());
+  f.playRows(1);
+  CHECK(!f.controller.getTakeGroup());
+  CHECK(f.player().clipHighlight(stack.low, 0) == ClipHighlight::PLAYING);
+}
+
+TEST(controller_toggling_a_track_armed_with_its_group_disarms_the_group) {
+  LiveFixture f;
+  auto stack = addStack(f);
+  f.controller.armTrack(stack.group);
+  f.player().launchSlot(stack.group, 0);
+  f.playRows(1);
+  CHECK(f.controller.isClipRecording(stack.high));
+  f.controller.toggleTrackArmed(stack.low);
+  CHECK(!f.controller.hasAnyTrackArmed());
+  CHECK(!f.controller.isAnyClipRecording());
+  f.controller.toggleTrackArmed(stack.low); // then it can be armed itself
+  CHECK(f.controller.getArmedTrack() == stack.low);
+  CHECK(!f.controller.isTrackArmed(stack.high));
+}
+
+TEST(clip_player_with_record_arm_on_an_armed_groups_slot_goes_into_the_arrangement) {
+  LiveFixture f;
+  auto stack = addStack(f);
+  for (int id : {stack.low, stack.high}) {
+    Clip clip(id);
+    clip.setLength(4);
+    clip.getLeafPattern().setNote(0, 0, Note(60, 100, 0));
+    f.song().addClip(std::move(clip));
+  }
+  f.controller.armArrangementRecord();
+  CHECK(f.controller.getArmedTrack() == stack.group);
+  f.controller.togglePlaying();
+  f.playRows(1);
+  f.player().launchSlot(stack.group, 0);
+  f.playRows(5);
+  for (int id : {stack.low, stack.high}) {
+    CHECK(resolveInstanceAt(f.song(), id, 5).clip_index == 0);
+    CHECK(!f.player().isTakenOver(id));
+  }
+}
+
+TEST(clip_player_group_take_keeps_a_second_voice_within_the_note_columns) {
+  LiveFixture f;
+  auto stack = addStack(f);
+  auto now = std::chrono::steady_clock::now();
+  f.controller.setClock([&now]() { return now; });
+  f.controller.armTrack(stack.group);
+  f.player().launchSlot(stack.group, 0);
+  f.playRows(1);
+  auto & player = f.controller.chordPlayer();
+  auto settle = [&]() {
+    now += std::chrono::milliseconds(100);
+    player.tick();
+  };
+  // The Tenor of a bass key with Shift, then a chord key's Tenor in the same columns.
+  player.press(1, stack.group, 0, 94, std::nullopt, true, true, true);
+  settle();
+  player.press(2, stack.group, 0, 200, std::nullopt, true, false, false);
+  settle();
+  player.release(2);
+  player.release(1);
+
+  auto clips = f.song().getClips(stack.high);
+  CHECK(clips.size() == 1);
+  if (clips.size() != 1) return;
+  auto pattern = clips[0].getLeafPattern();
+  int first = 0, second = 0;
+  for (const auto & [row, notes] : pattern.getNotesByRow()) {
+    CHECK(notes.size() <= static_cast<size_t>(LeafTrack::kMaxNoteColumns));
+    for (size_t c = 0; c < notes.size(); c++) {
+      if (notes[c].isDefined()) (c < 8 ? first : second)++;
+    }
+  }
+  CHECK(first > 0);
+  CHECK(second == first);
 }

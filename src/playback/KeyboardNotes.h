@@ -18,39 +18,39 @@
 inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale) {
   if (tuning == Tuning::PERCUSSION) {
     // The 4x4 drum rack of the Launchpad: General MIDI notes 36-51, left to
-    // right and then bottom to top, on the four key rows x.., s.., w.., 2.. (not Caps Lock, the note-off key)
+    // right and then bottom to top, on the four key rows z.., a.., q.., 1..
     switch (key) {
-      case 'x':
+      case 'z':
         return "BD"; // 36 Bass Drum
-      case 'c':
+      case 'x':
         return "RS"; // 37 Side Stick
-      case 'v':
+      case 'c':
         return "SD"; // 38 Acoustic Snare
-      case 'b':
+      case 'v':
         return "CP"; // 39 Hand Clap
-      case 's':
+      case 'a':
         return "SD2"; // 40 Electric Snare
-      case 'd':
+      case 's':
         return "TFL"; // 41 Low Floor Tom
-      case 'f':
+      case 'd':
         return "CH"; // 42 Closed Hi-hat
-      case 'g':
+      case 'f':
         return "TFH"; // 43 High Floor Tom
-      case 'w':
+      case 'q':
         return "PH"; // 44 Pedal Hi-hat
-      case 'e':
+      case 'w':
         return "LT"; // 45 Low Tom
-      case 'r':
+      case 'e':
         return "OH"; // 46 Open Hi-hat
-      case 't':
+      case 'r':
         return "MT"; // 47 Low-Mid Tom
-      case '2':
+      case '1':
         return "MT2"; // 48 Hi-Mid Tom
-      case '3':
+      case '2':
         return "CR"; // 49 Crash Cymbal 1
-      case '4':
+      case '3':
         return "HT"; // 50 High Tom
-      case '5':
+      case '4':
         return "RD"; // 51 Ride Cymbal 1
     }
   } else if (isBabylonianMode(scale) || scale == Scale::RAST) {
@@ -110,15 +110,17 @@ inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale)
     }
   } else if (scale == Scale::OTONAL || scale == Scale::UTONAL) {
     // The scale's eighteen notes, on a Finnish keyboard. The keys of the q row and the number
-    // row play a note's whole chord at a wide cursor; the bottom row and the home row play
-    // roots alone (rootKeyName()). The q row has only the core: the seven of it on q w e r t y u,
-    // then the tonic and two more notes an octave up on i o p. The number row has the notes that
-    // lie between them, each near its own pitch: D♭↓ on 2, the tritone (otonal F♯↑, utonal G♭↓)
-    // on 5 between F and G, B on 8, and by the octave D𝄪' (otonal) or G♯ (utonal) on 0 and F𝄪'
-    // (otonal) or F𝄫' (utonal) on +. The layouts run in parallel: each key holds an otonal note
-    // or the utonal note nearest to it in pitch, and neither is the other reversed. C, F and G
-    // are the same ratios in both scales; D𝄫, D♭↓, B and B♯ are the same names and 53-EDO keys
-    // that stand for a different ratio in each (D♭↓ is 15/14 otonal, 16/15 utonal).
+    // row play a note's whole chord on a group track; the bottom row and the home row play
+    // roots alone (rootKeyName()). The q row has the core and the tritone: the seven of the
+    // core with the tritone (otonal F♯↑, utonal G♭↓) between F and G on q w e r t y u i, then
+    // the tonic and the next note of the row an octave up on o p. The number row has the other
+    // ten notes in rising order on 1 to 0, then the first of them an octave up on +. A digit
+    // lies above and between two letters, so each of these notes is at, or one key from, its
+    // place between the notes of the q row. The layouts run in parallel: each key holds an
+    // otonal note or the utonal note nearest to it in pitch, and neither is the other reversed.
+    // C, F and G are the same ratios in both scales; D𝄫, D♭↓, B and B♯ are the same names and
+    // 53-EDO keys that stand for a different ratio in each (D♭↓ is 15/14 otonal, 16/15 utonal),
+    // and they are on the same keys in both: 1, 2, 9 and 0.
     const bool otonal = scale == Scale::OTONAL;
     switch (key) {
       case 'q':
@@ -134,35 +136,35 @@ inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale)
       case 'e':
         return otonal ? "E" : "E♭";
       case '4':
-        return otonal ? "F♭" : "G𝄫";
+        return otonal ? "D𝄪" : "F𝄫";
       case 'r':
         return "F";
       case '5':
-        return otonal ? "F♯↑" : "G♭↓";
+        return otonal ? "F♭" : "G𝄫";
       case 't':
-        return "G";
+        return otonal ? "F♯↑" : "G♭↓";
       case '6':
-        return otonal ? "G𝄪" : "A♭↑";
+        return otonal ? "F𝄪" : "G♯";
       case 'y':
-        return otonal ? "A" : "A♭";
+        return "G";
       case '7':
-        return otonal ? "B♭" : "B♭↓";
+        return otonal ? "G𝄪" : "A♭↑";
       case 'u':
-        return otonal ? "A♯↑" : "B𝄫";
+        return otonal ? "A" : "A♭";
       case '8':
-        return "B";
-      case '9':
-        return "B♯";
-      case '0':
-        return otonal ? "D𝄪'" : "G♯";
-      case '+':
-        return otonal ? "F𝄪'" : "F𝄫'";
+        return otonal ? "B♭" : "B♭↓";
       case 'i':
-        return "C'";
+        return otonal ? "A♯↑" : "B𝄫";
+      case '9':
+        return "B";
+      case '0':
+        return "B♯";
       case 'o':
-        return otonal ? "D♯'" : "E𝄫'";
+        return "C'";
+      case '+':
+        return "D𝄫'";
       case 'p':
-        return otonal ? "E'" : "E♭'";
+        return otonal ? "D♯'" : "E𝄫'";
     }
   } else {
     // A scale with no layout of its own plays this one (the layout the earlier
@@ -225,7 +227,7 @@ inline bool keyboardGivesRatios(Scale scale) {
 }
 
 // The bottom row and the home row of an otonal or utonal layout play roots alone: never completed
-// to a chord at a wide cursor, so a left hand can play the root and a right hand the chord. The
+// to a chord on a group track, so a left hand can play the root and a right hand the chord. The
 // bottom row z x c v b n m , . - is the roots of the q row's q w e r t y u i o p, and the home row
 // a s d f g h j k l ö ä the roots of the number row's 1 2 3 4 5 6 7 8 9 0 +. Returns the note's name,
 // or empty for a key that is no root.

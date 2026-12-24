@@ -13,6 +13,9 @@ class Tremolo : public Effect {
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
 
+  float getFrequency() const { return frequency_; }
+  float getAmplitude() const { return amplitude_; }
+
  private:
   float frequency_ = 1.0f;
   float amplitude_ = 0.0f;

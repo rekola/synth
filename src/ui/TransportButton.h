@@ -1,6 +1,7 @@
 #ifndef _TRANSPORTBUTTON_H_
 #define _TRANSPORTBUTTON_H_
 
+#include "Glyphs.h"
 #include "UIElement.h"
 #include "../Controller.h"
 
@@ -21,7 +22,7 @@ class TransportButton : public UIElement {
     if (!refresh && drawn_ && playing == playing_) return false;
     setBgColor(styles.picker_bg_color);
     setFgColor(styles.picker_fg_color);
-    putstr(0, 0, playing ? " ▸ " : " ▪ ");
+    putstr(0, 0, " " + std::string(playing ? glyph::kTransportPlaying : glyph::kTransportStopped) + " ");
     playing_ = playing;
     drawn_ = true;
     return true;

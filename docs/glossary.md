@@ -5,11 +5,17 @@ Terms with a specific meaning in this project.
 **Messages buffer**
 The buffer (`*Messages*`) that keeps the history of what the status line has said. It is the one buffer that is not a song.
 
+**Out of range (audio flag)**
+A note whose key (or velocity) lies outside every sample region of its SoundFont instrument, as a tuba asked for alto notes. It is never silenced: the nearest sample plays it, pitched from there, and the audio carries `AudioFlag::OutOfRange` through the voices, tracks, effects and the track FIFOs to the master, which reports it in its `TrackInfo`; the status line warns once for each time it is raised, so changing a track's instrument later changes the warning too.
+
 **Bass octave**
 The octave the bass keys (the root keys: the bottom and home rows of the otonal and utonal layouts, a root Launchpad) sound in: always two below the keyboard's, where a chord's fundamental lies.
 
 **Level (Bass, Tenor, Alto, Soprano)**
-A chord is a stack of levels, one per octave, each dividing its octave one round further than the one below. A bass key writes the Bass (K − 2); a chord key writes the Tenor (K − 1: the bass and its fifth above or below) and its closing note; with Shift each moves up a register: the bass key the Tenor, the chord key the Alto (K: 4:5:6:7), upward or downward (docs/user-interface.md, Chord entry). The Soprano (K + 1, from a larger chord of the library) is switched off: no key writes it and the cursor is at most 8 columns wide.
+A chord is a stack of levels, one per octave, each dividing its octave one round further than the one below. A bass key writes the Bass (K − 2); a chord key writes the Tenor (K − 1: the bass and a second note from the key's chord, its fifth or else its fourth, above or below) and its closing note; with Shift each moves up a register: the bass key the Tenor, the chord key the Alto (K: 4:5:6:7), upward or downward (docs/user-interface.md, Chord entry). The Soprano (K + 1, from a larger chord of the library) is switched off: no key writes it and the cursor is at most 8 columns wide.
+
+**Chord stack**
+The pitched instrument tracks of a group track, as the players of a chord's registers: chord entry on the group writes each register to its track (docs/user-interface.md, Chords on a group track).
 
 **Closing note**
 The anchor of the next level up (the key's note an octave above that level's anchor), written in the first column of that level: the Tenor's after the Tenor, in the first Alto column, and the Alto's (or a triad's) would be in the first Soprano column, which is switched off. It is written only where that level is not used (the same entry writes it, or the row already holds a note of it there), never over a note, and a key of the same entry that then writes the level replaces it. The Bass has none, and the Soprano's is written only where a larger chord was found; it adds nothing to a name.
@@ -54,6 +60,10 @@ and fifth, like C E G). Not to be confused with a keyboard
 *shortcut* (a key with its modifiers, `KeyStroke` in the code) or a *key
 sequence* (several shortcuts in a row, such as `C-x C-s`).
 
+**Chord movement**
+Going from one chord of the scale to another. The chord graph joins the chords
+whose movement is likely to sound good (docs/user-interface.md, Chord graph).
+
 **Borrowed chord, borrowed note**
 A seventh chord that takes notes from both the otonal and the utonal scale; each
 scale may borrow three of the six (extended-diamond.md, Borrowed chords), and the
@@ -86,8 +96,7 @@ note (downward); a seventh chord is named by it. See user-interface.md, Chord
 entry.
 
 **Chord completion**
-What the pattern editor adds to the notes played when its cursor is wider
-than one note column: the other notes of a chord of the song's scale that
+What the pattern editor adds to the notes played on a group track: the other notes of a chord of the song's scale that
 contains them (user-interface.md, Chord entry). Songs in the otonal, utonal and diamond scales only.
 
 **Chord palette**
@@ -98,11 +107,6 @@ entry or the note under the cursor; moving through it writes and plays each
 **Cursor height**
 How many rows the pattern editor's cursor covers, from 1 to one bar: the same
 value as the edit step. Its first row is the cursor's position.
-
-**Cursor width** (chord width)
-How many note columns of its row the pattern editor's cursor covers: 1, 4, 7, 8 or 9;
-the size of the chord played or entered notes are completed to. One setting for every source of notes. Not the region, which the
-mark makes.
 
 **Edit arm**
 Whether notes played in the pattern editor (computer keyboard, MIDI keyboard, pad controller) are written (on) or
@@ -238,8 +242,8 @@ can also be placed into the arrangement.
 
 **Live View**
 The view with the clip launcher, the outline panel and the pattern editor
-showing each track's own clip; Tab switches to and from the arrangement
-view. The Launchpad's Live mode shows the same clip grid on the pads.
+showing each track's own clip; Tab goes round it, the arrangement and the
+effects rack. The Launchpad's Live mode shows the same clip grid on the pads.
 
 **Locator**
 A named marker at an absolute row of the arrangement, shown in the pattern
@@ -388,6 +392,11 @@ How far ahead of the playhead the buffered tracks are rendered (`--render-lead`)
 the song is heard that much later than it is scheduled, and a track that is
 slow to render has that long to catch up before the listener hears a gap.
 
+**Rack, unit, panel**
+The effects rack is the view that shows effects as devices stacked in the order
+the sound goes through them. Each is a unit: a title row and a panel with the
+effect's controls.
+
 **Realtime set** (realtime track)
 With `--render-threads`, the tracks rendered in the audio callback at the
 playhead, because live notes or monitored input reach them: the selected track,
@@ -479,6 +488,12 @@ Arrangement objects, like a clip instance: from their row on, the tempo
 the next. The song's own tempo and signature hold before the first. A
 live recording writes them when a launched scene has either. See
 time_signatures.md.
+
+**Track status**
+The clip grid's row between the clip slots and the Sends: a button that stops
+the track's clips, the input the track monitors, and how far its playing clip
+is, a pie for a looping clip and a bar for a one-shot (user-interface.md, Track
+status).
 
 **Tuning correction**
 A note's pitch offset, stored in its fx as a fine `+hh`/`-hh` (sixteenths of

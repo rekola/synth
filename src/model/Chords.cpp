@@ -1124,23 +1124,6 @@ int cursorWidthOrBelow(int width) {
   return out;
 }
 
-int widerCursorWidth(int width) {
-  width = cursorWidthOrBelow(width);
-  for (int w : kCursorWidths) {
-    if (w > width && w <= kMaxCursorWidth) return w;
-  }
-  return width;
-}
-
-int narrowerCursorWidth(int width) {
-  width = cursorWidthOrBelow(width);
-  int out = kCursorWidths.front();
-  for (int w : kCursorWidths) {
-    if (w < width) out = w;
-  }
-  return out;
-}
-
 CursorColumns cursorColumns(int width) {
   switch (cursorWidthOrBelow(width)) {
     case 1:
@@ -1184,30 +1167,8 @@ vector<Spread> humanize(const vector<StackRole> & roles) {
 
 namespace {
 
-// The scale's note at a ratio (octaves ignored), if it holds one.
-optional<size_t> scaleNoteAt(const ScaleChords & scale, Ratio ratio) {
-  ratio = ratio.reduced();
-  for (size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
-    if (ratioOf(i).reduced() == ratio && scale.holds(i)) return i;
-  }
-  return nullopt;
-}
-
 int stepsAbove(const ScaleChords & scale, size_t from, size_t to) {
   return ((scale.stepOf(to) - scale.stepOf(from)) % scale.edo() + scale.edo()) % scale.edo();
-}
-
-// The scale's note a ratio above (or below) a note on `value`, if it holds one.
-Column noteAbove(const ScaleChords & scale, int value, size_t from, Ratio ratio) {
-  auto note = scaleNoteAt(scale, ratioOf(from) * ratio);
-  if (!note) return nullopt;
-  return Placed{value + stepsAbove(scale, from, *note), *note};
-}
-
-Column noteBelow(const ScaleChords & scale, int value, size_t from, Ratio ratio) {
-  auto note = scaleNoteAt(scale, ratioOf(from) * ratio);
-  if (!note) return nullopt;
-  return Placed{value - stepsAbove(scale, *note, from), *note};
 }
 
 optional<size_t> noteOfValue(const ScaleChords & scale, int value, const map<int, size_t> & known) {
@@ -1242,32 +1203,55 @@ bool isFundamental(const Completion & chord, size_t bass) {
 // The kind of chord a bass commits to: that of the first chord the chord key of its note gives (four columns, no bass).
 optional<Completion> keyTriad(const ScaleChords & scale, int key_note, const map<int, size_t> & known);
 
-bool bassIsDownward(const ScaleChords & scale, int bass, size_t bass_note, int width = kMaxCursorWidth) {
+// The chord a key's Tenor is read from: the first chord its chord key gives (the Alto's, with no bass), at the triad
+// width the key's triad. Nothing where the key gives none.
+optional<Completion> tenorChord(const ScaleChords & scale, int bass, size_t bass_note, int width = kMaxCursorWidth) {
   const int edo = scale.edo();
   // A note of a high octave, so that a downward chord has room below it.
   const int value = (bass % edo) + 8 * edo;
-  // At the triad width the kind is that of the triad the same key gives there.
-  if (width == kTriadWidth) {
-    auto triad = keyTriad(scale, value, {{value, bass_note}});
-    return triad && triad->downward;
-  }
+  if (width == kTriadWidth) return keyTriad(scale, value, {{value, bass_note}});
   auto first = complete(scale, {value}, kAltoColumns, {{value, bass_note}});
-  return first.status == Status::OK && first.chords[0].downward;
+  if (first.status != Status::OK) return nullopt;
+  return first.chords[0];
 }
 
-// The Tenor on an anchor: the anchor and the fifth above it (below it, for a downward Tenor, written falling from the
-// anchor); a note the scale lacks is an empty column. The lowest note starts first.
-Tenor tenorOn(const ScaleChords & scale, int anchor, size_t note, bool downward, bool after_bass) {
+bool bassIsDownward(const ScaleChords & scale, int bass, size_t bass_note, int width = kMaxCursorWidth) {
+  auto chord = tenorChord(scale, bass, bass_note, width);
+  return chord && chord->downward;
+}
+
+// The Tenor on an anchor, read from the key's chord (none: the anchor alone): the fifth from the anchor in the chord's
+// direction (above it for an upward chord, below it, written falling, for a downward one) if the chord has it, else the
+// fourth in the same direction (the chord's own root and fifth, read from its other end), else the anchor alone. The
+// lowest note starts first.
+Tenor tenorOn(const ScaleChords & scale, int anchor, size_t note, const Completion * chord, bool after_bass) {
   Tenor out;
+  const bool downward = chord && chord->downward;
   out.downward = downward;
   out.columns.push_back(Placed{anchor, note});
-  out.columns.push_back(downward ? noteBelow(scale, anchor, note, Ratio{2, 3}) : noteAbove(scale, anchor, note, Ratio{3, 2}));
   out.closing = Placed{anchor + scale.edo(), note};
-  // The fifth is named only where it is written.
   out.name = scale.noteName(note);
-  if (out.columns[1]) out.name += downward ? " subharmonic fifth" : " harmonic fifth";
-  // The notes start in turn, the lowest first and the closing note last: an upward Tenor is anchor, fifth; a downward one
-  // fifth, anchor. A bass key's Bass is the first of them, on the row.
+  out.columns.push_back(nullopt);
+  if (chord) {
+    auto & notes = chord->ratios;
+    auto find = [&](Ratio interval) -> optional<size_t> {
+      const auto target = (ratioOf(note) * interval).reduced();
+      for (auto candidate : notes) {
+        if (ratioOf(candidate).reduced() == target) return candidate;
+      }
+      return nullopt;
+    };
+    const bool fifth = downward ? find(Ratio{2, 3}).has_value() : find(Ratio{3, 2}).has_value();
+    auto second = fifth ? find(downward ? Ratio{2, 3} : Ratio{3, 2}) : find(downward ? Ratio{3, 4} : Ratio{4, 3});
+    if (second) {
+      out.columns[1] = downward ? Placed{anchor - stepsAbove(scale, *second, note), *second} : Placed{anchor + stepsAbove(scale, note, *second), *second};
+      const string kind = downward ? " subharmonic fifth" : " harmonic fifth";
+      out.name = fifth ? scale.noteName(note) + kind : scale.noteName(*second) + kind + " from " + scale.noteName(note);
+      if (scale.isBorrowed(*second)) out.name += " (borrowed)";
+    }
+  }
+  // The notes start in turn, the lowest first and the closing note last: an upward Tenor is anchor, second; a downward one
+  // second, anchor. A bass key's Bass is the first of them, on the row.
   vector<StackRole> roles;
   if (after_bass) roles.push_back(StackRole::FIRST);
   roles.push_back(StackRole::LOWER_TENOR);
@@ -1314,13 +1298,14 @@ optional<Completion> conformingChord(const ScaleChords & scale, size_t bass_note
 Tenor bassTenor(const ScaleChords & scale, int bass, const map<int, size_t> & known, int width) {
   auto note = noteOfValue(scale, bass, known);
   if (!note || scale.edo() <= 0) return {};
-  return tenorOn(scale, bass + scale.edo(), *note, bassIsDownward(scale, bass, *note, width), true);
+  auto chord = tenorChord(scale, bass, *note, width);
+  return tenorOn(scale, bass + scale.edo(), *note, chord ? &*chord : nullptr, true);
 }
 
 Tenor bassTenorUnder(const ScaleChords & scale, int bass, const Completion * chord, const map<int, size_t> & known, int width) {
   auto note = noteOfValue(scale, bass, known);
   if (!note || scale.edo() <= 0) return {};
-  if (chord && !chord->notes.empty() && isFundamental(*chord, *note)) return tenorOn(scale, bass + scale.edo(), *note, chord->downward, true);
+  if (chord && !chord->notes.empty() && isFundamental(*chord, *note)) return tenorOn(scale, bass + scale.edo(), *note, chord, true);
   return bassTenor(scale, bass, known, width);
 }
 
@@ -1483,7 +1468,8 @@ Levels chordLevels(const ScaleChords & scale, optional<int> bass, int key_note, 
       out.status = Status::NOT_A_DEGREE;
       return out;
     }
-    auto tenor = tenorOn(scale, tenor_anchor, *key_ratio, bassIsDownward(scale, key_note, *key_ratio), false);
+    auto key_chord = tenorChord(scale, key_note, *key_ratio);
+    auto tenor = tenorOn(scale, tenor_anchor, *key_ratio, key_chord ? &*key_chord : nullptr, false);
     out.upper = tenor.columns;
     out.upper.push_back(tenor.closing);
     out.closing = kTenorColumns;

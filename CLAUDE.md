@@ -46,7 +46,7 @@ cmake --build build -j
 ```
 
 Produces `build/synth`. Dependencies (Ubuntu): `libfmt-dev libsndfile1-dev
-libasound2-dev libunistring-dev libsoundtouch-dev libcairo2-dev` plus CMake,
+libasound2-dev libutf8proc-dev libsoundtouch-dev libcairo2-dev` plus CMake,
 pkg-config, git and a C++20 compiler. No terminal library: cellui writes
 escape sequences itself. `libsoundtouch-dev` is not optional (pitch-preserving
 time-stretch of sample clips; a resample fallback would shift pitch, a
@@ -81,38 +81,39 @@ the rules files above.
 
 ```sh
 ./build/synth songs/demo3.xml                    # open a song
-./build/synth                                    # open songs/welcome.xml, or a fresh empty song
+./build/synth                                    # start with the default song
 ./build/synth --render out.wav songs/demo3.xml   # headless render to WAV
 ```
 
-- `--ui auto|terminal|window|vulkan|dumb|headless`. `auto` (default) tries the GTK window
-  when the build has it and a display is there, else the terminal, or dumb where
+- `--ui auto|terminal|window|vulkan|line|headless`. `auto` (default) tries the GTK window
+  when the build has it and a display is there, else the terminal, or line where
   the terminal cannot be addressed; the choice is made once at start
   (`cellui/BackendChoice.h`; `CELLUI_PLATFORM` names one too). The e2e scripts
   pass `--ui terminal`.
 - `--ui headless` (`HeadlessUI`, `src/ui/`, on cellui's no-screen platform):
   no screen; plays the song, keeps a Launchpad working, prints timestamped
   status to stderr; `--autoplay` starts the transport, `--daemon`
-  (`--log-file`/`--pid-file`, cellui's `daemonize()`) detaches. `--ui dumb` adds a
+  (`--log-file`/`--pid-file`, cellui's `daemonize()`) detaches. `--ui line` adds a
   line prompt on stdin that runs the commands M-x lists. Windows runs
   the same (cellui's no-screen backend has a Windows side: Windows CI runs
-  `--ui headless`, but nothing starts the dumb prompt's stdin thread there;
-  no `--daemon`).
+  `--ui headless` and a `--ui line` smoke test on pipes; no `--daemon`).
   `docs/headless.md`; `tools/e2e/verify_headless.py`, `verify_dumb.py`.
 - `--render` needs no terminal or audio device: renders offline (plus the
   release tail until silence, capped at 10 s) and exits — use it to verify
   audio changes and to regression-test songs.
 - Other options: `--samplerate N`, `--stereo`, `--ambisonic [order]`,
-  `--legacy-binaural`, `--view live|arrangement`, `--keymap gui|terminal`,
+  `--legacy-binaural`, `--view live|arrangement|rack`, `--keymap gui|terminal`,
   `--playback-device`/`--capture-device`/`--midi-input`, `--list-devices`,
   `--null-audio`, `--licenses`. `--help` lists them all (`printUsage()` in
   `main.cpp`, shared ones in `printCommonOptionsUsage()`, used by
   `main_render.cpp` too) — **add a line there with a new option.**
 - Devices are chosen at runtime (command palette / Devices menu) and saved in
   `~/.config/synth/devices.conf`, never in a song (`docs/devices.md`).
-- With no file, `songs/welcome.xml` is opened (cwd-relative, then the
-  installed copy, else an empty buffer). The UI starts in Live View on the
-  clip grid; a new buffer defaults to 53-EDO. SIGINT/SIGTERM/SIGHUP end any
+- With no file, the default song is made in code (`fillDefaultSong()`,
+  `src/model/DefaultSong.cpp`), as is every new buffer: percussion and a group
+  of a bass and a piano, otonal, 53-EDO. The tests replace it with a plain
+  piano and percussion song (`Controller::new_song_content`). The UI starts in Live View on the
+  clip grid. SIGINT/SIGTERM/SIGHUP end any
   UI mode cleanly.
 
 ## Tests
@@ -131,6 +132,14 @@ ctest --test-dir build --output-on-failure
   the same `renderSongOffline()` as `--render` and asserts properties of the
   output (pan symmetry, channel isolation, no NaN/Inf) — how stereo/pan
   regressions get caught.
+- Golden renders: the exact hashes are asserted only in one canonical build
+  (`isCanonicalGoldenBuild()` in `RenderTests.cpp`), which the Linux x86-64
+  CI job requires with `SYNTH_REQUIRE_CANONICAL_GOLDEN=1`; bring the
+  predicate and the values up to date together when that runner's compiler
+  or C library changes. Every other build compares excerpts of the same
+  renders within a tolerance and checks that repeated renders are identical.
+- SF2 voice tests use a generated SoundFont (`tests/Sf2LayersFixture.h`), not
+  whatever font the machine has.
 - `tests/InteractiveUITests.cpp` drives the real `InteractiveUI` on
   `cellui::test::TestBackend` (no tty) and asserts on what it shows; a modal's
   checks run in `UIFixture::inModal()`.
@@ -148,6 +157,7 @@ ctest --test-dir build --output-on-failure
   code isn't uniformly formatted; a file with unstaged changes aborts the
   commit), then runs clang-tidy (`.clang-tidy`, `bugprone-*`) on staged
   `.cpp`, reading `build/compile_commands.json`.
+- `SYNTH_TEST_TIMES=1 tests/synth_tests [filter]` prints each test's wall time and the ten slowest to stderr.
 - `-DSYNTH_ENABLE_SANITIZERS=ON` builds with ASan+UBSan.
 - `SYNTH_VERIFY_CONTENT=1` makes the UI report a song write that bypassed
   `Song::Edit`; `SYNTH_VERIFY_DOCUMENT=1` replays every transaction to check
@@ -219,7 +229,7 @@ Things that are easy to get wrong without the scoped files loaded:
   opens the palette, **C-SPC**/**C-w**/**M-w**/**C-y** mark/kill/copy/yank)
   and the desktop one (Ctrl+Q, Ctrl+Shift+P, Ctrl+X/C/V). Where Emacs has a
   convention for an action, follow it on the terminal keymap. **Space**
-  toggles playback on both; **Tab** (`toggle-view`) flips views.
+  toggles playback on both; **Tab** (`next-view`) goes round the views: live, arrangement, effects rack.
   `docs/user-interface.md` has the table.
 - Live playback changes (launches, stops, scene changes) apply on the next
   bar, never immediately; a launch never toggles.
@@ -249,6 +259,8 @@ Things that are easy to get wrong without the scoped files loaded:
   that keeps breaking, such as the `PatternEditor` heading; test behaviour
   (what a key, a click or a song change does) as usual.
 - Every colour lives in `StyleProvider`, so one colour is one constant.
+- Every interface symbol lives in `ui/Glyphs.h`; draw with its constant, not a
+  literal (note names and accidentals are model data, not interface symbols).
 - Comments: keep them short (a one-liner covers most cases). Don't point at
   something outside the code to explain the code - state the reasoning
   directly instead of citing: a `plans/*.md` file (deleted once done),

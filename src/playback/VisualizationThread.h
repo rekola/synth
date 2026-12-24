@@ -5,12 +5,14 @@
 #include "MeterSink.h"
 #include "SpectrumSink.h"
 #include "DiracSink.h"
+#include "WaveformSink.h"
 #include "../dsp/SpectrumAnalyzer.h"
 #include "../dsp/DiracAnalyzer.h"
 #include "../ambisonic/MixerType.h"
 
 #include <algorithm>
 #include <memory>
+#include <vector>
 
 class Controller;
 class Mixer;
@@ -21,10 +23,9 @@ class Mixer;
 // real-time audio thread (which must never be blocked by FFT-sized work)
 // nor the UI/main thread (which must stay responsive to input). Receives
 // raw audio as AudioBlockEvents (Controller::getVisualizationQueue(), audio
-// thread -> here) and sends results back as VisualizationResultEvents
-// (Controller::postToUI(), here -> UI thread) - the UI thread does
-// no analysis of its own, it only displays whatever this thread already
-// computed.
+// thread -> here) and hands the results to its sinks, which draw them
+// (MeterSink.h and the others) - the UI thread does no analysis or scope
+// drawing of its own.
 class VisualizationThread {
  public:
   // How long silent blocks take to bring every scope to rest (the meter's
@@ -51,11 +52,11 @@ class VisualizationThread {
   // Also constructs the DirAC analyzer (it takes sample_rate at
   // construction, not a separate setSize()-style call).
   void configure(int sample_rate, int frame_count) {
-    int size = 0;
-    for (; size + frame_count <= sample_rate / 10; size += frame_count) { }
-    spectrum_.setSize(size, sample_rate);
+    sample_rate_ = sample_rate;
+    // With no audio device there are no blocks, and the spectrum stays inert.
+    const int blocks = frame_count > 0 ? sample_rate / 10 / frame_count : 0;
+    spectrum_.setSize(blocks * frame_count, sample_rate);
     dirac_ = std::make_unique<DiracAnalyzer>(sample_rate);
-    rest_results_limit_ = kSettleSeconds * sample_rate / std::max(frame_count, 1);
   }
 
   // Where the channel meter's levels also go (null: nowhere). Set before run().
@@ -63,6 +64,7 @@ class VisualizationThread {
   // Likewise the spectrum.
   void setSpectrumSink(std::shared_ptr<SpectrumSink> sink) { spectrum_sink_ = std::move(sink); }
   void setDiracSink(std::shared_ptr<DiracSink> sink) { dirac_sink_ = std::move(sink); }
+  void setWaveformSink(std::shared_ptr<WaveformSink> sink) { waveform_sink_ = std::move(sink); }
 
   void handleAudioBlockEvent(AudioBlockEvent & ev);
 
@@ -77,6 +79,9 @@ class VisualizationThread {
   std::shared_ptr<MeterSink> meter_sink_;
   std::shared_ptr<SpectrumSink> spectrum_sink_;
   std::shared_ptr<DiracSink> dirac_sink_;
+  std::shared_ptr<WaveformSink> waveform_sink_;
+  std::vector<float> mono_;  // the block the waveform is given
+  int sample_rate_ = 0;
   SpectrumAnalyzer spectrum_;
   std::unique_ptr<DiracAnalyzer> dirac_; // constructed by configure() - needs sample_rate, unknown at this object's own construction time
   int dirac_last_pushed_frame_ = 0;      // SS1's every-3rd-analysis-frame render-throttle - see handleAudioBlockEvent()
@@ -84,9 +89,6 @@ class VisualizationThread {
   // Whether the last grid sent was the all-zero one an analyzer at rest
   // leaves (the FFT's equivalent is SpectrumAnalyzer::atRest()).
   bool dirac_zero_sent_ = false;
-  // Results sent in a row with everything at rest, and how many the meter needs
-  // to fall to nothing (about three seconds of blocks; see configure()).
-  int rest_results_ = 0, rest_results_limit_ = 0;
 
   // A scratch decoder, used only to turn AudioBlockEvent::getRawBus()
   // (the active buffer's own raw ambisonic bus - see that class's own

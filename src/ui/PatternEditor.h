@@ -1,6 +1,7 @@
 #ifndef _PATTERNEDITOR_H_
 #define _PATTERNEDITOR_H_
 
+#include "../model/ChordStack.h"
 #include "UIElement.h"
 #include "GridPosition.h"
 #include "../model/Song.h"
@@ -19,6 +20,7 @@
 #include <cellui/ChoiceList.h>
 #include <cellui/InlineEditor.h>
 #include "LevelMeter.h"
+#include "TrackMeterIntervals.h"
 #include "../model/Chords.h"
 #include "../playback/KeyboardNotes.h"
 #include "../model/Version.h"
@@ -57,6 +59,11 @@ class PatternEditor : public UIElement {
   // either way.
   bool render(const StyleProvider & styles, bool refresh, bool focused);
   void handleMidiEvent(const MidiEvent & ev);
+  // Musical timers and held-note state, independent of presentation.
+  void tickControl();
+  bool timedControlActive() const {
+    return audition_.active || !arpeggio_.values.empty() || hammerBackWaiting();
+  }
 
   // Mirrors StatusLine::isReaderActive(): while this widget's inline editor
   // is open, UI::keyDown() must not let a global keybinding (Space/
@@ -77,13 +84,17 @@ class PatternEditor : public UIElement {
   // Whether notes are written (toggle-edit-arm): from the computer keyboard, a MIDI keyboard and the pads. Off at the
   // start, as in a tracker where entry is a mode: notes then only play. The cursor and the playhead are red while it is on.
   bool isEditArmed() const;
+  bool writesNotes() const;
   // A note from a pad controller, entered like a typed note key: at the cursor, then the cursor steps by the
   // edit step. `pad_id` tells the pad's release apart. Returns whether it was taken (not while edit is
   // disarmed or something has the keys; a release only for a press that was taken).
+  // The 7-bit pressure on a pad whose press padNoteInput() took: heard in the notes it sounds, and stored after
+  // the ones it wrote while the transport runs.
+  void padPressure(int pad_id, int velocity);
   bool padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio = std::nullopt, bool root = false);
   // The focus level is still easing: the loop keeps drawing frames.
   bool isAnimating() const {
-    return fades_.active() || focus_fade_drawn_ || rowsShifted() || flash_decaying_ || chord_entry_.pending || hammerBackWaiting() || palette_drawn_ != chord_palette_.open || (chord_palette_.open && chord_palette_.window.animating()) || audition_.active || !arpeggio_.values.empty();
+    return fades_.active(uiNow()) || focus_fade_drawn_ || rowsShifted() || flash_decaying_ || chord_entry_.pending || hammerBackWaiting() || palette_drawn_ != chord_palette_.open || (chord_palette_.open && chord_palette_.window.animating()) || audition_.active || !arpeggio_.values.empty();
   }
 
   // The cursor covers this many note columns of its row, from its own
@@ -95,6 +106,12 @@ class PatternEditor : public UIElement {
   int getCursorWidth() const { return cursorWidth(); }
   // The chord width is the controller's, not the editor's: any source of notes plays chords of it.
   int cursorWidth() const;
+  // The width chords are made at on a track (ChordPlayer::widthOf()).
+  int widthOn(int track_id) const;
+  // The columns the cursor covers: all of a chord stack on its group track.
+  int cursorColumnCount() const;
+  // The group track the cursor is on, or -1; its stack is then what note keys enter into.
+  int cursorGroup() const { return group_id_; }
 
   // Aborts the locator/track-name editor without committing anything -
   // used by StatusLine so opening M-x takes focus away from it rather than
@@ -123,6 +140,13 @@ class PatternEditor : public UIElement {
   // (getRootTrackIds()) for the Song::setCurrentTrackId() sync described
   // above, and this header only forward-declares Song.
   void setCursorTrack(int track_index);
+  // The stack of the selected group track: its tracks (empty where none is selected), and whether one is among them.
+  std::vector<int> selectedStack() const;
+  bool holdsInGroup(int track_id) const;
+  // Puts the cursor on a group with a chord stack; false for one without.
+  bool showGroup(int group_id);
+  // Says why a command that needs a track of its own does nothing on a selected group.
+  bool refusedOnGroup(const char * why);
   // The edit step is the cursor's height in rows: one value, 1 to a bar.
   int getEditStepSize() const { return edit_step_size; }
   // The bar at the cursor, in rows.
@@ -343,14 +367,21 @@ protected:
   // Asked for by an undo; applied in render(), where the track's columns are known.
   std::optional<Song::EditPlace> focus_cell_;
   const cellui::Charts * charts_ = nullptr;
+  bool direct_meters_ = false;
+  const TrackMeterIntervals * meter_intervals_ = nullptr;
 public:
  // Jump a page when the cursor leaves the rows (a slow link repaints once a page, not once a row).
  void setPageScroll(bool page) { page_scroll_ = page; }
  // Writes a half-typed velocity or delay to the song.
  void commitPendingValue();
- // The backend's scopes, which draw the sparklines; unset, they are drawn
- // in cells.
+ // The backend's scopes, which draw the sparklines; unset, no chart is drawn.
  void setCharts(const cellui::Charts * scopes) { charts_ = scopes; }
+  void setMeterBudget(bool direct, const TrackMeterIntervals * intervals = nullptr) {
+    if (direct_meters_ != direct)
+      for (auto & [id, meter] : meter_smoothing_) meter.ballistics = {};
+    direct_meters_ = direct;
+    meter_intervals_ = intervals;
+  }
  void focusCell(const Song::EditPlace & place) { focus_cell_ = place; }
 private:
  bool keyDown(const cellui::KeyDown & e);
@@ -439,6 +470,18 @@ private:
     bool hammer = false;              // pressed while a key of its kind was held: it writes no notes of its own, its notes are the line's
   };
   std::unordered_map<int, ActiveKeyboardNote> active_keyboard_notes_;
+  static constexpr int kPadKeyBase = 0x7000000; // pad keys, above every key id a display reports
+
+  // A note of a held key: the columns (of its track, or of the group's stack) it sounds and is written in, -1 for neither.
+  struct HeldCell {
+    int track_id, live, written, value;
+  };
+  std::vector<HeldCell> heldCells(int key);
+  // The (track, column) cells pressure was stored for, by key, until its release.
+  std::map<int, std::set<std::pair<int, int>>> pressed_cells_;
+  void endPressure(int key);
+  // Empties the rows the transport has passed in a held note's column.
+  void clearPassedRows(ActiveKeyboardNote & held, int up_to);
 
   // True iff some other currently-held key already occupies (track_id,
   // note_column) - mirrors LaunchpadManager::isColumnLiveHeld (see its
@@ -464,10 +507,36 @@ private:
   // session is never stopped just because a held note key was released.
   bool auto_started_playback_ = false;
 
-  void changeCursorWidth(int delta);
+  void clearAtCursor(bool whole, bool backward);
+  void shiftAtCursor(bool insert, bool column);
+  void anchorWideCursor(const VisibleTrackInfo & info);
+  // The note a cursor's chords start at: column 0 where it is wide, else the one under the sub-cursor.
+  int anchorNote(const VisibleTrackInfo & info, int column) const;
+  int wideCursorEnd(const VisibleTrackInfo & info) const;
   // The track the cursor is in: its empty note columns at the right end go
   // when the cursor leaves it.
   int columns_track_id_ = -1;
+  // A group track has no column: the cursor's track is then its first child's, and this names the group.
+  int group_id_ = -1;
+  int seen_current_ = -1; // the current track as last drawn
+  int shown_group_ = -1;
+  // The stack groups whose first track is `index`, outermost first: the cursor stops on each just before it.
+  std::vector<int> groupsBefore(const Song & song, const std::vector<int> & track_ids, int index) const;
+  void selectGroup(int group_id);
+  void toggleOnCommandTracks(const std::function<bool(const Track &)> & is_on, const std::function<void(int)> & toggle);
+  void copyStackToClipboard(const PatternGrid & grid, const ChordStack & stack, const std::vector<int> & track_ids, int row_lo, int row_hi);
+  // The track the cursor is on: the selected group, else the column's.
+  int cursorTrackId(const std::vector<int> & track_ids, int index) const;
+  // A note cell by a track's column; on a group track the column is one of its stack's, in a child.
+  struct NoteCell {
+    EditTarget target;
+    int column;
+  };
+  NoteCell noteCell(int track_id, RowAddress row, int column);
+  Note noteAt(int track_id, RowAddress row, int column);
+  void setNoteAt(int track_id, RowAddress row, int column, const Note & note);
+  // Gives a track (or each child of a stack) the note columns up to `columns`.
+  void ensureColumns(int track_id, int columns);
   void syncNoteColumns(const Song & song);
 
   // One entry with a cursor wider than a column: a body key, completed at once to a chord of
@@ -535,7 +604,8 @@ private:
   void hammerTo(HammerLine & line, bool bass, const HammerKey & target, bool transport_owns_row);
   // Makes the hammer-off that waited for the other keys' release.
   // The width a chord key writes at: its Tenor without Shift, with Shift the Alto, each as far as the cursor reaches.
-  int chordKeyWidth(bool shifted) const;
+  int chordKeyWidth(int track_id, bool shifted) const;
+  void writeReleaseOff(int row, int track_id, int column, int delay);
   void hammerBackDue(std::chrono::steady_clock::time_point now, bool force);
   bool hammerBackWaiting() const { return hammer_bass_.back || hammer_chord_.back; }
   // A release of a key of a line: true where it was one and the line has dealt with it.
@@ -562,6 +632,7 @@ private:
     int from_column = 0;
     bool audition = false;    // after the keys were released: the audition ends the notes
     std::vector<int> values;  // still to sound, rising
+    std::vector<int> columns; // on a stack, the column each one is written in
     std::vector<int> velocities; // each one's, where they are spread (with `times`)
     std::chrono::steady_clock::time_point next;
     std::chrono::steady_clock::duration interval{}; // the gap before the note last played
@@ -590,7 +661,7 @@ private:
   bool registerEmpty(int track_id, RowAddress row, int from, int to, const std::vector<int> & own);
   // A key's register (0 Bass, 1 Tenor, 2 Alto) written on a row: the notes of the other registers (the first eight columns) go unless they fit it
   // (a Bass fits an Alto) or belong to the same entry (`own`, absolute columns).
-  void clearUnfitting(int track_id, RowAddress row, int first_column, int writes, const std::vector<int> & own);
+  void clearUnfitting(int track_id, RowAddress row, int first_column, int writes, const std::vector<int> & own, bool rectangle);
   void logBassName(int track_id, int bass_value, std::optional<std::size_t> ratio);
   void writeStack(int track_id, RowAddress row, int first_column, const std::vector<chords::Column> & columns, const std::vector<chords::Spread> & spreads, int delay, int velocity, ActiveKeyboardNote * held);
 
@@ -628,6 +699,7 @@ private:
     int size = 4;
     int span = 0; // note columns the session rewrites, from `column`
     std::vector<Note> original;
+    std::vector<Note> original_prefix; // preceding registers, saved for multi-row palette cancellation
     std::vector<Note> original_below; // the cursor's other rows, kPaletteSaved each, for a cursor of more rows
     std::vector<chords::Completion> lines;
     std::vector<std::string> spelled; // each line's notes by name
@@ -754,6 +826,7 @@ private:
   int selection_start_pattern_ = 0, selection_start_row_ = 0, selection_start_track_ = 0;
   int selection_start_col_ = 0;
   SelectionScope selection_start_scope_ = SelectionScope::NOTE_COLUMN;
+  int selection_start_group_ = -1; // the group the mark was set on, -1 for a track
 
   // Last frame's effective selection (see getEffectiveSelectionBounds()) -
   // compared against this frame's via SelectionBounds::operator== to
@@ -802,6 +875,8 @@ private:
     int locator_x = -1; // -1 where the row has no locator slot
   };
   std::vector<RowSpans> row_spans_;
+  // Where the heading puts each track: what a click goes by where a row draws nothing of one.
+  std::vector<ColumnSpan> heading_spans_;
   // A left-button press picks a cell, dragging from it selects a region;
   // `drag`: the pointer moving with the button held, not a fresh press.
   bool handleMouse(int screen_y, int screen_x, bool release, bool drag);
@@ -924,6 +999,7 @@ private:
     int selection_start_pattern = 0, selection_start_row = 0, selection_start_track = 0;
     int selection_start_col = 0;
     SelectionScope selection_start_scope = SelectionScope::NOTE_COLUMN;
+    int selection_start_group = -1;
     SelectionBounds current_sel_bounds;
     int locator_screen_row = -1, locator_screen_col = -1;
     int track_name_screen_col = -1, track_name_screen_width = -1;

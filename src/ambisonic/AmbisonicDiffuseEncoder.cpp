@@ -125,6 +125,12 @@ AmbisonicDiffuseEncoder::encode(AudioBuffer & out, const float * mono, int frame
 
     auto & chain = chains_[static_cast<size_t>(c)];
     chain.process(mono, scratch_.data(), frames);
-    dsp::addScaled(out.getChannelData(c), scratch_.data(), weight, frames);
+    float & from = weights_[static_cast<size_t>(c)];
+    if (!seeded_ || from == weight || frames < 2)
+      dsp::addScaled(out.getChannelData(c), scratch_.data(), weight, frames);
+    else
+      dsp::rampMix(out.getChannelData(c), scratch_.data(), from, (weight - from) / static_cast<float>(frames - 1), frames);
+    from = weight;
   }
+  seeded_ = true;
 }

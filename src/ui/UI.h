@@ -11,6 +11,8 @@
 #include <cellui/EventLoop.h>
 #include <cellui/ThreadPosts.h>
 
+class Song;
+
 #include <functional>
 #include <memory>
 #include <map>
@@ -34,10 +36,10 @@ class LaunchpadChannelPressureEvent;
 class LaunchpadPadEvent;
 class LaunchpadButtonEvent;
 class MidiEvent;
-class VisualizationResultEvent;
 class UI;
 class MeterSink;
 class SpectrumSink;
+class WaveformSink;
 class DiracSink;
 
 class StatusLogger : public Logger {
@@ -58,12 +60,15 @@ private:
 // directly rather than InteractiveUI.
 class UI : public UIElement {
  public:
+  // Where the current track is in `track_ids`; a selected group counts as the first track of its chord stack.
+  static int currentTrackIndex(const Song & song, const std::vector<int> & track_ids);
   explicit UI() : logger_(this) { initializeCommands(); }
 
   // Where the visualization thread may draw the channel meter itself (null: it does not).
   virtual std::shared_ptr<MeterSink> meterSink() { return nullptr; }
   virtual std::shared_ptr<SpectrumSink> spectrumSink() { return nullptr; }
   virtual std::shared_ptr<DiracSink> diracSink() { return nullptr; }
+  virtual std::shared_ptr<WaveformSink> waveformSink() { return nullptr; }
 
   // Where a message is shown, once setStatus() has recorded it.
   virtual void showStatus(const cellui::StyledLine & line) = 0;
@@ -108,6 +113,10 @@ class UI : public UIElement {
   virtual void showInfoDialog(const std::string & title, const std::string & markdown) = 0;
   // The page of the song's own settings (songsettings::); a UI with no screen has the commands that set each alone.
   virtual void showSongSettings() { reply("The song settings need a screen: set each with its own command"); }
+  // The editor of the effect with this internal id, where its kind has one.
+  virtual void showEffectSettings(int /*effect_id*/) { reply("The effect settings need a screen"); }
+  // The chords of the song's scale and which lead well to which.
+  virtual void showChordGraph() { reply("The chord graph needs a screen"); }
 
   // Shows a modal list to pick one entry from. `current` is the entry in
   // use, marked and where the selection starts (-1 for none). Calls
@@ -166,9 +175,8 @@ class UI : public UIElement {
   virtual void handlePlaybackEvent(const PlaybackEvent & ev) = 0;
   void handleLaunchpadPadEvent(const LaunchpadPadEvent & ev);
   void handleLaunchpadButtonEvent(const LaunchpadButtonEvent & ev);
-  // MIDI input and analysis results: what each backend does with them.
+  // MIDI input: what each backend does with it.
   virtual void handleMidiEvent(const MidiEvent & ev) = 0;
-  virtual void handleVisualizationResultEvent(const VisualizationResultEvent & ev) = 0;
   // Events the UI thread read itself (MIDI, Launchpad) go to the same
   // handlers as the posted ones.
   void deliver(const MidiEvent & ev) { postToRoot(ev); }
@@ -181,8 +189,11 @@ class UI : public UIElement {
   // Which layout the active song is shown in - UI state, independent of
   // which buffer is active. Arrangement: the arrangement overview plus the
   // pattern editor. Live: the clip grid (with the optional outline
-  // panel beside it) plus the pattern editor.
-  enum class View { ARRANGEMENT, LIVE };
+  // panel beside it) plus the pattern editor. Rack: the effects, of the send
+  // bus and of the tracks.
+  enum class View { ARRANGEMENT,
+                    LIVE,
+                    RACK };
   View getView() const { return view_; }
   // The view the UI starts in (the --view option) - Live unless set
   // before the backend's initialize().

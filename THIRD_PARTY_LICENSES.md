@@ -181,6 +181,6 @@ at a summary level rather than full license text.
 | libfmt | MIT |
 | ALSA (libasound) | LGPL-2.1+ |
 | libmysofa | BSD-3-Clause |
-| libunistring | LGPL-3+ / GPL-2+ |
+| utf8proc (through cellui; fetched and static on Windows) | MIT, with the Unicode data license |
 | SoundTouch | LGPL-2.1+ |
 | Cairo (libcairo, through canvas, Linux) | LGPL-2.1 / MPL-1.1 |

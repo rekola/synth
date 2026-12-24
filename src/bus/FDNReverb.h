@@ -47,12 +47,8 @@ class FDNReverb : public BusEffect {
   // length from new parameter values. Never reallocates - every buffer is
   // sized once, at construction, to the longest length the full parameter
   // range can ever need - so this is safe to call at any time, including
-  // mid-playback (e.g. on a song change). A `size` change moves every
-  // line's read offset within its already-allocated buffer, which would
-  // otherwise click; process() briefly fades the tap output across such a
-  // change (see kSizeChangeFadeMs in FDNReverb.cpp) - decay/damping/
-  // pre-delay changes only change gains/filter coefficients, not buffer
-  // read positions, so they don't need this.
+  // mid-playback: a running reverb crossfades to its new delay lengths and
+  // glides to its new gains.
   //
   // size: room-size multiplier, roughly 0.1-3.0, 1.0 = the base ~20-90ms
   // delay-line spread. decayRT60Seconds: time for the tail to decay 60dB.
@@ -88,6 +84,7 @@ class FDNReverb : public BusEffect {
   // absent one, this constructor's own tuned defaults - see FDNReverb.cpp's
   // presetValues()) implies - wet/chainSend are handled generically by
   // BusEffect::loadParameters()/storeParameters(), called first.
+  void copyParameters(const BusEffect & from) override;
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
 
@@ -119,7 +116,7 @@ class FDNReverb : public BusEffect {
   // (200ms) regardless of the live pre-delay length in use.
   std::vector<float> predelayBuffer_;
   int predelayWritePos_ = 0;
-  int predelayLength_ = 0;
+  dsp::GlidingDelay predelay_;
 
   // Input diffusion: fixed (not size-dependent) short Schroeder allpasses,
   // increasing early echo density before the signal reaches the network.
@@ -138,26 +135,20 @@ class FDNReverb : public BusEffect {
   struct Line {
     std::vector<float> buffer;
     int writePos = 0;
-    int length = 0;
-    float feedbackGain = 0.0f;
+    dsp::GlidingDelay delay;
+    dsp::ValueRamp feedbackGain;
     float dampingState = 0.0f;
   };
   std::array<Line, kNumLines> lines_;
-  float dampingCoef_ = 0.0f; // one-pole coefficient, shared by all lines
+  dsp::ValueRamp dampingCoef_; // one-pole coefficient, shared by all lines
 
   // This block's tap outputs - resized (not reallocated once warmed up,
   // same reasoning as AmbisonicBinauralMixer's own scratch buffers) to
   // whatever frame count process() is actually called with.
   std::array<std::vector<float>, kNumLines> taps_;
 
-  // Brief fade applied only to the tap output around a `size` change (see
-  // setParameters()), to avoid the click a sudden read-offset jump would
-  // otherwise cause - the feedback network itself keeps running at full
-  // level underneath, so no energy/state is lost, only the audible jump
-  // right at the moment of change is masked.
-  int fadeRemaining_ = 0;
-  int fadeTotal_ = 0;
-  float currentSize_ = -1.0f; // forces the first setParameters() call to "change" size and size the lines
+  float currentSize_ = -1.0f;
+  bool running_ = false; // something has been processed: settings glide from here on
 
   // Raw (clamped) inputs to setParameters(), cached purely so getDecay()/
   // getDamping()/getPreDelay() above can read them back - the DSP itself

@@ -47,18 +47,18 @@ TrackFifo::read(int64_t position, int frames, const ChannelConfiguration & confi
   head_.store(head, std::memory_order_release);
 
   // The shape of the result is the union of what the covering chunks carry.
-  bool has_main = false, has_aux_a = false, has_aux_b = false, solo = false;
+  bool has_main = false;
+  AudioFlags metadata;
   for (auto i = head; i < tail; i++) {
     auto & slot = slotAt(i);
     if (slot.start >= span_end) break;
-    if (!valid(slot)) continue;
+    if (!valid(slot) || std::min(slot.start + slot.chunk.numberOfFrames(), span_end) <= std::max(slot.start, position)) continue;
     has_main = has_main || slot.chunk.hasChannel(Channel::Main);
-    has_aux_a = has_aux_a || slot.chunk.hasChannel(Channel::AuxA);
-    has_aux_b = has_aux_b || slot.chunk.hasChannel(Channel::AuxB);
-    solo = solo || slot.chunk.isSolo();
+    metadata |= slot.chunk.metadata();
   }
-  AudioBuffer out(has_main ? config.numberOfChannels() : 0, has_aux_a, has_aux_b, frames, solo);
+  AudioBuffer out(has_main ? config.numberOfChannels() : 0, metadata, frames);
   out.zero();
+  out.addFlags(metadata);
 
   // Copies the part of each chunk inside the span, remembering where data runs on without a break.
   int64_t covered = position;

@@ -16,14 +16,13 @@ inline float fraction(float linear) {
   return std::clamp((20.0f * std::log10(linear) - kFloorDb) / -kFloorDb, 0.0f, 1.0f);
 }
 
-// A fraction in whole steps of what a meter can draw: a cell of glyphs shows eighths, a picture its pixels. A
-// change smaller than that shows nothing, so it asks for no redraw.
-constexpr int kGlyphStepsPerRow = 8;
+// A fraction in whole steps of what the backend's meter can draw.
+// A change smaller than that asks for no redraw.
 inline int steps(float fraction, int levels) { return static_cast<int>(std::clamp(fraction, 0.0f, 1.0f) * static_cast<float>(levels) + 0.5f); }
 
 // The steps a meter shows, with a dead band: a level that ripples by less than a step around a step
 // boundary (a sustained note) keeps the step it last had, and changes only once it has moved a whole
-// step away. The error is under a step, which is a pixel or an eighth of a cell.
+// step away. The error is under a step, as reported by the renderer.
 class StepHold {
  public:
   int update(float fraction, int levels) {
@@ -37,6 +36,40 @@ class StepHold {
   int held_ = 0;
 };
 
+// Accumulate every measurement between two presentations. The bar is the
+// most recent RMS; the marker and clip lamp retain short transients.
+struct IntervalReading {
+  float level = 0.0f;
+  float peak = 0.0f;
+  bool clipped = false;
+};
+
+class IntervalMeter {
+ public:
+  void feed(float rms, bool clipping = false) {
+    // Maxima can be accumulated in linear units; convert only for a frame.
+    level_ = std::max(0.0f, rms);
+    peak_ = std::max(peak_, level_);
+    clipped_ |= clipping;
+  }
+
+  IntervalReading take() {
+    IntervalReading reading{fraction(level_), fraction(std::max(level_, peak_)), clipped_};
+    peak_ = 0.0f;
+    clipped_ = false;
+    return reading;
+  }
+
+  bool atRest() const {
+    static const float floor = std::pow(10.0f, kFloorDb / 20.0f);
+    return level_ <= floor && peak_ <= floor && !clipped_;
+  }
+
+ private:
+  float level_ = 0.0f, peak_ = 0.0f;
+  bool clipped_ = false;
+};
+
 // A displayed level's rise and fall, so a low note doesn't make the bar
 // jump between the peaks and zero crossings of successive short blocks.
 // Fed the linear RMS of each block; the smoothing is done on power (never
@@ -45,7 +78,7 @@ class StepHold {
 class Ballistics {
  public:
   static constexpr float kIntegrationSeconds = 0.08f;
-  static constexpr float kReleaseDbPerSecond = 60.0f;
+  static constexpr float kReleaseDbPerSecond = 120.0f;
   static constexpr float kSilenceDb = -100.0f;
 
   Ballistics() = default;
@@ -67,22 +100,27 @@ class Ballistics {
   float shown_db_ = kSilenceDb;
 };
 
-// A peak marker: follows a rising level at once, holds still for a moment,
-// then falls back much more slowly than the level itself. Works on a
-// meter's 0..1 fraction, so it doesn't depend on the meter's size.
+// A peak marker: follows a rising level at once, holds still for a moment, then
+// falls like a dropped weight: the speed starts at nothing and grows, so it
+// leaves the held level gently and is never slower than a bar for long. It
+// lands on the bar and then follows it. Works on a meter's 0..1 fraction, so it
+// doesn't depend on the meter's size.
 class PeakHold {
  public:
   static constexpr float kHoldSeconds = 0.3f;
-  static constexpr float kFallFractionPerSecond = 1.5f;
+  static constexpr float kFallAcceleration = 6.0f; // fractions per second squared
 
   float update(float fraction, float dt_seconds) {
     if (fraction >= held_) {
       held_ = fraction;
       hold_left_ = kHoldSeconds;
+      speed_ = 0.0f;
     } else if (hold_left_ > 0.0f) {
       hold_left_ -= dt_seconds;
     } else {
-      held_ = std::max(fraction, held_ - kFallFractionPerSecond * dt_seconds);
+      speed_ += kFallAcceleration * dt_seconds;
+      held_ = std::max(fraction, held_ - speed_ * dt_seconds);
+      if (held_ <= fraction) speed_ = 0.0f;
     }
     return held_;
   }
@@ -90,6 +128,7 @@ class PeakHold {
  private:
   float held_ = 0.0f;
   float hold_left_ = 0.0f;
+  float speed_ = 0.0f;
 };
 
 // A clip lamp: the audio says whether a block clipped, which is gone by the next one, so the lamp

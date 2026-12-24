@@ -8,10 +8,12 @@
 #endif
 #include "util/Paths.h"
 
+#include "model/ChordStack.h"
 #include "model/PatternBlockOps.h"
 #include "model/Song.h"
 #include "model/TrackType.h"
 #include "model/LeafTrack.h"
+#include "model/DefaultSong.h"
 #include "model/InstrumentTrack.h"
 #include "model/PercussionTrack.h"
 #include "model/ArrangementOps.h"
@@ -205,16 +207,6 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
   // of whether any SoundFont was found at all.
   registerLibraryInstruments(instrument_provider);
 
-  // Forces every library PadSynth's middle-register wavetable to build now
-  // (startup, main thread) rather than lazily on the real-time audio
-  // thread's first render() of it - table generation is ~10-16ms, easily
-  // enough to glitch a real-time audio callback; reported in practice as
-  // an audible click the first time a Library pad is previewed. Only
-  // covers 53-EDO (a fresh song's own default tuning) at a middle
-  // register - a song in a different tuning, or a note far from that
-  // register, still builds lazily on first use, same as before.
-  prewarmLibraryInstruments(instrument_provider, channel_config, Tuning::EDO53);
-
   // MixerFactory falls back to AMBISONIC_STEREO at actual mixer-
   // construction time if no SOFA file resolves (or libmysofa isn't
   // compiled in), so defaulting to AMBISONIC_BINAURAL here is safe even
@@ -227,7 +219,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
   mixer_type_ = MixerType::AMBISONIC_STEREO;
 #endif
 
-  commands_.define("save-buffer", [this]() {
+  commands_.define(cellui::Command{"save-buffer"}, [this]() {
     auto song = getCurrentSong();
     if (saveTrimmed(getCurrentSongName())) {
       last_saved_versions_[getCurrentSongName()] = song->getSaveMark();
@@ -245,7 +237,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
   // is row-exact, matching kill-row's own resolution. A silent no-op if
   // nothing resolves (no current track set, nothing placed there, or the
   // resolved clip has nothing playable to merge).
-  commands_.define("merge-clip-to-background", [this]() {
+  commands_.define(cellui::Command{"merge-clip-to-background"}, [this]() {
     auto & song = getSong();
     auto track_id = song.getCurrentTrackId();
     if (track_id < 0) return;
@@ -263,7 +255,8 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
   // arrangement note or placement, but never while the song plays.
   auto follow = [this](Song & song) {
     auto place = song.lastUndoPlace();
-    if (place.track_id >= 0) song.setCurrentTrackId(place.track_id);
+    // A selected group stays selected for a change in its own stack.
+    if (place.track_id >= 0 && !ChordStack::holds(song, song.getCurrentTrackId(), place.track_id)) song.setCurrentTrackId(place.track_id);
     if (place.clip_index >= 0)
       focusUndoneClip(place.track_id, place.clip_index, place.row);
     else if (place.row >= 0 && !getPlaybackInfo().isPlaying()) setEditPosition(place.row);
@@ -278,7 +271,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
            state == ClipHighlight::RECORDING || state == ClipHighlight::RECORD_QUEUED ||
            state == ClipHighlight::RECORD_STOPPING;
   };
-  commands_.define("undo", [this, follow, sounding]() {
+  commands_.define(cellui::Command{"undo"}, [this, follow, sounding]() {
     auto & song = getSong();
     bool take = song.document().inGroup();
     if (sounding(song.nextUndoPlace())) {
@@ -290,7 +283,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
     log(done ? "Undo" : take ? "Undo: not while recording"
                              : "Nothing to undo");
   });
-  commands_.define("undo-redo", [this, follow, sounding]() {
+  commands_.define(cellui::Command{"undo-redo"}, [this, follow, sounding]() {
     auto & song = getSong();
     bool take = song.document().inGroup();
     if (sounding(song.nextRedoPlace())) {
@@ -302,15 +295,15 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
     log(done ? "Redo" : take ? "Redo: not while recording"
                              : "Nothing to redo");
   });
-  commands_.define("toggle-metronome", [this]() {
+  commands_.define(cellui::Command{"toggle-metronome"}, [this]() {
     setMetronomeOn(!metronome_on_);
     log(metronome_on_ ? "Metronome on" : "Metronome off");
   });
-  commands_.define("tempo-increase", [this]() { setTempo(getSong().getTempo() + 1); });
-  commands_.define("tempo-decrease", [this]() { setTempo(getSong().getTempo() - 1); });
-  commands_.define("swing-increase", [this]() { setSwing(getSong().getSwing() + 1); });
-  commands_.define("swing-decrease", [this]() { setSwing(getSong().getSwing() - 1); });
-  commands_.define("toggle-record-quantize", [this]() {
+  commands_.define(cellui::Command{"tempo-increase"}, [this]() { setTempo(getSong().getTempo() + 1); });
+  commands_.define(cellui::Command{"tempo-decrease"}, [this]() { setTempo(getSong().getTempo() - 1); });
+  commands_.define(cellui::Command{"swing-increase"}, [this]() { setSwing(getSong().getSwing() + 1); });
+  commands_.define(cellui::Command{"swing-decrease"}, [this]() { setSwing(getSong().getSwing() - 1); });
+  commands_.define(cellui::Command{"toggle-record-quantize"}, [this]() {
     auto & song = getSong();
     Song::Edit edit(song, "toggle record quantize");
     song.setRecordQuantize(!song.getRecordQuantize());
@@ -325,7 +318,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
   // "stop that", regardless of which track happens to be selected right
   // now; changing the selected track while armed is harmless, since
   // disarming never re-reads it.
-  commands_.define("toggle-record-arm", [this]() {
+  commands_.define(cellui::Command{"toggle-record-arm"}, [this]() {
     auto stop_sample_auto_started_playback = [this]() {
       if (record_arm_auto_started_playback_) togglePlaying();
       record_arm_auto_started_playback_ = false;
@@ -393,6 +386,10 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
       // to be running for.
       if (!clip_grid_focused_ && !getPlaybackInfo().isPlaying()) startAutoRecordPlayback(record_arm_auto_started_playback_);
     } else if (clip_grid_focused_) {
+      if (song.isGroupTrack(track_id) && !ChordStack::of(song, track_id)) {
+        log("A group records through its chord stack, and this one has none");
+        return;
+      }
       // Per-track Live View note capture: arming alone starts nothing
       // (toggleTrackArmed() is pure readiness, and already stops/finalizes
       // any in-flight take on the way to disarming - see its own doc
@@ -409,8 +406,8 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
     }
   });
   // Placeholder: it says so, as the UI's own unbuilt commands do.
-  commands_.define("add-filter", [this]() { log("add-filter: not implemented yet"); });
-  commands_.define("toggle-limiter", [this]() {
+  commands_.define(cellui::Command{"add-filter"}, [this]() { log("add-filter: not implemented yet"); });
+  commands_.define(cellui::Command{"toggle-limiter"}, [this]() {
     auto & song = getSong();
     const bool on = !song.getLimiter();
     {
@@ -419,7 +416,7 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
     }
     log(on ? "Limiter on" : "Limiter off (output only clamped at full scale)");
   });
-  commands_.define("toggle-mixer-type", [this]() {
+  commands_.define(cellui::Command{"toggle-mixer-type"}, [this]() {
     // "Bypass HRTF entirely" toggle: AMBISONIC_STEREO <-> AMBISONIC_BINAURAL.
     // A no-op for a MONO config - MixerFactory never attempts binaural
     // decoding there regardless of this setting (see MixerFactory.cpp) -
@@ -609,7 +606,7 @@ Controller::refreshBufferCommands() {
     if (!current.count(name)) commands_.undefine("switch-to-buffer:" + name);
   }
   for (auto & name : current) {
-    commands_.define("switch-to-buffer:" + name, [this, name]() { switchToBuffer(name); });
+    commands_.define(cellui::Command{"switch-to-buffer:" + name}, [this, name]() { switchToBuffer(name); });
   }
   registered_buffer_commands_ = std::move(current);
 }
@@ -646,6 +643,7 @@ Controller::openSong(const string & filename, string * error) {
     return false;
   }
 
+  prewarmSongInstruments(*song);
   addBuffer(song, filename, song->getSaveMark());
   return true;
 }
@@ -724,24 +722,9 @@ Controller::switchToBuffer(const string & name) {
   {
     std::lock_guard<std::mutex> guard(song_mutex_);
     if (buffers_.find(song_id) == buffers_.end()) {
-      // Not open yet - create it fresh, same starter content "New" used
-      // to set up back when it was its own command (see this method's own
-      // doc comment on Controller.h).
+      // Not open yet - create it fresh.
       auto song = make_shared<Song>();
-      // Playable at once: a grand piano on track 0, percussion on track 1.
-      auto piano = make_unique<GenericInstrument>();
-      piano->setFrom("piano.acoustic.grand");
-      piano->prepare(getInstrumentProvider());
-      song->addInstrument(std::move(piano));
-      // Spread across the stage so the starter song has some spatiality.
-      auto piano_track = make_unique<InstrumentTrack>(0);
-      piano_track->setAzimuth(-30);
-      piano_track->setDistance(2);
-      song->addTrack(std::move(piano_track));
-      auto drum_track = make_unique<PercussionTrack>();
-      drum_track->setAzimuth(30);
-      drum_track->setDistance(3);
-      song->addTrack(std::move(drum_track));
+      new_song_content(*song, getInstrumentProvider());
       // A song never opened from a file is compiled without a provider, which
       // leaves the drum kit unresolved; do it once here, as open() does.
       song->compileTracks(&getInstrumentProvider());
@@ -925,6 +908,7 @@ Controller::setEditPosition(int absolute_row) {
 void
 Controller::receivePlaybackSnapshot(const string & buffer_name, const PlaybackInfo & info) {
   mirrorSceneChange(buffer_name, info);
+  warnAboutAudioFlags(buffer_name, info);
   if (buffer_name != current_song_name_) {
     // Not the buffer currently being looked at/edited - e.g. a buffer
     // still playing in the background while a different one is active
@@ -962,6 +946,21 @@ Controller::receivePlaybackSnapshot(const string & buffer_name, const PlaybackIn
   // LED refresh included - it still just reads the model, unchanged) ever
   // shows a value the engine hasn't actually reached yet.
   syncLiveGlideStateIntoModel(buffer_name, info);
+}
+
+void Controller::warnAboutAudioFlags(const string & buffer_name, const PlaybackInfo & info) {
+  auto song = getSongByName(buffer_name);
+  if (!song) return;
+  auto flags = info.getTrackInfo(song->getMasterTrack().getInternalId()).getFlags();
+  auto & state = flag_warnings_[buffer_name];
+  const bool raised = flags.has(AudioFlag::OutOfRange) && !state.active.has(AudioFlag::OutOfRange);
+  state.active = flags;
+  if (!raised || buffer_name != current_song_name_) return;
+  const auto now = std::chrono::steady_clock::now();
+  if (state.ever_warned && now - state.warned_at < kFlagWarningInterval) return;
+  state.ever_warned = true;
+  state.warned_at = now;
+  log("Warning: a note is outside the range its instrument was sampled over; the nearest sample plays it");
 }
 
 // A launched scene's tempo and running time signature are applied by the
@@ -1134,6 +1133,101 @@ void Controller::armTrack(int track_id) {
   if (auto song = getCurrentSong()) song->setCurrentTrackId(track_id);
 }
 
+bool Controller::isTrackArmed(int track_id) const {
+  if (armed_track_ == track_id) return true;
+  auto song = getCurrentSong();
+  return armed_track_ && song && ChordStack::holds(*song, *armed_track_, track_id);
+}
+
+std::optional<int>
+Controller::getTakeGroup() const {
+  auto song = getCurrentSong();
+  if (!song || !armed_track_) return std::nullopt;
+  for (auto & [track_id, take] : clip_recording_takes_) {
+    if (ChordStack::holds(*song, *armed_track_, track_id)) return armed_track_;
+  }
+  return std::nullopt;
+}
+
+void Controller::trimGroupTakes(int group_id) {
+  auto song = getCurrentSong();
+  auto stack = song ? ChordStack::of(*song, group_id) : std::nullopt;
+  if (!stack) return;
+  for (auto id : stack->children()) trimClipRecordingClip(id);
+}
+
+void Controller::recordTakeNote(int track_id, int column, int value, int velocity) {
+  column = ChordStack::writtenColumn(column);
+  if (column < 0) return;
+  auto it = clip_recording_takes_.find(track_id);
+  auto song = getCurrentSong();
+  if (it == clip_recording_takes_.end() || !song) return;
+  const auto take_step = song->getRecordQuantize() ? clip_player_.quantizedStep() : clip_player_.rawStep();
+  // Every track of the take gets its clip with the first note, so each has one to play back.
+  for (auto id : it->second.group_tracks) {
+    if (id != track_id) ensureClipRecordingClip(id, take_step.step, take_step.bar_start);
+  }
+  const auto row = ensureClipRecordingClip(track_id, take_step.step, take_step.bar_start);
+  auto clips = song->getClips(track_id);
+  const auto clip_index = getClipRecordingClipIndex(track_id);
+  if (row < 0 || clip_index < 0 || clip_index >= static_cast<int>(clips.size())) return;
+  auto clip = clips[static_cast<size_t>(clip_index)];
+  Note note(value, static_cast<short>(velocity), static_cast<short>(take_step.delay));
+  tuneNewNote(*song, track_id, note);
+  Song::Edit edit(*song, "record note");
+  clip.getLeafPattern().setNote(row % std::max(1, clip.getLength()), column, note);
+}
+
+void Controller::recordTakeOff(int track_id, int column) {
+  column = ChordStack::writtenColumn(column);
+  if (column < 0) return;
+  auto it = clip_recording_takes_.find(track_id);
+  auto song = getCurrentSong();
+  if (it == clip_recording_takes_.end() || !it->second.clip_ready || !song) return;
+  endNotePressure(track_id, column);
+  const auto take_step = song->getRecordQuantize() ? clip_player_.quantizedStep() : clip_player_.rawStep();
+  const auto row = ensureClipRecordingClip(track_id, take_step.step, take_step.bar_start);
+  auto clips = song->getClips(track_id);
+  const auto clip_index = getClipRecordingClipIndex(track_id);
+  if (row < 0 || clip_index < 0 || clip_index >= static_cast<int>(clips.size())) return;
+  auto clip = clips[static_cast<size_t>(clip_index)];
+  auto pattern = clip.getLeafPattern();
+  const auto clip_row = row % std::max(1, clip.getLength());
+  // A row holds the note or its off, and the note is kept.
+  const auto at = pattern.getNote(clip_row, column);
+  if (at.isDefined() && !at.isOff() && !at.isAftertouch()) return;
+  Song::Edit edit(*song, "record note release");
+  pattern.setNote(clip_row, column, Note::off(constants::NEUTRAL_VELOCITY, static_cast<short>(take_step.delay)));
+}
+
+short Controller::recordTakePressure(int track_id, int column, short pressure) {
+  column = ChordStack::writtenColumn(column);
+  auto song = getCurrentSong();
+  if (column < 0 || !song || !isClipRecording(track_id)) return pressure;
+  auto current_row = [this, track_id, song]() {
+    if (!isClipRecording(track_id)) return -1;
+    const auto step = song->getRecordQuantize() ? clip_player_.quantizedStep() : clip_player_.rawStep();
+    return ensureClipRecordingClip(track_id, step.step, step.bar_start);
+  };
+  auto write_row = [this, track_id, column, song](int row, short value) {
+    auto clips = song->getClips(track_id);
+    const auto clip_index = getClipRecordingClipIndex(track_id);
+    if (row < 0 || clip_index < 0 || clip_index >= static_cast<int>(clips.size())) return;
+    auto clip = clips[static_cast<size_t>(clip_index)];
+    auto pattern = clip.getLeafPattern();
+    const auto clip_row = row % std::max(1, clip.getLength());
+    auto note = pattern.getNote(clip_row, column);
+    if (note.isDefined() && !note.isAftertouch()) return; // the note's own row keeps the note
+    note.setDelay(0);
+    note.setVelocity(value);
+    pattern.setNote(clip_row, column, note);
+  };
+  const int row = current_row();
+  const auto step = song->getRecordQuantize() ? clip_player_.quantizedStep() : clip_player_.rawStep();
+  Song::Edit edit(*song, "note pressure");
+  return notePressure(row, track_id, column, pressure, step.delay, write_row, current_row);
+}
+
 void Controller::armArrangementRecord() {
   arrangement_record_armed_ = true;
   if (armed_track_) return;
@@ -1158,49 +1252,6 @@ Controller::getLiveTrackId() const {
   return song->getCurrentTrackId();
 }
 
-std::vector<int>
-Controller::getSelectedTrackIds() const {
-  auto song = getCurrentSong();
-  if (!song) return {};
-  int current = song->getCurrentTrackId();
-  if (current != split_anchor_) {
-    split_extra_.clear();
-    split_anchor_ = current;
-  }
-  if (current < 0) return {};
-  std::vector<int> out;
-  for (int id : song->getPlayableTrackIds()) {
-    if (id == current || split_extra_.count(id)) out.push_back(id);
-  }
-  return out;
-}
-
-void Controller::toggleSplitTrack(int track_id) {
-  auto selected = getSelectedTrackIds(); // moves the anchor to the current track
-  if (track_id == split_anchor_) return;
-  if (!split_extra_.erase(track_id)) {
-    if (!getCurrentSong() || !getCurrentSong()->getMasterTrack().getChildByInternalId(track_id)) return;
-    split_extra_.insert(track_id);
-  }
-}
-
-void Controller::clearSplitTracks() {
-  split_extra_.clear();
-}
-
-KeySplit Controller::getKeySplit() const {
-  auto song = getCurrentSong();
-  if (!song) return {};
-  std::vector<int> pitched;
-  for (int id : getSelectedTrackIds()) {
-    auto track = asLeafTrack(song->getMasterTrack().getChildByInternalId(id));
-    if (track && track->getType() != TrackType::SAMPLE && song->getTuningForTrack(*track) != Tuning::PERCUSSION) pitched.push_back(id);
-  }
-  // Two tracks are what a split has: the lower ordinal plays the roots.
-  if (pitched.size() != 2) return {};
-  return {pitched[0], pitched[1]};
-}
-
 bool
 Controller::isMonitoring(int track_id) const {
   auto song = getCurrentSong();
@@ -1211,7 +1262,8 @@ Controller::isMonitoring(int track_id) const {
   // Auto (a note track's In counts as Auto): a sample track hears the input while it records or is armed; a
   // note track hears its notes while it is the live track.
   if (leaf_track->getType() == TrackType::SAMPLE) return isTrackArmed(track_id) || (isThresholdArmed() && track_id == getRecordingTrackId());
-  return getLiveTrackId() == track_id || getKeySplit().has(track_id);
+  const auto live = getLiveTrackId();
+  return live == track_id || (live && ChordStack::holds(*song, *live, track_id));
 }
 
 void
@@ -1239,14 +1291,12 @@ Controller::getRealtimeTrackIds() const {
   auto song = getCurrentSong();
   if (!song) return {};
   std::set<int> ids;
-  // Where live notes go: the selection (a take pins it).
+  // Where live notes go: the current track (a take pins it).
   if (auto live = getLiveTrackId()) ids.insert(*live);
-  if (auto split = getKeySplit(); split.active()) {
-    ids.insert(split.root_track);
-    ids.insert(split.chord_track);
-  }
   // Where a take goes, whether or not it is the selection.
-  if (armed_track_) ids.insert(*armed_track_);
+  if (armed_track_) {
+    for (int id : song->getPlayableTrackIdsUnder(*armed_track_)) ids.insert(id);
+  }
   if (threshold_armed_ || isRecording()) ids.insert(getRecordingTrackId());
   auto playable = song->getPlayableTrackIds();
   // What hears the input: a sample track while it monitors.
@@ -1409,12 +1459,26 @@ Controller::glideTrackAzimuth(int track_id, float target_degrees, float duration
     static_cast<int>(target_degrees * 10.0f + (target_degrees >= 0.0f ? 0.5f : -0.5f)), static_cast<int>(std::max(0.0f, duration_seconds) * 1000.0f + 0.5f)));
 }
 
+void Controller::beginEffectGesture(const std::string & label) {
+  auto song = getCurrentSong();
+  if (!song || effect_gesture_song_ || song->inEdit() || song->document().inGroup()) return;
+  song->document().beginGroup(label);
+  effect_gesture_song_ = song;
+}
+
+void Controller::endEffectGesture() {
+  if (!effect_gesture_song_) return;
+  if (effect_gesture_song_->document().inGroup()) effect_gesture_song_->document().endGroup();
+  effect_gesture_song_.reset();
+}
+
 void
 Controller::setBusEffectKind(int slot, BusEffectKind kind) {
   auto song = getCurrentSong();
+  const bool enabled = song->getBusSlot(slot).isEnabled();
   Song::Edit edit(*song, "set bus effect");
   song->setBusSlotKind(slot, kind);
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_BUS_EFFECT, getCurrentSongName(), slot, static_cast<int>(kind)));
+  if (!enabled && kind != BusEffectKind::None) song->editBusEffect(slot, [](BusEffect & effect) { effect.setEnabled(false); });
 }
 
 void Controller::setPerformanceEffect(int track_id, PerformanceEffect effect, int pressure) {
@@ -1798,6 +1862,12 @@ Controller::trimTakenClip(int track_id, const ClipRecordingTake & take) {
   Song::Edit edit(*song, "finish take clip");
   int last_row = -1;
   for (auto & [ row, notes ] : clip.getLeafPattern().getNotesByRow()) last_row = std::max(last_row, static_cast<int>(row));
+  // The tracks of a group take loop together: as long as the last note of any of them needs.
+  for (auto id : take.group_tracks) {
+    auto other = song->getClips(id);
+    if (id == track_id || take.clip_index >= static_cast<int>(other.size())) continue;
+    for (auto & [row, notes] : other[static_cast<size_t>(take.clip_index)].getLeafPattern().getNotesByRow()) last_row = std::max(last_row, static_cast<int>(row));
+  }
   auto rows_per_bar = song->barRowsAt(song->barStartAtOrBefore(take.origin_step));
   // Nothing actually landed (the take was armed and disarmed with no note
   // ever written) - one bar, matching every other freshly-created clip's
@@ -2214,9 +2284,17 @@ Controller::finishSampleCapture() {
 }
 
 void
-Controller::prewarmInstrumentForPreview(const Track * instrument, int note_value) const {
+Controller::prewarmSongInstruments(const Song & song) const {
+  const Tuning tuning = song.getTuning();
+  for (auto & instrument : song.getInstrumentPool().getInstruments()) {
+    if (instrument) prewarmInstrumentTree(*instrument, channel_config, tuning, referenceNoteFor(tuning));
+  }
+}
+
+void
+Controller::prewarmInstrumentForPreview(const Track * instrument, int note_value, std::optional<Tuning> tuning_override) const {
   if (!instrument) return;
   auto song = getCurrentSong();
-  Tuning tuning = song ? song->getTuning() : Tuning::EDO31;
+  Tuning tuning = tuning_override ? *tuning_override : song ? song->getTuning() : Tuning::EDO31;
   prewarmInstrumentTree(*instrument, channel_config, tuning, note_value);
 }

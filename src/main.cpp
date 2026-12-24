@@ -52,11 +52,12 @@ using namespace std;
 
 static void
 printUsage() {
-  fmt::print("usage: synth [options] [song.xml]\n"
-             "       synth --render out.wav [options] song.xml\n"
-             "With no song, opens songs/welcome.xml, or an empty song if it is missing.\n"
-             "\n"
-             "Audio:\n");
+  fmt::print(
+      "usage: synth [options] [song.xml]\n"
+      "       synth --render out.wav [options] song.xml\n"
+      "With no song, starts a new one: percussion and a group of two instruments.\n"
+      "\n"
+      "Audio:\n");
   printCommonOptionsUsage(stdout);
   fmt::print(
       "  --render FILE          render the song to a WAV file and exit\n"
@@ -77,23 +78,24 @@ printUsage() {
       "                         as live playing on that many would (see docs/low-latency.md)\n"
       "\n"
       "User interface:\n"
-      "  --ui MODE              auto, terminal, window, vulkan, dumb or headless (default auto);\n"
+      "  --ui MODE              auto, terminal, window, vulkan, line or headless (default auto);\n"
       "                         vulkan is a window on a Vulkan device, in builds with it;\n"
-      "                         terminal is any terminal, one that cannot be addressed\n"
-      "                         (TERM=dumb, a teleprinter, a pipe) included: there it is a\n"
-      "                         line prompt, which dumb asks for on any terminal;\n"
-      "                         CELLUI_PLATFORM names one too\n"
+      "                         line is a command prompt, edited where it stands on a\n"
+      "                         terminal that can be addressed and plain elsewhere\n"
+      "                         (TERM=dumb, a teleprinter, a pipe); terminal is any\n"
+      "                         terminal, one that cannot be addressed included: there it\n"
+      "                         is the plain prompt; CELLUI_PLATFORM names one too\n"
       "  --fullscreen           start the window fullscreen (--ui window)\n"
-      "  --view VIEW            live or arrangement: the view to start in (default live)\n"
+      "  --view VIEW            live, arrangement or rack: the view to start in (default live)\n"
       "  --keymap KEYMAP        gui or terminal: the key bindings to use instead of the\n"
       "                         display's own (the window uses gui, the terminal terminal)\n"
       "  --theme THEME          dark, light, ansi16 or ansi8 (default: from the terminal's colours)\n"
       "  --reduced-motion       no easing or pulsing (also SYNTH_REDUCED_MOTION=1)\n"
-      "  --link-class CLASS     auto, full, 30, 15, 5 or 1: take the link to the display to be\n"
-      "                         this fast instead of measuring it\n"
+      "  --quality LEVEL        auto, full, economy, reduced, low or minimal\n"
+      "  --cadence-divisor N    auto or a positive reference divisor (N or 1/N); graphical only\n"
       "  --pacer-log FILE       append a line per frame the terminal has taken in to FILE:\n"
       "                         time, bytes, the terminal's response delay, the bandwidth\n"
-      "                         estimate, link class, bytes in flight, grade, sample\n"
+      "                         estimate, quality, bytes in flight, grade, sample\n"
       "  --dither METHOD        nearest, ordered or floyd-steinberg: Sixel image dithering\n"
       "                         (default ordered)\n"
       "\n"
@@ -119,15 +121,16 @@ int main(int argc, char *argv[]) {
   bool theme_given = false;
   // --reduced-motion (or SYNTH_REDUCED_MOTION=1): no easing, no pulsing.
   bool reduced_motion = getenv("SYNTH_REDUCED_MOTION") != nullptr && strcmp(getenv("SYNTH_REDUCED_MOTION"), "0") != 0;
-  cellui::BackendKind ui_kind = cellui::BackendKind::AUTO; // --ui auto|terminal|window|vulkan|dumb|headless: which platform the program runs on
-  UI::View initial_view = UI::View::LIVE; // --view live|arrangement: which view the UI starts in
+  cellui::BackendKind ui_kind = cellui::BackendKind::AUTO; // --ui auto|terminal|window|vulkan|line|headless: which platform the program runs on
+  UI::View initial_view = UI::View::LIVE;                  // --view live|arrangement|rack: which view the UI starts in
   // --keymap gui|terminal: the keymap to use instead of the display's own.
   std::optional<cellui::KeymapProfile> keymap_profile;
   // --dither nearest|ordered|floyd-steinberg: how what has to meet the
   // terminal's palette (Sixel images) is dithered.
   auto dither = cellui::term::Dither::Method::ORDERED;
-  // --link-class auto|full|30|15|5|1: pin the link's class (empty: measure it).
-  std::optional<cellui::LinkClass> link_pin;
+  // Independent rendering quality and graphical cadence pins.
+  std::optional<cellui::QualityLevel> quality_pin;
+  std::optional<cellui::CadenceDivisor> cadence_pin;
   // The saved audio/MIDI device choices; --capture-device/--playback-device/
   // --midi-input override them for this run only (`devices`), never the file
   // (`saved_devices`, what the Controller persists from).
@@ -156,9 +159,11 @@ int main(int argc, char *argv[]) {
     } else if (strcmp(argv[i], "--view") == 0) {
       if (i + 1 < argc && strcmp(argv[i + 1], "live") == 0) initial_view = UI::View::LIVE;
       else if (i + 1 < argc && strcmp(argv[i + 1], "arrangement") == 0) initial_view = UI::View::ARRANGEMENT;
+      else if (i + 1 < argc && strcmp(argv[i + 1], "rack") == 0)
+        initial_view = UI::View::RACK;
       else {
-	fmt::print(stderr, "--view requires 'live' or 'arrangement'\n");
-	exit(1);
+        fmt::print(stderr, "--view requires 'live', 'arrangement' or 'rack'\n");
+        exit(1);
       }
       i++;
     } else if (strcmp(argv[i], "--keymap") == 0) {
@@ -171,16 +176,25 @@ int main(int argc, char *argv[]) {
       i++;
     } else if (strcmp(argv[i], "--ui") == 0) {
       if (i + 1 >= argc || !cellui::parseBackendKind(argv[i + 1], ui_kind)) {
-        fmt::print(stderr, "--ui requires 'auto', 'terminal', 'window', 'vulkan', 'dumb' or 'headless'\n");
+        fmt::print(stderr, "--ui requires 'auto', 'terminal', 'window', 'vulkan', 'line' or 'headless'\n");
+        exit(1);
+      }
+      i++;
+    } else if (strcmp(argv[i], "--quality") == 0) {
+      if (i + 1 >= argc || !cellui::parseQualityLevel(argv[i + 1], quality_pin)) {
+        fmt::print(stderr, "--quality requires auto, full, economy, reduced, low or minimal\n");
+        exit(1);
+      }
+      i++;
+    } else if (strcmp(argv[i], "--cadence-divisor") == 0) {
+      if (i + 1 >= argc || !cellui::parseCadenceDivisor(argv[i + 1], cadence_pin)) {
+        fmt::print(stderr, "--cadence-divisor requires auto or a positive divisor (N or 1/N)\n");
         exit(1);
       }
       i++;
     } else if (strcmp(argv[i], "--link-class") == 0) {
-      if (i + 1 >= argc || !cellui::parseLinkClass(argv[i + 1], link_pin)) {
-        fmt::print(stderr, "--link-class requires 'auto', 'full', '30', '15', '5' or '1'\n");
-        exit(1);
-      }
-      i++;
+      fmt::print(stderr, "--link-class was replaced by --quality and --cadence-divisor\n");
+      exit(1);
     } else if (strcmp(argv[i], "--pacer-log") == 0) {
       if (i + 1 >= argc) {
         fmt::print(stderr, "--pacer-log requires a file name\n");
@@ -326,13 +340,13 @@ int main(int argc, char *argv[]) {
     bool understood = true;
     requested = cellui::platformFromEnvironment(&understood);
     if (!understood) {
-      fmt::print(stderr, "CELLUI_PLATFORM must be 'auto', 'terminal', 'window', 'vulkan', 'dumb' or 'headless'\n");
+      fmt::print(stderr, "CELLUI_PLATFORM must be 'auto', 'terminal', 'window', 'vulkan', 'line' or 'headless'\n");
       exit(1);
     }
   }
   const cellui::PlatformSelection platform = cellui::selectPlatform(requested, cellui::probeBackendEnvironment());
   // No screen: the song plays and the program is its commands (HeadlessUI).
-  const bool screenless = platform.kind == cellui::BackendKind::HEADLESS || platform.kind == cellui::BackendKind::DUMB;
+  const bool screenless = platform.kind == cellui::BackendKind::HEADLESS || platform.kind == cellui::BackendKind::LINE;
 
   // Detach before any thread or audio handle exists - fork() only carries
   // the calling thread over. Returns in the daemon process only; the
@@ -388,24 +402,8 @@ int main(int argc, char *argv[]) {
       if (!controller->openSong(path)) exit(1);
     }
   } else {
-    // No file given on the command line - open the bundled welcome song by
-    // default: the project-local, cwd-relative copy first (running
-    // straight out of the source tree, findDefaultSoundFont()'s own
-    // data/-override precedent in Controller.cpp), then the `make
-    // install`ed copy (paths::installedWelcomeSongPath(), baked in at configure
-    // time - see InstallPaths.h.in), falling back to a fresh empty buffer
-    // if neither is there. No separate "new song" entry point otherwise
-    // (see Controller.h's own switchToBuffer() comment) - freshBufferName()
-    // picks a buffer name nothing has open yet (trivially "song.xml" this
-    // early), and switchToBuffer() creates it since it doesn't recognize
-    // the name.
-    error_code ec;
-    string welcome_song;
-    if (filesystem::is_regular_file("songs/welcome.xml", ec)) welcome_song = "songs/welcome.xml";
-    else if (filesystem::is_regular_file(paths::installedWelcomeSongPath(), ec)) welcome_song = paths::installedWelcomeSongPath();
-    if (welcome_song.empty() || !controller->openSong(welcome_song)) {
-      controller->switchToBuffer(controller->freshBufferName());
-    }
+    // No file given on the command line: the default song.
+    controller->switchToBuffer(controller->freshBufferName());
   }
 
   auto midi = createMidiInput(logger);
@@ -423,6 +421,10 @@ int main(int argc, char *argv[]) {
 #endif
    
   if (screenless) {
+    if (cadence_pin) {
+      fmt::print(stderr, "--cadence-divisor requires a graphical display\n");
+      return 1;
+    }
     cellui::ApplicationOptions headless_options;
     headless_options.ui = requested;  // what was asked, so `info` can say why this platform
     headless_options.title = "synth";
@@ -459,7 +461,7 @@ int main(int argc, char *argv[]) {
   std::string ui_error;
   auto app = cellui::Application::open(std::move(app_options), &ui_error);
   if (app && !app->hasScreen()) {
-    ui_error = "no screen could be opened and the terminal cannot be addressed; try --ui headless or --ui dumb";
+    ui_error = "no screen could be opened and the terminal cannot be addressed; try --ui headless or --ui line";
     app.reset();
   }
   if (!app) {
@@ -467,6 +469,10 @@ int main(int argc, char *argv[]) {
     return 1;
   }
   cellui::Backend * backend = &app->backend();
+  if (cadence_pin && backend->linkStatus().cadence.kind != cellui::PresentationKind::GRAPHICAL) {
+    fmt::print(stderr, "--cadence-divisor requires a graphical display\n");
+    return 1;
+  }
   // Without --theme, the colours follow the backend's own: light on a
   // light background.
   bool light = app->light();
@@ -489,7 +495,8 @@ int main(int argc, char *argv[]) {
   ui.setAutoplay(autoplay);
   ui.setInitialView(initial_view);
   if (keymap_profile) ui.setKeymapProfile(*keymap_profile);
-  if (link_pin) ui.setLinkPin(link_pin);
+  if (quality_pin) ui.setQualityPin(quality_pin);
+  if (cadence_pin) ui.setCadencePin(cadence_pin);
   ui.setTheme(theme_name);
   ui.setReducedMotion(reduced_motion);
   if (fullscreen && !ui.setFullscreen(true)) fmt::print(stderr, "--fullscreen needs --ui window; ignored\n");

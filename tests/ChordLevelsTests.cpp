@@ -104,33 +104,6 @@ struct Keys {
 
 } // namespace
 
-TEST(the_cursor_has_five_widths_and_steps_through_them) {
-  CHECK(kSopranoWidth == 11 && kMaxCursorWidth == 8);
-  // The Soprano's width is off for now: widening stops at the Alto, though the width still exists.
-  const std::vector<int> widths = {1, 4, 7, 8, 11};
-  for (std::size_t i = 0; i + 1 < widths.size(); i++) {
-    CHECK(widerCursorWidth(widths[i]) == (widths[i + 1] <= kMaxCursorWidth ? widths[i + 1] : widths[i]));
-    CHECK(narrowerCursorWidth(widths[i + 1]) == widths[i]);
-  }
-  CHECK(widerCursorWidth(8) == 8);
-  CHECK(narrowerCursorWidth(1) == 1);
-  // A width that is none of them is the next one down.
-  const std::vector<std::pair<int, int>> snapped = {{0, 1}, {1, 1}, {2, 1}, {3, 1}, {4, 4}, {5, 4}, {6, 4}, {7, 7}, {8, 8}, {9, 8}, {10, 8}, {11, 11}, {20, 11}};
-  for (auto [asked, got] : snapped) {
-    CHECK(cursorWidthOrBelow(asked) == got);
-    CHECK(cursorColumns(asked).lower == cursorColumns(got).lower && cursorColumns(asked).upper == cursorColumns(got).upper);
-  }
-  // The columns a chord key writes: after the bass key's, the last of them (but at the widest) a closing note.
-  CHECK(cursorColumns(1).lower == 0 && cursorColumns(1).upper == 1);
-  CHECK(cursorColumns(4).lower == 1 && cursorColumns(4).upper == 3);
-  CHECK(cursorColumns(7).lower == 3 && cursorColumns(7).upper == 4);
-  CHECK(cursorColumns(8).lower == 3 && cursorColumns(8).upper == 5);
-  CHECK(cursorColumns(11).lower == 3 && cursorColumns(11).upper == 8); // the Alto, the Soprano's three columns and its closing note
-  for (int width : widths) {
-    if (width > 1) CHECK(cursorColumns(width).lower + cursorColumns(width).upper == width);
-  }
-}
-
 // The acceptance rows: keyboard octave 4, borrowed chords on; "–" is an empty column.
 TEST(the_columns_of_the_acceptance_rows) {
   Keys o(Scale::OTONAL);
@@ -449,7 +422,8 @@ TEST(the_bass_key_writes_a_tenor_in_the_octave_above_it) {
       CHECK(valueOf(tenor.closing) == bass + 2 * kEdo);
       if (!tenor.columns[1]) continue;
       const int fifth = tenor.downward ? valueOf(tenor.columns[0]) - valueOf(tenor.columns[1]) : valueOf(tenor.columns[1]) - valueOf(tenor.columns[0]);
-      CHECK(fifth == 31);
+      // A fifth, or a fourth where the chord has the note from the other end.
+      CHECK(fifth == 31 || fifth == 22);
     }
   }
 }
@@ -689,4 +663,88 @@ TEST(the_extra_notes_are_in_the_lowest_octave_above_the_alto_or_hang_from_the_an
       }
     }
   }
+}
+
+namespace {
+// What a bass key's Tenor shows: its two notes and its name.
+std::string tenorShown(const Keys & keys, const char * bass, int width = kMaxCursorWidth) {
+  auto t = keys.tenor(bass, width);
+  return spelled(t.columns[0]) + " " + spelled(t.columns[1]) + " | " + t.name;
+}
+// Whether a gamut note is one of a chord's notes, octaves ignored.
+bool inChord(const Completion & chord, std::size_t note) {
+  return std::any_of(chord.ratios.begin(), chord.ratios.end(), [&](std::size_t in) { return gamut::kExtendedDiamond[in].ratio.reduced() == gamut::kExtendedDiamond[note].ratio.reduced(); });
+}
+} // namespace
+
+// The Tenor is built from the key's chord: the fifth from the anchor in the chord's direction if the chord has it, else the fourth, else the anchor alone.
+TEST(the_tenor_follows_the_chord_of_its_key) {
+  Keys o(Scale::OTONAL);
+  Keys u(Scale::UTONAL);
+  Keys d(Scale::DIAMOND);
+  // The fifth, both directions.
+  CHECK(tenorShown(o, "C") == "C3 G3 | C harmonic fifth");
+  CHECK(tenorShown(o, "E") == "E3 A2 | E subharmonic fifth");
+  // The fourth, both directions, named by the fifth it is read from.
+  CHECK(tenorShown(o, "F♭") == "F♭3 B𝄫3 | B𝄫 harmonic fifth from F♭ (borrowed)");
+  CHECK(tenorShown(o, "G𝄪") == "G𝄪3 D𝄪3 | D𝄪 subharmonic fifth from G𝄪");
+  CHECK(tenorShown(u, "F𝄫") == "F𝄫3 A♭↑3 | A♭↑ harmonic fifth from F𝄫");
+  CHECK(tenorShown(u, "G♯") == "G♯3 D♯3 | D♯ subharmonic fifth from G♯ (borrowed)");
+  CHECK(tenorShown(d, "E♭") == "E♭3 A♭3 | A♭ harmonic fifth from E♭");
+  // Neither: the anchor alone.
+  CHECK(tenorShown(o, "B♭") == "B♭3 – | B♭");
+  CHECK(tenorShown(o, "F♯↑") == "F♯↑3 – | F♯↑");
+  CHECK(tenorShown(d, "B𝄫") == "B𝄫3 – | B𝄫");
+  // Without borrowed chords F♭ has no partner.
+  Keys plain(Scale::OTONAL, false);
+  CHECK(plain.tenor("F♭").columns[1] == std::nullopt);
+  // The Tenor of a chord key is the same.
+  CHECK(o.levels("F♭", std::nullopt, kTenorWidth).chord.name == "B𝄫 harmonic fifth from F♭ (borrowed)");
+  CHECK(spelled(o.levels("F♭", std::nullopt, kTenorWidth).upper[1]) == "B𝄫3");
+}
+
+// At the triad width the rule is applied to the triad the key gives there.
+TEST(the_tenor_follows_the_triad_at_the_triad_width) {
+  for (auto which : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
+    Keys keys(which);
+    for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
+      if (!keys.scale.holds(i)) continue;
+      const int bass = kC - kBass + keys.scale.stepOf(i);
+      const int key = kC + keys.scale.stepOf(i);
+      auto triad = chordLevels(keys.scale, std::nullopt, key, 7, {{key, i}});
+      auto tenor = bassTenor(keys.scale, bass, {{bass, i}}, 7);
+      if (triad.status != Status::OK || !tenor.columns[1]) continue;
+      CHECK(inChord(triad.chord, tenor.columns[1]->ratio));
+    }
+  }
+}
+
+// No Tenor holds a note outside its key's chord, borrowed chords on or off.
+TEST(no_tenor_holds_a_note_outside_its_chord) {
+  for (bool borrowed : {true, false}) {
+    for (auto which : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
+      Keys keys(which, borrowed);
+      for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
+        if (!keys.scale.holds(i)) continue;
+        const int bass = kC - kBass + keys.scale.stepOf(i);
+        const int key = kC + keys.scale.stepOf(i);
+        auto alto = chordLevels(keys.scale, std::nullopt, key, kMaxCursorWidth, {{key, i}});
+        auto tenor = bassTenor(keys.scale, bass, {{bass, i}});
+        if (alto.status != Status::OK) continue;
+        CHECK(tenor.downward == alto.chord.downward);
+        if (!tenor.columns[1]) continue;
+        CHECK(inChord(alto.chord, tenor.columns[1]->ratio));
+        // The partner is written on the side of the chord's direction.
+        CHECK(tenor.downward == (tenor.columns[1]->value < tenor.columns[0]->value));
+      }
+    }
+  }
+}
+
+TEST(the_columns_of_a_chord_are_the_bass_keys_and_then_the_chord_keys) {
+  // The last of a chord key's columns (but at the widest) is a closing note.
+  CHECK(cursorColumns(1).lower == 0 && cursorColumns(1).upper == 1);
+  CHECK(cursorColumns(4).lower == 1 && cursorColumns(4).upper == 3);
+  CHECK(cursorColumns(8).lower == 3 && cursorColumns(8).upper == 5);
+  CHECK(cursorColumns(11).lower == 3 && cursorColumns(11).upper == 8); // the Alto, the Soprano's three and its closing note
 }

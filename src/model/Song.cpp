@@ -396,16 +396,14 @@ static void storeChildTrack(const Track & track, XMLDocument & doc, XMLElement *
 }
 
 // Every InstrumentTrack in the tree (Group/Effect wrappers included - a pool
-// index has no notion of "root track only"), with its new pool index after
-// slot `removed_index` has just gone: pointing past it shifts down, pointing
-// at it is unassigned. Only the tracks that change are listed.
-static void collectInstrumentIdChanges(const Track & track, int removed_index, std::vector<std::pair<int, int> > & changes) {
+// index has no notion of "root track only") whose pool index `remap` changes,
+// with the new one.
+static void collectInstrumentIdChanges(const Track & track, const std::function<int(int)> & remap, std::vector<std::pair<int, int>> & changes) {
   if (auto * instrument_track = dynamic_cast<const InstrumentTrack *>(&track)) {
     auto id = instrument_track->getInstrumentId();
-    if (id == removed_index) changes.emplace_back(track.getInternalId(), -1);
-    else if (id > removed_index) changes.emplace_back(track.getInternalId(), id - 1);
+    if (auto new_id = remap(id); new_id != id) changes.emplace_back(track.getInternalId(), new_id);
   }
-  for (auto & child : track.getChildren()) collectInstrumentIdChanges(*child, removed_index, changes);
+  for (auto & child : track.getChildren()) collectInstrumentIdChanges(*child, remap, changes);
 }
 
 void
@@ -414,11 +412,30 @@ Song::removeInstrument(int index) {
   if (index < 0 || index >= static_cast<int>(instruments.size())) return;
   Edit edit(*this, "remove instrument");
   std::vector<std::pair<int, int> > changes;
-  collectInstrumentIdChanges(getMasterTrack(), index, changes);
+  // Pointing past the slot shifts down, pointing at it is unassigned.
+  collectInstrumentIdChanges(getMasterTrack(), [index](int id) { return id == index ? -1 : id > index ? id - 1
+                                                                                                      : id; }, changes);
   doc_->removeChild(poolNode(), tracknodes::kChildrenSlot, static_cast<size_t>(index));
   for (auto [ track_id, new_id ] : changes) {
     editTrack(track_id, [&](Track & track) { static_cast<InstrumentTrack &>(track).setInstrumentId(new_id); });
   }
+}
+
+bool Song::moveInstrument(int from, int to) {
+  auto count = static_cast<int>(getInstrumentPool().getInstruments().size());
+  if (from == to || from < 0 || to < 0 || from >= count || to >= count) return false;
+  Edit edit(*this, "move instrument");
+  std::vector<std::pair<int, int>> changes;
+  collectInstrumentIdChanges(getMasterTrack(), [from, to](int id) {
+    if (id == from) return to;
+    if (from < id && id <= to) return id - 1;
+    if (to <= id && id < from) return id + 1;
+    return id; }, changes);
+  doc_->moveChild(poolNode(), tracknodes::kChildrenSlot, static_cast<size_t>(from), static_cast<size_t>(to));
+  for (auto [track_id, new_id] : changes) {
+    editTrack(track_id, [&](Track & track) { static_cast<InstrumentTrack &>(track).setInstrumentId(new_id); });
+  }
+  return true;
 }
 
 void
@@ -555,6 +572,127 @@ bool Song::moveTrack(int track_id, int onto_track_id) {
   return true;
 }
 
+// Where an attached node sits: its parent, slot and index there.
+struct NodePlace {
+  doc::NodeId parent;
+  std::string slot;
+  size_t index;
+};
+
+static NodePlace nodePlace(const doc::Document & document, doc::NodeId node) {
+  auto n = document.get(node);
+  auto siblings = document.get(n->parent)->children(n->parent_slot);
+  return {n->parent, n->parent_slot, static_cast<size_t>(std::find(siblings->begin(), siblings->end(), node) - siblings->begin())};
+}
+
+static bool holdsTracks(const Track & track) {
+  return track.getType() == TrackType::MASTER || track.getType() == TrackType::GROUP || track.getType() == TrackType::EFFECT;
+}
+
+bool Song::canReparentTrack(int track_id, int parent_id) const {
+  auto & master = getMasterTrack();
+  auto track = master.getChildByInternalId(track_id), parent = master.getChildByInternalId(parent_id);
+  return track && parent && track != &master && holdsTracks(*parent) && !track->getChildByInternalId(parent_id);
+}
+
+bool Song::reparentTrack(int track_id, int parent_id, int index) {
+  if (!canReparentTrack(track_id, parent_id)) return false;
+  auto node = trackNode(track_id), parent = trackNode(parent_id);
+  auto from = nodePlace(*doc_, node);
+  auto children = doc_->get(parent)->children(tracknodes::kChildrenSlot);
+  auto count = (children ? children->size() : 0) - (from.parent == parent ? 1 : 0);
+  auto to = std::min(static_cast<size_t>(std::max(index, 0)), count);
+  if (from.parent == parent && from.index == to) return false;
+  Edit edit(*this, "move track");
+  if (from.parent == parent) {
+    doc_->moveChild(parent, from.slot, from.index, to);
+  } else {
+    doc_->removeChild(from.parent, from.slot, from.index);
+    doc_->insertChild(parent, tracknodes::kChildrenSlot, to, node);
+  }
+  return true;
+}
+
+int Song::wrapTrack(int track_id, std::unique_ptr<Track> wrapper) {
+  auto track = getMasterTrack().getChildByInternalId(track_id);
+  if (!track || track == &getMasterTrack() || !wrapper || !holdsTracks(*wrapper) || !wrapper->getChildren().empty()) return -1;
+  if (auto * effect = dynamic_cast<MonoEffect *>(wrapper.get())) {
+    // What it gets has no position any more: it stands where the one source in it does.
+    for (auto source = track; source; source = source->getChildren().size() == 1 ? source->getChildren()[0].get() : nullptr) {
+      auto take = [effect](const auto & from) {
+        effect->setAzimuth(from.getAzimuth());
+        effect->setElevation(from.getElevation());
+        effect->setDistance(from.getDistance());
+        effect->setExtent(from.getExtent());
+      };
+      if (auto * inner = dynamic_cast<const MonoEffect *>(source)) {
+        take(*inner);
+        break;
+      }
+      if (auto * leaf = dynamic_cast<const LeafTrack *>(source)) take(*leaf);
+    }
+  }
+  Edit edit(*this, wrapper->getType() == TrackType::EFFECT ? "add effect" : "add group");
+  if (wrapper->getId().empty()) wrapper->setId(generateUniqueTrackId());
+  auto wrapper_id = wrapper->getInternalId();
+  auto node = trackNode(track_id);
+  auto place = nodePlace(*doc_, node);
+  auto wrapper_node = compiler_->adopt(*doc_, std::shared_ptr<Track>(std::move(wrapper)));
+  doc_->removeChild(place.parent, place.slot, place.index);
+  doc_->insertChild(place.parent, place.slot, place.index, wrapper_node);
+  compiler_->commitAdopted(*doc_);
+  doc_->insertChild(wrapper_node, tracknodes::kChildrenSlot, 0, node);
+  return wrapper_id;
+}
+
+int Song::wrapAll(std::unique_ptr<Track> wrapper) {
+  std::vector<int> top;
+  for (auto & child : getMasterTrack().getChildren()) top.push_back(child->getInternalId());
+  if (top.empty()) return -1;
+  Edit edit(*this, "add effect");
+  const int id = wrapTrack(top.front(), std::move(wrapper));
+  for (size_t i = 1; id >= 0 && i < top.size(); i++) {
+    const auto node = trackNode(top[i]);
+    const auto place = nodePlace(*doc_, node);
+    doc_->removeChild(place.parent, place.slot, place.index);
+    doc_->insertChild(trackNode(id), tracknodes::kChildrenSlot, i, node);
+  }
+  return id;
+}
+
+bool Song::unwrapTrack(int track_id) {
+  auto track = getMasterTrack().getChildByInternalId(track_id);
+  if (!track || track == &getMasterTrack() || !holdsTracks(*track)) return false;
+  Edit edit(*this, track->getType() == TrackType::EFFECT ? "remove effect" : "remove group");
+  auto node = trackNode(track_id);
+  auto place = nodePlace(*doc_, node);
+  // While the wrapper is still in the tree, or taking them out would not be recorded.
+  auto slot = doc_->get(node)->children(tracknodes::kChildrenSlot);
+  for (size_t i = slot ? slot->size() : 0; i > 0; i--) {
+    auto child = doc_->removeChild(node, tracknodes::kChildrenSlot, i - 1);
+    doc_->insertChild(place.parent, place.slot, place.index + 1, child);
+  }
+  doc_->removeChild(place.parent, place.slot, place.index);
+  return true;
+}
+
+bool Song::swapWithInner(int track_id) {
+  auto outer = getMasterTrack().getChildByInternalId(track_id);
+  if (!outer || outer == &getMasterTrack() || !holdsTracks(*outer) || outer->getChildren().size() != 1 || !holdsTracks(*outer->getChildren()[0])) return false;
+  Edit edit(*this, "move effect");
+  const auto outer_node = trackNode(track_id), inner_node = trackNode(outer->getChildren()[0]->getInternalId());
+  const auto place = nodePlace(*doc_, outer_node);
+  // Each is taken out of something that is in the tree, or it would not be recorded.
+  doc_->removeChild(outer_node, tracknodes::kChildrenSlot, 0);
+  doc_->insertChild(place.parent, place.slot, place.index + 1, inner_node);
+  auto slot = doc_->get(inner_node)->children(tracknodes::kChildrenSlot);
+  for (size_t i = slot ? slot->size() : 0; i > 0; i--)
+    doc_->insertChild(outer_node, tracknodes::kChildrenSlot, 0, doc_->removeChild(inner_node, tracknodes::kChildrenSlot, i - 1));
+  doc_->removeChild(place.parent, place.slot, place.index);
+  doc_->insertChild(inner_node, tracknodes::kChildrenSlot, 0, outer_node);
+  return true;
+}
+
 bool
 Song::removeTrack(int id) {
   Edit edit(*this, "remove track");
@@ -579,6 +717,19 @@ Song::removeTrack(int id) {
   return true;
 }
 
+// Sample rate of the bus effects that only hold settings and never run.
+static constexpr int kPlaceholderBusSampleRate = 44100;
+
+static void writeChangedAttributes(doc::Document & document, doc::NodeId node, const tracknodes::ParamBag & before, const tracknodes::ParamBag & after) {
+  for (auto & [key, value] : after.values()) {
+    auto old = before.values().find(key);
+    if (old == before.values().end() || old->second != value) document.setProperty(node, key, doc::Value(value));
+  }
+  for (auto & [key, value] : before.values()) {
+    if (!after.values().count(key)) document.setProperty(node, key, doc::Value());
+  }
+}
+
 bool
 Song::editTrack(int track_id, const std::function<void(Track &)> & edit) {
   auto node = trackNode(track_id);
@@ -600,14 +751,29 @@ Song::editTrack(int track_id, const std::function<void(Track &)> & edit) {
   if (before.values() == after.values()) return true;
 
   Edit scope(*this, "edit track");
-  for (auto & [ key, value ] : after.values()) {
-    auto old = before.values().find(key);
-    if (old == before.values().end() || old->second != value) doc_->setProperty(node, key, doc::Value(value));
-  }
-  for (auto & [ key, value ] : before.values()) {
-    if (!after.values().count(key)) doc_->setProperty(node, key, doc::Value());
-  }
+  writeChangedAttributes(*doc_, node, before, after);
   return true;
+}
+
+void Song::editBusEffect(int slot, const std::function<void(BusEffect &)> & edit) {
+  auto node = busNode(slot);
+  auto descriptor = node == doc::kNoNode ? nullptr : findBusEffectDescriptor(doc_->get(node)->type);
+  if (!descriptor) return;
+  auto scratch = descriptor->factory(kPlaceholderBusSampleRate);
+  scratch->loadParameters(tracknodes::NodeParameterSource(*doc_, node));
+  tracknodes::ParamBag before, after;
+  scratch->storeParameters(before);
+  edit(*scratch);
+  scratch->storeParameters(after);
+  if (before.values() == after.values()) return;
+
+  Edit scope(*this, "edit bus effect");
+  writeChangedAttributes(*doc_, node, before, after);
+}
+
+void Song::swapBusEffects() {
+  Edit scope(*this, "swap bus effects");
+  doc_->moveChild(doc_->root(), "bus", 0, 1);
 }
 
 void
@@ -756,14 +922,6 @@ Song::publishedContentIsCurrent() const {
   auto fresh = compileContent();
   return contentDigest(content->scalars, content->arrangement, content->clips_by_track, content->scenes) == contentDigest(fresh->scalars, fresh->arrangement, fresh->clips_by_track, fresh->scenes);
 }
-
-// Sample rate used to construct Song's own bus-slot BusEffect instances
-// (Song::bus_slot_a_/bus_slot_b_) - these exist purely to own/(de)serialize
-// their own parameters (see Song.h's own doc comment on getBusSlot()) and
-// are never process()'d, so the exact value doesn't matter for correctness;
-// SongState::initialize() constructs the real, correctly-sample-rated
-// instances the audio thread actually uses.
-static constexpr int kPlaceholderBusSampleRate = 44100;
 
 // <bus> child elements are resolved to a slot by document order alone (no
 // disambiguating attribute - see Song.h's own doc comment and the
@@ -1786,6 +1944,42 @@ Song::getPlayableTrackIds() const {
   vector<int> ids;
   for (auto id : getRootTrackIds()) {
     if (structure.getBaselineInfo(id).color_ordinal_ >= 0) ids.push_back(id);
+  }
+  return ids;
+}
+
+static void collectClipColumns(const Track & track, const std::vector<int> & playable, std::vector<int> & out) {
+  const size_t before = out.size();
+  const bool is_playable = std::find(playable.begin(), playable.end(), track.getInternalId()) != playable.end();
+  for (auto & child : track.getChildren()) collectClipColumns(*child, playable, out);
+  const bool has_tracks = out.size() > before;
+  if (track.getType() == TrackType::GROUP && track.isCollapsed()) out.resize(before); // folded: the group's column alone
+  if (is_playable)
+    out.push_back(track.getInternalId());
+  else if (track.getType() == TrackType::GROUP && has_tracks)
+    out.insert(out.begin() + static_cast<std::ptrdiff_t>(before), track.getInternalId());
+}
+
+vector<int>
+Song::getClipColumnIds() const {
+  vector<int> ids;
+  collectClipColumns(getMasterTrack(), getPlayableTrackIds(), ids);
+  return ids;
+}
+
+bool Song::isGroupTrack(int track_id) const {
+  auto track = getMasterTrack().getChildByInternalId(track_id);
+  return track && track->getType() == TrackType::GROUP;
+}
+
+vector<int>
+Song::getPlayableTrackIdsUnder(int track_id) const {
+  auto track = getMasterTrack().getChildByInternalId(track_id);
+  if (!track) return {};
+  if (track->getType() != TrackType::GROUP) return {track_id};
+  vector<int> ids;
+  for (auto id : getPlayableTrackIds()) {
+    if (track->getChildByInternalId(id)) ids.push_back(id);
   }
   return ids;
 }

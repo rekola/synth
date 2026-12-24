@@ -96,6 +96,8 @@ def main():
     for _ in range(3):
         scr.send(b"\x1b[D")  # Left, already at the first track's first column
         scr.pump(0.15)
+    scr.send(b"\x1b")  # toggle-edit-arm: a note key only plays until it is armed
+    scr.wait(1.5)  # past the escape deadline, or the next key would be read as Meta
     scr.send(b"z")  # a note key: enters C-4 only if focus is still in the pattern editor
     scr.pump(0.5)
     check("Left past the pattern editor's first column keeps focus there",

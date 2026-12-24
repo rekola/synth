@@ -34,6 +34,13 @@ class StyleProvider : public cellui::StyleProvider {
     clip_paused_color = p.state_playing_dim;
     clip_recording_color = p.state_recording;
     clip_armed_color = p.state_recording_dim;
+    heading_bg_color = p.heading_bg;
+    panel_border_color = p.panel_border;
+    key_go_bg_color = p.key_go_bg;
+    key_play_bg_color = p.key_play_bg;
+    key_stop_bg_color = p.key_stop_bg;
+    key_pick_bg_color = p.key_pick_bg;
+    key_info_bg_color = p.key_info_bg;
     command_column_color = p.command_column;
     invalid_command_color = p.invalid_command;
     clip_text_color = p.text_on_track;
@@ -49,10 +56,20 @@ class StyleProvider : public cellui::StyleProvider {
     data_delay_color = p.data_delay;
     comma_up_color = p.comma_up;
     comma_down_color = p.comma_down;
+    panels = p.panels;
   }
 
   // The colour of a grid column's body: a panel surface over the gutters.
   Color grid_bg_color;
+
+  // The border and hatching of the outline's key-hint panel.
+  Color panel_border_color;
+  // The panel's key chips, by what the key does.
+  Color key_go_bg_color, key_play_bg_color, key_stop_bg_color, key_pick_bg_color, key_info_bg_color;
+
+  // The effects rack's panels.
+  std::array<PanelColors, kPanelLooks> panels;
+  const PanelColors & panel(PanelLook look) const { return panels[static_cast<size_t>(look)]; }
 
   // A track's identity colour, from the theme's palette.
   TrackPalette tracks;

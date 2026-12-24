@@ -148,6 +148,23 @@ paths:
   nothing, so an idle UI sleeps; a second later `Player` stops sending silent
   blocks. The UI blanks the scopes itself when they come back on screen
   (`InteractiveUI::scopes_stale_`).
+- **Audio flags** (`audio/AudioFlags.h`) share one 32-bit field in
+  `AudioBuffer`: structural bits (`Solo`, `HasAuxA`, `HasAuxB`) and
+  diagnostic bits (today `OutOfRange`). `metadata()` returns all bits;
+  `flags()` and `addFlags()` deal only with diagnostics. A new diagnostic
+  bit propagates automatically through `mix()`/`mixNamed()`/`assign()`/
+  `assignNamed()`, including channel-empty buffers. Copy/move preserve all
+  metadata; `zero()`/`clear()` clear diagnostics, not shape or solo.
+  Channel presence is fixed at allocation: OR the metadata of the
+  contributing buffers when planning a new accumulator's shape, not into
+  an already allocated destination. `TrackState::sumChildren()` selects
+  solo children before determining that shape, and `TrackFifo::read()`
+  unions the metadata of overlapping, valid chunks. A stage remaking a
+  buffer (e.g. Chorus) must still carry over diagnostics via
+  `addFlags(input.flags())`. A track reports diagnostics in `TrackInfo`
+  (sticky until a snapshot, like clipping), and
+  `SongState::takeMasterFlags()` gives the audible union for
+  `Controller::warnAboutAudioFlags()`. Structural bits are not warnings.
 
 ## Send bus (`src/bus/`) and per-track effects (`src/effects/`)
 
@@ -181,6 +198,13 @@ paths:
   (`voices`/`rate`/`delay`/`depth`/`mix`), with `decorrelate = false` so a
   silent channel stays silent, and processes Main and `AuxA`/`AuxB` through
   independent always-present state.
+- An effect on a track plays as a `LiveEffectState<Model, Dsp>`
+  (`effects/LiveEffectState.h`): when its settings differ after an edit it
+  makes a new DSP, which takes over the running state (`carryFrom()`), and
+  crossfades to it; off (`enabled`) is the DSP's `bypass()` with the same fade.
+  One with no history runs unheard until its delays have filled. The check runs
+  on the rendering thread (a worker's too); the track it is given comes from `RenderContext::getTracks()`, set
+  before every render call and good for that call only.
 - Nonlinear per-track effects (`Chorus`, `Distortion`) reduce their children
   to `MONO` before rendering (`reduceForEffect`) — panning deliberately
   doesn't survive under them — and re-encode with `encodeMonoAsPoint()` (W
@@ -195,6 +219,14 @@ paths:
   through silence (the no-buffer `apply(blockSamples)` overloads) so it
   decays and resumes correctly. Known, not fixed: `Distortion` can distort
   Main and aux differently under clipping (`docs/known_bugs.md`).
+
+- The effects a track can be given in the program, with their starting
+  settings, are `effects/EffectRegistry.h`. When the track tree changes,
+  `SongState::restructureTracks()` makes the state of every top-level track
+  whose nesting or pool instrument no longer matches the model anew, and
+  `TrackGraft` puts the old states that still have a place into it, so sounding
+  voices go on; `Splice` joins the sound across the change. Only a track whose
+  worker is still rendering it after part of a block is given up (voices cut).
 
 ## Instruments and voices
 

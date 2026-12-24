@@ -1,6 +1,7 @@
 #ifndef _OUTLINEVIEW_H_
 #define _OUTLINEVIEW_H_
 
+#include <cellui/DragDrop.h>
 #include <cellui/InfoDialog.h>
 #include <cellui/InputDispatcher.h>
 #include <cellui/InputEvents.h>
@@ -17,7 +18,10 @@
 #include <utility>
 
 #include "StyleProvider.h"
-#include <cellui/TreeView.h>
+#include <cellui/Tree.h>
+
+class SongStructure;
+class Track;
 
 // What a row's own default action(s) - Key::Enter/Key::Delete, and what
 // renderButtonBar() shows for it - target. SECTION covers every plain
@@ -46,7 +50,18 @@ struct outline_row_s {
 // target-track picker - a real floating ncselector plane (see
 // OutlineView::openTargetPicker()), not another Details panel line, so
 // picking one of its candidates never reaches here at all.
-enum class DetailsAction { DELETE, ADD_TO_SONG, PREVIEW, STOP, TOGGLE_TARGET_PICKER, TOGGLE_INFO };
+enum class DetailsAction { DELETE,
+                           ADD_EFFECT,
+                           EFFECT_SETTINGS,
+                           MOVE_UP,
+                           MOVE_DOWN,
+                           PROMOTE,
+                           DEMOTE,
+                           ADD_TO_SONG,
+                           PREVIEW,
+                           STOP,
+                           TOGGLE_TARGET_PICKER,
+                           TOGGLE_INFO };
 
 struct DetailsLine {
   std::string text;
@@ -88,20 +103,36 @@ struct DetailsLine {
 // openTargetPicker()'s own comment - 't' or a click opens it as a real
 // floating plane over this one, a candidate picked by clicking it or
 // Enter) - Song::addClip(). Key::Delete/Key::Backspace on a Track or pool
-// Instruments row removes it outright - no Clone yet (that wants real
-// undo scaffolding first, not a one-off here).
+// Instruments row removes it outright, except that an effect is taken away
+// from around its tracks, which stay.
+//
+// A row's actions are in its context menu (openContextMenu()); only the usual
+// ones have a key of their own.
+//
+// Song > Tracks is the whole track tree: a group's or an effect's row has the
+// tracks in it under it. "outline-add-effect" puts a chosen effect around the
+// row's track (or group, or effect); "outline-move-up"/"-down" move a track or
+// a pool instrument among its siblings, "outline-promote"/"-demote" a track
+// out of and into a group or effect, with everything in it, as Emacs's org
+// mode moves a subtree. The pointer drags the same rows: onto a group or an
+// effect puts the track in it, onto any other track takes that one's place,
+// onto the Tracks heading puts it last at the top. Each is one undo step.
 class OutlineView : public UIElement {
  public:
   // The view or the cursor is still easing: the loop keeps drawing frames.
-  bool isAnimating() const { return tree_.animating(); }
+  bool isAnimating() const { return tree_.view().animating(); }
 
   // Shows a modal list (title, label and value of each entry, current index) and calls back with the chosen value.
   using Chooser = std::function<void(const std::string &, std::vector<std::pair<std::string, int>>, int, std::function<void(const int &)>)>;
   void setChooser(Chooser choose) { choose_ = std::move(choose); }
+  // Opens the settings of the effect with the internal id it is given (UI::showEffectSettings()).
+  using SettingsOpener = std::function<void(int)>;
+  void setSettingsOpener(SettingsOpener open) { open_settings_ = std::move(open); }
 
-  OutlineView(cellui::Plane & parent) : UIElement(parent), tree_(getPlane()) {
+  OutlineView(cellui::Plane & parent) : UIElement(parent), tree_(cellui::ChildOf{*this}) {
+    tree_.setFocusable(false); // this element holds the focus and passes the keys on
     setCapsLockKey(true); // note-off in the preview
-    tree_.setBottomInset(kButtonBarRows);
+    defineCommands();
     tree_.setClosedByDefault({kCollapsedByDefault});
     connections_.push_back(tree_.activated.connect([this](int) { runDetailsAction(DetailsAction::ADD_TO_SONG); }));
     connections_.push_back(on<cellui::KeyDown>([this](const cellui::KeyDown & e, cellui::EventContext &) { return keyDown(e) ? cellui::Handled::yes : cellui::Handled::no; }));
@@ -109,6 +140,7 @@ class OutlineView : public UIElement {
     connections_.push_back(on<cellui::MouseDown>([this](const cellui::MouseDown & e, cellui::EventContext &) { return e.button == 1 && mouseDown(e.row, e.col) ? cellui::Handled::yes : cellui::Handled::no; }));
     connections_.push_back(on<cellui::MouseMove>([this](const cellui::MouseMove & e, cellui::EventContext &) { return (e.buttons & 1) && mouseDown(e.row, e.col) ? cellui::Handled::yes : cellui::Handled::no; }));
     connections_.push_back(on<cellui::MouseUp>([this](const cellui::MouseUp & e, cellui::EventContext &) { return e.button == 1 && mouseUp(e.row, e.col) ? cellui::Handled::yes : cellui::Handled::no; }));
+    connectDragging();
     connections_.push_back(on<cellui::Wheel>([this](const cellui::Wheel & e, cellui::EventContext &) { return wheel(e) ? cellui::Handled::yes : cellui::Handled::no; }));
   }
 
@@ -131,12 +163,13 @@ class OutlineView : public UIElement {
   bool isModal() const { return info_open_; }
   // Whether the view is still moving toward where it was scrolled to (on a
   // display that scrolls smoothly), so another frame is due.
-  bool animating() const { return tree_.animating(); }
+  bool animating() const { return tree_.view().animating(); }
   // The tree is a plane of its own (so it can scroll by parts of a row under
   // the heading and the button bar); this shows or hides it with the panel.
   void setShown(bool shown) {
     tree_.setVisible(shown);
     if (overlay_) overlay_->setVisible(shown);
+    if (bar_) bar_->setVisible(shown && buttonBarRows() > 0);
   }
 
  protected:
@@ -174,9 +207,8 @@ class OutlineView : public UIElement {
   // What a click at the screen position lands on: a tree row (data_
   // index) or a button, or neither.
   struct ClickTarget {
-    int data_row = -1;
     std::optional<DetailsAction> action;
-    bool operator==(const ClickTarget & o) const { return data_row == o.data_row && action == o.action; }
+    bool operator==(const ClickTarget & o) const { return action == o.action; }
   };
   ClickTarget hitTest(int screen_y, int screen_x) const;
   // The actual effect behind a DetailsAction - shared by handleClick()
@@ -184,20 +216,25 @@ class OutlineView : public UIElement {
   // (Key::Enter/Key::Delete/'p'/'a'/'t' in keyDown()), so a click and its
   // keyboard equivalent can never drift apart.
   void runDetailsAction(DetailsAction action);
+  // The outline's own commands and their keys; each one runs runDetailsAction().
+  void defineCommands();
+  // The key text of a button chip: the command's binding, or `fallback` where it has none.
+  std::string keyChip(const std::string & command, const std::string & fallback) const;
+  // Whether a key bound to a command is the command's here: p and t are note keys on instrument rows.
+  bool commandKeyApplies(const cellui::KeyDown & e) const;
   // Key::Enter on a Library > Instruments row - see this class's own
   // header comment. A no-op on any other row (delegates to
   // addSelectedLibraryRhythmToSong() for a Rhythms row instead).
   void addSelectedLibraryInstrumentToPool();
   // Key::Enter on a Library > Rhythms row - see this class's own header
   // comment. Targets resolveTargetTrackId()'s own current choice - an
-  // existing PercussionTrack (root tracks only, matching this view's own
-  // shallow Tracks listing) picked via the row's own inline target
+  // existing PercussionTrack picked via the row's own inline target
   // picker, or a freshly created one if that resolves to
   // kNewTrackTargetId (the default with no existing PercussionTrack, or
   // an explicit "New track" pick) - and adds a new Clip there seeded from
   // the template's own hits. A no-op on any other row.
   void addSelectedLibraryRhythmToSong();
-  // Every root PercussionTrack currently in data_ (TRACK rows only, not
+  // Every PercussionTrack currently in data_ (TRACK rows only, not
   // the underlying Song - all_'s own labels are already the exact
   // "T<N> name" text the tree itself shows, so the picker's candidate
   // list reads identically) - resolveTargetTrackId()/openTargetPicker()'s
@@ -215,6 +252,37 @@ class OutlineView : public UIElement {
   // for that id shows as its label - see compatibleTargetTrackRows()'s own
   // comment on why that's the exact text to reuse here.
   std::string targetTrackLabel(int track_id) const;
+  // Asks for an effect and puts it around the cursor's row's track.
+  void openEffectPicker();
+  // Asks the root for the menu of the cursor's row at a screen cell; false for a row with none.
+  bool openContextMenu(int screen_y, int screen_x);
+  void openContextMenuAtCursor();
+  // The tree's text for a track, empty for no such row.
+  std::string rowLabel(int track_id) const;
+  // Moves the cursor's row's object by one place among its siblings.
+  void moveSelectedRow(int delta);
+  // A track out of its parent, to the place after it / into the group or effect just before it.
+  void promoteSelectedRow();
+  void demoteSelectedRow();
+  // Puts the cursor on the row of `kind` with `ref_id`, opening what it is under.
+  void selectRow(OutlineRowKind kind, int ref_id);
+  void appendTrackRows(const Track & parent, const SongStructure & structure, int level);
+
+  // The tree takes its own pointer events, so these see them first (capture) and turn a press that moves into a drag.
+  void connectDragging();
+  // The row in all_ at a screen position, or -1.
+  int sourceRowAt(int screen_y, int screen_x) const;
+  bool startRowDrag(const cellui::MouseMove & e);
+  // Where in the track tree a drop on a row puts a track.
+  struct TrackPlace {
+    int parent_id, index;
+  };
+  std::optional<TrackPlace> trackDropPlace(int track_id, int source_row) const;
+  bool acceptsDrop(const cellui::DragPayload & payload, int source_row) const;
+  bool dragOver(const cellui::DragOver & e);
+  bool drop(const cellui::Drop & e);
+  void showDropTarget(int shown_row);
+
   // Asks for the target track in a modal list ("New track" last), made only
   // for the question.
   void openTargetPicker();
@@ -241,9 +309,12 @@ class OutlineView : public UIElement {
   std::string infoMarkdown(const outline_row_s & row) const;
 
   static constexpr int kButtonBarRows = 3;
+  static constexpr int kBarPadding = 1; // columns between the panel's border and its text
+  static constexpr double kBarCornerRadius = 7.0, kBarBorderWidth = 1.0; // pixels at 96 dpi
   // The one heading that starts closed: the library's instruments are hundreds.
   static constexpr const char * kCollapsedByDefault = "/Library/Instruments";
   static constexpr int kInfoPopupWidth = 40;
+  static constexpr int kMenuIndent = 4; // columns from the panel's edge to a menu opened from the keyboard
   // How many rows the scrollable tree gets, between the heading above and
   // the button bar below. Never negative.
   int treeRows() const;
@@ -257,20 +328,22 @@ class OutlineView : public UIElement {
   std::vector<struct outline_row_s> all_;
   // The cursor's row, or null before it is put anywhere.
   const outline_row_s * cursorRow() const {
-    auto source = tree_.sourceIndex(tree_.cursor());
+    auto source = tree_.view().sourceIndex(tree_.cursor());
     return source >= 0 ? &all_[static_cast<size_t>(source)] : nullptr;
   }
   int current_song_version_ = 0;
   bool current_focused_ = false;
   bool panel_ready_ = false;
   // The tree: its rows, collapse state, cursor, scrolling and drawing.
-  cellui::TreeView tree_;
+  cellui::Tree tree_;
   // The heading and the button bar, a plane made after the tree's so it is drawn over it.
   std::unique_ptr<cellui::Plane> overlay_;
+  std::unique_ptr<cellui::Plane> bar_; // the key-hint panel
   // The cursor row the last draw showed.
   int current_cursor_row_ = -1;
+  int tree_area_rows_ = -1;
   bool click_pending_ = false; // a click pressed here, not yet released
-  ClickTarget pressed_;        // what that click is holding down (data_row: a shown row of the tree)
+  ClickTarget pressed_;        // the button that click is holding down
   // The physical key id currently sounding a Library-instrument preview
   // note (see PlaybackControlEvent::PREVIEW_NOTE/PREVIEW_STOP's own
   // comment), or -1 when nothing is held - mirrors PatternEditor's own
@@ -296,8 +369,16 @@ class OutlineView : public UIElement {
   bool details_dirty_ = false;
   cellui::InfoDialog info_popup_;
   int screen_rows_ = 24, screen_cols_ = 80;
+  // A press on a row that can be dragged, until it moves enough or is released.
+  struct DragCandidate {
+    int source_row;
+    float y, x;
+  };
+  std::optional<DragCandidate> drag_candidate_;
+  std::unique_ptr<cellui::DragGhost> ghost_;
   std::vector<cellui::Connection> connections_;
   Chooser choose_;
+  SettingsOpener open_settings_;
   bool info_open_ = false;
 };
 

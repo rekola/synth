@@ -56,6 +56,9 @@ class GenericInstrument : public Instrument {
 
   const char * getElementName() const override { return "instrument"; }
 
+  // What it resolved to (null before prepare() has run), shared with the provider unless it has <generator> children.
+  const Track * getConcreteInstrument() const { return concrete_instrument_.get(); }
+
   // Pure delegation, same shape as playNote()'s own forward above - this
   // node has no opinion of its own about extent, whatever it resolves to
   // (an SF2 preset, the built-in Oscillator, ...) does. concrete_instrument_

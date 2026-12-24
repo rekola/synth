@@ -255,16 +255,10 @@ class Song : public SongObject {
 
   // The shared 2-slot send bus (bus/SendBusProcessor.h) - slot 0 = A,
   // slot 1 = B, matching SendBusProcessor::kSlotA/kSlotB. Each slot's
-  // BusEffect instance here is real (never null - even an empty slot
-  // holds a NullBusEffect, bus/BusEffectRegistry.h) but exists purely to
-  // own/(de)serialize its own parameters via BusEffect::loadParameters()/
-  // storeParameters() - constructed at an arbitrary placeholder sample
-  // rate (Song::open() has no access to the real device sample rate) and
-  // never process()'d. SongState::initialize() constructs the *real*,
-  // correctly-sample-rated instances the audio thread actually uses,
-  // round-tripping a slot's parameters through a MemoryParameterSource
-  // into them - a Song-held BusEffect and a SongState-held BusEffect for
-  // the same slot are two different objects, never a shared/aliased one.
+  // BusEffect here is never null (an empty slot holds a NullBusEffect) but
+  // only holds the settings: it is never process()'d. SongState has its own
+  // instances, made at the device's sample rate, which follow the settings of
+  // these as the song is edited.
   // Defaults to slot 0 = reverb, slot 1 = delay (resetBusToDefaults(),
   // called from the constructor and from loadParameters() before parsing
   // any <bus> element) - the compiled-in default bus, per the
@@ -274,10 +268,14 @@ class Song : public SongObject {
   BusEffectKind getBusSlotKind(int slot) const { return tracks_->bus[slot == 0 ? 0 : 1].kind; }
 
   // Replaces a slot's occupant with a default-valued `kind`, or with
-  // `parameters` (a loaded effect of that kind) when given. Only the
-  // model's half: an already-running SongState's own live effect is changed
-  // by SongState::setBusEffectKind().
+  // `parameters` (a loaded effect of that kind) when given.
   void setBusSlotKind(int slot, BusEffectKind kind, const BusEffect * parameters = nullptr);
+
+  // Changes the settings of a slot's effect: `edit` is run on a scratch copy
+  // and what it changed is written to the slot's node.
+  void editBusEffect(int slot, const std::function<void(BusEffect &)> & edit);
+  // The two slots trade effects.
+  void swapBusEffects();
 
   void resetBusToDefaults() {
     setBusSlotKind(0, BusEffectKind::Reverb);
@@ -563,6 +561,11 @@ class Song : public SongObject {
   // class comment). A no-op for an out-of-range index.
   void removeInstrument(int index);
 
+  // Moves pool slot `from` to `to`, as a list moves an element, and reindexes
+  // every InstrumentTrack so each keeps its instrument. One undo step. False,
+  // doing nothing, for an index out of range or the same one.
+  bool moveInstrument(int from, int to);
+
   // The single way to reach the instrument list - callers wanting just
   // the indexed list go through InstrumentPool::getInstruments()/
   // getInstrument() from here rather than Song exposing its own
@@ -608,6 +611,31 @@ class Song : public SongObject {
   // false, doing nothing, where canMoveTrack() says no or the two are one.
   bool moveTrack(int track_id, int onto_track_id);
 
+  // Whether `track_id` can be put under `parent_id`: the master, a group or an
+  // effect that is neither the track itself nor inside it.
+  bool canReparentTrack(int track_id, int parent_id) const;
+  // Takes a track, with everything in it, out of its parent and puts it at
+  // `index` of the sub-tracks of `parent_id`, counted without the track itself
+  // (past the end: last). Its parent may be the same one. The track keeps its
+  // ids and so its content. One undo step; false, doing nothing, where
+  // canReparentTrack() says no or it is there already.
+  bool reparentTrack(int track_id, int parent_id, int index);
+
+  // Puts `wrapper` (an effect or a group with nothing in it) in the place of a
+  // track and the track inside it. An effect that places its sound itself takes
+  // the track's position. One undo step. Returns the wrapper's internal id, or
+  // -1, doing nothing, if `track_id` names no track or the master.
+  int wrapTrack(int track_id, std::unique_ptr<Track> wrapper);
+  // The same around everything in the song.
+  int wrapAll(std::unique_ptr<Track> wrapper);
+  // Removes a group or an effect and leaves its sub-tracks in its place. One
+  // undo step; false, doing nothing, for any other track.
+  bool unwrapTrack(int track_id);
+  // An effect or a group and the only thing in it, an effect or a group too,
+  // trade places: what was inside is outside. One undo step; false, doing
+  // nothing, for any other track.
+  bool swapWithInner(int track_id);
+
   // Removes the track (root, or nested inside a <group>) whose internal id
   // is `id`. Returns false, doing nothing, if `id` doesn't resolve to any
   // track any more - callers should treat "already gone" the same as
@@ -652,17 +680,22 @@ class Song : public SongObject {
   // ArrangementGrid::getVisibleTrackIds()'s own identical filter, which
   // exists for the same reason.
   std::vector<int> getPlayableTrackIds() const;
+  // Live View's columns: the playable tracks, each group before the ones it holds.
+  std::vector<int> getClipColumnIds() const;
+  bool isGroupTrack(int track_id) const;
+  // The playable tracks of a group; a playable track itself.
+  std::vector<int> getPlayableTrackIdsUnder(int track_id) const;
 
-private:
- // The song-level state lives in the document, on the root node (scalars)
- // and its scenes slot; these accessors are the typed view of it.
- // A write opens its own Edit, which joins the caller's if there is one.
- template <typename T>
- T read(const doc::Prop<T> & prop) const { return doc::get(*doc_, doc_->root(), prop); }
- template <typename T>
- void write(const char * label, const doc::Prop<T> & prop, T value) {
-   Edit edit(*this, label);
-   doc::set(*doc_, doc_->root(), prop, value);
+ private:
+  // The song-level state lives in the document, on the root node (scalars)
+  // and its scenes slot; these accessors are the typed view of it.
+  // A write opens its own Edit, which joins the caller's if there is one.
+  template <typename T>
+  T read(const doc::Prop<T> & prop) const { return doc::get(*doc_, doc_->root(), prop); }
+  template <typename T>
+  void write(const char * label, const doc::Prop<T> & prop, T value) {
+    Edit edit(*this, label);
+    doc::set(*doc_, doc_->root(), prop, value);
   }
   int sceneCount() const;
   bool sceneHasFollowData(int scene) const;

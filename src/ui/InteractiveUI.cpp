@@ -1,5 +1,8 @@
 #include "SongSettings.h"
 #include "ContextMenu.h"
+#include "ChordGraphDialog.h"
+#include "EffectsRack.h"
+#include "../effects/EffectRegistry.h"
 #include <cellui/PopupMenu.h>
 #include <cellui/FormModal.h>
 #include "InteractiveUI.h"
@@ -16,14 +19,12 @@
 #include "PatternEditor.h"
 #include "ArrangementGrid.h"
 #include "ClipGrid.h"
-#include "ChannelMeter.h"
 #include "SpectrumCurve.h"
 #include <cellui/LineChart.h>
 #include "OutlineView.h"
 #include "MessagesView.h"
 #include "NoteText.h"
 #include <cellui/Spinner.h>
-#include <cellui/InlineEditor.h>
 #include "../dsp/DiracAnalyzer.h"
 #include "../audio/AudioAPI.h"
 #include "../launchpad/LaunchpadIO.h"
@@ -37,6 +38,7 @@
 #include "../util/Utf8.h"
 #include <charconv>
 #include "../util/constants.h"
+#include "../model/ChordStack.h"
 #include "../model/Color.h"
 #include <cellui/KeyStroke.h>
 #include "../playback/Player.h"
@@ -50,7 +52,6 @@
 #include "../playback/ThresholdRecordingTriggeredEvent.h"
 #include "../playback/PlaybackControlEvent.h"
 #include "../playback/AudioBlockEvent.h"
-#include "../playback/VisualizationResultEvent.h"
 #include "../playback/VisualizationThread.h"
 #include "../bus/BusEffectRegistry.h"
 
@@ -155,23 +156,14 @@ static inline long long now() {
   }
 }
 
-// One declarative source for every section/item, rather than hand-written
-// item arrays plus a separately-maintained desc->command map - adding an
-// item is one line here, not several coordinated edits. `label == nullptr`
-// is a separator (MenuBar draws it as a divider); `binding` is the
-// human-readable keybinding shown right-aligned against the item box's
-// widest label, e.g. "Save    C-x C-s" - an item has no shortcut of its own
-// (one would render as a single bare
-// character with no modifier indication, misleading for anything but a
-// plain unmodified key, which is nearly nothing real this app binds).
-// Section headers keep real single-letter Alt+<mnemonic> shortcuts - a
-// bare Alt+letter has no such ambiguity.
+// One declarative source for every section/item: adding an item is one line.
+// `label == nullptr` is a separator. An item carries only its command; the
+// bar shows the command's effective binding for the active profile and focus,
+// and the command runs as the palette's choice of that name does. Section
+// headers keep real single-letter Alt+<mnemonic> shortcuts.
 struct MenuItemSpec {
   const char * label;    // nullptr = separator
-  const char * binding;  // human-readable keybinding shown next to label; "" = none
-  const char * command;  // name passed to Controller::sendCommand() on activation
-  // Shown instead of `binding` on a display using the desktop keymap; nullptr = the same, "" = none.
-  const char * desktop_binding = nullptr;
+  const char * command;  // run when the item is chosen
 };
 struct MenuSectionSpec {
   const char * name;
@@ -188,102 +180,120 @@ struct MenuSectionSpec {
 static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
   vector<MenuSectionSpec> spec = {
       {"File", 'f', {
-                        {"Open...", "C-x C-f", "find-file", "Ctrl+O"},
-                        {"Save", "C-x C-s", "save-buffer", "Ctrl+S"},
-                        {"Save As...", "C-x C-w", "save-buffer-as", "Ctrl+Shift+S"},
-                        {nullptr, nullptr, nullptr},
-                        {"Quit", "C-x C-c", "save-buffers-kill-terminal", "Ctrl+Q"},
+                        {"Open...", "find-file"},
+                        {"Save", "save-buffer"},
+                        {"Save As...", "save-buffer-as"},
+                        {nullptr, nullptr},
+                        {"Quit", "save-buffers-kill-terminal"},
                     }},
       {"Edit", 'e', {
-                        {"Undo", "C-x u", "undo", "Ctrl+Z"},
-                        {"Redo", "C-M-_", "undo-redo", "Ctrl+Shift+Z"},
-                        {nullptr, nullptr, nullptr},
-                        {"Select All", "C-x h", "mark-whole-buffer", "Ctrl+A"},
-                        {"Set Mark", "C-SPC", "set-mark", "Shift+Arrows"},
-                        {"Cut", "C-w", "kill-region", "Ctrl+X"},
-                        {"Copy", "M-w", "kill-ring-save", "Ctrl+C"},
-                        {"Paste", "C-y", "yank", "Ctrl+V"},
-                        {"Cancel", "C-g", "keyboard-quit", "Esc"},
-                        {nullptr, nullptr, nullptr},
-                        {"Transpose Up", "C-S-Up", "transpose-region-up", "Ctrl+Shift+Up"},
-                        {"Transpose Down", "C-S-Down", "transpose-region-down", "Ctrl+Shift+Down"},
-                        {"Humanize", "", "humanize-region"},
-                        {nullptr, nullptr, nullptr},
-                        {"Apply Just Intonation", "", "apply-just-intonation-region"},
-                        {"Clear Tuning Corrections", "", "clear-tuning-correction-region"},
+                        {"Undo", "undo"},
+                        {"Redo", "undo-redo"},
+                        {nullptr, nullptr},
+                        {"Select All", "mark-whole-buffer"},
+                        {"Set Mark", "set-mark"},
+                        {"Cut", "kill-region"},
+                        {"Copy", "kill-ring-save"},
+                        {"Paste", "yank"},
+                        {"Cancel", "keyboard-quit"},
+                        {nullptr, nullptr},
+                        {"Clear Cell", "clear-cell"},
+                        {"Clear Cursor", "clear-cursor"},
+                        {"Clear Cell and Step Back", "clear-cell-backward"},
+                        {"Clear Cursor and Step Back", "clear-cursor-backward"},
+                        {"Cut Row", "kill-row"},
+                        {nullptr, nullptr},
+                        {"Insert Row", "insert-row"},
+                        {"Remove Row", "remove-row"},
+                        {"Insert Column Cell", "insert-column-cell"},
+                        {"Remove Column Cell", "remove-column-cell"},
+                        {nullptr, nullptr},
+                        {"Transpose Up", "transpose-region-up"},
+                        {"Transpose Down", "transpose-region-down"},
+                        {"Humanize", "humanize-region"},
+                        {nullptr, nullptr},
+                        {"Apply Just Intonation", "apply-just-intonation-region"},
+                        {"Clear Tuning Corrections", "clear-tuning-correction-region"},
                     }},
       {"Track", 't', {
-                         {"Add Instrument Track", "C-c T", "add-instrument-track", "Ctrl+Shift+T"},
-                         {"Add Percussion Track", "C-c d", "add-percussion-track", "Ctrl+Shift+D"},
-                         {"Add Sample Track", "C-c t", "add-sample-track", "Ctrl+T"},
-                         {"Add Group Track", "C-c g", "add-group-track", "Ctrl+G"},
-                         {"Rename Track...", "C-c r", "rename-track", "Ctrl+R"},
-                         {"Delete Track", "", "delete-track"},
-                         {nullptr, nullptr, nullptr},
-                         {nullptr, nullptr, nullptr},
-                         {"Toggle Mute", "\\", "toggle-mute"},
-                         {"Toggle Solo", "C-\\", "toggle-solo", "Ctrl+\\"},
-                         {"Cycle Monitor (Auto/In/Off)", "", "cycle-monitor"},
-                         {nullptr, nullptr, nullptr},
-                         {"Add Note Column", "", "add-note-column"},
-                         {"Remove Note Column", "", "remove-note-column"},
+                         {"Add Instrument Track", "add-instrument-track"},
+                         {"Add Percussion Track", "add-percussion-track"},
+                         {"Add Sample Track", "add-sample-track"},
+                         {"Add Group Track", "add-group-track"},
+                         {"Group Track", "group-track"},
+                         {"Rename Track...", "rename-track"},
+                         {"Delete Track", "delete-track"},
+                         {nullptr, nullptr},
+                         {nullptr, nullptr},
+                         {"Toggle Mute", "toggle-mute"},
+                         {"Toggle Solo", "toggle-solo"},
+                         {"Cycle Monitor (Auto/In/Off)", "cycle-monitor"},
+                         {nullptr, nullptr},
+                         {"Add Note Column", "add-note-column"},
+                         {"Remove Note Column", "remove-note-column"},
                      }},
       // Clip playback and clip content. Launching is quantized to the bar,
       // like a Launchpad Live-View pad.
       {"Clip", 'c', {
-                        {"Launch Clip", "", "launch-clip"},
-                        {"Launch Scene", "", "launch-scene"},
-                        {"Stop Track Clips", "", "stop-track-clips", "Ctrl+Enter"},
-                        {"Stop All Clips", "", "stop-all-clips"},
-                        {"Back to Arrangement", "F10", "back-to-arrangement"},
-                        {"Track Back to Arrangement", "", "track-back-to-arrangement"},
-                        {nullptr, nullptr, nullptr},
-                        {"New Clip from Selection", "", "copy-to-clip"},
-                        {"Merge Clip to Background", "C-x m", "merge-clip-to-background", ""},
-                        {nullptr, nullptr, nullptr},
-                        {"Copy Clip", "M-w", "kill-ring-save", "Ctrl+C"},
-                        {"Cut Clip", "C-w", "kill-region", "Ctrl+X"},
-                        {"Paste Clip", "C-y", "yank", "Ctrl+V"},
-                        {"Insert Scene", "", "insert-scene", "Ctrl+I"},
-                        {"Duplicate", "", "duplicate", "Ctrl+D"},
-                        {"Capture MIDI", "", "capture-midi", "Ctrl+Shift+C"},
-                        {"Quantize Clip", "", "quantize-clip", "Ctrl+U"},
-                        {"Set Clip Length...", "", "set-clip-length"},
-                        {"Double Clip Length", "", "double-clip-length", "Ctrl+Up"},
-                        {"Halve Clip Length", "", "halve-clip-length", "Ctrl+Down"},
-                        {"Toggle Stop Button", "", "toggle-stop-button", "Ctrl+E"},
-                        {"Rename Clip...", "", "rename-clip"},
+                        {"Launch Clip", "launch-clip"},
+                        {"Launch Scene", "launch-scene"},
+                        {"Stop Track Clips", "stop-track-clips"},
+                        {"Stop All Clips", "stop-all-clips"},
+                        {"Back to Arrangement", "back-to-arrangement"},
+                        {"Track Back to Arrangement", "track-back-to-arrangement"},
+                        {nullptr, nullptr},
+                        {"New Clip from Selection", "copy-to-clip"},
+                        {"Merge Clip to Background", "merge-clip-to-background"},
+                        {nullptr, nullptr},
+                        {"Copy Clip", "kill-ring-save"},
+                        {"Cut Clip", "kill-region"},
+                        {"Paste Clip", "yank"},
+                        {"Insert Scene", "insert-scene"},
+                        {"Duplicate", "duplicate"},
+                        {"Capture MIDI", "capture-midi"},
+                        {"Quantize Clip", "quantize-clip"},
+                        {"Clip Properties...", "clip-properties"},
+                        {"Humanize Clip", "humanize-clip"},
+                        {"Set Clip Length...", "set-clip-length"},
+                        {"Double Clip Length", "double-clip-length"},
+                        {"Halve Clip Length", "halve-clip-length"},
+                        {"Toggle Stop Button", "toggle-stop-button"},
                     }},
       // Song-wide settings.
       {"Song", 's', {
-                        {"Song Settings...", "", "song-settings"},
-                        {"Toggle Binaural Mixer", "", "toggle-mixer-type"},
-                        {"Toggle Limiter", "", "toggle-limiter"},
-                        {nullptr, nullptr, nullptr},
-                        {"Set Signature Change...", "", "set-signature-change"},
-                        {"Set Tempo Change...", "", "set-tempo-change"},
-                        {"Clear Changes", "", "clear-arrangement-changes"},
-                        {nullptr, nullptr, nullptr},
-                        {"Set Bus Effect A...", "", "set-bus-effect-a"},
-                        {"Set Bus Effect B...", "", "set-bus-effect-b"},
+                        {"Song Settings...", "song-settings"},
+                        {"Chord Graph...", "chord-graph"},
+                        {"Toggle Binaural Mixer", "toggle-mixer-type"},
+                        {"Toggle Limiter", "toggle-limiter"},
+                        {nullptr, nullptr},
+                        {"Set Signature Change...", "set-signature-change"},
+                        {"Set Tempo Change...", "set-tempo-change"},
+                        {"Clear Changes", "clear-arrangement-changes"},
+                        {nullptr, nullptr},
+                        {"Set Bus Effect A...", "set-bus-effect-a"},
+                        {"Set Bus Effect B...", "set-bus-effect-b"},
                     }},
       // How the active song is shown (UI::View) - not a buffer of its own.
       {"View", 'v', {
-                        {"Arrangement View", "", "arrangement-view"},
-                        {"Live View", "", "live-view"},
-                        {"Toggle Arrangement/Live", "TAB", "toggle-view"},
-                        {nullptr, nullptr, nullptr},
-                        {"Outline", "", "outline-view"},
-                        {"Toggle Outline", "", "toggle-outline"},
-                        {"Toggle Scopes", "", "toggle-scopes"},
-                        {nullptr, nullptr, nullptr},
-                        {"Fullscreen", "F11", "toggle-fullscreen"},
+                        {"Arrangement View", "arrangement-view"},
+                        {"Live View", "live-view"},
+                        {"Effects Rack", "rack-view"},
+                        {"Next View", "next-view"},
+                        {"Previous View", "previous-view"},
+                        {nullptr, nullptr},
+                        {"Outline", "outline-view"},
+                        {"Toggle Outline", "toggle-outline"},
+                        {"Toggle Scopes", "toggle-scopes"},
+                        {"Rendering Quality...", "set-quality"},
+                        {"Cadence Divisor...", "set-cadence-divisor"},
+                        {nullptr, nullptr},
+                        {"Fullscreen", "toggle-fullscreen"},
                     }},
       // Machine-wide, not per song - the choice is remembered across runs.
       {"Devices", 'd', {
-                           {"Select Audio Input...", "", "select-capture-device"},
-                           {"Select Audio Output...", "", "select-playback-device"},
-                           {"Select MIDI Input...", "", "select-midi-input"},
+                           {"Select Audio Input...", "select-capture-device"},
+                           {"Select Audio Output...", "select-playback-device"},
+                           {"Select MIDI Input...", "select-midi-input"},
                        }},
   };
 
@@ -294,22 +304,22 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
   // the command name with a prefix stripped), then the real
   // buffer-management commands. "New" has no separate entry here - see
   // select-named-buffer's own comment in UI.cpp for why.
-  buffer_items.push_back({ nullptr, nullptr, nullptr });
-  buffer_items.push_back({ "Kill Buffer", "C-x k", "kill-buffer", "" });
-  buffer_items.push_back({ "Next Buffer", "C-x Right", "next-buffer", "" });
-  buffer_items.push_back({ "Previous Buffer", "C-x Left", "previous-buffer", "" });
-  buffer_items.push_back({ "Select Named Buffer...", "C-x b", "select-named-buffer", "" });
+  buffer_items.push_back({nullptr, nullptr});
+  buffer_items.push_back({"Kill Buffer", "kill-buffer"});
+  buffer_items.push_back({"Next Buffer", "next-buffer"});
+  buffer_items.push_back({"Previous Buffer", "previous-buffer"});
+  buffer_items.push_back({"Select Named Buffer...", "select-named-buffer"});
   spec.push_back({ "Buffers", 'b', std::move(buffer_items) });
   spec.push_back({ "Help", 'h', {
-      { "About", "", "about" },
+      {"About", "about"},
     } });
 
   return spec;
 }
 
 // The menu bar: menuSpec()'s sections on a MenuBar in a plane of its own
-// over the whole screen. A menu item has only display text, so this maps an
-// activated item to its command.
+// over the whole screen. An item's command runs through the application, as
+// the palette's does, once the menu has closed.
 class TerminalMenu : public cellui::UIMenu {
  public:
   TerminalMenu(cellui::Plane & parent, vector<string> buffer_names, vector<string> buffer_display_names, string active_buffer_name)
@@ -340,24 +350,12 @@ class TerminalMenu : public cellui::UIMenu {
     rebuild();
   }
 
-  bool mouseUp(int screen_y, int screen_x) override { return took(bar_.mouseUp(screen_y, screen_x)); }
-  bool keyDown(const cellui::KeyDown & e) override { return took(bar_.keyDown(e)); }
-  bool wheel(bool up) override { return took(bar_.wheel(up)); }
+  bool mouseUp(int screen_y, int screen_x) override { return bar_.mouseUp(screen_y, screen_x); }
+  bool keyDown(const cellui::KeyDown & e) override { return bar_.keyDown(e); }
+  bool wheel(bool up) override { return bar_.wheel(up); }
 
-  // Notes what an event the bar took activated.
-  bool took(bool taken) {
-    if (!taken) return false;
-    if (auto activated = bar_.takeActivated()) {
-      activated_command_ = commands_[static_cast<size_t>(activated->first)][static_cast<size_t>(activated->second)];
-    }
-    return true;
-  }
-
-  std::string takeActivatedCommand() override {
-    string c = std::move(activated_command_);
-    activated_command_.clear();
-    return c;
-  }
+  // Every item has a command, which the bar runs itself: nothing is left to report.
+  std::string takeActivatedCommand() override { return {}; }
 
   // Also follows the screen's width, which a resize changes.
   void raiseToTop() override {
@@ -371,6 +369,14 @@ class TerminalMenu : public cellui::UIMenu {
   bool isOpen() const override { return bar_.isOpen(); }
   bool animating() const override { return bar_.animating(); }
   void tick() override { bar_.tick(); }
+
+  // Opens the first section, or closes the open one.
+  void toggle() {
+    if (bar_.isOpen())
+      bar_.close();
+    else
+      bar_.open(0);
+  }
 
 private:
   // Every buffer item's label is its display name (Controller::
@@ -387,34 +393,25 @@ private:
     }
     vector<MenuItemSpec> buffer_items;
     for (size_t i = 0; i < buffer_names_.size(); i++) {
-      buffer_items.push_back({ display_labels[i].c_str(), "", commands[i].c_str() });
+      buffer_items.push_back({display_labels[i].c_str(), commands[i].c_str()});
     }
-    auto spec = menuSpec(std::move(buffer_items));
 
-    // An item's binding is shown against the panel's right edge (MenuBar::Item::shortcut).
     vector<cellui::MenuBar::Section> sections;
-    commands_.clear();
-    bool desktop = parent_.keymapProfile() == cellui::KeymapProfile::DESKTOP;
-    for (auto & section : spec) {
+    for (auto & section : menuSpec(std::move(buffer_items))) {
       cellui::MenuBar::Section out;
       out.name = section.name;
       out.mnemonic = static_cast<unsigned char>(section.mnemonic);
-      vector<string> section_commands;
       for (auto & item : section.items) {
         cellui::MenuBar::Item entry;
         if (!item.label) {
           entry.separator = true;
-          section_commands.emplace_back();
         } else {
           entry.label = item.label;
-          const char * binding = desktop && item.desktop_binding ? item.desktop_binding : item.binding;
-          if (binding) entry.shortcut = binding;
-          section_commands.emplace_back(item.command ? item.command : "");
+          entry.command = cellui::Command{item.command};
         }
         out.items.push_back(std::move(entry));
       }
       sections.push_back(std::move(out));
-      commands_.push_back(std::move(section_commands));
     }
     bar_.setSections(std::move(sections));
     cols_ = parent_.getDim().second;
@@ -428,67 +425,6 @@ private:
   vector<string> buffer_names_;
   vector<string> buffer_display_names_;
   string active_buffer_name_;
-  vector<vector<string>> commands_;  // by section, then item
-  string activated_command_;
-};
-
-class ClipLengthStrip : public UIElement {
- public:
-  explicit ClipLengthStrip(cellui::Plane & parent) : UIElement(parent) {}
-
-  bool render(const StyleProvider & styles, bool refresh, const std::string & identity,
-              const std::string & duration, int length) {
-    auto cols = getDim().second;
-    std::string label = identity.empty() ? "" : Utf8::truncateToWidth(identity, std::max(0, cols - 25));
-    if (!label.empty()) label += "  ";
-    field_col_ = length > 0 ? Utf8::displayWidth(label) + 8 : -1;
-    auto digits = std::to_string(length);
-    if (editor_.isOpen()) digits = Utf8::padToWidth(digits, kDigits);
-    auto text = length > 0 ? label + fmt::format("Length [{}] rows ({})", digits, duration) : "";
-    bool editor_redraw = editor_.consumeRedrawRequest();
-    if (!refresh && !editor_redraw && text == last_text_) return false;
-    last_text_ = std::move(text);
-    setFgColor(styles.info_line_fg_color);
-    setBgColor(styles.info_line_bg_color);
-    putstr(0, 0, Utf8::padToWidth(Utf8::truncateToWidth(last_text_, cols), cols));
-    editor_.paintBackdrop();
-    return true;
-  }
-
-  void setShown(bool shown) {
-    shown_ = shown;
-    setVisible(shown);
-  }
-  bool isShown() const { return shown_; }
-
-  bool hitsField(int col) const {
-    return field_col_ >= 0 && col >= field_col_ - 1 &&
-           col <= field_col_ + kDigits && col < getDim().second;
-  }
-
-  bool edit(int length, std::function<void(std::string)> commit) {
-    int width = getDim().second - field_col_;
-    if (!isShown() || field_col_ < 0 || width < kDigits) return false;
-    cellui::InlineEditor::Field field;
-    field.col = field_col_;
-    field.width = kDigits;
-    field.initial_text = std::to_string(length);
-    field.replace_on_type = true;
-    field.text_color = synthStyles().info_line_fg_color;
-    field.backdrop = synthStyles().info_line_bg_color;
-    return editor_.open(field, std::move(commit));
-  }
-
-  bool isEditing() const { return editor_.isOpen(); }
-  bool key(const cellui::KeyDown & e) { return editor_.key(e); }
-  void cancel() { editor_.cancel(); }
-
- private:
-  static constexpr int kDigits = 5; // Song::kMaxArrangementRows
-  bool shown_ = false;
-  int field_col_ = -1;
-  std::string last_text_;
-  cellui::InlineEditor editor_{getPlane()};
 };
 
 InteractiveUI::InteractiveUI(cellui::Application & app)
@@ -513,8 +449,8 @@ InteractiveUI::InteractiveUI(cellui::Application & app)
     } else if (dispatcher_.dragging()) {
       dispatcher_.offer(escape);
       force_next_render_ = true;
-    } else if (clip_length_strip_ && clip_length_strip_->isEditing()) {
-      offerInput(escape);
+    } else if (menu_ && menu_->isOpen()) {
+      offerInput(escape);  // an open menu closes on it
     } else if (active && active->wantsBareEscape()) {
       escape_taker_ = active;
       offerInput(escape);
@@ -546,18 +482,21 @@ InteractiveUI::~InteractiveUI() {
 
 void
 InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
-  // A change of the link's class shows in the info line, so a frame is wanted.
-  backend_.setLinkHandler([this](const cellui::LinkStatus & status) {
-    applyProfile(status.cls);
+  // Both independent policies are shown in the info line.
+  backend_.setLinkHandler([this](const cellui::LinkStatus &) {
+    applyProfile();
     backend_.requestFrame();
   });
-  applyProfile(backend_.linkStatus().cls);
+  applyProfile();
   // The root plane is the application's; this widget draws on a plane of its own over all of it.
-  root_plane_.setAppContext(controller);
+  app_.uiContext()->setAppContext(controller);
+  // The editors read the time through the controller: the display's UI time, so a stepped program has one clock.
+  controller->setClock([this] { return app_.now(); });
   setPlane(root_plane_.createChild());
   resize(app_.rows(), app_.cols());
   app_.setInputHook([this](const cellui::Input & input) {
     input_arrived_ = true;
+    redraw_requested_ = true;
     offerInput(input);
     return true;
   });
@@ -588,8 +527,8 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   // prompt) and ahead of the focused widget, which offers them the key.
   app_.setKeymapOrder(cellui::Application::KeymapOrder::PROGRAM);
   // M-x and its desktop shortcut cancel a widget's half-typed edit first.
-  app_.commands().define("command-palette", [this] { showCommandPalette(); });
-  commands_.define("toggle-fullscreen", [this]() {
+  app_.commands().define(cellui::Command{"command-palette"}, [this] { showCommandPalette(); });
+  commands_.define(cellui::Command{"toggle-fullscreen"}, [this]() {
     if (!backend_.setFullscreen(!backend_.fullscreen())) setStatus("Fullscreen needs the window (--ui window)");
   });
   display_connections_.push_back(app_.message.connect([this](const std::string & text) { setStatus(text); }));
@@ -600,12 +539,21 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   // What a colour looks like depends on the display; a cursor shows only while the window has the focus.
   display_connections_.push_back(app_.display_changed.connect([this] {
     force_next_render_ = true;
-    if (meter_rows_ > 0) meter_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);  // the cell's size in pixels may differ
+    if (meter_rows_ > 0) {
+      meter_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);  // the cell's size in pixels may differ
+      meter_cell_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);
+    }
     updateMeterSlot();
-    updateSpectrumSlot();
-    updateHeatmapSlot();
+    updateScopeActivity(true);
   }));
-  display_connections_.push_back(app_.focus_changed.connect([this](bool) { force_next_render_ = true; }));
+  display_connections_.push_back(app_.focus_changed.connect([this](bool focused) {
+    if (!focused) pointer_position_.reset();
+    force_next_render_ = true;
+  }));
+  display_connections_.push_back(app_.pointer_left.connect([this] {
+    pointer_position_.reset();
+    updateScopeActivity();
+  }));
   display_connections_.push_back(app_.closed.connect([this] { close_ui_ = true; }));
 
   setFgColor(styles_.window_fg_color);
@@ -621,34 +569,36 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
     menu_->applyStyles(styles_);
   }
 
-  chart_ = std::make_shared<cellui::LineChart>(getPlane(), charts_);
-  volume_meter_ = std::make_shared<ChannelMeter>(getPlane(), charts_);
-  meter_slot_ = cellui::ImageSlot(getPlane(), 0, 0, kScopeHeight, static_cast<int>(ChannelMeter::kMaxChannels / 2), app_.frameRequester());
+  // Each scope is a panel: a title bar and the scope under it on one plane, so they move, resize and hide together.
+  spectrum_panel_ = std::make_shared<ScopePanel>(getPlane(), "Spectrum");
+  heatmap_panel_ = std::make_shared<ScopePanel>(getPlane(), "DirAC");
+  level_panel_ = std::make_shared<ScopePanel>(getPlane(), "Level");
+  waveform_panel_ = std::make_shared<ScopePanel>(getPlane(), "Waveform");
+  meter_slot_ = cellui::ImageSlot(level_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, static_cast<int>(ChannelLevels::kMaxChannels / 2), app_.frameRequester());
   // A dialog's blurred backdrop over the picture would be remade for every new one: the picture stays while it is up.
   meter_slot_.setPauseUnderBackdrop(true);
-  meter_sink_ = std::make_shared<MeterSlotSink>(meter_slot_.writer());
-  spectrum_slot_ = cellui::ImageSlot(getPlane(), 0, 0, kScopeHeight, 1, app_.frameRequester());
+  meter_cell_slot_ = cellui::CellSlot(level_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, static_cast<int>(ChannelLevels::kMaxChannels / 2), app_.frameRequester());
+  meter_sink_ = std::make_shared<MeterSlotSink>(meter_slot_.writer(), meter_cell_slot_.writer(), backend_.createCharts());
+  spectrum_slot_ = cellui::ImageSlot(spectrum_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   spectrum_slot_.setPauseUnderBackdrop(true);
-  spectrum_sink_ = std::make_shared<SpectrumSlotSink>(spectrum_slot_.writer());
-  heatmap_slot_ = cellui::ImageSlot(getPlane(), 0, 0, kScopeHeight, 1, app_.frameRequester());
+  spectrum_cell_slot_ = cellui::CellSlot(spectrum_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
+  spectrum_sink_ = std::make_shared<SpectrumSlotSink>(spectrum_slot_.writer(), spectrum_cell_slot_.writer(), backend_.createCharts());
+  heatmap_slot_ = cellui::ImageSlot(heatmap_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   heatmap_slot_.setPauseUnderBackdrop(true);
-  heatmap_sink_ = std::make_shared<HeatmapSlotSink>(heatmap_slot_.writer());
-  heatmap_ = charts_.heatmap(getPlane(), DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
-
-  // The heatmap's axis extremes, written over the grid: elevation at the top
-  // and bottom edges, azimuth at the left and right edges.
-  heatmap_->setLabels({
-      {0.5f, 1.0f, "+90", 0.5f, 1.0f},
-      {0.5f, 0.0f, "-90", 0.5f, 0.0f},
-      {0.0f, 0.5f, "-180", 0.0f, 0.5f},
-      {1.0f, 0.5f, "+180", 1.0f, 0.5f},
-  });
+  heatmap_cell_slot_ = cellui::CellSlot(heatmap_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
+  heatmap_sink_ = std::make_shared<HeatmapSlotSink>(heatmap_slot_.writer(), heatmap_cell_slot_.writer(), backend_.createCharts());
+  waveform_slot_ = cellui::ImageSlot(waveform_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
+  waveform_slot_.setPauseUnderBackdrop(true);
+  waveform_cell_slot_ = cellui::CellSlot(waveform_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
+  waveform_sink_ = std::make_shared<WaveformSlotSink>(waveform_slot_.writer(), waveform_cell_slot_.writer(), backend_.createCharts());
+  for (auto * panel : {waveform_panel_.get(), spectrum_panel_.get(), heatmap_panel_.get(), level_panel_.get()}) panel->setVisible(false);
 
   initializeWidgets();
 
   // Live View by default (the --view option); setView() lays out and
   // moves focus to the view's own widget itself.
-  if (initial_view_ == View::LIVE) setView(View::LIVE);
+  if (initial_view_ != View::ARRANGEMENT)
+    setView(initial_view_);
   else layout();
 
   render();
@@ -672,15 +622,39 @@ InteractiveUI::render() {
   app_.present();
 }
 
-void InteractiveUI::setLinkPin(std::optional<cellui::LinkClass> pin) {
-  backend_.setLinkPin(pin);
+void InteractiveUI::setQualityPin(std::optional<cellui::QualityLevel> pin) {
+  backend_.setQualityPin(pin);
+}
+
+void InteractiveUI::setCadencePin(std::optional<cellui::CadenceDivisor> pin) {
+  backend_.setCadencePin(pin);
+}
+
+bool
+InteractiveUI::scopePictureFresh() const {
+  return meter_slot_.fresh() || meter_cell_slot_.fresh() || spectrum_slot_.fresh() || spectrum_cell_slot_.fresh() || heatmap_slot_.fresh() || heatmap_cell_slot_.fresh() ||
+    waveform_slot_.fresh() || waveform_cell_slot_.fresh();
+}
+
+bool
+InteractiveUI::animating() {
+  return (getView() == View::LIVE && (clip_grid_->scrolling() || clip_grid_->isAnimating() || outline_view_->animating())) ||
+    arrangement_grid_->animating() || arrangement_grid_->isAnimating() || pattern_editor_->isAnimating() ||
+    (activeModal() && activeModal()->animating()) || (menu_ && menu_->animating()) || octave_control_->animating();
 }
 
 void
 InteractiveUI::step() {
   readInput();
-  renderComponents();
-  render();
+  tickControls();
+  // A frame only when something asked for one, as the frame hook does.
+  bool pending = redraw_requested_ || audio_redraw_requested_;
+  pending |= renderComponents();
+  pending |= scopePictureFresh();
+  pending |= animating();
+  if (pending || !stepped_once_) render();
+  stepped_once_ = true;
+  redraw_requested_ = audio_redraw_requested_ = false;
 }
 
 std::string
@@ -697,6 +671,7 @@ InteractiveUI::focusName() const {
   if (active == arrangement_grid_) return "arrangement-grid";
   if (active == clip_grid_) return "clip-grid";
   if (active == outline_view_) return "outline-view";
+  if (active == effects_rack_) return "effects-rack";
   if (active == status_line_) return "status-line";
   return "other";
 }
@@ -730,30 +705,33 @@ InteractiveUI::applyTheme(const Theme & theme) {
 }
 
 void InteractiveUI::setReducedMotion(bool reduced) {
-  user_reduced_motion_ = reduced;
-  const bool changed = styles_.reduced_motion != (user_reduced_motion_ || profile_.reduced_motion);
-  styles_.reduced_motion = user_reduced_motion_ || profile_.reduced_motion;
-  if (changed) app_.stylesChanged();
+  const bool was = styles_.reducedMotion();
+  styles_.reduced_motion = reduced;
+  if (was != styles_.reducedMotion()) app_.stylesChanged();
   force_next_render_ = true;
 }
 
 // What the link allows: the user's choice of reduced motion stays on whatever the link.
-void InteractiveUI::applyProfile(cellui::LinkClass cls) {
-  auto previous = profile_;
-  profile_ = profileFor(cls);
-  auto now = std::chrono::steady_clock::now();
-  if (previous.scopes && !profile_.scopes) scopes_off_since_ = now, scopes_cleared_ = false;
-  if (previous.meter && !profile_.meter) meter_off_since_ = now, meter_cleared_ = false;
-  updateMeterSlot();
-  updateSpectrumSlot();
-  updateHeatmapSlot();
-  backend_.setPointerDetail(profile_.hover, profile_.pointer_shapes);
-  if (pattern_editor_) pattern_editor_->setPageScroll(profile_.page_scroll);
+void InteractiveUI::requestAutonomousFrame() {
+  audio_redraw_requested_ = true;
+  app_.requestAutonomousFrame();
+}
+
+void InteractiveUI::applyProfile() {
+  profile_ = profileFor(app_.renderingBudget().quality);
+  // Basic pointer motion is needed for tooltips and hit testing at all qualities.
+  backend_.setPointerDetail(true, profile_.quality.pointer_shapes);
+  if (pattern_editor_) {
+    pattern_editor_->setPageScroll(profile_.page_scroll);
+    pattern_editor_->setMeterBudget(profile_.direct_meters,
+        &track_meter_intervals_);
+  }
+  if (clip_grid_) clip_grid_->setMeterBudget(profile_.direct_meters,
+        &track_meter_intervals_);
   if (arrangement_grid_) arrangement_grid_->setPageScroll(profile_.page_scroll);
-  bool reduced = user_reduced_motion_ || profile_.reduced_motion;
-  if (reduced == styles_.reduced_motion) return;
-  styles_.reduced_motion = reduced;
-  app_.stylesChanged();
+  if (meter_sink_) meter_sink_->setDirect(profile_.direct_meters);
+  updateMeterSlot();
+  if (spectrum_sink_ && heatmap_sink_ && waveform_sink_) updateScopeActivity(true);
   force_next_render_ = true;
 }
 
@@ -798,11 +776,32 @@ InteractiveUI::initializeWidgets() {
   arrangement_grid_ = make_shared<ArrangementGrid>(getPlane());
   clip_grid_ = make_shared<ClipGrid>(getPlane());
   clip_grid_->setCharts(&charts_);
-  clip_length_strip_ = make_shared<ClipLengthStrip>(getPlane());
+  // ClipGrid's own Enter key - acts exactly like a Launchpad Live
+  // view pad press on the same cell (ClipPlayer::triggerClip(), same as
+  // handleLivePadEvent() itself resolves to).
+  clip_grid_->setTriggerCallback([this](int track_id, int clip_index) {
+    getController().getClipPlayer().launchSlot(track_id, clip_index);
+  });
+  clip_grid_->setGroupCallback([this](int group_id) {
+    // A group with no chord stack is not one the pattern editor can select: the current track stays.
+    if (pattern_editor_->showGroup(group_id)) getController().getSong().setCurrentTrackId(group_id);
+  });
+  clip_grid_->setSceneCallback([this](int clip_index) {
+    getController().getClipPlayer().launchScene(clip_index, getController().getSong().getPlayableTrackIds());
+  });
+  clip_grid_->setStopAllCallback([this]() { getController().getClipPlayer().stopAllTracks(); });
+  clip_grid_->setSelectCallback([this](int track_id, int slot) {
+    if (!getController().getClipPlayer().playheads().contains(track_id)) {
+      pattern_editor_->focusLiveRow(track_id, slot, 0);
+    }
+  });
+  effects_rack_ = make_shared<EffectsRack>(getPlane(), charts_);
+  effects_rack_->setShown(false);
   outline_view_ = make_shared<OutlineView>(getPlane());
   outline_view_->setChooser([this](const std::string & title, std::vector<std::pair<std::string, int>> entries, int current, std::function<void(const int &)> on_choose) {
     choose<int>(title, std::move(entries), current, std::move(on_choose));
   });
+  outline_view_->setSettingsOpener([this](int effect_id) { showEffectSettings(effect_id); });
   // Enter commits the cell under this grid's own (local, passive) cursor
   // to shared state - see ArrangementGrid.h's own comment on why this is a
   // callback rather than the grid reaching for PatternEditor/
@@ -825,7 +824,6 @@ InteractiveUI::initializeWidgets() {
   status_line_->setBeforeShowPromptCallback([this]() {
     pattern_editor_->cancelReaderEdit();
     clip_grid_->cancelReaderEdit();
-    clip_length_strip_->cancel();
   });
   // The info bar's own colors - this widget sits inline in that bar (see
   // layout()), and must blend into it.
@@ -834,8 +832,8 @@ InteractiveUI::initializeWidgets() {
   // Children of this root, so the dispatcher's hit test finds them and
   // events posted to the root reach them.
   for (cellui::Widget * widget : std::initializer_list<cellui::Widget *>{pattern_editor_.get(), arrangement_grid_.get(), clip_grid_.get(),
-                                                                         outline_view_.get(), messages_view_.get(), info_line_.get(), status_line_.get(),
-                                                                         octave_control_.get(), clip_length_strip_.get()}) {
+                                                                         outline_view_.get(), effects_rack_.get(), messages_view_.get(), info_line_.get(), status_line_.get(),
+                                                                         octave_control_.get()}) {
     widget->attach(*this);
   }
 
@@ -865,18 +863,7 @@ InteractiveUI::initializeWidgets() {
       outline_view_->mouseDown(e.row, e.col);
       return Handled::yes;
     }
-    if (menu_->isOpen()) return Handled::yes;
-    if (dispatcher_.hitTest(e.row, e.col) == clip_length_strip_.get()) {
-      if (e.button == 1) {
-        int col = clip_length_strip_->screenPosition().second;
-        if (clip_length_strip_->hitsField(e.col - col) && !clip_length_strip_->isEditing()) {
-          changeClipLength(ClipLengthAction::SET);
-        }
-      }
-      return Handled::yes;
-    }
-    clip_length_strip_->cancel();
-    return Handled::no;
+    return yes(menu_->isOpen());
   },
                                                    cellui::Phase::capture));
   key_connections_.push_back(on<cellui::MouseMove>([this, yes](const cellui::MouseMove & e, cellui::EventContext &) {
@@ -892,7 +879,7 @@ InteractiveUI::initializeWidgets() {
       return Handled::yes;
     }
     bool open = menu_->isOpen();
-    return yes((e.button == 1 && offerMenuCommand(menu_->mouseUp(e.row, e.col))) || open);
+    return yes((e.button == 1 && menu_->mouseUp(e.row, e.col)) || open);
   },
                                                  cellui::Phase::capture));
   key_connections_.push_back(on<cellui::Wheel>([this, yes](const cellui::Wheel & e, cellui::EventContext &) {
@@ -902,7 +889,7 @@ InteractiveUI::initializeWidgets() {
       return Handled::yes;
     }
     bool open = menu_->isOpen();
-    return yes((e.dy != 0 && offerMenuCommand(menu_->wheel(e.dy > 0))) || open);
+    return yes((e.dy != 0 && menu_->wheel(e.dy > 0)) || open);
   },
                                                cellui::Phase::capture));
   // A fresh left press makes the widget under it the active one, and ends
@@ -928,29 +915,42 @@ InteractiveUI::initializeWidgets() {
   // Controller calls, no widget dependency) - octave_control_'s own [-]/[+]
   // buttons call the exact same Controller methods octave-up/-down do.
 
-  // How fast the link to the display is taken to be: measured, or pinned to a class.
-  commands_.define("set-link-class", [this]() {
-    static const cellui::LinkClass kClasses[] = {cellui::LinkClass::FULL, cellui::LinkClass::HZ_30, cellui::LinkClass::HZ_15,
-                                                 cellui::LinkClass::HZ_5, cellui::LinkClass::HZ_1};
+  commands_.define(cellui::Command{"set-quality"}, [this]() {
+    using Level = cellui::QualityLevel;
+    using Pin = std::optional<Level>;
     auto status = backend_.linkStatus();
-    using Pin = std::optional<cellui::LinkClass>;
-    std::vector<std::pair<std::string, Pin>> choices;
-    choices.push_back({"Measured", std::nullopt});
+    std::vector<std::pair<std::string, Pin>> choices{{"Automatic", std::nullopt}};
     int current = 0;
-    for (auto cls : kClasses) {
-      if (status.pinned && cls == status.cls) current = static_cast<int>(choices.size());
-      choices.push_back({cellui::linkClassLabel(cls), cls});
+    for (auto level : {Level::FULL, Level::ECONOMY, Level::REDUCED, Level::LOW, Level::MINIMAL}) {
+      if (status.quality_pinned && level == status.quality_level) current = static_cast<int>(choices.size());
+      choices.push_back({cellui::qualityLevelLabel(level), level});
     }
-    choose<Pin>("Link speed", std::move(choices), current, [this](const Pin & pin) {
-      backend_.setLinkPin(pin);
+    choose<Pin>("Rendering quality", std::move(choices), current, [this](const Pin & pin) {
+      setQualityPin(pin);
       backend_.requestFrame();
     });
+  });
+  commands_.define(cellui::Command{"set-cadence-divisor"}, [this]() {
+    const auto cadence = backend_.linkStatus().cadence;
+    if (cadence.kind != cellui::PresentationKind::GRAPHICAL) {
+      setStatus("The display has no graphical refresh cadence");
+      return;
+    }
+    status_line_->showPrompt("Cadence divisor (auto or N): ", [this](const std::string & typed) {
+      std::optional<cellui::CadenceDivisor> pin;
+      if (!cellui::parseCadenceDivisor(typed, pin)) {
+        setStatus("Enter auto or a positive cadence divisor");
+        return;
+      }
+      setCadencePin(pin);
+      backend_.requestFrame();
+    }, cadence.requested_divisor ? std::to_string(*cadence.requested_divisor) : "auto");
   });
 
   // A time signature or tempo change in the arrangement, at the bar under
   // the arrangement grid's cursor (Arrangement view). Prefilled with what is
   // in force there; clear-arrangement-changes removes both at that bar.
-  commands_.define("set-signature-change", [this]() {
+  commands_.define(cellui::Command{"set-signature-change"}, [this]() {
     if (getView() != View::ARRANGEMENT) {
       setStatus("Time signature changes are set in Arrangement view");
       return;
@@ -966,7 +966,7 @@ InteractiveUI::initializeWidgets() {
       edited.setSignatureChange(row, *signature);
       setStatus("Time signature " + signature->toString() + " from bar " + std::to_string(edited.getArrangementBars().barIndex(row) + 1)); }, song.getArrangementBars().gridAt(row).signature.toString());
   });
-  commands_.define("set-tempo-change", [this]() {
+  commands_.define(cellui::Command{"set-tempo-change"}, [this]() {
     if (getView() != View::ARRANGEMENT) {
       setStatus("Tempo changes are set in Arrangement view");
       return;
@@ -986,7 +986,7 @@ InteractiveUI::initializeWidgets() {
       edited.setTempoChange(row, bpm);
       setStatus("Tempo " + std::to_string(bpm) + " from bar " + std::to_string(edited.getArrangementBars().barIndex(row) + 1)); }, std::to_string(song.getArrangementTempoAt(row)));
   });
-  commands_.define("clear-arrangement-changes", [this]() {
+  commands_.define(cellui::Command{"clear-arrangement-changes"}, [this]() {
     if (getView() != View::ARRANGEMENT) {
       setStatus("Changes are cleared in Arrangement view");
       return;
@@ -1007,14 +1007,14 @@ InteractiveUI::initializeWidgets() {
   // level (a bound key runs *this* registry's command, not PatternEditor's -
   // unlike the M-x path, which does go through that fallback chain).
   // Rename is the focused widget's (the pattern editor when that has none).
-  commands_.define("rename", [this]() {
+  commands_.define(cellui::Command{"rename"}, [this]() {
     auto el = active_element_.lock();
     if (!(el && el->executeCommand("rename"))) pattern_editor_->executeCommand("rename");
   });
-  commands_.define("exchange-point-and-mark", [this]() { pattern_editor_->executeCommand("exchange-point-and-mark"); });
+  commands_.define(cellui::Command{"exchange-point-and-mark"}, [this]() { pattern_editor_->executeCommand("exchange-point-and-mark"); });
   // Same reasoning: the C-x prefix is only recognized here, but the whole
   // song is selected in the pattern editor.
-  commands_.define("mark-whole-buffer", [this]() {
+  commands_.define(cellui::Command{"mark-whole-buffer"}, [this]() {
     if (messagesShown()) messages_view_->selectAll();
     else pattern_editor_->executeCommand("mark-whole-buffer");
   });
@@ -1026,48 +1026,61 @@ InteractiveUI::initializeWidgets() {
 
   // other-window (C-x o): cycles focus through the current view's
   // focusable widgets (focusableElements()).
-  commands_.define("other-window", [this]() {
+  commands_.define(cellui::Command{"other-window"}, [this]() {
     auto elements = focusableElements();
     auto it = std::find(elements.begin(), elements.end(), active_element_.lock());
     if (it != elements.end()) ++it;
     active_element_ = it == elements.end() ? elements.front() : *it;
   });
 
-  commands_.define("set-clip-length", [this]() { changeClipLength(ClipLengthAction::SET); });
-  commands_.define("double-clip-length", [this]() { changeClipLength(ClipLengthAction::DOUBLE); });
-  commands_.define("halve-clip-length", [this]() { changeClipLength(ClipLengthAction::HALVE); });
+  commands_.define(cellui::Command{"clip-properties"}, [this]() { showClipProperties(); });
+  commands_.define(cellui::Command{"set-clip-length"}, [this]() { showClipProperties(true); });
+  commands_.define(cellui::Command{"double-clip-length"}, [this]() { scaleClipLength(true); });
+  commands_.define(cellui::Command{"halve-clip-length"}, [this]() { scaleClipLength(false); });
+  commands_.define(cellui::Command{"humanize-clip"}, [this]() {
+    if (auto target = selectedClip()) runClipAction(*target, ClipAction::HUMANIZE);
+  });
+  commands_.define(cellui::Command{"duplicate"}, [this]() {
+    if (auto target = selectedClip()) runClipAction(*target, ClipAction::DUPLICATE);
+  });
 
   // Live View: launch the pattern editor's current clip (the current
   // track's clip in its scene), or every track's clip in that scene -
   // quantized to the bar, exactly like a Launchpad Live-View pad or
   // scene button.
-  commands_.define("launch-clip", [this]() {
-    if (!pattern_editor_->isLiveMode()) return;
-    auto track_id = getController().getSong().getCurrentTrackId();
-    getController().getClipPlayer().triggerClip(track_id, pattern_editor_->getLiveScene(track_id));
-  });
-  commands_.define("launch-scene", [this]() {
+  commands_.define(cellui::Command{"launch-clip"}, [this]() {
+    if (auto target = selectedClip()) return runClipAction(*target, ClipAction::LAUNCH);
     if (!pattern_editor_->isLiveMode()) return;
     auto & song = getController().getSong();
-    getController().getClipPlayer().launchScene(pattern_editor_->getLiveScene(song.getCurrentTrackId()), song.getPlayableTrackIds());
+    const auto current = song.getCurrentTrackId();
+    const int scene = pattern_editor_->getLiveScene(ChordStack::leadOf(song, current));
+    getController().getClipPlayer().launchSlot(current, scene);
   });
-  commands_.define("stop-all-clips", [this]() {
+  commands_.define(cellui::Command{"launch-scene"}, [this]() {
+    if (!pattern_editor_->isLiveMode()) return;
+    auto & song = getController().getSong();
+    getController().getClipPlayer().launchScene(pattern_editor_->getLiveScene(ChordStack::leadOf(song, song.getCurrentTrackId())), song.getPlayableTrackIds());
+  });
+  commands_.define(cellui::Command{"stop-all-clips"}, [this]() {
     getController().getClipPlayer().stopAllTracks();
   });
   // Arrangement view's top band (ArrangementGrid, charts), and
   // Live View's spectrum/heatmap under the outline panel.
-  commands_.define("toggle-scopes", [this]() {
+  commands_.define(cellui::Command{"toggle-scopes"}, [this]() {
     scopes_visible_ = !scopes_visible_;
     viewChanged();
   });
   // Live View with the outline panel shown and focused - defined here,
   // not with the other view commands in UI.cpp, since it focuses a
   // concrete widget.
-  commands_.define("outline-view", [this]() {
+  commands_.define(cellui::Command{"outline-view"}, [this]() {
     setOutlineVisible(true);
     setView(View::LIVE);
     active_element_ = outline_view_;
   });
+
+  // Emacs's name for it; the key that opens the bar closes it too.
+  commands_.define(cellui::Command{"menu-bar-open"}, [this]() { menu_->toggle(); });
 
   // Quit/save/open/save-as use Emacs's own C-x C-c/C-x C-s/C-x C-f/C-x C-w
   // bindings and command names (save-buffers-kill-terminal/save-buffer/
@@ -1079,86 +1092,81 @@ InteractiveUI::initializeWidgets() {
   // prefix-sequence machinery this needs. No Ctrl-N/"New" binding any
   // more - see select-named-buffer's own comment above for why there's no
   // separate "New" command left to bind.
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x C-c", "save-buffers-kill-terminal");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x C-s", "save-buffer");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x C-f", "find-file");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x C-w", "save-buffer-as");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x C-x", "exchange-point-and-mark");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x h", "mark-whole-buffer");
+  auto & keymap = app_.keymap();
+  using cellui::Command;
+  using cellui::Shortcut;
+  keymap.bind(Shortcut{.terminal = "C-x C-c", .desktop = "Ctrl+Q"}, Command{"save-buffers-kill-terminal"});
+  keymap.bind(Shortcut{.terminal = "C-x C-s", .desktop = "Ctrl+S"}, Command{"save-buffer"});
+  keymap.bind(Shortcut{.terminal = "C-x C-f", .desktop = "Ctrl+O"}, Command{"find-file"});
+  keymap.bind(Shortcut{.terminal = "C-x C-w", .desktop = "Ctrl+Shift+S"}, Command{"save-buffer-as"});
+  keymap.bind(Shortcut{.terminal = "C-x C-x"}, Command{"exchange-point-and-mark"});
+  keymap.bind(Shortcut{.terminal = "C-x h", .desktop = "Ctrl+A"}, Command{"mark-whole-buffer"});
   // The buffer commands' own real Emacs bindings, unlike every C-x C-<letter>
   // above, hold Ctrl for the C-x prefix only, not the second key: kill-buffer
   // is C-x k (plain k), next-buffer/previous-buffer are C-x <right>/C-x
   // <left>, and select-named-buffer (switch-to-buffer) is C-x b.
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x k", "kill-buffer");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x Right", "next-buffer");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x Left", "previous-buffer");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x b", "select-named-buffer");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-h e", "view-echo-area-messages");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x o", "other-window");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x m", "merge-clip-to-background");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x r", "toggle-record-arm");
+  keymap.bind(Shortcut{.terminal = "C-x k"}, Command{"kill-buffer"});
+  keymap.bind(Shortcut{.terminal = "C-x Right"}, Command{"next-buffer"});
+  keymap.bind(Shortcut{.terminal = "C-x Left"}, Command{"previous-buffer"});
+  keymap.bind(Shortcut{.terminal = "C-x b"}, Command{"select-named-buffer"});
+  keymap.bind(Shortcut{.terminal = "C-h e"}, Command{"view-echo-area-messages"});
+  keymap.bind(Shortcut{.terminal = "C-x o"}, Command{"other-window"});
+  keymap.bind(Shortcut{.terminal = "C-x m"}, Command{"merge-clip-to-background"});
+  keymap.bind(Shortcut{.terminal = "C-x r"}, Command{"toggle-record-arm"});
   // Emacs's own undo bindings: C-x u, plus C-_ and C-/ (a terminal sends the
   // same byte for both). undo-redo (Emacs 28) is on C-M-_.
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-x u", "undo");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-_", "undo");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-/", "undo");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-M-_", "undo-redo");
+  keymap.bind(Shortcut{.terminal = "C-x u", .desktop = "Ctrl+Z"}, Command{"undo"});
+  keymap.bind(Shortcut{.terminal = "C-_"}, Command{"undo"});
+  keymap.bind(Shortcut{.terminal = "C-/"}, Command{"undo"});
+  keymap.bind(Shortcut{.terminal = "C-M-_", .desktop = "Ctrl+Shift+Z"}, Command{"undo-redo"});
   // What terminals actually send for them: the single control byte 0x1f
   // (older builds reported it as key 31, no modifiers; with Alt in front for
   // the redo; the parser now decodes it as Ctrl+_), and in the Kitty protocol Ctrl+Shift+- for C-_.
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack(31, false, false, false, false), "undo");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack(31, false, true, false, false), "undo-redo");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-S--", "undo");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-M-S--", "undo-redo");
-  // The desktop ones.
-  // File commands, with the C-x prefix Emacs-only (Ctrl+X is cut here).
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+S", "save-buffer");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Shift+S", "save-buffer-as");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+O", "find-file");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Q", "save-buffers-kill-terminal");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Z", "undo");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Shift+Z", "undo-redo");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Y", "undo-redo");
-  app_.keymap().bind("SPC", "toggle-playing");
-  app_.keymap().bind("[", "octave-down");
-  app_.keymap().bind("]", "octave-up");
-  app_.keymap().bind("TAB", "toggle-view");
+  keymap.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack(31, false, false, false, false), Command{"undo"});
+  keymap.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack(31, false, true, false, false), Command{"undo-redo"});
+  keymap.bind(Shortcut{.terminal = "C-S--"}, Command{"undo"});
+  keymap.bind(Shortcut{.terminal = "C-M-S--"}, Command{"undo-redo"});
+  // File commands above have the C-x prefix Emacs-only (Ctrl+X is cut here).
+  keymap.bind(Shortcut{.desktop = "Ctrl+Y"}, Command{"undo-redo"});
+  keymap.bind(Shortcut{"SPC"}, Command{"toggle-playing"});
+  keymap.bind(Shortcut{"["}, Command{"octave-down"});
+  keymap.bind(Shortcut{"]"}, Command{"octave-up"});
+  keymap.bind(Shortcut{"TAB"}, Command{"next-view"});
+  keymap.bind(Shortcut{.terminal = "S-TAB", .desktop = "Shift+Tab"}, Command{"previous-view"});
   // Track creation works from every widget, the same as its Track menu
   // entries. The desktop shortcuts are the usual DAW ones (an audio track is a
   // sample track, a MIDI track an instrument track; Ctrl+Shift+D "Drum" has
   // no such counterpart). The terminal keymap uses the same letters after C-c,
   // the shortcut Emacs leaves to the application; Shift is the capital letter.
   auto ctrl_c = cellui::KeyStroke::pack('c', true, false, false, false);
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+T", "add-sample-track");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Shift+T", "add-instrument-track");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+G", "add-group-track");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Shift+D", "add-percussion-track");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-c r", "rename");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-c s", "song-settings");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+,", "song-settings");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-c t", "add-sample-track");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-c T", "add-instrument-track");
-  app_.keymap().bindPrefixed(cellui::KeymapProfile::TERMINAL, ctrl_c, cellui::KeyStroke::pack('T', false, false, true, false), "add-instrument-track");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-c g", "add-group-track");
-  app_.keymap().bind(cellui::KeymapProfile::TERMINAL, "C-c d", "add-percussion-track");
+  keymap.bind(Shortcut{.terminal = "C-c t", .desktop = "Ctrl+T"}, Command{"add-sample-track"});
+  keymap.bind(Shortcut{.terminal = "C-c T", .desktop = "Ctrl+Shift+T"}, Command{"add-instrument-track"});
+  keymap.bind(Shortcut{.terminal = "C-c g", .desktop = "Ctrl+G"}, Command{"add-group-track"});
+  keymap.bind(Shortcut{.terminal = "C-c G", .desktop = "Ctrl+Shift+G"}, Command{"group-track"});
+  keymap.bind(Shortcut{.terminal = "C-c d", .desktop = "Ctrl+Shift+D"}, Command{"add-percussion-track"});
+  keymap.bind(Shortcut{.terminal = "C-c r"}, Command{"rename"});
+  keymap.bind(Shortcut{.terminal = "C-c s", .desktop = "Ctrl+,"}, Command{"song-settings"});
+  keymap.bindPrefixed(cellui::KeymapProfile::TERMINAL, ctrl_c, cellui::KeyStroke::pack('T', false, false, true, false), Command{"add-instrument-track"});
+  keymap.bindPrefixed(cellui::KeymapProfile::TERMINAL, ctrl_c, cellui::KeyStroke::pack('G', false, false, true, false), Command{"group-track"});
+  keymap.bindPrefixed(cellui::KeymapProfile::TERMINAL, ctrl_c, cellui::KeyStroke::pack('g', false, false, true, false), Command{"group-track"});
   // The Ableton shortcuts (docs/user-interface.md): function keys on both keymaps,
   // the rest on the desktop one only, where the terminal keymap has no obvious
   // counterpart. Duplicate and Capture MIDI are reserved, not built yet.
-  app_.keymap().bind("F9", "toggle-record-arm");
-  app_.keymap().bind("F11", "toggle-fullscreen");
-  app_.keymap().bind("F10", "back-to-arrangement");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+A", "mark-whole-buffer");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+D", "duplicate");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+I", "insert-scene");
+  keymap.bind(Shortcut{"F9"}, Command{"toggle-record-arm"});
+  keymap.bind(Shortcut{"F11"}, Command{"toggle-fullscreen"});
+  // The menu bar's key on the desktop and in Emacs alike, so Back to Arrangement, which has it in Live, has none.
+  keymap.bind(Shortcut{"F10"}, Command{"menu-bar-open"});
+  keymap.bind(Shortcut{.desktop = "Ctrl+D"}, Command{"duplicate"});
+  keymap.bind(Shortcut{.desktop = "Ctrl+I"}, Command{"insert-scene"});
   // The clip grid binds the same shortcut to quantize-clip; everywhere else it
   // quantizes the region.
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+U", "quantize-region");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Shift+C", "capture-midi");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Up", "double-clip-length");
-  app_.keymap().bind(cellui::KeymapProfile::DESKTOP, "Ctrl+Down", "halve-clip-length");
+  keymap.bind(Shortcut{.desktop = "Ctrl+U"}, Command{"quantize-region"});
+  keymap.bind(Shortcut{.desktop = "Ctrl+Shift+C"}, Command{"capture-midi"});
+  keymap.bind(Shortcut{.desktop = "Ctrl+Up"}, Command{"double-clip-length"});
+  keymap.bind(Shortcut{.desktop = "Ctrl+Down"}, Command{"halve-clip-length"});
 
   // A name is run from this class's registry or the application's own (command-palette, redraw-screen).
-  assert(app_.keymap().allBoundIn({&commands_, &app_.commands()}));
+  assert(keymap.allBoundIn({&commands_, &app_.commands()}));
 
   // Lets StatusLine's M-x path (Controller::sendCommand, which only reaches
   // Controller/Song-level state) also invoke commands owned by this class or
@@ -1174,10 +1182,8 @@ InteractiveUI::initializeWidgets() {
     auto & song = getController().getSong();
     auto root_ids = pattern_editor_->trackIds(song);
     auto root = std::find(root_ids.begin(), root_ids.end(), track_id);
-    if (root != root_ids.end()) pattern_editor_->setCursorTrack(static_cast<int>(root - root_ids.begin()));
-    auto playable = song.getPlayableTrackIds();
-    auto column = std::find(playable.begin(), playable.end(), track_id);
-    if (column != playable.end()) clip_grid_->setCursorTrackIndex(static_cast<int>(column - playable.begin()));
+    if (root != root_ids.end() && !pattern_editor_->holdsInGroup(track_id)) pattern_editor_->setCursorTrack(static_cast<int>(root - root_ids.begin()));
+    clip_grid_->setCursorTrack(track_id);
     clip_grid_->setCursorClipIndex(clip_index);
     pattern_editor_->focusLiveRow(track_id, clip_index, row);
   }));
@@ -1202,7 +1208,6 @@ InteractiveUI::initializeWidgets() {
     // PatternEditor::handleBufferChanged()'s own comment. The view (UI::
     // View) is untouched: a buffer switch changes which song is shown, not
     // how.
-    clip_length_strip_->cancel();
     pattern_editor_->handleBufferChanged();
     syncShownBuffer();
   }));
@@ -1264,110 +1269,6 @@ InteractiveUI::executeCommand(std::string_view name) {
   return UIElement::executeCommand(name);
 }
 
-std::optional<InteractiveUI::ClipLengthTarget>
-InteractiveUI::clipLengthTarget() const {
-  if (getView() != View::LIVE || messagesShown()) return std::nullopt;
-  const auto & song = getController().getSong();
-  const auto active = active_element_.lock();
-  if (active == clip_grid_) {
-    auto tracks = song.getPlayableTrackIds();
-    int column = clip_grid_->getCursorTrackIndex();
-    if (column < 0 || column >= static_cast<int>(tracks.size())) return std::nullopt;
-    int slot = clip_grid_->getCursorClipIndex();
-    if (slot < 0) return std::nullopt;
-    return ClipLengthTarget{tracks[static_cast<size_t>(column)], slot};
-  }
-  if (active == pattern_editor_) {
-    int track_id = song.getCurrentTrackId();
-    if (auto scene = pattern_editor_->selectedLiveScene(track_id)) return ClipLengthTarget{track_id, *scene};
-  }
-  return std::nullopt;
-}
-
-void InteractiveUI::changeClipLength(ClipLengthAction action) {
-  auto target = clipLengthTarget();
-  auto song = getController().getCurrentSong();
-  if (!target || !song) return setStatus("Select a clip in Live View");
-  auto clip = song->getClips(target->track_id)[static_cast<size_t>(target->slot)];
-  if (!clip || clip.isEmpty()) return setStatus("Select a populated clip");
-  if (getController().getClipPlayer().clipInUse(target->track_id, target->slot)) {
-    return setStatus("Stop the clip before changing its length");
-  }
-
-  auto apply = [this, buffer = std::weak_ptr<Song>(song), track_id = target->track_id,
-                node = clip.node(), id = std::string(clip.getId())](int length) {
-    if (length < 1 || length > Song::kMaxArrangementRows) {
-      return setStatus(fmt::format("Clip length must be 1–{} rows", Song::kMaxArrangementRows));
-    }
-    auto edit_song = buffer.lock();
-    if (!edit_song || edit_song != getController().getCurrentSong()) return;
-    auto clips = edit_song->getClips(track_id);
-    for (size_t slot = 0; slot < clips.size(); ++slot) {
-      auto current = clips[slot];
-      if (current.node() != node || current.getId() != id || current.isEmpty()) continue;
-      if (getController().getClipPlayer().clipInUse(track_id, static_cast<int>(slot))) {
-        return setStatus("Stop the clip before changing its length");
-      }
-      if (length == std::max(1, current.getLength())) return;
-      {
-        Song::Edit edit(*edit_song, "change clip length");
-        current.setLength(length);
-      }
-      pattern_editor_->clipLengthChanged(track_id, static_cast<int>(slot), length);
-      return setStatus(fmt::format("Clip length: {} rows", length));
-    }
-    setStatus("The selected clip has changed");
-  };
-
-  int length = std::max(1, clip.getLength());
-  if (action == ClipLengthAction::DOUBLE) {
-    if (length > Song::kMaxArrangementRows / 2) return setStatus("Doubling would exceed the maximum clip length");
-    return apply(length * 2);
-  }
-  if (action == ClipLengthAction::HALVE) return apply(std::max(1, length / 2));
-  auto commit = [this, apply](std::string value) {
-    int rows = 0;
-    const auto * end = value.data() + value.size();
-    auto result = std::from_chars(value.data(), end, rows);
-    if (result.ec != std::errc{} || result.ptr != end) {
-      return setStatus(fmt::format("Enter a whole number from 1 to {}", Song::kMaxArrangementRows));
-    }
-    apply(rows);
-  };
-  pattern_editor_->cancelReaderEdit();
-  clip_grid_->cancelReaderEdit();
-  if (!clip_length_strip_->edit(length, commit)) {
-    ask({"set-clip-length", "a number of rows", "Clip length (rows): ", std::to_string(length), false, {}, std::move(commit)});
-  }
-}
-
-bool InteractiveUI::renderClipLength(bool refresh) {
-  auto target = clipLengthTarget();
-  const auto & song = getController().getSong();
-  auto clip = target ? song.getClips(target->track_id)[static_cast<size_t>(target->slot)] : ClipView{};
-  if (!clip || clip.isEmpty()) return clip_length_strip_->render(styles_, refresh, "", "", 0);
-  int length = std::max(1, clip.getLength());
-  auto track = song.getMasterTrack().getChildByInternalId(target->track_id);
-  auto name = clip.getName().empty() ? std::to_string(target->slot + 1) : clip.getName();
-  auto track_name = track ? track->getDisplayName() : "";
-  if (track_name.empty()) {
-    auto tracks = song.getPlayableTrackIds();
-    auto index = std::find(tracks.begin(), tracks.end(), target->track_id) - tracks.begin();
-    track_name = fmt::format("T{}", index);
-  }
-  auto identity = fmt::format("{} · {}{}", track_name, name, clip.isLooping() ? " ↻" : "");
-  int bar = std::max(1, song.getSceneBarRows(target->slot));
-  int beat = std::max(1, song.getSceneBeatRows(target->slot));
-  std::string duration;
-  auto append = [&duration](int count, const char * unit) {
-    if (count > 0) duration += fmt::format("{}{} {}{}", duration.empty() ? "" : " ", count, unit, count == 1 ? "" : "s");
-  };
-  append(length / bar, "bar");
-  append(length % bar / beat, "beat");
-  append(length % bar % beat, "row");
-  return clip_length_strip_->render(styles_, refresh, identity, duration, length);
-}
-
 void InteractiveUI::ask(Question question) {
   if (question.file) status_line_->showFilePrompt(question.prompt, question.answer, question.initial);
   else if (question.complete) status_line_->showPromptWithCompletion(question.prompt, question.answer, question.complete, question.initial);
@@ -1392,14 +1293,6 @@ InteractiveUI::commandCompletions(std::string_view prefix) const {
   return result;
 }
 
-void InteractiveUI::drawScopeTitle(int row, int col, int width, const std::string & text) {
-  const auto & bg = styles_.heading_bg_color;
-  setFgColor(styles_.window_accent_fg_color);
-  setBgColor(bg);
-  putstr(row, col, std::string(static_cast<size_t>(width), ' '));
-  putstr(row, col + 1, text);
-}
-
 void
 InteractiveUI::layout() {
   auto [ rows, cols ] = getDim();
@@ -1415,68 +1308,71 @@ InteractiveUI::layout() {
   bool show_scopes = getView() == View::ARRANGEMENT && scopes_visible_ && !messages;
   int scope_row = 1;
   arrangement_grid_->setShown(show_scopes);
-  volume_meter_->setVisible(show_scopes);
 
   constexpr int kOutlineWidth = 30;
-  // Live View: the outline panel runs the full workspace height, with
-  // the spectrum and heatmap stacked under it (and a divider row above
-  // each). Dropped when the terminal is too short to leave the outline a
-  // usable height.
+  // A scope shows while what it shares its space with keeps a usable size:
+  // the arrangement grid its width, or the outline its height. They are
+  // tried in order of importance, and the first without room ends the row.
+  constexpr int kMinGridCols = 40, kMinOutlineRows = 20;
   int live_outline_cols = isOutlineVisible() ? std::min(kOutlineWidth, cols / 2) : 0;
-  int live_scope_rows = 2 * kScopeHeight + 2;
-  bool live_scopes = getView() == View::LIVE && scopes_visible_ && !messages && live_outline_cols > 0
-    && std::max(2, rows - 3) - live_scope_rows >= 6;
+  constexpr int kPanelRows = ScopePanel::kContentRow + kScopeHeight;
+  spectrum_on_screen_ = heatmap_on_screen_ = waveform_on_screen_ = level_on_screen_ = false;
+
+  // Live View: the outline panel runs the full workspace height, with
+  // the scopes stacked under it, each under its title bar.
+  int live_scope_rows = 0;
+  if (getView() == View::LIVE && scopes_visible_ && !messages && live_outline_cols > 0) {
+    for (bool * on_screen : {&spectrum_on_screen_, &heatmap_on_screen_, &waveform_on_screen_}) {
+      if (rows - 3 - live_scope_rows - kPanelRows < kMinOutlineRows) break;
+      *on_screen = true;
+      live_scope_rows += kPanelRows;
+    }
+  }
+
+  // Arrangement view's top band: the arrangement grid takes the width, with
+  // the scopes side by side at its right, a blank column before each. The
+  // band has a fixed height; the grid scrolls its tracks within it.
+  constexpr int scope_rows = kPanelRows;
+  constexpr int kMeterWidth = static_cast<int>(ChannelLevels::kMaxChannels / 2);
+  constexpr int kSpectrumWidth = 36, kWaveformWidth = 36;
+  int matrix_width = cols;
+  if (show_scopes) {
+    for (auto [on_screen, width] : {std::pair{&level_on_screen_, kMeterWidth}, std::pair{&spectrum_on_screen_, kSpectrumWidth},
+                                    std::pair{&heatmap_on_screen_, kHeatmapWidth}, std::pair{&waveform_on_screen_, kWaveformWidth}}) {
+      if (matrix_width - width - 1 < kMinGridCols) break;
+      *on_screen = true;
+      matrix_width -= width + 1;
+    }
+  }
   const bool scopes_were_on_screen = scopes_on_screen_;
-  scopes_on_screen_ = show_scopes || live_scopes;
+  scopes_on_screen_ = spectrum_on_screen_ || heatmap_on_screen_ || waveform_on_screen_ || level_on_screen_;
   if (scopes_on_screen_ && !scopes_were_on_screen) scopes_stale_ = true;
 
-  // Arrangement view's top band: the arrangement grid takes the width, with a
-  // row of scopes beside it: the spectrum, the DirAC heatmap and the channel
-  // meter, side by side. The band has a fixed height; the grid scrolls its
-  // tracks within it.
-  constexpr int scope_rows = kScopeHeight + 1;
-  constexpr int kMeterWidth = static_cast<int>(ChannelMeter::kMaxChannels / 2);
-  constexpr int kSpectrumWidth = 36;
-  int column_x = cols - kSpectrumWidth - 1 - kHeatmapWidth - 1 - kMeterWidth;
-  int heatmap_x = column_x + kSpectrumWidth + 1;
-  int meter_x = heatmap_x + kHeatmapWidth + 1;
-  int matrix_divider_x = column_x - 1;
-  int matrix_width = std::max(1, matrix_divider_x);
   arrangement_grid_->resize(scope_rows, matrix_width).move(scope_row, 0);
 
-  // Each scope has a title bar over it, as in Live View, and its height there.
-  int band_chart_row = scope_row + 1;
-  if (getView() == View::ARRANGEMENT) {
-    chart_->setVisible(show_scopes);
-    heatmap_->setVisible(show_scopes);
-    chart_->resize(kScopeHeight, kSpectrumWidth).move(band_chart_row, column_x);
-    heatmap_->resize(kScopeHeight, kHeatmapWidth).move(band_chart_row, heatmap_x);
-  }
-  volume_meter_->resize(kScopeHeight, kMeterWidth).move(band_chart_row, meter_x);
-  meter_row_ = band_chart_row, meter_col_ = meter_x, meter_rows_ = kScopeHeight, meter_cols_ = kMeterWidth;
-  meter_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);
-  updateMeterSlot();
-  updateSpectrumSlot();
-  updateHeatmapSlot();
-
-  // Single-column dividers between the grid and the scopes and between the
-  // heatmap and the meter, and the scopes' title bars - drawn once here
-  // rather than per-frame, since these cells fall outside every scope's own
-  // resized rectangle, so nothing else ever repaints over them. (When hidden,
-  // the workspace below covers these rows instead.)
-  setFgColor(styles_.window_border_color);
-  setBgColor(styles_.window_bg_color);
-  const char * divider_glyph = " ";
-  for (int row = 0; show_scopes && row < scope_rows; row++) putstr(scope_row + row, matrix_divider_x, divider_glyph);
-  for (int row = scope_row; show_scopes && row <= band_chart_row + kScopeHeight - 1; row++) {
-    putstr(row, heatmap_x - 1, divider_glyph);
-    putstr(row, meter_x - 1, divider_glyph);
-  }
+  // A panel is its title and its scope on one plane: placed, sized and shown as a whole.
+  waveform_panel_->setVisible(waveform_on_screen_);
+  spectrum_panel_->setVisible(spectrum_on_screen_);
+  heatmap_panel_->setVisible(heatmap_on_screen_);
+  level_panel_->setVisible(level_on_screen_);
   if (show_scopes) {
-    drawScopeTitle(scope_row, column_x, kSpectrumWidth, "Spectrum");
-    drawScopeTitle(scope_row, heatmap_x, kHeatmapWidth, "DirAC");
-    drawScopeTitle(scope_row, meter_x, kMeterWidth, "Level");
+    int x = matrix_width + 1;
+    for (auto [panel, on_screen, width] : {std::tuple{waveform_panel_.get(), waveform_on_screen_, kWaveformWidth},
+                                           std::tuple{spectrum_panel_.get(), spectrum_on_screen_, kSpectrumWidth},
+                                           std::tuple{heatmap_panel_.get(), heatmap_on_screen_, kHeatmapWidth},
+                                           std::tuple{level_panel_.get(), level_on_screen_, kMeterWidth}}) {
+      if (!on_screen) continue;
+      panel->resize(kPanelRows, width).move(scope_row, x);
+      x += width + 1;
+    }
   }
+  meter_row_ = ScopePanel::kContentRow, meter_col_ = 0, meter_rows_ = kScopeHeight, meter_cols_ = kMeterWidth;
+  meter_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);
+  meter_cell_slot_.setRect(meter_row_, meter_col_, meter_rows_, meter_cols_);
+  updateMeterSlot();
+
+  // The columns between the grid and the scopes, and between the scopes, are
+  // left uncovered: this plane holds only the window background.
   // The workspace below the scope row. A widget the current view doesn't
   // show gets the same rect as a visible one instead of being shrunk to
   // nothing, and moveToTop() raises the visible ones above it.
@@ -1489,45 +1385,20 @@ InteractiveUI::layout() {
     laid_out_clip_grid_height_ = clip_grid_->preferredHeight();
     int strip_rows = std::min(laid_out_clip_grid_height_, workspace_rows / 2);
     int outline_cols = live_outline_cols;
-    int outline_rows = live_scopes ? workspace_rows - live_scope_rows : workspace_rows;
+    int outline_rows = workspace_rows - live_scope_rows;
     int right_cols = cols - outline_cols;
     clip_grid_->setShown(true);
     outline_view_->setVisible(true);
     clip_grid_->resize(strip_rows, right_cols).move(workspace_row, outline_cols);
     outline_view_->resize(outline_rows, outline_cols > 0 ? outline_cols - 1 : cols).move(workspace_row, 0);
-    if (outline_cols > 0) {
-      // The column's last cell is a divider, drawn here on the plane
-      // underneath (static, like the scope row's dividers); its top cell
-      // carries the header row's backdrop across to the clip grid's.
-      setFgColor(styles_.window_border_color);
-      for (int row = 0; row < workspace_rows; row++) {
-        setBgColor(styles_.window_bg_color);
-        putstr(workspace_row + row, outline_cols - 1, divider_glyph);
-      }
+    int panel_row = workspace_row + outline_rows;
+    for (auto [panel, on_screen] : {std::pair{waveform_panel_.get(), waveform_on_screen_}, std::pair{spectrum_panel_.get(), spectrum_on_screen_},
+                                    std::pair{heatmap_panel_.get(), heatmap_on_screen_}}) {
+      if (!on_screen) continue;
+      panel->resize(kPanelRows, outline_cols - 1).move(panel_row, 0);
+      panel_row += kPanelRows;
     }
-    chart_->setVisible(live_scopes);
-    heatmap_->setVisible(live_scopes);
-    if (live_scopes) {
-      int scope_x_width = outline_cols - 1;
-      int chart_row = workspace_row + outline_rows + 1;
-      int heatmap_row = chart_row + kScopeHeight + 1;
-      // A title bar above each scope, like the outline's heading.
-      drawScopeTitle(chart_row - 1, 0, scope_x_width, "Spectrum");
-      drawScopeTitle(heatmap_row - 1, 0, scope_x_width, "DirAC");
-      chart_->resize(kScopeHeight, scope_x_width).move(chart_row, 0);
-      heatmap_->resize(kScopeHeight, scope_x_width).move(heatmap_row, 0);
-    } else {
-      // Hidden above; the size is only kept sensible for when they return.
-      chart_->resize(kScopeHeight, std::max(1, cols / 2));
-      heatmap_->resize(kScopeHeight, kHeatmapWidth);
-    }
-    int detail_rows = workspace_rows >= 5 ? 1 : 0;
-    clip_length_strip_->cancel();
-    clip_length_strip_->setShown(detail_rows > 0 && !messages);
-    clip_length_strip_->resize(1, right_cols).move(workspace_row + strip_rows, outline_cols);
-    clip_length_strip_->moveToTop();
-    pattern_editor_->resize(workspace_rows - strip_rows - detail_rows, right_cols)
-        .move(workspace_row + strip_rows + detail_rows, outline_cols);
+    pattern_editor_->resize(workspace_rows - strip_rows, right_cols).move(workspace_row + strip_rows, outline_cols);
     if (outline_cols > 0) outline_view_->moveToTop();
     clip_grid_->moveToTop();
     pattern_editor_->moveToTop();
@@ -1535,8 +1406,6 @@ InteractiveUI::layout() {
     // Hidden, not only covered: whatever the pattern editor leaves blank
     // for a moment (or a picture its meters left) must not show it.
     clip_grid_->setShown(false);
-    clip_length_strip_->cancel();
-    clip_length_strip_->setShown(false);
     outline_view_->setVisible(false);
     clip_grid_->resize(workspace_rows, cols).move(workspace_row, 0);
     outline_view_->resize(workspace_rows, cols).move(workspace_row, 0);
@@ -1544,7 +1413,11 @@ InteractiveUI::layout() {
     pattern_editor_->moveToTop();
   }
   // The song's views stay where they are, hidden, under the messages.
-  pattern_editor_->setVisible(!messages);
+  const bool rack = getView() == View::RACK && !messages;
+  pattern_editor_->setVisible(!messages && !rack);
+  effects_rack_->setShown(rack);
+  effects_rack_->resize(workspace_rows, cols).move(workspace_row, 0);
+  if (rack) effects_rack_->moveToTop();
   messages_view_->setVisible(messages);
   if (messages) {
     clip_grid_->setShown(false);
@@ -1565,6 +1438,7 @@ InteractiveUI::layout() {
   octave_control_->resize(1, octave_width).move(rows - 2, std::max(0, cols - octave_width));
   status_line_->resize(1, cols - 1).move(rows - 1, 0);
   clearLastRow();
+  updateScopeActivity(true);
 }
 
 bool
@@ -1576,6 +1450,7 @@ InteractiveUI::renderComponents(bool refresh) {
   // actually requested it.
   const bool messages = messagesShown();
   if (!messages && getView() == View::LIVE && syncLiveView()) force_next_render_ = true;
+  updateScopeActivity(refresh || force_next_render_);
   refresh = refresh || force_next_render_;
   force_next_render_ = false;
   bool render = false;
@@ -1585,7 +1460,11 @@ InteractiveUI::renderComponents(bool refresh) {
     blankScopes();
     render = true;
   }
-  if (drawPendingScopes()) render = true;
+  if (meter_buffer_ != getController().getCurrentSongName()) {
+    track_meter_intervals_.clear();
+    meter_buffer_ = getController().getCurrentSongName();
+  }
+  track_meter_intervals_.present();
   // A dialog moving (a list scrolling) redraws itself each frame.
   if (auto modal = activeModal(); modal && modal->animating()) render = true;
   // A menu section opening or closing moves along with each frame.
@@ -1602,33 +1481,11 @@ InteractiveUI::renderComponents(bool refresh) {
   // not a bare index).
   int selected_track_id = song.getCurrentTrackId();
 
-  // "toggle-record-arm"'s own arm-something-new branch reads these two
-  // (Controller::isClipGridFocused()/setClipGridCursor()) at the
-  // moment it actually arms, which can happen from a Launchpad's own CC19
-  // press just as easily as from here - dispatched straight to Controller,
-  // bypassing this class entirely - so both need to already be correct by
-  // then, not computed on demand only when this class itself handles the
-  // keypress. Pushed here, once every frame, rather than only on an
-  // explicit focus change: simplest way to guarantee "always current"
-  // without a second, easy-to-miss update path for every place focus or
-  // Live View's own cursor can change.
-  bool clip_grid_focused = getView() == View::LIVE && active == clip_grid_;
-  getController().setClipGridFocused(clip_grid_focused);
-  getController().syncMonitoring();
-  getController().tickNotePressure();
-  getController().chordPlayer().tick();
-  if (clip_grid_focused) {
-    auto track_ids = song.getPlayableTrackIds();
-    auto track_index = clip_grid_->getCursorTrackIndex();
-    if (track_index >= 0 && track_index < static_cast<int>(track_ids.size())) {
-      getController().setClipGridCursor(track_ids[static_cast<size_t>(track_index)], clip_grid_->getCursorClipIndex());
-    }
-  }
-
   // Every frame, whichever view shows: a track whose clip stops stays
   // where playback left it.
   std::unordered_map<int, ScenePatternSource::Playhead> playheads;
-  for (auto & [ track_id, playhead ] : getController().getClipPlayer().playheads()) {
+  auto clip_playheads = getController().getClipPlayer().playheads();
+  for (auto & [track_id, playhead] : clip_playheads) {
     if (playhead.clip_index >= 0) playheads[track_id] = { playhead.clip_index, playhead.row, playhead.elapsed, playhead.looping };
   }
   pattern_editor_->setLivePlayheads(std::move(playheads));
@@ -1642,17 +1499,30 @@ InteractiveUI::renderComponents(bool refresh) {
       return getController().getClipPlayer().clipHighlight(track_id, clip_index);
     });
     clip_grid_->setTrackClipSource([this](int track_id) { return pattern_editor_->getLiveScene(track_id); });
+    clip_grid_->setPlayheads(std::move(clip_playheads));
     if (clip_grid_->render(styles_, refresh, active == clip_grid_)) { render = true; statCount("render:clip_grid_"); }
-    if (clip_length_strip_->isShown() && renderClipLength(refresh)) render = true;
     if (isOutlineVisible()) if (outline_view_->render(styles_, refresh, active == outline_view_)) { render = true; statCount("render:outline_view_"); }
   }
-  if (!messages && pattern_editor_->render(styles_, refresh, active == pattern_editor_)) { render = true; statCount("render:pattern_editor_"); }
+  const bool rack = getView() == View::RACK;
+  if (!messages && rack) {
+    if (effects_rack_->render(styles_, refresh, active == effects_rack_)) {
+      render = true;
+      statCount("render:effects_rack_");
+    }
+    // A control shows that the keys are its before one is pressed.
+    if (active == effects_rack_ && !activeModal() && !status_line_->isReaderActive()) dispatcher_.setFocus(effects_rack_->focusTarget());
+  }
+  if (!messages && !rack && pattern_editor_->render(styles_, refresh, active == pattern_editor_)) {
+    render = true;
+    statCount("render:pattern_editor_");
+  }
   if (!messages && arrangement_grid_->render(styles_, refresh, active == arrangement_grid_, selected_track_id)) {
     render = true;
     statCount("render:arrangement_grid_");
   }
   {
-    // Always shown: "n/a" until the backend has a figure.
+    // The backend distinguishes unmeasured quality, unknown graphical
+    // cadence and the absence of presentation information.
     info_line_->setLinkText(cellui::linkStatusText(backend_.linkStatus()));
   }
   if (info_line_->render(styles_, refresh)) { render = true; statCount("render:info_line_"); }
@@ -1671,6 +1541,36 @@ InteractiveUI::renderComponents(bool refresh) {
   octave_control_->setTooltip("Octave");
   if (octave_control_->render(styles_, refresh)) { render = true; statCount("render:octave_control_"); }
 
+  return render;
+}
+
+// These are musical/control deadlines, not display work. A slow or
+// occluded display must not delay clip recording, arpeggios or Launchpad.
+void InteractiveUI::tickControls() {
+  auto active = active_element_.lock();
+  auto & song = getController().getSong();
+  // "toggle-record-arm"'s own arm-something-new branch reads these two
+  // (Controller::isClipGridFocused()/setClipGridCursor()) at the
+  // moment it actually arms, which can happen from a Launchpad's own CC19
+  // press just as easily as from here - dispatched straight to Controller,
+  // bypassing this class entirely - so both need to already be correct by
+  // then, not computed on demand only when this class itself handles the
+  // keypress. Pushed here, on each control tick, rather than only on an
+  // explicit focus change: simplest way to guarantee "always current"
+  // without a second, easy-to-miss update path for every place focus or
+  // Live View's own cursor can change.
+  bool clip_grid_focused = getView() == View::LIVE && active == clip_grid_;
+  getController().setClipGridFocused(clip_grid_focused);
+  getController().syncMonitoring();
+  getController().tickNotePressure();
+  getController().chordPlayer().tick();
+  pattern_editor_->tickControl();
+  if (clip_grid_focused) {
+    if (auto track_id = clip_grid_->getCursorTrackId(); track_id >= 0) {
+      getController().setClipGridCursor(track_id, clip_grid_->getCursorClipIndex());
+    }
+  }
+
   auto & clip_player = getController().getClipPlayer();
   clip_player.setAssignRow(arrangement_grid_->getCursorRow(song));
   clip_player.tick();
@@ -1683,12 +1583,10 @@ InteractiveUI::renderComponents(bool refresh) {
     // wherever a press would actually land (see LaunchpadManager::
     // LiveWindow's own comment).
     LaunchpadManager::LiveWindow live;
-    live.track_ids = arrangement_grid_->getVisibleTrackIds(song);
+    live.track_ids = song.getClipColumnIds();
     launchpad_manager_->refresh(song, track_ids, getController().getPlaybackInfo(),
-      track_ids.empty() ? -1 : indexOfTrack(track_ids, song.getCurrentTrackId()), getController(), live);
+                                track_ids.empty() ? -1 : currentTrackIndex(song, track_ids), getController(), live);
   }
-
-  return render;
 }
 
 bool
@@ -1698,8 +1596,7 @@ InteractiveUI::syncLiveView() {
   // The track: the shared current track, in each widget's own index space.
   int track_id = song.getCurrentTrackId();
   if (track_id != synced_track_id_) {
-    auto playable = song.getPlayableTrackIds();
-    if (std::find(playable.begin(), playable.end(), track_id) != playable.end()) clip_grid_->setCursorTrackIndex(indexOfTrack(playable, track_id));
+    clip_grid_->setCursorTrack(track_id);
     auto roots = pattern_editor_->trackIds(song);
     auto it = std::find(roots.begin(), roots.end(), track_id);
     if (it != roots.end() && pattern_editor_->getCursorTrackIndex() != it - roots.begin()) pattern_editor_->setCursorTrack(static_cast<int>(it - roots.begin()));
@@ -1719,6 +1616,7 @@ InteractiveUI::syncLiveView() {
 std::vector<std::shared_ptr<cellui::Widget>>
 InteractiveUI::focusableElements() const {
   if (messagesShown()) return { messages_view_ };
+  if (getView() == View::RACK) return {effects_rack_};
   if (getView() == View::ARRANGEMENT) {
     if (!scopes_visible_) return { pattern_editor_ };
     return { pattern_editor_, arrangement_grid_ };
@@ -1740,22 +1638,24 @@ InteractiveUI::viewChanged() {
     // Focus was on a widget this view no longer shows - land on the view's
     // own main widget.
     if (getView() == View::LIVE) {
-      auto playable = getController().getSong().getPlayableTrackIds();
-      clip_grid_->setCursorTrackIndex(indexOfTrack(playable, getController().getSong().getCurrentTrackId()));
+      clip_grid_->setCursorTrack(getController().getSong().getCurrentTrackId());
       active_element_ = clip_grid_;
+    } else if (getView() == View::RACK) {
+      active_element_ = effects_rack_;
     } else {
       active_element_ = pattern_editor_;
     }
   }
   // An inline editor left open on a widget that's no longer shown would
   // keep swallowing keys.
-  if (getView() == View::ARRANGEMENT) clip_grid_->cancelReaderEdit();
+  if (getView() != View::LIVE) clip_grid_->cancelReaderEdit();
   if (getView() != View::LIVE || !isOutlineVisible()) outline_view_->closeInfoPopup();
   outline_view_->setShown(getView() == View::LIVE && isOutlineVisible());
   // Live View edits clips one scene at a time; Arrangement view edits
   // the arrangement and placed clips.
   pattern_editor_->cancelReaderEdit();
-  pattern_editor_->setLiveMode(getView() == View::LIVE);
+  // (The rack shows neither, and leaves the pattern editor as it was.)
+  if (getView() != View::RACK) pattern_editor_->setLiveMode(getView() == View::LIVE);
   // Entering Live View, the clip grid and the pattern editor start on
   // the same track (syncLiveView() keeps them together from here).
   synced_track_id_ = -1;
@@ -1793,41 +1693,26 @@ bool InteractiveUI::offerModalKeyUp(const cellui::KeyUp & e) {
 // What sees a key before the focused widget: the octave editor, the commands
 // bound on the active widget and the app, the menu, the status line.
 bool InteractiveUI::offerKeyLayers(const cellui::KeyDown & e) {
-  if (clip_length_strip_->key(e)) return true;
   if (octave_control_->isEditing() && octave_control_->key(e)) return true;
   // A command (undo, save, ...) must see a half-typed velocity or delay.
   if (e.mods.ctrl || e.mods.alt) pattern_editor_->commitPendingValue();
   // No open reader (a StatusLine prompt, any widget's inline editor) may let a
   // global keybinding steal a keystroke meant for it.
-  bool reader_active = status_line_->isReaderActive() || pattern_editor_->isReaderActive() || clip_grid_->isReaderActive();
+  bool reader_active = status_line_->isReaderActive() || pattern_editor_->isReaderActive() || clip_grid_->isReaderActive() || (active_element_.lock() == effects_rack_ && effects_rack_->isReaderActive());
   auto active = active_element_.lock();
-  bool resize_shortcut = root_plane_.keymapProfile() == cellui::KeymapProfile::DESKTOP &&
+  bool resize_shortcut = app_.uiContext()->keymapProfile() == cellui::KeymapProfile::DESKTOP &&
                          e.mods.ctrl && !e.mods.alt && !e.mods.shift && !e.mods.meta &&
                          (e.key == Key::Up || e.key == Key::Down);
   bool clip_workspace = getView() == View::LIVE && !messagesShown() &&
                         (active == clip_grid_ || active == pattern_editor_);
   if (!reader_active && (!resize_shortcut || clip_workspace) && app_.offerKey(e)) return true;
-  if (offerMenuCommand(menu_->keyDown(e))) return true;
+  if (menu_->keyDown(e)) return true;
   return status_line_->keyDown(e);
 }
 
 bool InteractiveUI::offerKeyLayersUp(const cellui::KeyUp & e) {
   if (octave_control_->isEditing() && octave_control_->keyUp()) return true;
   return status_line_->keyUp(e);
-}
-
-// The menu tracks an item's display text, not any notion of a command:
-// TerminalMenu::offerInput() maps activation (a click on an item, or Enter
-// while one is highlighted) to a command name itself, and it is run here.
-// Through Controller::sendCommand() - not executeCommand() directly - so the
-// Controller-level commands (toggle-mixer-type, ...) are tried first and a
-// stale name is reported as M-x reports it.
-bool InteractiveUI::offerMenuCommand(bool taken) {
-  if (!taken) return false;
-  if (auto cmd = menu_->takeActivatedCommand(); !cmd.empty()) {
-    if (!getController().sendCommand(cmd)) setStatus("Invalid command");
-  }
-  return true;
 }
 
 // A left press makes the widget under it the active one, falling back to the
@@ -1860,7 +1745,9 @@ void InteractiveUI::activateAt(int row, int col) {
   // pattern editor takes it, or every key would find no active element. A
   // click on the menu bar (the top row) leaves the focus where it was.
   bool on_menu = row == 0;
-  if (!activated) active_element_ = (on_menu && previous_active_element) ? previous_active_element : messagesShown() ? std::static_pointer_cast<cellui::Widget>(messages_view_) : std::static_pointer_cast<cellui::Widget>(pattern_editor_);
+  if (!activated) active_element_ = (on_menu && previous_active_element) ? previous_active_element : messagesShown()       ? std::static_pointer_cast<cellui::Widget>(messages_view_)
+                                                                                                 : getView() == View::RACK ? std::static_pointer_cast<cellui::Widget>(effects_rack_)
+                                                                                                                           : std::static_pointer_cast<cellui::Widget>(pattern_editor_);
 
   // Leaving the octave stepper mid-edit discards the half-typed value.
   if (octave_control_->isEditing() && active_element_.lock() != octave_control_) octave_control_->cancelEditing();
@@ -1870,6 +1757,12 @@ void InteractiveUI::handleResize() {
   // The screen and the root plane already have the new size; the terminal
   // reflowed, so the next frame redraws everything.
   refresh();
+  // The plane kept its old cells and the new ones are blank: it holds nothing
+  // but the window background (every widget has a plane of its own), so paint that.
+  setFgColor(styles_.window_fg_color);
+  setBgColor(styles_.window_bg_color);
+  fill();
+  clearLastRow();
   layout();
   if (auto modal = activeModal()) modal->relayout();
   // Deferred, not a direct renderComponents(true) call - see
@@ -1885,6 +1778,8 @@ void InteractiveUI::handleResize() {
 bool
 InteractiveUI::offerInput(const cellui::Input & input) {
   bool handled = false;
+  if (input.getId() == Key::Motion)
+    pointer_position_ = std::pair{input.getY(), input.getX()};
   cellui::Modifiers mods{input.hasShift(), input.hasCtrl(), input.hasAlt(), input.hasMeta()};
   bool plain_key = input.getId() != Key::Resize && !(mods.ctrl && input.getId() == 'l');
 
@@ -1904,7 +1799,8 @@ InteractiveUI::offerInput(const cellui::Input & input) {
   // A key goes to the dispatcher alone: the modal layers and the layers in
   // offerKeyLayers() are capture handlers on the root, ahead of the focused widget.
   if (!pointer && plain_key) {
-    dispatcher_.setFocus(active_element_.lock().get());
+    auto active = active_element_.lock();
+    dispatcher_.setFocus(active == effects_rack_ ? effects_rack_->focusTarget() : active.get());
     bool taken = dispatcher_.offer(input) == cellui::Handled::yes;
     return taken || modalLayerOpen(input.getId(), mods);
   }
@@ -1928,7 +1824,12 @@ void
 InteractiveUI::showStatus(const cellui::StyledLine & line) {
   if (status_line_) {
     status_line_->setMessage(line);
-    render();
+    if (frame_loop_running_) {
+      redraw_requested_ = true;
+      backend_.requestFrame();
+    } else {
+      render();
+    }
   }
 }
 
@@ -1991,12 +1892,38 @@ void InteractiveUI::showSongSettings() {
   if (accepted) reply(songsettings::apply(song, values));
 }
 
+void InteractiveUI::showEffectSettings(int effect_id) {
+  auto & song = getController().getSong();
+  auto effect = song.getMasterTrack().getChildByInternalId(effect_id);
+  if (!effect) return;
+  setView(View::RACK);
+  effects_rack_->showEffect(EffectPlace::track(effect_id));
+  active_element_ = effects_rack_;
+  force_next_render_ = true;
+}
+
+void InteractiveUI::showChordGraph() {
+  {
+    ChordGraphDialog dialog(*this, getPlane(), eventLoop(), charts_, getController());
+    if (dialog.empty()) {
+      reply(chords::hasChords(getController().getSong().getScale()) ? "The tuning holds none of the scale's chords" : "The scale has no chords: otonal, utonal and diamond have");
+      return;
+    }
+    redraw_requested_ = true;
+    backend_.requestFrame();
+    dialog.showModal();
+  }
+  force_next_render_ = true;
+}
+
 void InteractiveUI::showContextMenu(const OpenContextMenu & request) {
   std::vector<cellui::PopupMenu::Item> items;
   int widest = 0;
   for (auto & item : request.items) {
-    items.push_back({item.label, item.separator, item.enabled});
-    widest = std::max(widest, static_cast<int>(item.label.size()));
+    items.push_back({item.label, item.separator, item.enabled, item.command});
+    // The menu sets an item's binding after its label, three cells apart.
+    auto binding = item.separator ? std::string{} : app_.bindingFor(item.command);
+    widest = std::max(widest, static_cast<int>(item.label.size()) + (binding.empty() ? 0 : 3 + static_cast<int>(binding.size())));
   }
   if (items.empty()) return;
   int chosen;
@@ -2010,8 +1937,10 @@ void InteractiveUI::showContextMenu(const OpenContextMenu & request) {
   }
   force_next_render_ = true;
   backend_.requestFrame();
-  // Once the menu is gone: the action may open a prompt or report on the status line.
-  if (chosen >= 0 && chosen < static_cast<int>(request.items.size()) && request.items[static_cast<size_t>(chosen)].action) request.items[static_cast<size_t>(chosen)].action();
+  // A named item has run as the menu closed; a local action runs now that it is gone, and may open a prompt or report on the status line.
+  if (chosen < 0 || chosen >= static_cast<int>(request.items.size())) return;
+  auto & chosen_item = request.items[static_cast<size_t>(chosen)];
+  if (chosen_item.command.empty() && chosen_item.action) chosen_item.action();
 }
 
 // How the active widgets bind `command` on this display, the focused one first.
@@ -2028,7 +1957,6 @@ void InteractiveUI::showCommandPalette() {
   // Opening it aborts a widget's own half-typed edit, like any prompt.
   pattern_editor_->cancelReaderEdit();
   clip_grid_->cancelReaderEdit();
-  clip_length_strip_->cancel();
   app_.openCommandPalette();
   force_next_render_ = true;
 }
@@ -2043,8 +1971,9 @@ void InteractiveUI::handlePlaybackEvent(const PlaybackEvent & ev) {
   // receivePlaybackSnapshot()'s own comment: this snapshot's own
   // edit-position fields can be stale relative to a more recent local
   // moveEditPosition()/setEditPosition() prediction.
-  getController().receivePlaybackSnapshot(ev.getBufferName(), ev.getInfo());
+  // The transport report first: a warning in the same snapshot must stay the last message.
   noteTransport(ev);
+  getController().receivePlaybackSnapshot(ev.getBufferName(), ev.getInfo());
 
   // Every remaining reaction below (auto-record row-sweep, redraw) is only
   // meaningful for whichever buffer is currently being looked at/edited -
@@ -2054,6 +1983,11 @@ void InteractiveUI::handlePlaybackEvent(const PlaybackEvent & ev) {
   // different one is active) already landed in its own map slot above,
   // with nothing on screen that depends on it right now.
   if (ev.getBufferName() != getController().getCurrentSongName()) return;
+  if (meter_buffer_ != ev.getBufferName()) {
+    track_meter_intervals_.clear();
+    meter_buffer_ = ev.getBufferName();
+  }
+  track_meter_intervals_.feed(ev.getInfo());
 
   // Must run right after receivePlaybackSnapshot() above, before any other event
   // (a pad press, a keystroke) that might read the just-updated row and
@@ -2093,8 +2027,7 @@ void InteractiveUI::handlePlaybackEvent(const PlaybackEvent & ev) {
   }
   if (signature != last_playback_signature_) {
     last_playback_signature_ = signature;
-    redraw_requested_ = true;
-    backend_.requestFrame();
+    requestAutonomousFrame();
   }
 }
 
@@ -2103,252 +2036,144 @@ void InteractiveUI::handlePlaybackEvent(const PlaybackEvent & ev) {
 void
 InteractiveUI::blankScopes() {
   scopes_stale_ = false;
-  chart_->clear();
-  heatmap_->setGrid(std::vector<float>(DiracAnalyzer::kGridSize, 0.0f), std::vector<float>(DiracAnalyzer::kGridSize, 0.0f));
-  heatmap_->commit();
-  volume_meter_->clear(last_meter_label_);
   meter_slot_.clear();
+  meter_cell_slot_.clear();
   meter_sink_->reset();
   spectrum_slot_.clear();
+  spectrum_cell_slot_.clear();
   spectrum_sink_->reset();
   heatmap_slot_.clear();
+  heatmap_cell_slot_.clear();
   heatmap_sink_->reset();
-  last_fft_.clear();
-  last_brightness_.clear();
-  last_saturation_.clear();
-  last_loudness_.clear();
-  fft_pending_ = grid_pending_ = meter_pending_ = false;
-  dirac_running_max_ = 0.0f;
-  spectrum_blank_ = dirac_blank_ = true;
+  clearWaveform();
 }
 
 void InteractiveUI::updateMeterSlot() {
   if (!meter_sink_ || !meter_slot_.open()) return;
-  // Shown where Arrangement view shows its scope row; a meter the link switched off keeps its picture for the
-  // hold and is then cleared, as the cell meter is.
-  const bool shown = getView() == View::ARRANGEMENT && scopes_visible_ && scopes_on_screen_;
-  const bool allow = shown && (profile_.meter || !meter_cleared_);
-  if (allow && !meter_slot_.allowed()) meter_sink_->reset();
-  meter_sink_->setLive(profile_.meter);
-  meter_slot_.setAllowed(allow);
+  const bool shown = level_on_screen_;
+  // Only the display's geometry determines the transport, never the quality level.
+  const bool pictures = meter_slot_.geometry().cell_width > 0;
+  const bool allow = shown && pictures;
+  const bool allow_cells = shown && !pictures && meter_cell_slot_.open();
+  if (!allow) {
+    // Effective visibility can already be false because the parent is hidden.
+    // Disallow the slot itself to discard its picture.
+    meter_slot_.setAllowed(false);
+  } else if (!meter_slot_.allowed()) {
+    meter_sink_->reset();
+    meter_slot_.setAllowed(true);
+  }
+  if (!allow_cells) {
+    meter_cell_slot_.setAllowed(false);
+  } else if (!meter_cell_slot_.allowed()) {
+    meter_sink_->reset();
+    meter_cell_slot_.setAllowed(true);
+  }
+  meter_sink_->setLive(allow || allow_cells);
 }
 
-void InteractiveUI::updateHeatmapSlot() {
-  if (!heatmap_sink_ || !heatmap_slot_.open()) return;
-  const bool allow = scopes_on_screen_ && (profile_.scopes || !scopes_cleared_);
-  if (allow) {
-    auto [row, col] = heatmap_->getPosition();
-    auto [rows, cols] = heatmap_->getDim();
-    heatmap_slot_.setRect(row, col, rows, cols);
+void InteractiveUI::clearSpectrum() {
+  spectrum_slot_.clear();
+  spectrum_cell_slot_.clear();
+  spectrum_sink_->reset();
+}
+
+void InteractiveUI::clearHeatmap() {
+  heatmap_slot_.clear();
+  heatmap_cell_slot_.clear();
+  heatmap_sink_->reset();
+}
+
+void InteractiveUI::clearWaveform() {
+  waveform_slot_.clear();
+  waveform_cell_slot_.clear();
+  waveform_sink_->reset();
+}
+
+void InteractiveUI::updateScopeActivity(bool layout_changed) {
+  if (!spectrum_sink_ || !heatmap_sink_ || !waveform_sink_) return;
+  // A menu/dialog owns the pointer. A scope cannot become live through it.
+  if (profile_.scopes == ScopeMode::HOVER && (anyModalOpen() || activeModal() || app_.commandPaletteOpen() || (menu_ && menu_->isOpen())))
+    pointer_position_.reset();
+  auto hovered = [&](const cellui::Widget & widget) {
+    if (!pointer_position_) return false;
+    auto [y, x] = *pointer_position_;
+    auto [row, col] = widget.screenPosition();
+    auto [rows, cols] = widget.getDim();
+    return y >= row && y < row + rows && x >= col && x < col + cols;
+  };
+  bool spectrum = spectrum_on_screen_ && scopeRuns(profile_.scopes, hovered(*spectrum_panel_));
+  bool heatmap = heatmap_on_screen_ && scopeRuns(profile_.scopes, hovered(*heatmap_panel_));
+  bool waveform = waveform_on_screen_ && scopeRuns(profile_.scopes, hovered(*waveform_panel_));
+  bool changed = spectrum != spectrum_live_ || heatmap != heatmap_live_ || waveform != waveform_live_;
+  if (!changed && !layout_changed) return;
+  spectrum_sink_->setUpdatePeriod(profile_.scope_period);
+  heatmap_sink_->setUpdatePeriod(profile_.scope_period);
+  waveform_sink_->setUpdatePeriod(profile_.scope_period);
+  if (spectrum != spectrum_live_) {
+    spectrum_sink_->setLive(false);
+    spectrum_slot_.setAllowed(false);
+    spectrum_cell_slot_.setAllowed(false);
+    clearSpectrum();
   }
-  if (allow && !heatmap_slot_.allowed()) heatmap_sink_->reset();
-  heatmap_sink_->setLive(profile_.scopes);
-  heatmap_slot_.setAllowed(allow);
-  if (heatmapOnSlot()) heatmap_->setVisible(false);
+  if (heatmap != heatmap_live_) {
+    heatmap_sink_->setLive(false);
+    heatmap_slot_.setAllowed(false);
+    heatmap_cell_slot_.setAllowed(false);
+    clearHeatmap();
+  }
+  if (waveform != waveform_live_) {
+    waveform_sink_->setLive(false);
+    waveform_slot_.setAllowed(false);
+    waveform_cell_slot_.setAllowed(false);
+    clearWaveform();
+  }
+  spectrum_live_ = spectrum;
+  heatmap_live_ = heatmap;
+  waveform_live_ = waveform;
+  updateSpectrumSlot();
+  updateHeatmapSlot();
+  updateWaveformSlot();
+  spectrum_panel_->setPaused(!spectrum_live_);
+  heatmap_panel_->setPaused(!heatmap_live_);
+  waveform_panel_->setPaused(!waveform_live_);
+  if (changed) force_next_render_ = true;
+}
+
+namespace {
+
+// Lays a scope's two slots over its panel's content and allows the one this display uses while the scope is live: the
+// picture slot where the display has pictures, else the cell slot.
+template <class Sink>
+void updateScopeSlots(ScopePanel & panel, cellui::ImageSlot & slot, cellui::CellSlot & cell_slot, Sink & sink, bool on_screen, bool live) {
+  if (on_screen) {
+    const auto [rows, cols] = panel.getDim();
+    const int content_rows = std::max(0, rows - ScopePanel::kContentRow);
+    slot.setRect(ScopePanel::kContentRow, 0, content_rows, cols);
+    cell_slot.setRect(ScopePanel::kContentRow, 0, content_rows, cols);
+  }
+  sink.setLive(live);
+  const bool pictures = slot.geometry().cell_width > 0;
+  const bool picture_live = live && pictures, cell_live = live && !pictures && cell_slot.open();
+  if (slot.allowed() != picture_live) slot.setAllowed(picture_live);
+  if (cell_slot.allowed() != cell_live) cell_slot.setAllowed(cell_live);
+}
+
+} // namespace
+
+void InteractiveUI::updateHeatmapSlot() {
+  if (heatmap_sink_) updateScopeSlots(*heatmap_panel_, heatmap_slot_, heatmap_cell_slot_, *heatmap_sink_, heatmap_on_screen_, heatmap_live_);
 }
 
 void InteractiveUI::updateSpectrumSlot() {
-  if (!spectrum_sink_ || !spectrum_slot_.open()) return;
-  // Over the chart's own place, in whichever view shows it; a spectrum the link switched off keeps its picture for
-  // the hold and is then cleared, as the cell chart is.
-  const bool allow = scopes_on_screen_ && (profile_.scopes || !scopes_cleared_);
-  if (allow) {
-    auto [row, col] = chart_->getPosition();
-    auto [rows, cols] = chart_->getDim();
-    spectrum_slot_.setRect(row, col, rows, cols);
-  }
-  if (allow && !spectrum_slot_.allowed()) spectrum_sink_->reset();
-  spectrum_sink_->setLive(profile_.scopes);
-  spectrum_slot_.setAllowed(allow);
-  // The picture is the spectrum's: the cell chart under it stays out of the way.
-  if (spectrumOnSlot()) chart_->setVisible(false);
+  if (spectrum_sink_) updateScopeSlots(*spectrum_panel_, spectrum_slot_, spectrum_cell_slot_, *spectrum_sink_, spectrum_on_screen_, spectrum_live_);
 }
 
-bool InteractiveUI::drawPendingScopes() {
-  bool drawn = false;
-  if (meter_pending_) {
-    meter_pending_ = false;
-    volume_meter_->show(last_meter_label_);
-    drawn = true;
-    statCount("scope:meter");
-  }
-  if (fft_pending_) {
-    fft_pending_ = false;
-    if (chart_->setValues(spectrum_curve::values(pending_fft_, pending_fft_hz_, std::max<size_t>(static_cast<size_t>(2 * std::max(chart_->getDim().second, 0)), 8)))) {
-      drawn = true;
-      statCount("scope:spectrum");
-    }
-  }
-  if (grid_pending_) {
-    grid_pending_ = false;
-    heatmap_->setGrid(pending_brightness_, pending_saturation_);
-    heatmap_->commit();
-    drawn = true;
-    statCount("scope:heatmap");
-  }
-  return drawn;
+void InteractiveUI::updateWaveformSlot() {
+  if (waveform_sink_) updateScopeSlots(*waveform_panel_, waveform_slot_, waveform_cell_slot_, *waveform_sink_, waveform_on_screen_, waveform_live_);
 }
 
-void InteractiveUI::handleVisualizationResultEvent(const VisualizationResultEvent & ev) {
-  StatTimer timer("us:results");
-  // Every result is applied, none skipped: the spectrum and the DirAC grid
-  // come in only some of them, so dropping one that has a newer event behind
-  // it would drop that update and make the scope stutter.
-  bool changed = false;
-  // Scopes that are off screen aren't updated at all.
-  if (scopes_on_screen_) {
-    if (scopes_stale_) {
-      blankScopes();
-      changed = true;
-    }
-    last_meter_label_ = ev.getMeterLabel();
-    // Raw, pre-mixdown per-channel levels (ambisonic bus, then always
-    // AuxA/AuxB last - see VisualizationThread.cpp) rather than the final
-    // decoded L/R output.
-    // A reading equal to the last still has to go in while the bars fall.
-    auto now = std::chrono::steady_clock::now();
-    // Switched off by the link, they keep their picture a moment and then go blank.
-    if (!profile_.scopes && !scopes_cleared_ && holdExpired(now - scopes_off_since_)) {
-      scopes_cleared_ = true;
-      chart_->clear();
-      heatmap_->setGrid(std::vector<float>(DiracAnalyzer::kGridSize, 0.0f), std::vector<float>(DiracAnalyzer::kGridSize, 0.0f));
-      heatmap_->commit();
-      spectrum_slot_.clear();
-      spectrum_sink_->reset();
-      heatmap_slot_.clear();
-      heatmap_sink_->reset();
-      updateSpectrumSlot();
-      updateHeatmapSlot();
-      last_fft_.clear();
-      last_brightness_.clear();
-      last_saturation_.clear();
-      fft_pending_ = grid_pending_ = false;
-      dirac_running_max_ = 0.0f;
-      spectrum_blank_ = dirac_blank_ = true;
-      changed = true;
-    }
-    if (!profile_.meter && !meter_cleared_ && holdExpired(now - meter_off_since_)) {
-      meter_cleared_ = true;
-      volume_meter_->clear(last_meter_label_);
-      last_loudness_.clear();
-      meter_pending_ = false;
-      updateMeterSlot();
-      changed = true;
-    }
-    if (profile_.meter && getView() == View::ARRANGEMENT && !meterOnSlot() && (ev.getChannelLoudness() != last_loudness_ || !volume_meter_->atRest())) {
-      last_loudness_ = ev.getChannelLoudness();
-      volume_meter_->feed(ev.getChannelLoudness());
-      meter_pending_ = true;
-      changed = true;
-    }
-
-    if (profile_.scopes && !spectrumOnSlot() && !ev.getFFT().empty() && ev.getFFT() != last_fft_) {
-      last_fft_ = ev.getFFT();
-      // Everything under the curve's range draws as an empty curve: painted once, then left alone.
-      bool silent = *std::max_element(last_fft_.begin(), last_fft_.end()) < -spectrum_curve::kRangeDb;
-      if (!silent || !spectrum_blank_) {
-        pending_fft_ = last_fft_;
-        pending_fft_hz_ = ev.getFFTBinHz();
-        fft_pending_ = true;
-        changed = true;
-      }
-      spectrum_blank_ = silent;
-    }
-
-    if (profile_.scopes && !heatmapOnSlot() && ev.hasDiracGrid()) {
-      // displayed[cell] = the grid's own
-      // directional energy plus the per-band diffuse haze, spread
-      // uniformly across every cell (one shared scalar summed from all 8
-      // bands, not a separate per-band-per-cell splat).
-      auto & grid = ev.getDiracGrid();
-      auto & diffuse_energy = ev.getDiracDiffuseEnergy();
-      float diffuse_sum = 0.0f;
-      for (auto e : diffuse_energy) diffuse_sum += e;
-      float local_diffuse = diffuse_sum / static_cast<float>(DiracAnalyzer::kGridSize);
-
-      std::array<float, DiracAnalyzer::kGridSize> displayed;
-      float frame_max = 0.0f;
-      for (size_t i = 0; i < DiracAnalyzer::kGridSize; i++) {
-        displayed[i] = grid[i] + local_diffuse;
-        if (displayed[i] > frame_max) frame_max = displayed[i];
-      }
-
-      // No direction to show: the empty grid, painted once and then left alone.
-      if (frame_max < DiracAnalyzer::kDisplayFloor) {
-        dirac_running_max_ = 0.0f;
-        if (!dirac_blank_) {
-          dirac_blank_ = true;
-          last_brightness_.clear();
-          last_saturation_.clear();
-          pending_brightness_.assign(DiracAnalyzer::kGridSize, 0.0f);
-          pending_saturation_.assign(DiracAnalyzer::kGridSize, 0.0f);
-          grid_pending_ = true;
-          changed = true;
-        }
-      } else {
-        dirac_blank_ = false;
-        // Auto-scaling brightness reference, tracked across events rather
-        // than derived fresh each time: jumps up immediately on a new peak
-        // (so a loud transient doesn't clip the display), decays slowly
-        // otherwise (~2s time constant at this event's ~86Hz delivery
-        // rate) so a quiet passage
-        // doesn't suddenly wash the whole grid out to full brightness the
-        // instant a loud part ends.
-        if (frame_max > dirac_running_max_)
-          dirac_running_max_ = frame_max;
-        else
-          dirac_running_max_ += (frame_max - dirac_running_max_) * 0.0058f;
-
-        // log1p applied to the *ratio* to dirac_running_max_ (not to the raw
-        // absolute displayed[i]/dirac_running_max_ values themselves) - taking
-        // log1p of an un-normalized absolute magnitude made the compression
-        // severity (and so the perceived fade time of a decaying cell) scale
-        // with how loud the audio was: log1pf(displayed)/log1pf(max) only
-        // approaches 0 once displayed drops below O(1) in absolute terms, so a
-        // louder passage (larger running_max, in arbitrary energy units) left
-        // a decayed cell sitting at a substantial fraction of full brightness
-        // long after its energy had genuinely fallen away - e.g. at 1% of
-        // peak it could still read ~35% bright. Normalizing to a ratio first
-        // ties the curve to *relative* loudness instead, so "decayed to 1% of
-        // peak" always maps to roughly the same low brightness regardless of
-        // the absolute scale - kRatioCompression trades off shadow detail
-        // against how quickly a decaying cell now visibly reads as "gone".
-        constexpr float kRatioCompression = 16.0f;
-        float log_max = log1pf(kRatioCompression);
-        std::vector<float> brightness(DiracAnalyzer::kGridSize), saturation(DiracAnalyzer::kGridSize);
-        for (size_t i = 0; i < DiracAnalyzer::kGridSize; i++) {
-          float ratio = dirac_running_max_ > 0.0f ? displayed[i] / dirac_running_max_ : 0.0f;
-          brightness[i] = log1pf(kRatioCompression * ratio) / log_max;
-          if (brightness[i] > 1.0f) brightness[i] = 1.0f;
-          saturation[i] = displayed[i] > 1e-12f ? grid[i] / displayed[i] : 0.0f;
-        }
-        // Compared at 1/512 and redrawn only when a cell has moved by 4 of those from what is shown (about
-        // two colour levels): the gain that follows a decaying level keeps nudging every cell otherwise.
-        auto quantize = [](const std::vector<float> & v) { std::vector<int> q(v.size()); for (size_t i = 0; i < v.size(); i++) q[i] = static_cast<int>(v[i] * 512.0f + 0.5f); return q; };
-        auto quantized_brightness = quantize(brightness), quantized_saturation = quantize(saturation);
-        auto moved = [](const std::vector<int> & a, const std::vector<int> & b) {
-          if (a.size() != b.size()) return true;
-          for (size_t i = 0; i < a.size(); i++)
-            if (std::abs(a[i] - b[i]) >= 4) return true;
-          return false;
-        };
-        if (moved(quantized_brightness, last_brightness_) || moved(quantized_saturation, last_saturation_)) {
-          last_brightness_ = std::move(quantized_brightness);
-          last_saturation_ = std::move(quantized_saturation);
-          pending_brightness_ = std::move(brightness);
-          pending_saturation_ = std::move(saturation);
-          grid_pending_ = true;
-          changed = true;
-        }
-      }
-    }
-  }
-
-  if (changed) {
-    redraw_requested_ = true;
-    backend_.requestFrame();
-  }
-}
+// The scopes are drawn by the visualization thread through their slots (the sinks), so a result needs nothing here.
 
 void InteractiveUI::handleMidiEvent(const MidiEvent & ev) {
   pattern_editor_->handleMidiEvent(ev);
@@ -2381,23 +2206,15 @@ InteractiveUI::wireLaunchpad(LaunchpadManager & launchpad_manager) {
   // index into that identical ordering, so no translation is needed.
   launchpad_manager.setTrackMoveCallback([this](int new_track_index) {
     pattern_editor_->setCursorTrack(new_track_index);
-    clip_grid_->setCursorTrackIndex(new_track_index);
+    auto playable = getController().getSong().getPlayableTrackIds();
+    if (new_track_index >= 0 && new_track_index < static_cast<int>(playable.size())) clip_grid_->setCursorTrack(playable[static_cast<size_t>(new_track_index)]);
   });
   // A NOTES pad is entered in the pattern editor whichever widget has the keyboard (armed it writes; disarmed it only plays, chords completed).
   launchpad_manager.setEditorNoteInput([this](int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio, bool root) {
     if (press && (activeModal() || app_.commandPaletteOpen() || status_line_->isReaderActive())) return false;
     return pattern_editor_->padNoteInput(note_value, velocity, press, pad_id, ratio, root);
   });
-  // ClipGrid's own Enter key - acts exactly like a Launchpad Live
-  // view pad press on the same cell (ClipPlayer::triggerClip(), same as
-  // handleLivePadEvent() itself resolves to).
-  clip_grid_->setTriggerCallback([this](int track_id, int clip_index) {
-    getController().getClipPlayer().triggerClip(track_id, clip_index);
-  });
-  clip_grid_->setSceneCallback([this](int clip_index) {
-    getController().getClipPlayer().launchScene(clip_index, getController().getSong().getPlayableTrackIds());
-  });
-  clip_grid_->setStopAllCallback([this]() { getController().getClipPlayer().stopAllTracks(); });
+  launchpad_manager.setEditorPadPressure([this](int pad_id, int velocity) { pattern_editor_->padPressure(pad_id, velocity); });
   // A launch that writes into the arrangement starts the transport the
   // way a Launchpad recording does, so disarming stops it again.
   getController().getClipPlayer().setAssignPlaybackStarter([this]() { launchpad_manager_->startAssignPlayback(getController()); });
@@ -2416,9 +2233,7 @@ InteractiveUI::wireLaunchpad(LaunchpadManager & launchpad_manager) {
     auto root_ids = pattern_editor_->trackIds(song);
     auto root = std::find(root_ids.begin(), root_ids.end(), track_id);
     if (root != root_ids.end()) pattern_editor_->setCursorTrack(static_cast<int>(root - root_ids.begin()));
-    auto playable = song.getPlayableTrackIds();
-    auto column = std::find(playable.begin(), playable.end(), track_id);
-    if (column != playable.end()) clip_grid_->setCursorTrackIndex(static_cast<int>(column - playable.begin()));
+    clip_grid_->setCursorTrack(track_id);
     clip_grid_->setCursorClipIndex(clip_index);
   }));
   controller_connections_.push_back(getController().drum_edit_requested.connect([this](int track_id, bool opened) {
@@ -2484,22 +2299,25 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   midi.addTo(waits, midi_group);
   launchpad_io.addTo(waits, launchpad_group);
 
-  applyProfile(backend_.linkStatus().cls); // a class pinned before the widgets existed
+  applyProfile(); // policy pinned before the widgets existed
+  tickControls();
   renderComponents(true);
 
   string waiting_stderr;
-  // Playback and visualization events arrive with every audio block (about
-  // 190 a second). The UI never decides when a frame is drawn: it asks the
-  // backend for one (requestFrame()), which calls frameHandler below when it
-  // is time (the window's frame clock, the terminal link's pace), and the
-  // requests made before then are one frame.
-  auto animating = [&]() { return (clip_grid_ && getView() == View::LIVE && clip_grid_->scrolling()) || (arrangement_grid_ && arrangement_grid_->animating()) || (outline_view_ && outline_view_->animating()) || (activeModal() && activeModal()->animating()) || (menu_ && menu_->animating()) || octave_control_->animating(); };
-  auto last_frame = std::chrono::steady_clock::now();
-  bool render_pending = false; // a redraw asked for, drawn by the next frame
-  // Between events that ask for nothing, frames come this seldom: the widgets
-  // have nothing new to find, and the audio thread wakes the loop ~190 times
-  // a second even when paused.
-  constexpr auto kIdleFrameInterval = std::chrono::milliseconds(100);
+  // Only the backend decides when autonomous and input-driven frames run.
+  // Request another opportunity while a visual animation is still active.
+  using Clock = std::chrono::steady_clock;
+  auto last_frame = Clock::now();
+  auto next_controls = Clock::now();
+  // The control clock is independent of the screen. The idle probe checks
+  // for unannounced state changes, but never forces a presentation.
+  constexpr auto kControlInterval = std::chrono::milliseconds(20);
+  auto controlInterval = [&]() {
+    // The chord players have 6 ms arpeggio steps. An active musical
+    // timer needs a tighter bound than ordinary control bookkeeping.
+    return musicalTimersActive() ? std::chrono::milliseconds(5) : kControlInterval;
+  };
+  constexpr auto kIdleProbeInterval = std::chrono::milliseconds(100);
 
   // SYNTH_UI_STATS=<file>: once a second, what woke the UI thread and what it
   // drew, to find where idle CPU goes.
@@ -2574,10 +2392,11 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
 
   // When the display lets a frame start: draws what changed, and shows the
   // frame only when something did.
+  frame_loop_running_ = true;
   app_.setFrameHook([&]() {
-    last_frame = std::chrono::steady_clock::now();
-    if (redraw_requested_) render_pending = true;
-    redraw_requested_ = false;
+    last_frame = Clock::now();
+    bool render_pending = redraw_requested_ || audio_redraw_requested_;
+    redraw_requested_ = audio_redraw_requested_ = false;
     auto t2 = std::chrono::steady_clock::now();
     bool components = renderComponents();
     if (stats_path) g_ui_stats["us:renderComponents"] += static_cast<int>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t2).count());
@@ -2585,13 +2404,9 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     if (components) count("frame:components-asked-redraw");
     render_pending |= components;
     // The meter's picture published since the last frame.
-    render_pending |= meter_slot_.fresh() || spectrum_slot_.fresh() || heatmap_slot_.fresh();
-    // A colour still easing needs the next frame even if nothing else wakes
-    // the loop.
-    if ((getView() == View::LIVE && (clip_grid_->isAnimating() || outline_view_->isAnimating())) || pattern_editor_->isAnimating() || getController().chordPlayer().active() ||
-        arrangement_grid_->isAnimating()) backend_.requestFrame();
+    render_pending |= scopePictureFresh();
+    if (animating()) app_.requestAutonomousFrame();
     if (!render_pending) return false;
-    render_pending = false;
     count("present");
     return true;
   });
@@ -2622,11 +2437,9 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
       stats_since = std::chrono::steady_clock::now();
     }
 
-    // A view still moving toward where it was scrolled to asks for the next frame.
-    if (animating()) backend_.requestFrame();
-    // At least once a second, so a quit asked for by a signal is seen.
-    constexpr int kTurnTimeoutMs = 1000;
-    return kTurnTimeoutMs;
+    // Wake for musical/control deadlines even if no frame can be shown.
+    auto wait = std::chrono::ceil<std::chrono::milliseconds>(next_controls - Clock::now());
+    return static_cast<int>(std::clamp(wait, std::chrono::milliseconds(0), kControlInterval).count());
   });
 
   app_.setAfterTurn([&](bool woken) {
@@ -2643,16 +2456,18 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     }
     count(woken ? "wake" : "timeout");
 
-    if (woken) {
-      render_pending |= input_arrived_;
-      // A wake nothing asked a redraw of (the audio blocks, ~190 a second)
-      // looks for news at most this often.
-      auto now = std::chrono::steady_clock::now();
-      if (!frameDue(now - last_frame, other_wake || redraw_requested_, render_pending, profile_, kIdleFrameInterval)) {
-        count("idle-wake-skipped");
-        return;
-      }
+    auto now = Clock::now();
+    if (other_wake || now >= next_controls) {
+      tickControls();
+      next_controls = Clock::now() + controlInterval();
+    }
+    if (other_wake) {
+      // MIDI/Launchpad/stderr changes are just as urgent as display input.
       backend_.requestFrame();
+    } else if (woken && now - last_frame >= kIdleProbeInterval) {
+      // Only a probe: the frame hook may find nothing to show. The backend
+      // coalesces it with any pending producer work and enforces cadence.
+      app_.requestAutonomousFrame();
     }
   });
 
@@ -2661,4 +2476,9 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   app_.setFrameHook(nullptr);
   app_.setBeforeTurn(nullptr);
   app_.setAfterTurn(nullptr);
+  frame_loop_running_ = false;
+}
+
+bool InteractiveUI::musicalTimersActive() const {
+  return getController().chordPlayer().active() || pattern_editor_->timedControlActive();
 }

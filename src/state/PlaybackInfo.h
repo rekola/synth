@@ -73,6 +73,7 @@ class PlaybackInfo {
     auto it = effect_info_.find(track_id);
     return it != effect_info_.end() ? it->second : empty_effect_info_;
   }
+  const std::unordered_map<int, TrackInfo> & trackInfos() const { return effect_info_; }
   void setTrackInfo(std::unordered_map<int, TrackInfo> info) { effect_info_ = std::move(info); }
 
   const std::vector<ActiveVoiceInfo> & getActiveVoices(int track_id) const {
@@ -110,7 +111,7 @@ class PlaybackInfo {
     uint64_t tracks = 0;
     for (auto & [ id, t ] : effect_info_) {
       tracks += mix(mix(mix(mix(mix(static_cast<uint64_t>(id), level(t.getMeterValue())), static_cast<uint64_t>(t.isActive())), static_cast<uint64_t>(t.isClipping())),
-                        static_cast<uint64_t>(t.isRecording())),
+                        static_cast<uint64_t>(t.isRecording()) ^ (static_cast<uint64_t>(t.getFlags().bits()) << 1)),
                     level(t.getLiveSendMain()) ^ (level(t.getLiveSendA()) << 1) ^ (level(t.getLiveSendB()) << 2) ^ (level(t.getLiveAzimuth() / 360.0f) << 3));
     }
     part("tracks", tracks);

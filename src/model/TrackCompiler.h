@@ -56,6 +56,7 @@ class TrackCompiler {
   std::shared_ptr<Track> compileNode(const doc::Document & document, doc::NodeId node, const InstrumentProvider * provider, uint64_t * revision);
 
   std::unordered_map<doc::NodeId, Entry> entries_;
+  CompiledTracks::BusSlot bus_[2]; // as last built
   std::vector<std::pair<doc::NodeId, std::shared_ptr<Track> > > adopted_;
   std::shared_ptr<GenericInstrument> kit_;
   std::string kit_from_;

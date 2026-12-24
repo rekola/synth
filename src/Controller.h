@@ -2,22 +2,24 @@
 #ifndef _CONTROLLER_H_
 #define _CONTROLLER_H_
 
+#include "playback/NoteRoute.h"
 #include "audio/AudioBuffer.h"
 #include "audio/DeviceSettings.h"
 #include "model/Version.h"
 #include "instruments/InstrumentProvider.h"
+#include "model/DefaultSong.h"
 #include "playback/AudioBlockEvent.h"
 #include "playback/MessageQueue.h"
 #include "playback/PlaybackControlEvent.h"
 #include "playback/ClipPlayer.h"
 #include "playback/ChordPlayer.h"
-#include "playback/KeySplit.h"
 #include "playback/PerformanceEffect.h"
 #include "state/PlaybackInfo.h"
 #include "ambisonic/ChannelConfiguration.h"
 #include "ambisonic/MixerType.h"
 #include "ambisonic/SofaHrtf.h"
 #include "bus/BusEffectRegistry.h"
+#include "effects/Equalizer.h"
 #include <cellui/CommandRegistry.h>
 #include "util/constants.h"
 #include "Buffer.h"
@@ -31,6 +33,7 @@
 #include "playback/BufferDirectory.h"
 #include "playback/UIForwarder.h"
 #include <atomic>
+#include <chrono>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -460,13 +463,16 @@ class Controller {
       arrangement_record_armed_ = false;
     }
     trimClipRecordingClip(track_id);
+    trimGroupTakes(track_id);
   }
   void toggleTrackArmed(int track_id) {
+    // A track armed with its group is disarmed with it.
     if (isTrackArmed(track_id))
-      disarmTrack(track_id);
+      disarmTrack(*armed_track_);
     else armTrack(track_id);
   }
-  bool isTrackArmed(int track_id) const { return armed_track_ == track_id; }
+  // A group with a chord stack is armed as one: its stack's tracks are armed with it.
+  bool isTrackArmed(int track_id) const;
   bool hasAnyTrackArmed() const { return armed_track_.has_value(); }
   std::optional<int> getArmedTrack() const { return armed_track_; }
 
@@ -497,13 +503,22 @@ class Controller {
   // currently-selected track) and by LaunchpadManager's own queued-
   // recording resolution (any armed track, once its own press's boundary
   // arrives).
-  void armClipTrackRecording(int track_id, int clip_index) {
-    clip_recording_takes_[track_id] = ClipRecordingTake{ clip_index, false, -1 };
+  // `group_tracks`: of a take on a group, every track taking it, which all end at one length.
+  void armClipTrackRecording(int track_id, int clip_index, std::vector<int> group_tracks = {}) {
+    clip_recording_takes_[track_id] = ClipRecordingTake{clip_index, false, -1, false, std::move(group_tracks)};
     syncTrackPin();
     updateUndoGroup();
   }
   bool isClipRecording(int track_id) const { return clip_recording_takes_.count(track_id) > 0; }
   bool isAnyClipRecording() const { return !clip_recording_takes_.empty(); }
+  // The armed group a take of one of its tracks is running on, or none.
+  std::optional<int> getTakeGroup() const;
+  // A note (or an off) a track of a group take has just played, into its clip where the live clock is.
+  // `column` is the one it sounds in (ChordStack::locate()); a voice past the last note column is not recorded.
+  void recordTakeNote(int track_id, int column, int value, int velocity);
+  void recordTakeOff(int track_id, int column);
+  // Pressure on such a note: stored in the take's rows after it. Returns what to sound.
+  short recordTakePressure(int track_id, int column, short pressure);
   // Every track currently mid-take, for a caller (LaunchpadManager's own
   // per-step extendClipRecordingClipIfNeeded() loop) that needs to
   // reach all of them, not just check whether any exist.
@@ -642,8 +657,8 @@ class Controller {
   const ClipPlayer & getClipPlayer() const { return clip_player_; }
 
   // Audio thread -> VisualizationThread only (see VisualizationThread.h) -
-  // carries raw AudioBlockEvents, never anything UI-facing; results come
-  // back the other way via postToUI() (VisualizationResultEvent).
+  // carries raw AudioBlockEvents, never anything UI-facing; the thread
+  // hands its results to the sinks it is given.
   MessageQueue<AudioBlockEvent> & getVisualizationQueue() { return visualization_queue; }
 
   // Plain overwrite - used by togglePlaying()/moveEditPosition()/
@@ -703,6 +718,12 @@ class Controller {
   // The tempo and running time signature the audio thread reports after a
   // scene launch, copied into that buffer's song once per change.
   void mirrorSceneChange(const std::string & buffer_name, const PlaybackInfo & info);
+  // Says on the status line what the master's audio flags report (a note outside the range its
+  // instrument has samples for), once for each time one is raised, and not again within
+  // kFlagWarningInterval. The flags come with the audio itself, so this is how the warning
+  // reaches a song whatever instrument its tracks have been given since the note was written.
+  void warnAboutAudioFlags(const std::string & buffer_name, const PlaybackInfo & info);
+  static constexpr std::chrono::seconds kFlagWarningInterval{10};
 
   ChannelConfiguration getChannelConfiguration() const { return channel_config; }
 
@@ -950,6 +971,11 @@ class Controller {
   void setTrackSendB(int track_id, float value);
   void setTrackSendMain(int track_id, float value);
   void setTrackAzimuth(int track_id, float value);
+
+  // Song edits between begin and end undo as one step (a drag).
+  void beginEffectGesture(const std::string & label);
+  void endEffectGesture();
+  int getSampleRate() const { return channel_config.getAudioOutSampleRate(); }
   // Holds a performance effect on a track, at `pressure` (0-127), or
   // releases it (performance::kRelease). Only the audio thread's playback
   // changes; the song is untouched.
@@ -995,12 +1021,8 @@ class Controller {
   // of its tracks; the current track keeps its own in the editor.
   bool saveTrimmed(const std::string & filename);
 
-  // Sets slot 0 (A) or 1 (B) of the shared send bus (Song::setBusSlotKind())
-  // to a fresh, default-parameter instance of `kind`, and - same reasoning
-  // as toggleTrackMuted()/setTrackSendA() above - pushes the matching
-  // PlaybackControlEvent so an already-running SongState's own live
-  // SendBusProcessor slot is swapped too, not just the Track model: unlike
-  // those, this needs no LeafTrack resolution and always applies.
+  // Puts an effect of `kind` with its default settings in slot 0 (A) or 1 (B)
+  // of the send bus. It is on or off as the one before it was.
   void setBusEffectKind(int slot, BusEffectKind kind);
 
   // Single, shared home for the whole-row-replace sweep a realtime
@@ -1262,6 +1284,9 @@ class Controller {
   void tickNotePressure();
   // Notes played without being written, completed to chords at a wide chord width; ticked once per UI frame.
   ChordPlayer & chordPlayer() { return chord_player_; }
+  // The time chord entry, arpeggios and hammer-offs run on: the steady clock unless a test sets its own.
+  std::chrono::steady_clock::time_point now() const { return clock_ ? clock_() : std::chrono::steady_clock::now(); }
+  void setClock(std::function<std::chrono::steady_clock::time_point()> clock) { clock_ = std::move(clock); }
   // Forgets a note column's pressure state - its note ended or restarted.
   void endNotePressure(int track_id, int note_column) { pressure_states_.erase({ track_id, note_column }); }
 
@@ -1307,31 +1332,17 @@ class Controller {
   // Shared by the keyboard's bass row and a root Launchpad.
   int getRootOctave() const { return std::clamp(global_octave_ + kBassOctaveOffset, constants::MIN_OCTAVE, constants::MAX_OCTAVE); }
 
-  // The tracks played together: the selected one and those added to it (shift+click). The cursor leaving the
-  // track it was on ends the selection. Two pitched tracks split the keys (KeySplit.h).
-  void toggleSplitTrack(int track_id);
-  void clearSplitTracks();
-  // The tracks of the selection, by ordinal; one when nothing was added.
-  std::vector<int> getSelectedTrackIds() const;
-  KeySplit getKeySplit() const;
-
   const InstrumentProvider & getInstrumentProvider() const { return instrument_provider; }
+  // Fills every song made new. The tests replace it with a plain two-track song.
+  static inline std::function<void(Song &, const InstrumentProvider &)> new_song_content = fillDefaultSong;
 
-  // Forces `instrument`'s own PadSynth node(s), if any, to build their
-  // wavetable for note_value's octave region right now, synchronously, on
-  // whatever thread calls this - meant to be called from the UI thread,
-  // right before pushing a PREVIEW_NOTE/PREVIEW_POOL_NOTE event, so the
-  // audio thread that actually renders the preview always finds the table
-  // already built. Controller's constructor-time prewarmLibraryInstruments()
-  // call only ever covers one fixed middle-register octave for
-  // provider-registered library instruments - not a different octave (the
-  // outline view's own preview note tracks Controller::getGlobalOctave(),
-  // which can be moved away from that default), and not a song's own
-  // instrument-pool instruments at all (never provider-registered, so the
-  // taxonomy-wide sweep never reaches them) - both gaps this closes for
-  // whichever one instrument is about to actually sound. A no-op for an
-  // instrument with no PadSynth node (nothing to build) or a null pointer.
-  void prewarmInstrumentForPreview(const Track * instrument, int note_value) const;
+  // Forces `instrument`'s own PadSynth node(s), if any, to build their wavetable for note_value's octave region right
+  // now, on the calling thread, so the audio thread never builds one at a first note. Call it on the UI thread before
+  // an instrument is heard: right before a preview event, or (prewarmSongInstruments()) as a song takes it. A no-op
+  // for an instrument with no PadSynth node or a null pointer.
+  void prewarmInstrumentForPreview(const Track * instrument, int note_value, std::optional<Tuning> tuning = std::nullopt) const;
+  // The same for every instrument in `song`'s pool, around the song's reference note; a song just opened.
+  void prewarmSongInstruments(const Song & song) const;
 
  private:
   // Running state of one held note's pressure, per (track id, note column).
@@ -1479,6 +1490,14 @@ class Controller {
   // every *other* open buffer's own saved copy. save/loadActiveBufferState()
   // are the one place that swap between a live scalar and its map slot.
   std::map<std::string, PlaybackInfo> playback_infos_;
+  // What the master's audio flags said in the last snapshot of each buffer, and when each was last
+  // warned of (warnAboutAudioFlags()).
+  struct FlagWarning {
+    AudioFlags active;
+    std::chrono::steady_clock::time_point warned_at;
+    bool ever_warned = false;
+  };
+  std::map<std::string, FlagWarning> flag_warnings_;
   std::map<std::string, int> recording_track_ids_;
   std::map<std::string, int> local_position_edit_seqs_;
   std::map<std::string, std::string> focused_clip_ids_;
@@ -1548,12 +1567,14 @@ class Controller {
   bool note_held_ = false;
   bool undo_group_chord_only_ = false; // the open undo group is only the keys of a chord
   std::shared_ptr<Song> undo_group_song_;
+  std::shared_ptr<Song> effect_gesture_song_; // the song a drag holds an undo group open on
   int auto_record_sessions_ = 0;
   // setClipGridFocused()/setClipGridCursor()'s own backing fields -
   // see their shared doc comment.
   bool clip_grid_focused_ = false;
   int clip_grid_track_id_ = -1, clip_grid_clip_index_ = -1;
   ClipPlayer clip_player_{*this};
+  std::function<std::chrono::steady_clock::time_point()> clock_;
   ChordPlayer chord_player_{*this};
   // armClipTrackRecording()/isClipRecording()/
   // getClipRecordingClipIndex()'s own backing state - one entry per
@@ -1579,7 +1600,14 @@ class Controller {
   // `origin_step` itself doesn't change meaning afterward, so
   // extendClipRecordingClipIfNeeded()/trimClipRecordingClip() can
   // still tell an overdub apart from a fresh take long after arming.
-  struct ClipRecordingTake { int clip_index = -1; bool clip_ready = false; int origin_step = -1; bool is_overdub = false; };
+  struct ClipRecordingTake {
+    int clip_index = -1;
+    bool clip_ready = false;
+    int origin_step = -1;
+    bool is_overdub = false;
+    std::vector<int> group_tracks = {};
+  };
+  void trimGroupTakes(int group_id);
   void trimTakenClip(int track_id, const ClipRecordingTake & take);
   std::unordered_map<int, ClipRecordingTake> clip_recording_takes_;
   // takeCompletedClipRecording()'s own backing queue - see its shared
@@ -1588,9 +1616,6 @@ class Controller {
   // See getGlobalOctave()'s own comment - deliberately global, unlike the
   // per-buffer state above.
   int global_octave_ = 4;
-  // The tracks added to the selected one, and the one they were added to.
-  mutable std::set<int> split_extra_;
-  mutable int split_anchor_ = -1;
   // Controller's own named commands ("save-buffer", ...) - sendCommand()
   // tries this first, then command_fallback_; commandCompletions() reads
   // its prefix index the same way.

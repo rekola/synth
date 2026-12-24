@@ -20,13 +20,16 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
   reads the display, waits for its deadlines (a held Escape, a frame the pacer
   held back) and echoes "ESC-". `InteractiveUI` adds its own sources (stderr,
   MIDI, Launchpad) to the loop before it runs, and hooks: `setBeforeTurn()`
-  (statistics, animation, a one-second wait so a signal's quit is seen),
-  `setAfterTurn()` (quit, and `frameDue()`: whether a wake asks for a frame)
+  (statistics and the next musical/control tick),
+  `setAfterTurn()` (quit, controller deadlines, explicit input and idle probes)
   and `setFrameHook()` (`renderComponents()`; a frame with nothing new is not
-  shown). The application asks for a frame only when the display reported
-  something, so the audio thread's wakes, about 190 a second, ask for one
-  only through `frameDue()`. Tests drive it with `step()` instead
-  (`readInput()`, then a frame). `HeadlessUI` is the one with no screen (headless and dumb: on a `cellui::Application` over `NoScreenBackend`, which handles the shutdown signals, and on dumb the line prompt, whose commands are `Controller::commandCompletions()` through an `Application::CommandSource`). `UI::View` (`ARRANGEMENT`/`LIVE`) is UI state independent
+  shown). The application requests urgent frames for input. Playback/visualization
+  changes, image slots and animations request autonomous frames; cellui
+  coalesces them and applies its backend cadence or transport pacer.
+  Unannounced state changes are probed at most every 100 ms on ordinary
+  wakes (a probe may find nothing to draw). Musical/control timers tick
+  independently of presentation. Tests drive it with `step()` instead
+  (`readInput()`, control tick, then a frame). `HeadlessUI` is the one with no screen (headless, dumb and line: on a `cellui::Application` over `NoScreenBackend`, which handles the shutdown signals, and on dumb and line the command prompt (a pipe's lines included), whose commands are `Controller::commandCompletions()` through an `Application::CommandSource`; `hasCommandPrompt()` is what tells them from headless). `UI::View` (`ARRANGEMENT`/`LIVE`) is UI state independent
   of which buffer is active; a buffer is a `Buffer` (`src/Buffer.h`) of a kind: a `SongBuffer`, or the one `MessagesBuffer`
   (`*Messages*`: the history of every `UI::setStatus()` message, `Controller::messageLog()`, 1000 entries).
   `Controller` keeps them all in `buffers_` and one is active (`getActiveBufferName()`/`getActiveBufferKind()`);
@@ -59,22 +62,38 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
 - Info dialogs (outline details, About) are Markdown parsed by `cellui/Markdown.h`
   (headings, paragraphs, `*italic*`, `**bold**`, `\` escapes, nothing else) so
   any backend can show them; `UI::showInfoDialog(title, markdown)` is the
-  hook, `InfoDialog` the cell rendering. Modal dialogs are made on the stack
+  hook, `InfoDialog` draws it (proportional in a window, cells in a terminal). Modal dialogs are made on the stack
   and shown with `showModal()` (`cellui::ModalDialog`): a nested event loop
   returns the result; the dialog owns its scrim and takes every event through
   capture handlers on the root; `InteractiveUI` only knows one has the input.
   `showChoiceDialog()`/`showInfoDialog()` therefore return once closed; tests
   run their checks in `UIFixture::inModal()`.
 
-## Link profile
+## Rendering quality and cadence
 
-`PerformanceProfile.h`: `profileFor(LinkClass)` is what the app draws by link class. `InteractiveUI::applyProfile()` runs when the backend's link handler fires (and once at start, for a pinned
-class). It sets: a cap on autonomous redraws (`frameDue()`: a frame an input or an edit asked for is never held
-back, one only the audio blocks want waits for the class's gap); reduced motion from 15 Hz down, added to the
-user's own setting; whether the scopes and the channel meter run (their speed is the frame cap's; switched off, they keep
-their picture for `kScopeHold` (2 s) and are then cleared); `Backend::setPointerDetail()` (hover and pointer shapes, which cost a
-terminal's link bytes); and `PatternEditor::setPageScroll()`. Not yet by class: Live View's per-column lines, the
-arrangement grid, the backdrop.
+`InteractiveUI::applyProfile()` uses the independent cellui quality budget.
+Full and economy show every scope live; reduced limits their painting to
+25 updates per second without stopping either analysis. Low uses the same
+limit on the hovered scope; minimal pauses them all. Basic hover and tooltips
+remain available; optional pointer shapes follow the quality budget.
+Meters stay active at every quality. Reduced and lower use the latest RMS
+and the highest reading between frames instead of animated ballistics.
+The backend chooses the meter representation independently of quality.
+Track clip lamps retain clipping reported between frames. Low and minimal
+use page scrolling; custom scroll easing and fades use
+`StyleProvider::reducedMotion()`, which combines the explicit preference
+with the toolkit's quality budget. The user's preference itself stays unchanged.
+
+Graphical cadence is a separate positive reference divisor, rounded by
+cellui to a whole physical refresh interval. No quality features depend
+on the refresh or divisor; terminal pacing has no graphical divisor.
+The View menu and command palette expose `set-quality` and
+`set-cadence-divisor`. On the CLI use `--quality` and `--cadence-divisor`;
+the old combined option is rejected rather than interpreting a Hz value
+as a divisor. Input and essential changes ask for an urgent frame.
+Image-slot writers use the application's thread-safe autonomous requester.
+Musical timers, clip bookkeeping and Launchpad refresh run on the control
+clock even if the display cannot present a frame.
 
 ## Where commands live
 
@@ -100,13 +119,12 @@ their constructor and call `dispatchCommand()` early in their key handler,
 anything unbound falling through to manual handling. `Controller::sendCommand()`
 (what the palette calls) falls back to `UI::executeCommand()` — the active
 element's registry, then UI's — for names it doesn't know, so M-x reaches both
-Controller-level and per-widget commands. Not migrated: `StatusLine`,
-`OutlineView`. Every command needs a line in `ui/CommandDescriptions.cpp`
+Controller-level and per-widget commands. Not migrated: `StatusLine`. Every command needs a line in `ui/CommandDescriptions.cpp`
 (a test fails otherwise).
 A command whose input is a line of text (`find-file`, `save-buffer-as`, `select-named-buffer`, `set-time-signature`,
 `set-launch-quantization`, `set-bus-effect-a/b`, and `kill-buffer`/`save-buffers-kill-terminal` whose input is
 a confirmation) is still one command, defined in `UI::initializeCommands()` with `defineWithArgs()`: given its input
-as the argument (the line prompt of `--ui dumb` types it after the name) it does the work, and with none it calls the
+as the argument (the line prompt of `--ui line` types it after the name) it does the work, and with none it calls the
 virtual `UI::ask()` with a `Question` (prompt, starting text, completion, what to do with the answer), which the
 interactive UI shows at its status-line prompt and any other UI turns into "needs ...". The dumb prompt reaches them
 through the `CommandSource`'s `accepts_args`/`execute_with_args`.
@@ -117,8 +135,11 @@ prints the list, one label per line, the one in use marked `*`; with some, the l
 identifier since a label may be a number) or `reply()` says that none or which several match. `song-settings` shows the song's key, scale, tuning, time signature, launch quantization and tempo on one
 page (`InteractiveUI::showSongSettings()`, a cellui `FormModal` with drop-down fields and the key as a spinner wheel whose names follow the tuning field; `ui/SongSettings.h` holds the fields,
 the check of them together and `apply()`, which does what differs in one edit, tuning first, then scale, then key); the
-commands above still set each alone (`set-song-key` through the same check and apply). What needs a cursor
-(`set-tempo-change`, `set-signature-change`) or the display (`set-link-class`) is not here.
+commands above still set each alone (`set-song-key` through the same check and apply). `UI::showEffectSettings(effect id)` shows an effect in the
+rack by its internal id, from wherever the effect was picked (`edit-equalizer` finds the current track's, the outline's `outline-effect-settings` its row's). `chord-graph` (`UI::showChordGraph()`, `ChordGraphDialog`) shows the
+scale's chords in a cellui `Graph`: the nodes, the edges and the voicing come from `model/ChordMovement.h`, and `ChordPlayer::soundChord()` plays one.
+The dialog hands its keys and pointer to the graph (`postDirect()`), which is attached to the UI only for its frames. What needs a cursor
+(`set-tempo-change`, `set-signature-change`) or the display (`set-quality`, `set-cadence-divisor`) is not here.
 The transport commands (`toggle-playing`, `play`, `pause`) change it and say nothing: `UI::noteTransport()`,
 called for every playback snapshot, says "Playing" or "Paused" when a buffer's state changes, so the one report
 covers a command, a key, a pad and autoplay alike.
@@ -127,7 +148,7 @@ covers a command, a key, a pad and autoplay alike.
 
 - A display declares its `cellui::KeymapProfile` (`TERMINAL` for the
   terminal, `DESKTOP` for a window), reaching widgets through
-  `Plane::keymapProfile()`; `--keymap gui|terminal` overrides it.
+  `UiContext::keymapProfile()`; `--keymap gui|terminal` overrides it.
   Escape-as-Meta stays the display's: it is about how the display reports
   Alt, not the keymap. `Keymap::bind(stroke, name)` is for both profiles;
   `bind(profile, stroke, name)` for one, and wins over a shared binding.
@@ -156,10 +177,11 @@ covers a command, a key, a pad and autoplay alike.
   runs the choice after the palette has closed; the application's `message`
   (an unknown name) goes to the status line. Tab completes Emacs-style to the
   longest shared prefix.
-- Key bindings are written as a person reads them (`app_.keymap().bind(
-  cellui::KeymapProfile::TERMINAL, "C-x C-s", "save-buffer")`,
-  `"Ctrl+Shift+S"`; `cellui::KeyStroke::parse()`), a prefix and a key in one
-  string. `KeyStroke::pack()` stays only for what that cannot spell: a raw
+- Key bindings are written as a person reads them and name a `cellui::Command`:
+  `keymap.bind(cellui::Shortcut{.terminal = "C-x C-s", .desktop = "Ctrl+S"}, cellui::Command{"save-buffer"})`
+  binds both profiles in one checked step, `Shortcut{"F10"}` is shared
+  (`cellui::KeyStroke::parse()`), a prefix and a key in one string. A
+  registry's `define()`/`defineWithArgs()` take a `Command` too. `KeyStroke::pack()` stays only for what that cannot spell: a raw
   control byte a terminal sends, and a capital letter with Shift.
 - `cellui::StatusLine`'s M-x detection (the bottom row's message and prompt live
   in cellui, `cellui/StatusLine.h`) is a single check for a Meta-x `Input`:
@@ -173,7 +195,7 @@ covers a command, a key, a pad and autoplay alike.
   once, takes it back on a Meta key and says what it did when the Escape stands alone, since the "ESC-" echo would
   cover it). The reader's deadline (1 s) ends the wait,
   so a lone Escape means something; `ESC x` typed as two strokes is inside it. The wait is no longer indefinite.
-  `Plane::showReader()` takes the prompt string itself and draws it before
+  `Reader::showReader()` takes the prompt string itself and draws it before
   the reader's child plane; a `setMessage()` after `showReader()` is deferred
   and never shows.
 
@@ -239,17 +261,14 @@ covers a command, a key, a pad and autoplay alike.
 
 ## Chord cursor and chord entry
 
-- The cursor has a width of 1, 4, 7, 8 or 11 note columns (widening stops at 8) (`chords::kCursorWidths`; any other takes the next down:
-  `cursorWidthOrBelow()`; `widen-cursor`/`narrow-cursor` step through them), drawn across them and clipped where the
-  track ends; with no mark the region is that span. The width is not the
-  selection. Widening past the last note column raises the track's
-  `minNoteColumns` (`Controller::ensureNoteColumns()`, at most
-  `LeafTrack::kMaxNoteColumns`); `syncNoteColumns()` trims the empty ones at
-  the right end when the cursor leaves the track, and `Controller::
-  saveTrimmed()` writes none to the file. Both are `SYNC` edits: columns
-  follow the notes and are no undo steps.
+- A group track with pitched instrument children is a chord stack (`model/ChordStack.h`). It has no column: the cursor
+  sits on its first track's column with `group_id_` set, and is a stop before that track. The stack's columns are those
+  of the width-8 cursor, so entry code works in (group, column) and every cell and sound goes through
+  `noteColumnOf()` (`noteAt()`/`setNoteAt()`, `ChordPlayer::sendNote()`). A grouped track's cursor is one column.
+
+- The cursor is one note column wide on a track and the stack's eight on a group (`ChordPlayer::widthOf()`), drawn across them. No command changes it; `group-track` (`Song::wrapTrack()`) is how a track gets chords. `widen-cursor`/`narrow-cursor` only size the open chord palette's chords, which opens on a group only.
 - The cursor's columns are by level (`chords::cursorColumns()`: the Bass, the Tenor's two, then a triad and its closing note, or the Alto's four and its closing note; the closing note is one column holding the next level's anchor, in the first column of that level).
-  `chords::chordLevels()` works out what a chord key gives over a held bass at a width (the one function: the chord of the key that has the kind the bass committed to and the bass as its fundamental, else its own first chord; a triad and its closing note at 7, the Tenor and the closing note at 4, the Alto and its closing note at 8; the cursor stops at 8 (`kMaxCursorWidth`), the Soprano is off, so `shifted` below is not reached from a key (a key's width is `chordKeyWidth(shifted)`: Shift keeps the cursor's width, plain gives 4, so plain chord key = Tenor, Shift = Alto; a Shift bass key writes the Tenor with no Bass note, `silent_bass`; pads and MIDI chord keys pass shifted = true); at 11 the Alto and the Soprano of `largerChord()` (`sopranoOf()`: anchor, added notes, closing note), the Alto's own ninth first, else the first other five-note chord of the library, six-note chords last, that has the Alto's four notes, an upward chord's extra notes in the lowest octave above the Alto and each above the one before, a downward chord's hanging from the anchor, else the Alto and its closing note with the message "No larger chord"; below 11 the key as without Shift and a message that the cursor does not reach the register). `Levels::closing` (with `closing_from`/`closing_to`) says which column is a closing note that is written only where the register it is borrowed for holds nothing (`PatternEditor::registerEmpty()`). `chords::shiftedBassLevels()` is what a bass key with Shift adds to the Bass: the Tenor and its closing note; a plain bass key writes the Bass alone. `chords::bassTenor()`/`bassTenorUnder()` say the Tenor, which only a bass key with Shift writes and nothing rewrites. Notes of a stack start in turn (`Spread`: a delay and a velocity share drawn once at random by `chords::humanize()`: `kStaggerMinSeconds`/`kStaggerMaxSeconds`, `kFirstJitter`, `kLowerTenorPercent`, `kUpperTenorPercent`, `kTenorJitter`; `seedHumanizer()` for a test). Shift is read in `PatternEditor::keyDown()` from `KeyDown::base_key` (the key without Shift, from the GTK window and the kitty protocol) or the lower-cased letter; `PatternEditor` (`applyChordCompletion()`,
+  `chords::chordLevels()` works out what a chord key gives over a held bass at a width (the one function: the chord of the key that has the kind the bass committed to and the bass as its fundamental, else its own first chord; a triad and its closing note at 7, the Tenor and the closing note at 4, the Alto and its closing note at 8; the cursor stops at 8 (`kMaxCursorWidth`), the Soprano is off, so `shifted` below is not reached from a key (a key's width is `chordKeyWidth(shifted)`: Shift keeps the cursor's width, plain gives 4, so plain chord key = Tenor, Shift = Alto; a Shift bass key writes the Tenor with no Bass note, `silent_bass`; pads and MIDI chord keys pass shifted = true); at 11 the Alto and the Soprano of `largerChord()` (`sopranoOf()`: anchor, added notes, closing note), the Alto's own ninth first, else the first other five-note chord of the library, six-note chords last, that has the Alto's four notes, an upward chord's extra notes in the lowest octave above the Alto and each above the one before, a downward chord's hanging from the anchor, else the Alto and its closing note with the message "No larger chord"; below 11 the key as without Shift and a message that the cursor does not reach the register). `Levels::closing` (with `closing_from`/`closing_to`) says which column is a closing note that is written only where the register it is borrowed for holds nothing (`PatternEditor::registerEmpty()`). `chords::shiftedBassLevels()` is what a bass key with Shift adds to the Bass: the Tenor and its closing note; a plain bass key writes the Bass alone. `chords::bassTenor()`/`bassTenorUnder()` say the Tenor, which only a bass key with Shift writes and nothing rewrites. The Tenor is built from the key's chord (the Alto's, the triad at the triad width): its second note is the fifth from the anchor in the chord's direction if the chord has it, else the fourth (named by the fifth it is read from, "B𝄫 harmonic fifth from F♭"), else the anchor alone; a chord key's Tenor at four uses the same rule. Notes of a stack start in turn (`Spread`: a delay and a velocity share drawn once at random by `chords::humanize()`: `kStaggerMinSeconds`/`kStaggerMaxSeconds`, `kFirstJitter`, `kLowerTenorPercent`, `kUpperTenorPercent`, `kTenorJitter`; `seedHumanizer()` for a test). Shift is read in `PatternEditor::keyDown()` from `KeyDown::base_key` (the key without Shift, from the GTK window and the kitty protocol) or the lower-cased letter; `PatternEditor` (`applyChordCompletion()`,
   `writeBassMid()`) writes them as delays and velocities and `ChordPlayer::press()` sounds the same notes (`playLater()`). A note the scale lacks is an empty
   `chords::Column` and its column stays empty.
 - The cursor has a height too, which is the edit step (`edit_step_size`, one
@@ -271,7 +290,7 @@ covers a command, a key, a pad and autoplay alike.
   the ratio's own correction (`ratioCorrectionCents()`). Chord entry passes those
   ratios to `chords::complete()` (its `known` map) and writes each note with its
   ratio's correction.
-- With a wide cursor a note key goes to `enterChordKey()`, not the single-note
+- On a group a note key goes to `enterChordKey()`, not the single-note
   path: a `ChordEntry` collects the keys of one entry (held together, or
   within `kCompletionInterval` where no release is reported), writes each
   as it is pressed, and `applyChordCompletion()` rewrites the cursor's columns
@@ -289,7 +308,7 @@ covers a command, a key, a pad and autoplay alike.
   diamond's lists are the two scales' own, then the chords that take notes from
   both; a played note the otonal or utonal scale lacks, such as an out-of-scale pad of the
   Launchpad's lattice, gets the chords of the other of the two) when the deadline passes
-  (`tickChordEntry()`, from `render()`) or the last key is released. A held
+  (`tickChordEntry()`, from the independent control tick) or the last key is released. A held
   key's voice stays on the column it started on, whatever column its note is
   written in; added notes sound on free columns (`freeVoiceColumn()`),
   one after another (with a cursor of more rows the way playback will play the chord: note i at the time of row i, one sixteenth apart, in column order; with one row, or by key, always lowest to highest — `Arpeggio`: the first with the completion, each gap
@@ -351,15 +370,15 @@ covers a command, a key, a pad and autoplay alike.
 
 ## Arrangement view, Live View, clip grid
 
-- `toggle-view` (Tab) flips views; `arrangement-view`/`live-view`/
-  `outline-view` select one. `PatternEditor` reads and writes through a
+- `next-view`/`previous-view` (Tab, Shift+Tab) go round live, arrangement and rack; `arrangement-view`/`live-view`/
+  `rack-view`/`outline-view` select one. `PatternEditor` reads and writes through a
   `PatternSource`: `ArrangementPatternSource` (the one timeline and placed
   clips, the transport as cursor row) or `ScenePatternSource` (clips directly,
   no locators).
 - **Arrangement view**: `ArrangementGrid` in the top band — one column per
   bar, running one past the content's end, rows = tracks named at the left
   under a bar ruler and the locators (`›` + name); height follows the track
-  count up to a third of the screen, with the spectrum, DirAC heatmap and
+  count up to a third of the screen, with the waveform, spectrum, DirAC heatmap and
   channel meter stacked to its right under title bars. The bars are a plane
   of their own, scrolled by parts of a bar on a smooth display, the playhead
   a vertical `Band`. A placed instance is a block in the track's identity
@@ -373,12 +392,15 @@ covers a command, a key, a pad and autoplay alike.
   (`toggle-scopes`).
 - **Live View**: `ClipGrid` (per-track clip slots, Sends, Direction) with
   `OutlineView` as a narrow panel on its left (`toggle-outline`; a button
-  bar overlaid on its bottom rows; details in a `?` popup) above
-  `PatternEditor`; no scope row. The outline's tree is cellui's `TreeView`
-  (rows, chevrons, collapse by path, cursor, scrolling); `OutlineView` builds its
-  rows from the song and the library, passes it the keys and the pointer, and
-  draws the heading, button bar and popup over it (Library > Instruments
-  starts closed). The clip grid and pattern editor share the
+  bar in three fixed rows under its tree, a panel on a plane of its own on the tree's own surface, with a rounded border (windows and kitty) and a diagonal hatch in the cells no key hint is written to (every display with pictures); details in a `?` popup) above
+  `PatternEditor`; no scope row. The outline's tree is cellui's `Tree`
+  (rows, chevrons, collapse by path, cursor, scrolling), non-focusable because `OutlineView` holds the focus: it
+  builds its rows from the song and the library, passes the tree the keys and the wheel (the tree takes its own pointer; its navigation is `tree-*` commands in the tree's own keymap), has its own `outline-*` commands (context-menu, info, delete-row, add-effect, move-up/-down, promote/demote, preview-rhythm, choose-target-track, stop-preview; the note keys stay by hand after them), and
+  draws the heading above it, the button bar under it and the popup over it (Library > Instruments
+  starts closed). The grid's columns are `Song::getClipColumnIds()`, groups
+  included: a group's holds no clips, so anything written to a slot checks
+  `isGroupTrack()`, and what acts on tracks goes through
+  `getPlayableTrackIdsUnder()`. The clip grid and pattern editor share the
   current track; the clip grid marks the clip the editor is on with a pencil
   (✎) beside its loop icon — an icon, not a colour, so a Launchpad can show
   the same. The clip grid's cursor row is its own and never moves a track's
@@ -408,11 +430,17 @@ covers a command, a key, a pad and autoplay alike.
   bus's two returns (sends are every `Track`'s, stored and set the same way).
 - Each clip slot shows its state as its Launchpad pad does
   (`ClipPlayer::clipHighlight()`, the one source for both): a glyph in the
-  icon's place — green ▸ playing / ▹ queued, dim ▸ paused, red ● recording /
+  icon's place — green ▷ playing or queued, dim ▷ paused, red ● recording /
   ○ queued to record, dim red ○ armed-empty or ● take stopping — and the slot
   background pulses like the pad (`statePulse()`: smooth over a second for
   playing/recording, a 250 ms flash for queued), so shape tells queued from
   running without motion.
+- The row between the slots and the Sends is the **track status** (`TrackStatus.h`, `ClipGrid::putTrackStatus()`):
+  a stop button in the slots' launch cells (`isStopButton()`; it leaves the selection alone), 🎹 or 🎤 while
+  `Controller::isMonitoring()` (never the Monitor setting alone), then how far the playing clip is, from
+  `ClipPlayer::playheads()` through the pure `clipProgress()`: a `cellui::drawPieGauge()` with passes completed
+  and loop length in beats for a looping clip, a `drawBarGauge()` with the time left for a one-shot, nothing for
+  a fresh take. The cursor never stops there and the master column leaves it blank.
 - **Sends** are `cellui::Dial`s (`Dial.h`) in identical 5x3 slots: A and B in
   a 4-row Sends group, Main centred in a 3-row group of its own
   (`SendsDirectionRow`). The pointer is the send's dB over the arc
@@ -436,9 +464,9 @@ covers a command, a key, a pad and autoplay alike.
   a clip until a snapshot has reported it (`TrackState::snapshotTrackInfo()`, `SongState::takeMasterClipping()`),
   and whoever owns a meter's state holds the lamp lit for `ClipHold::kHoldSeconds` after the last clip it was
   told of. The clip grid draws it in the meter's own column, in the Sends group's last row, above the meter's
-  bar (`ClipLamp.h`, one per track); the scope row's `ChannelMeter` has none; the pattern editor's heading has no room
+  bar (`ClipLamp.h`, one per track); the scope row's channel meter has none; the pattern editor's heading has no room
   and shows the held clip on the track's status dot;
-  the pattern editor's track meters and the scope row's `ChannelMeter`
+  the pattern editor's track meters and the scope row's channel meter
   (`getChannelLoudness()`, per-channel RMS) share it, and the master's reads
   the master track's `TrackInfo`.
 - **Context menus**: a right press (`MouseDown` button 3) makes the widget under it the active one and opens a menu where
@@ -448,7 +476,8 @@ covers a command, a key, a pad and autoplay alike.
   (monitor, mute, solo, arm, rename, stop its clips), a populated slot (launch, stop, rename, quantize, arm, cut, copy,
   paste, delete) and an empty one (paste, stop button, arm); the pattern editor the selection (cut, copy, paste,
   transpose; with no selection the cursor first goes to the cell) and, on its heading, the track (monitor, mute, solo,
-  arm, collapse). Each action is a command (`Controller::sendCommand()`) or what a key already does (launch, delete clip), so a menu has no behaviour of its own.
+  arm, collapse); the outline what its row can do (add an effect, open an effect's settings, move, delete; a library row's add, target and preview). New outline actions go in that menu; a key is only for a standard shortcut (Delete, Alt+Up/Down, Shift+F10 for the menu itself). An item that is an application action carries its `cellui::Command` (`ContextMenuItem::named()`): the popup runs it through the application, as the palette does, once it has closed, and shows its binding. Only an item that depends on what the menu was opened on (launch the slot, delete that clip) keeps a local `action`, which `showContextMenu()` runs when the item has no command.
+- **The menu bar**: `TerminalMenu` gives `cellui::MenuBar` each item's `cellui::Command` and nothing else; the bar shows the command's binding from `Application::bindingFor()` (`CommandSource::binding`, so the focused widget's first) and runs it through the application after the menu has closed, the same path as the palette. The Buffers section's items are `switch-to-buffer:<full name>`.
 - **Scrolling and the mouse**: the wheel scrolls the widget under the mouse
   without moving focus, and its view, never its cursor (so never the
   transport); Shift or the sideways wheel scrolls tracks, and the next cursor
@@ -488,53 +517,73 @@ covers a command, a key, a pad and autoplay alike.
   grid's name): a candidate on a press there, a ghost of the header, the source
   dim, and the target marked (tint and an arrow to the side it lands on); any
   cell of a column or row is a target if `Song::canMoveTrack()` (siblings only);
-  a drop is `Song::moveTrack()` (the document's `moveChild`, one undo step) and
+  a drop is `Song::moveTrack()` (the document's `moveChild`, one undo step; the outline's rows, `TrackDrag` too, drop with `Song::reparentTrack()`, in and out of effects and groups, from capture handlers ahead of the tree's own pointer handling) and
   makes the moved track the current one, which the grids' cursors follow.
   `ClipCard.h` is how a clip looks on a grid wherever one shows (slot, block,
   ghost): a card lifted off the grid so the display lights and shadows it.
 - **The meter on a slot**: where the display has pictures (`MeterSlotSink`, `ChannelLevels`) the visualization thread keeps the
   meter's smoothing, draws its picture with its own canvas context and publishes it to a `cellui::ImageSlot` over the meter's
   rectangle, so it reaches the screen with no hop through the UI thread (`VisualizationThread::setMeterSink()`, `UI::meterSink()`).
-  The UI thread decides: `updateMeterSlot()` allows the slot in Arrangement view with the scopes shown while the link profile has the meter
-  (or in its hold) and says whether the meter is live; the sink draws from the slot's `snapshot()` (size, scale and colours; redrawn when its generation differs from the one it last published, and a refused publish is not counted as drawn), and the app's `InteractiveUI::applyTheme()` and reduced-motion changes say `Application::stylesChanged()`, which hands every writer a new snapshot of the synth `StyleProvider` (cast it back to reach the tracker's colours); the result events then leave the meter
-  alone (`meterOnSlot()`), and the frame hook shows a frame for a `fresh()` slot. A display with no pictures, and headless, keep the cell
-  meter fed by the result events; the heatmap too (below).
+  The UI thread decides visibility: `updateMeterSlot()` allows the slot in Arrangement view with the scopes shown
+  and says whether the meter is live; the sink draws from the slot's `snapshot()` (size, scale and colours; redrawn when its generation differs from the one it last published, and a refused publish is not counted as drawn), and the app's `InteractiveUI::applyTheme()` and reduced-motion changes say `Application::stylesChanged()`, which hands every writer a new snapshot of the synth `StyleProvider` (cast it back to reach the tracker's colours); the result events then leave the meter
+  alone (`meterOnSlot()`), and the frame hook shows a frame for a `fresh()` slot. A display that consumes cell grids uses a `cellui::CellSlot` (`meter_cell_slot_`) over the same
+  rectangle: `updateMeterSlot()` allows exactly one of the two slots, and the sink draws with its own renderer from `Backend::createCharts()` on a private plane
+  and publishes the whole grid (`drawCells()`), again with no hop through the UI thread.
+  The quality profile selects direct interval measurements rather than smoothed ballistics
+  independently of that transport; graphical meters always remain pictures. Headless keeps no meter. The spectrum and the heatmap do the same (below): each has a `CellSlot` over the same rectangle for a display with no pictures,
+  and its sink draws with the backend's renderer on a private `CellCanvas` plane and publishes the grid, so no scope is drawn on the UI thread by a result event where its slot is allowed.
+  No scope is drawn on the UI thread: the three widgets that did (a line chart, the heatmap, `ChannelMeter`) are gone, the panels' content planes hold only the slots, and the visualization thread posts nothing to the UI.
   The spectrum is on a slot the same way (`SpectrumSlotSink`, `SpectrumSink`, `UI::spectrumSink()`, `updateSpectrumSlot()`): the slot lies over the
   spectrum chart's rectangle in either view and the cell chart under it is hidden; the sink draws `spectrum_curve::values()` through the trace painter from the writer snapshot,
-  keeps the UI path's skips (an unchanged analysis, a curve no pixel of which moved, silence painted once and never before a sound) and is flushed every audio block so
+  keeps these skips (an unchanged analysis, a curve no pixel of which moved, silence painted once and never before a sound) and is flushed every audio block so
   an analysis the rate held back is drawn without waiting for the next. The slot opts in to pausing under a backdrop. No sink has a rate: a writer draws only while `wanted()`, which is false from a publish until the compositor
-  has loaded that picture, so it draws at most one picture for each frame composed, at whatever rate frames are (the link profile's
-  `autonomous_fps` reaches them through the frame cap alone), while `accepting()` keeps the readings current (the meter's smoothing, the last analysis, the heatmap's reference) so the next picture is of the newest data, up to one frame interval old (67 ms at 15 Hz).
+  has loaded that picture, so it draws at most one picture for each frame composed, at whatever rate the backend presents frames (the graphical cadence
+  or transport pacer applies to the autonomous frame requests), while `accepting()` keeps the readings current (the meter's smoothing, the last analysis, the heatmap's reference) so the next picture is of the newest data, up to one frame interval old (67 ms at 15 Hz).
   The DirAC heatmap is on a slot the same way (`HeatmapSlotSink`, `DiracSink`, `UI::diracSink()`, `updateHeatmapSlot()`): the sink keeps the brightness reference (running maximum, log1p of the
   ratio, quantised at 1/512 and taken when a cell moved by 4), paints the empty grid once under `kDisplayFloor` and never before a sound, and each publish is a whole new picture
   (`heatmap_image::renderPicture()` with the four axis labels; float where the display takes them). Its figures: about 0.35 ms to make (the first, with canvas text start-up, up to 10 ms), 248x80 px
   for 31x5 cells at 8x16 px, 79 KB as 8-bit and 317 KB as float.
-- **Scopes**: the channel meter's legend (`ChannelMeter`) is the sparkline's own label (`SparklineLook::label`), written over the bars on the bottom row and not a row of its own; the cell version draws the bars in octants or sextants, like the heatmap.
+  The waveform is on a slot the same way (`WaveformSlotSink`, `WaveformSink`, `UI::waveformSink()`, `updateWaveformSlot()`): every audio block of the signal the
+  spectrum analyses (the active buffer decoded, left and right averaged, before the limiter and the clamp: `Mixer::setOutputBounded(false)`), silent blocks as zeros. The sink keeps 40 ms and draws 20 ms from the
+  rising zero crossing before the largest positive lobe (`ui/WaveformCurve.h`), always at full scale (never enlarged: the height is the level), brighter the further it swings.
+- **Scopes**: the channel meter's legend is the sparkline's own label (`SparklineLook::label`), written over the bars on the bottom row and not a row of its own; the backend decides how the chart is drawn.
   The spectrum is a `cellui::LineChart` fed by
   `spectrum_curve::values()` (`ui/SpectrumCurve.h`: dBFS bins on a log axis,
   80 dB range); it, the DirAC heatmap and the level meter sit side by side in Arrangement view's top band
-  and in Live View's left column under the outline (only while the outline
-  is shown and the screen is tall enough); off-screen scopes are not
-  updated. Under the display floor (the spectrum below its 80 dB range, DirAC energy under
+  and in Live View's left column under the outline (only while the outline is shown).
+  `layout()` shows each scope only where there is room (`*_on_screen_`): in order of importance, while the grid keeps
+  `kMinGridCols` or the outline `kMinOutlineRows`; off-screen scopes are not updated. Under the display floor (the spectrum below its 80 dB range, DirAC energy under
   `DiracAnalyzer::kDisplayFloor`) a scope paints its empty state once and asks for no frames until a value
-  crosses the floor upward; a voice that never ends (a note held when the transport pauses) keeps them going. Cell or pixel versions are chosen once at startup
-  (`cellui::chartsFor()`).
+  crosses the floor upward; a voice that never ends (a note held when the transport pauses) keeps them going. Renderers are supplied by the backend, never chosen by synth's quality profile.
 - A fresh session opens in Live View on the clip grid
   (`UI::setInitialView()`, `--view`).
+
+## Effects rack
+
+- `EffectsRack` is the third view: a `cellui::Tree` of places (bus, tracks, master) and a stack of units. A unit is a
+  `RackTitle` and a `RackPanel`; it is made again only when its `Model` (kind, place, element) changes, and everything
+  else is fed from the song after every version change, so undo needs nothing of its own.
+- All edits go through `effectedit` (`effects/EffectEdits.h`), the same functions for a bus slot and a track effect. A
+  drag is one undo step (`Controller::beginEffectGesture()`), a run of key steps is one until the focus moves
+  (`Song::breakTypingRun()`).
+- `effects/EffectParameters.h` describes each effect's settings (range, unit, taper, choices). A new effect needs its
+  parameters there; without a panel of its own it gets `GeneratedPanel`.
+- A panel (`RackPanels.cpp`) composes cellui controls and draws nothing itself; a graph is a widget fed with numbers.
+  Its colours are a `PanelColors` of the `StyleProvider`. What a display cannot show is the widget's to degrade.
+- Left and Right move the focus between controls in every panel, so no control may use them bare. Tab is the views'.
 
 ## Edit arm
 
 The chord width is `Controller::chordPlayer().width()` (`ChordPlayer`, `src/playback/`), not the editor's: the cursor draws it and
-`widen-cursor`/`narrow-cursor` change it, and `set-chord-width` sets it from any UI. A note that is not written (a disarmed key,
+A note that is not written (a disarmed key,
 pad or MIDI key, with or without an editor, a modal open or not) goes to the player, which completes keys played together to a named
-chord that sounds as a quick arpeggio; it is ticked once per UI frame by `InteractiveUI` and `HeadlessUI`, and `isAnimating` asks it
-for frames. Armed writing (`ChordEntry`) stays in the editor and does not use the player yet. A Library > Instruments row's note keys go through the
+chord that sounds as a quick arpeggio; it is ticked by the musical control loop of `InteractiveUI` and `HeadlessUI`, which is independent of the display cadence. Armed writing (`ChordEntry`) stays in the editor and does not use the player yet. A Library > Instruments row's note keys go through the
 player too, on `ChordPlayer::kPreviewTrack` (no track: `setPreviewInstrument()` names the instrument, notes go out as `PREVIEW_COLUMN_NOTE`/`PREVIEW_COLUMN_STOP`, one
-`Player` voice per column): keys are completed, shifted and hammered on (`PREVIEW_COLUMN_GLIDE`) as on a track.
+`Player` voice per column): keys are completed, shifted and hammered on (`PREVIEW_COLUMN_GLIDE`) as on a track, but the cursor's width is ignored (`widthOf()`: always the Alto's): a chord key sounds its Tenor, with Shift its Alto. A drum kit (`isKitPath()`, a `kit.*` library row) takes neither: its keys are the percussion rack's (`Tuning::PERCUSSION`), one `PREVIEW_NOTE` each, played in that tuning.
 
 With a bass (a root held, on this track or the root track), `chords::completeOver()` gives the chord: none (`Status::NO_CHORD_OVER_BASS`, `Result::message` for the status line, the two notes only) unless the bass and the key's note are at an interval of the gamut; `chords::chordLevels()` (not `completeOver()`, which only its tests use) chooses it under a bass: of the key's four-note chords the first of the kind the bass committed to (its own key's first chord upward or downward) that has the bass as its fundamental, the key's own chord first, else the chord the key gives with no bass. Names: "X from N" is a chord read from the key's note N (`ScaleChords::chordName()`), "/ B" ends it for the bass B, left out for the root of an upward chord; nothing else uses a slash. A written row does not say which of its notes was the bass.
 
-Two tracks played together: `Controller::getSelectedTrackIds()` is the selected track and those added to it (shift+click in `ClipGrid`, `toggleSplitTrack()`; the cursor leaving the track ends it, since the selection is anchored to the track it began on) and `getKeySplit()` is a `KeySplit` (`playback/KeySplit.h`) when they are two pitched tracks: `routeKey()`/`routePad()` are the one place that says which track a key or pad plays (root keys the lower ordinal, in the bass octave `Controller::getRootOctave()` = keyboard octave + `kBassOctaveOffset` (-2, fixed), also with one track) and whether it is a root; written notes use the same function when writing comes. Armed, notes still go to the cursor's track and the status line says the split is not written. `ChordPlayer::press()` takes the bass track: with it on another track nothing of the chord is merged into the bass, on one track the bass has a column of its own and, from a cursor of seven columns, two Tenor columns after it. The headers show R and C (`ClipGrid`: a letter in the header, `PatternEditor`: before the name).
+Chord entry is on group tracks only: `ChordPlayer::widthOf()` is a stack's eight columns or one, so the `cursorWidth() > 1` paths of `PatternEditor` run only on a group. `routeKey()` (`playback/NoteRoute.h`) reads a root key two octaves down.
 
 The edit arm is `Controller`'s one armed track (`isEditArmed()` is whether any track is armed; `toggle-edit-arm` arms the selected track or disarms). It starts off, follows the cursor from track to track while notes are only being entered, and a running clip take pins the selection (the cursor snaps back; disarming ends the take). It gates every note write: a note key (`keyDown()`'s
 note branch, chord entry included: a disarmed key only plays through the chord player, never written), a

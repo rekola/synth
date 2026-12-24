@@ -31,6 +31,13 @@ class Phaser : public Effect {
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
 
+  int getStages() const { return stages_; }
+  float getRate() const { return rate_; }
+  float getMinFreq() const { return min_freq_; }
+  float getMaxFreq() const { return max_freq_; }
+  float getFeedback() const { return feedback_; }
+  float getMix() const { return mix_; }
+
  private:
   int stages_ = 4;
   float rate_ = 0.5f;      // Hz

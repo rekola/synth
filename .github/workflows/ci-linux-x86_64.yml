@@ -6,6 +6,11 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    permissions:
+      pull-requests: read
+    uses: ./.github/workflows/changes.yml
+
   # x86-64-v2 (not native): the runner CPU isn't guaranteed to be the same
   # physical/virtual machine build to build, so a build tuned for exactly
   # this run's own CPU (the CMakeLists.txt default, -march=native) would
@@ -20,10 +25,21 @@ jobs:
   # changed, purely because the new optimizer made a different choice
   # somewhere the C++ left one open.
   build-and-test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-26.04
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
 
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-x86_64-${{ github.sha }}
+          restore-keys: ccache-linux-x86_64-
 
       # synth_engine (everything ctest exercises) is a headless static
       # library, deliberately decoupled from the terminal UI/ALSA-device
@@ -34,11 +50,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            ccache \
             cmake \
             libfmt-dev \
             libsndfile1-dev \
             libasound2-dev \
-            libunistring-dev \
+            libutf8proc-dev \
             libsoundtouch-dev \
             libcairo2-dev \
             libgtk-4-dev \
@@ -61,8 +78,16 @@ jobs:
       - name: Build
         run: cmake --build build -j"$(nproc)"
 
+      # This job is the canonical golden-render configuration
+      # (tests/RenderTests.cpp): the variable fails the test if the build
+      # stops being it, instead of the exact hashes going unchecked.
+      - name: ccache statistics
+        run: ccache -s
+
       - name: Test
         run: ctest --test-dir build --output-on-failure
+        env:
+          SYNTH_REQUIRE_CANONICAL_GOLDEN: "1"
 
       - name: Lists --ui vulkan
         run: ./build/synth --help | grep -q "vulkan"
