@@ -1,8 +1,8 @@
 # Plan: low-frequency oscillators
 
-Status: a plan, nothing built. Updated on 2026-12-24 for the answers to its first version; section 12
-lists what is decided and what is open. It comes from reading the code of `main` and of the effects
-rack's branch. One thing was measured: how the resonant filter and the SoundFont voice's filter take a
+Status: a plan. All decisions for phase 1 are made (section 12). The work starts after the effects rack is merged, except
+step 1, the resonant filter's sweep, which is a pull request of its own. It comes from reading the code of `main`
+and of the rack's branch. One thing was measured: how the resonant filter and the SoundFont voice's filter take a
 moving cutoff (section 5). Other statements about sound are expectations.
 
 ## Summary
@@ -28,6 +28,7 @@ value could safely be handed from one track to another while they render.
 clicks: measured, it does so only for slow, shallow movement. A quick fall in cutoff makes a
 burst, about 20 to 25 dB above the normal level for two octaves and 43 to 60 dB for four. The cause is
 known and the repair is small and local, and it worked in the measurement. It must come before the LFO.
+The filter's own envelope does not trigger the fault with the settings of any song in the repository.
 
 **What else the code says**
 
@@ -37,13 +38,8 @@ known and the repair is small and local, and it worked in the measurement. It mu
    rack's branch.
 3. The rack's branch already has panels for track effects, and makes a plain panel from a parameter table.
 
-**Decisions I still need from you**
-
-| | Decision | I recommend |
-|---|---|---|
-| A | What the LFO does while the transport is stopped (section 8) | it runs on |
-| B | Whether the filter around the *track* counts too, beside the one inside the instrument (section 5) | yes, both |
-| C | Whether phase 1 starts before or after the rack is merged (section 10) | after |
+**One decision is left**, and phase 1 does not wait for it: whether the filter's own envelope should also use the repaired
+path (section 5). I recommend leaving it.
 
 ## 1. What an LFO is here
 
@@ -213,8 +209,7 @@ names a path, and a machine without a SoundFont resolves it to a built-in instru
 ### The table on the rack's branch
 
 `EffectParameter` there already has the name, label, unit, range and scale of a knob. The offset unit and the scope are what
-it lacks. The two should become one table, named `ParameterDescriptor` since it is no longer about effects only. If the rack is merged first, phase 1
-extends that table. If not, phase 1 brings its own small structure with the same field names, joined with the rack's in phase 2.
+it lacks. The two should become one table, named `ParameterDescriptor` since it is no longer about effects only. The rack is merged first, so phase 1 extends that table.
 
 ### Candidates after the first three
 
@@ -238,8 +233,8 @@ Two details:
 
 - The filter switches itself off when the cutoff passes the format's upper limit, and switching in mid-note can click. A
   modulated voice should hold the cutoff at the limit instead.
-- The coefficients are set every 64 frames. Measured, that is too coarse for fast or wide movement (below), so a modulated voice sets them every 8 frames or
-  oftener. An unmodulated one keeps today's path and stays bit-identical.
+- The coefficients are set every 64 frames. Measured, that is too coarse for fast or wide movement (below), so a modulated voice sets them every 16 frames and
+  moves them in straight lines between. An unmodulated one keeps today's path and stays bit-identical.
 
 **Oscillator stack.** The oscillators advertise nothing. The parameter belongs to the resonant filter around them, which can stand in two places:
 
@@ -287,19 +282,62 @@ the new one, and the filter amplifies them until they have died away. On top of 
 
 *The repair*, both parts in the filter:
 
-1. When the cutoff changes, scale the stored signals to the new cutoff. This costs a few multiplications and changes nothing while the cutoff stands still.
-2. Move the cutoff along the curve's lines at every sample. This is cheap, as the coefficients are plain products.
+1. Give each of the four stages its own share of the gain, so that the stored signals no longer depend on the cutoff.
+2. Move the cutoff along the curve's lines at every sample. Both together cost about a fifth more than the plain filter.
+
+It is a second call, `MoogBank::applySweep()`, beside the plain one. When the cutoff stands still it is the plain one, bit for bit.
 
 *What is left.* With a resonance of 4 the filter is at the edge of ringing by itself, and movement can still excite it: with a sawtooth as input
-the output rose by up to about 17 dB in the repaired version too. Some songs in the repository use 4. A modulated filter should be held at about 3.5. Square and saw
+the output rose by up to about 17 dB in the repaired version too. Some songs in the repository use 4. A modulated filter is therefore held at 3.5, and the form says so when the filter is set higher. Square and saw
 edges must be at least 5 ms long; with 1.3 ms the residue reached −20 dB.
 
-*Scope.* The same fault should show today when the filter's own envelope falls quickly; I did not measure that. Phase 1 repairs only the
-modulated path, so that existing songs render bit-identically. Repairing the envelope's path is a separate decision.
+### Does the filter's own envelope burst today?
 
-The SoundFont voice's filter (`dsp::Biquad`) was measured in the same way. It does not have the fault, but its 64-frame steps leave a
-residue of −27 dB at worst for the 30 Hz sine, and a square of ±2 octaves overshoots by up to about 16 dB. Setting it every 8 frames, with
-5 ms edges, removed the overshoot and brought the residue to −22 dB for the widest square and below −39 dB for the sines.
+**Not with any setting in the repository's songs.** I ran the filter with its real envelope code (`EnvelopeState`), driven as `ResonantFilter` drives it, for each combination of
+`cutmin`, `cutmax`, `res` and envelope found in the songs, and for the library's sweeping pad. The input was a 110 Hz sine at −6 dBFS. The steps are what is left above 3 kHz.
+
+| Setting | Decay | Level, now and repaired | Steps now, after the attack |
+|---|---|---|---|
+| 1100–11000 Hz, `res` 0.1, attack 1.1 or 10 ms (10 songs) | 1.17 s | equal within 0.1 dB | −57 dBFS |
+| 1100–17500 Hz, `res` 0.9, attack 3 s (8 songs) | 3 s | equal | −63 dBFS |
+| the other settings and the library pad | none | equal | none |
+
+The cutoff falls by at most 0.014 octaves per step in these songs. Shortening the first setting's decay by hand shows where the fault begins:
+
+| Decay | 0.3 s | 0.1 s | 0.05 s | 0.02 s | 0.01 s |
+|---|---|---|---|---|---|
+| Level too high by | 0.4 dB | 1.1 dB | 2.4 dB | 4 dB | 5 dB |
+
+With a sawtooth and a decay of 10 ms it was 11 to 15 dB. So the fault is there for very short decays, which none of these songs has.
+
+Two other things showed up:
+
+- The envelope is never released: `ResonantFilter` does not react to the end of a note. The `release` that several songs give it has no effect. Giving it one
+  would make the cutoff fall in every song that has it.
+- The 1.1 ms attack opens the filter in one step, with a click of about −31 dBFS on the sine. It may well be part of those sounds' attack.
+
+**Recommendation: leave the envelope's path as it is.** Changing it alters nearly every song with a sweeping filter by a little and repairs none. It would
+become necessary with a release or a very short decay.
+
+### The SoundFont voice's filter
+
+`dsp::Biquad` does not have the fault, but it is audible when its coefficients are set too seldom: with today's 64 frames, a square of ±2 octaves overshoots by up to about 16 dB. **Finer coefficients fix it, and the depth need not
+be limited.** Setting them exactly at every sample is not needed either. The worst residue of each way, over bases of 1.1 to 5 kHz and Q of 0.7 and 4:
+
+| Coefficients set | Square ±2 octaves, 5 ms edges | Same, 10 ms edges | Sines | Cost of a voice's filter |
+|---|---|---|---|---|
+| every 64 frames, as now | −5 dB | −8 dB | −27 dB | 4.5 ns a sample |
+| every 8 frames | −14 dB | −20 dB | −40 dB | 8 ns |
+| at every sample | −47 dB | −50 dB | −71 dB | 35 ns |
+| **every 16 frames, straight lines between** | **−38 dB** | **−45 dB** | **−71 dB** | **7 ns** |
+
+At a Q of 0.7, which is what a patch without resonance has, the widest square was at −22 dB when set every 8 frames, and is at −43 dB with lines between every 16.
+
+The cost of every sample comes from the tangent in each setting: about 0.17 % of a core for each voice, so 17 % for a hundred voices, against 3.4 % with lines and 2 % today. The times are
+from one machine and a loop with nothing but the filter. A filter between two stable settings is stable too, so the lines are safe.
+
+**Recommendation: lines between settings 16 frames apart, for modulated voices only.** At −38 dB the widest square at 5 kHz is what remains of a jump of four octaves in 5 ms,
+and the repaired resonant filter leaves about as much. If it can still be heard, 10 ms edges are the next step.
 
 ## 6. Aftertouch and the LFO together
 
@@ -364,7 +402,7 @@ The value depends on a row position with its fraction, `phase = start + position
 | Swing | ignored: it moves notes, not rows |
 | Clip in the arrangement | the song position, not the clip's start |
 | Launched clip | rows since its launch (below) |
-| Transport stopped | not decided (below) |
+| Transport stopped | the LFO runs on (below) |
 
 **Hertz (phase 2).** The same position must give the same value, so the phase is the time in seconds from row 0 to
 the position, through every tempo change on the way. `SeekIndex` already lists the tempo
@@ -376,8 +414,7 @@ clip, and clips launched together, as in a scene, run in step. Its cost stays: a
 arrangement can play back with another phase, since the arrangement counts from row 0. With cycles that divide a
 bar there is no difference, as long as the song keeps one time signature.
 
-**The transport stopped.** Nothing written plays then, so the rule of the same position does not decide it. What
-matters is what you hear when you play live notes.
+**The transport stopped.** The LFO runs on. These were the options, which differ in what you hear when you play live notes:
 
 | Option | What you hear | Cost |
 |---|---|---|
@@ -386,12 +423,7 @@ matters is what you hear when you play live notes.
 | 3. Off, the base value alone | live notes sound the same wherever the cursor is | the LFO is not heard at all, and the sound changes when the transport starts |
 | 4. Starts with each note | each live note sweeps from the start, the same every time | needs a phase per voice, which is planned for phase 2; notes struck apart are out of step, unlike in the song, so what you try is not what plays |
 
-I recommend the first: sounds are tried with the transport stopped, and an LFO that stands still then cannot be judged. If repeatable live notes
-matter more to you, the fourth is right, and restarting with the note would move into phase 1. Options 1 to 3 differ only in what the renderer does past its last
-row record, so changing between them later is cheap.
-
-Two existing effects do not follow this rule: the tremolo and the phaser keep a phase that a seek does not
-set. This plan leaves them alone; an LFO on volume will be the better tremolo.
+You chose the first: sounds are tried with the transport stopped, and an LFO that stands still then cannot be judged.
 
 ## 9. Other sources, for later phases
 
@@ -429,7 +461,7 @@ clips and the stopped transport.
 
 The order inside it, each step testable alone:
 
-1. The resonant filter's repair, for a cutoff that follows a curve.
+1. The resonant filter's repair, for a cutoff that follows a curve: `MoogBank::applySweep()` and its tests, in a pull request of its own. Nothing calls it before step 4.
 2. The interface, and the three that advertise.
 3. The oscillator, the row records and the curve.
 4. The three that follow the curve.
@@ -449,9 +481,10 @@ The order inside it, each step testable alone:
 
 The wider version drops two things the first plan had: the brightness attribute on the track and the shared low-pass filter.
 
-**Before or after the rack?** Phase 1 does not need it. But the rack's branch changes many of the same files, `ResonantFilter.cpp` and `ChannelBank.h` among them,
-and brings the parameter table. Since you will not test the LFO before the rack is there, starting after its merge costs you nothing
-and saves a stand-in table and a difficult merge. Step 1 can be done at any time.
+**After the rack.** Phase 1 starts when the rack is merged, except step 1. The rack's branch changes many of the same files and
+brings the parameter table, which phase 1 then extends.
+
+Step 1 touches `MoogBank`, where the rack's branch adds a function that copies the filter's state. The two merge easily: the new state is inside the structure that is copied.
 
 **Phase 2: the rack, and groups.** The panel; a group's LFO; percussion tracks; the `biquadFilter`; hertz; restart with each note.
 
@@ -491,38 +524,33 @@ instruments, if they are still wanted.
 
 | Risk | Answer |
 |---|---|
-| The rack's branch changes `SongState`, `RenderContext`, `LeafTrackState`, `EffectTrackState`, `TrackCompiler`, `Song.cpp`, `ResonantFilter.cpp` and `ChannelBank.h`, as phase 1 must | start after its merge, or expect one difficult merge by hand |
+| The rack's branch changes `SongState`, `RenderContext`, `LeafTrackState`, `EffectTrackState`, `TrackCompiler`, `Song.cpp`, `ResonantFilter.cpp` and `ChannelBank.h`, as phase 1 must | start after its merge |
 | The group track work changes the same track code. What is merged so far touched `Song`, `Controller`, `ClipPlayer`, `OutlineView`, `InteractiveUI` and `UI`, and more may follow in the playback code. | keep phase 1's changes small and additive, and bring in `main` before each step. Launching a group must start its tracks' LFOs together: test it. |
 | A group's LFO (phase 2) depends on what a group becomes | leave it until that work has settled |
 | The row records are missed in one of the places that move queued events, giving a wrong phase after a seek or a selection change | the test that compares renderers covers a seek and a selection change |
 | The repaired filter still rings at a resonance near 4 | hold a modulated filter at about 3.5, and say so in the form |
 | Nothing is heard, because the patch's filter is open or the base is missing | the downward default, and the messages in section 5 |
-| Finer coefficient steps in the SoundFont filter cost time in every voice | measure on a large song; the resonant filter's coefficients are cheap |
+| Finer coefficient steps in the SoundFont filter cost time in every voice | lines between settings 16 frames apart, about half as much again as today for the filter; measure on a large song |
 | An octave of FM index does not sound like an octave of cutoff | tune by ear, as agreed; the scale is one number in FM's code |
 
 ## 12. Decided and open
 
 **Decided**
 
-- The order is the track first, then pattern commands, then instruments. You did not object to it, so I take it as settled.
+- The order is the track first, then pattern commands, then instruments.
 - Offsets are octaves on a cutoff. For FM, octaves on the index, to be tuned by ear.
 - No fixed brightness setting on the track; the base is what exists.
-- A launched clip's LFO counts from the launch.
 - The first version covers SoundFont, the oscillator stack through its resonant filter, and FM. No low-pass is added inside the voices.
-- A form that applies on OK is enough until the rack is there.
+- The resonant filter around a track counts too, beside the one inside the instrument.
+- An LFO names one parameter and is idle without it.
+- A modulated resonant filter is held at a resonance of 3.5, and the form says so.
+- A launched clip's LFO counts from the launch. While the transport is stopped the LFO runs on.
+- A form that applies on OK is enough until the rack is there. Phase 1 starts after the rack is merged; its step 1 does not wait.
+- An LFO cannot reach another track, except from a group to the tracks in it.
+- Hertz and the restart with each note wait for phase 2.
+- `-V` becomes `-Vxy`, with depth and speed as in `-Txy`.
 
-**Open, needed for phase 1**
+**Open, not needed for phase 1**
 
-1. While the transport is stopped, should the LFO run on, hold, be off, or start with each note?
-2. Should the resonant filter around a track count in the first version, beside the one inside the instrument?
-3. Should phase 1 start after the rack is merged?
-4. Is it right that an LFO names one parameter, and is idle when the instrument has no such parameter?
-5. May a modulated resonant filter be held at a resonance of about 3.5?
-
-**Open, for later**
-
-6. Should the filter's repair also be applied to its own envelope, which changes how some existing songs sound?
-7. Is it right that an LFO cannot reach another track, except from a group to the tracks in it?
-8. Can hertz and the restart with each note wait for phase 2?
-9. Should `-V` become `-Vxy`, with depth and speed as in `-Txy`?
-10. Existing plans are in `plans/` and are deleted when done; should this one move there?
+1. Should the resonant filter's own envelope use the repaired path, although no song in the repository needs it?
+2. Should the resonant filter's envelope be released with the note, so that `release` in the songs takes effect?
