@@ -1515,9 +1515,10 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
           clip_label = drag_label_;
           label_cols = kColWidth - 3 - std::max(2, drag_looping_ ? 2 : 0);
         }
-        // A clip stands on the grid like a card. The cursor stands as high,
-        // so no clip's shadow falls on it, but casts none of its own.
-        clip_card::lift(body_plane, styles, is_cursor_cell);
+        // A clip stands on the grid like a card; an empty slot lies flat. The
+        // cursor stands as high, so no clip's shadow falls on it, but casts none
+        // of its own.
+        if (has_real_clip || previewed || is_cursor_cell) clip_card::lift(body_plane, styles, is_cursor_cell);
         putClipSlot(body_plane, y, x, text, clip_label, label_cols, previewed ? drag_looping_ : has_real_clip && clips[clip_row].isLooping(), is_edited_clip && !previewed, row_fg, row_bg);
         if (state_glyph) {
           body_plane.setFgColor(glyph_fg);
