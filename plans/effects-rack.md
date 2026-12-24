@@ -24,9 +24,10 @@ four bus panels that can be operated: a direction, not a specification.
 5. **`Dial` is not enough.** It has a one-letter caption, a linear scale, one
    size and one look, and is not a widget (no focus, no semantics).
 6. **The bus is two fixed slots**, B feeding A. Adding fills an empty slot.
-7. **There is no edit that wraps a track in an effect or takes one off**, and
-   a track effect copies its parameters when its state is made. Phase 2 needs
-   both, without disturbing what sounds.
+7. **A track effect can be added, removed and moved** (the outline does it), but
+   the track is cut off when it is, and only the equalizer takes a change of
+   settings while it plays. Phase 2 needs both for all of them, without
+   disturbing what sounds.
 
 ## The view
 
@@ -225,7 +226,7 @@ seconds), dB with an off position, or steps; bipolar or not; unit and precision
 | `PowerButton` | the round on/off button with the power symbol, lit while on; a standard cellui widget with a fixed look, so on/off is the same everywhere | every unit |
 | `LatchButton` | a labelled button that stays down and lights | Freeze |
 | `Stepper` | a value in a window with arrows; from `Spinner`'s compact form if it fits | delay time |
-| `CurveView` | a curve from points it is given, with draggable handles, each tied to one or two values | decay, transfer, band; later EQ, compressor, envelope |
+| `CurveView` | a curve from points it is given, with draggable handles, each tied to one or two values and with a short label; the plot and markers of the equalizer's editor are the start of it | decay, transfer, band; the equalizer, compressor, envelope |
 | `PolarPad` | direction by angle and a second value by radius, plus marks | granular; shows the delay's taps |
 | `RangeBar` | two ends dragged alone or together, over an optional waveform it is given | granular scan; later filter min/max |
 | `LevelBar` | a meter; gain reduction runs downward | phase 2 |
@@ -299,9 +300,11 @@ with the instrument's name.
 An effect can wrap several tracks. Such a unit appears in each one's rack marked
 "also on T3, T4", since a change is heard on all.
 
-**Edits**: `Song::wrapTrack(id, effect)`, `unwrapTrack(id)` (its children take
-its place), `replaceEffect(id, type)` and `moveEffect()`. Each keeps the ids of
-the tracks inside, so clips and arrangement still find them. Mind:
+**Edits**: `Song::wrapTrack()`, `unwrapTrack()` and `reparentTrack()` exist, are
+one undo step each and keep the ids of the tracks inside, and `effectRegistry()`
+with `makeEffect()` is the list to add from, with settings that can be heard.
+Still to write: switching an effect for another in one step, and exchanging two
+in a chain. Mind:
 
 - effect tracks have a column in the pattern editor and can hold commands;
   removing one drops them, so undo must restore them;
@@ -317,9 +320,11 @@ the voices are untouched; removing hands it back. Every change of structure is
 that move. The effect fades from dry to wet over about 10 ms, or back. What
 makes it more than two calls:
 
-- `Track::getState()` finds a state by id and makes one if there is none. For a
-  new wrapper that builds a second, silent state for the track inside it, and
-  the old one with its voices goes unheard. The move must come first.
+- Today `SongState::retireRestructuredTracks()` finds the tracks whose nesting
+  has changed (`matchesTrack()`) and throws their states away, so they are cut
+  off until their next note. This is the one place to change: instead of retiring
+  such a state, take the leaf states out of it by id and put them under the new
+  effect states. It sees undo and redo too. Only what is really gone is retired.
 - With tracks rendered ahead, the queues, FIFO, render context and job progress
   are kept by the id of the top-level track, and wrapping changes which track
   that is. They must move to the new id, between two jobs of that track's worker.
@@ -332,11 +337,18 @@ makes it more than two calls:
   mono track has to be placed at its position again until its state is remade
   when nothing sounds.
 
-Settings: `EffectTrackState::copyParameters(const Track &)`, applied through
-`SongState::onTrack()`. Put the track being edited in the realtime set, so a
-turned knob is heard at once and not a lead later.
+Settings: the route exists. An effect gives `EffectTrackState` its id and
+implements `settingsChanged()`, called on the rendering thread when the tracks
+were edited, so knobs, undo and redo all arrive. Only `Equalizer` does it; the
+others follow, one small change each. The selected track is rendered at the
+playhead already, and the rack follows it, so a turned knob is heard at once.
+Other tracks in the same effect may hear it a lead later.
 
-Test each of the ten effects: hold a note, add, turn, switch and remove the
+Changes must also be free of clicks. The equalizer puts new coefficients in at a
+block's edge, and a band that is switched on, off or to another type changes at
+once. Glide the first and crossfade the second, in the DSP blocks, for all.
+
+Test each of the effects: hold a note, add, turn, switch and remove the
 effect, and check that the note never stops or clicks.
 
 Effects inside instruments, which have a state per note, are not part of this.
@@ -346,6 +358,7 @@ Effects inside instruments, which have a state per note, are not part of this.
 | Effect | Colour | Panel |
 |---|---|---|
 | Amplifier | theme | one Gain fader |
+| Equalizer | theme | below |
 | Biquad filter | theme | response curve with a handle; type; Freq, Q, Gain |
 | Compressor | theme | transfer curve, live gain reduction; Threshold, Ratio, Knee, Pre, Post |
 | Envelope | theme | envelope drawn with handles; the key scaling small |
@@ -355,6 +368,31 @@ Effects inside instruments, which have a state per note, are not part of this.
 | Phaser | magenta | notches over the sweep; Rate, Min/Max, Feedback, Mix, Stages |
 | Distortion | yellow | pedal: Type, Drive, Param (named by the type), curve |
 | Tape | walnut and cream | preset large; Wow, Flutter, Saturation, Hiss, Dropouts, Rolloff, Mix; the other 25 or so under "More" |
+
+### The equalizer
+
+It has an editor already (`EqualizerDialog`, from the outline and
+`edit-equalizer`), which becomes a panel. What becomes of its parts:
+
+| Part | In the rack |
+|---|---|
+| `Equalizer`, `responseDb()` | as they are; the curve is `responseDb()` sampled |
+| `UI::showEffectSettings(id)` | the way in from anywhere: goes to the rack with that unit selected |
+| `Controller::findEqualizer()`, `setEqualizerBand()` | replaced by one for any effect, on `Song::editTrack()` |
+| `begin`/`endEqualizerGesture()` | nothing in them is the equalizer's: rename them, and use them for every drag, the bus effects' too |
+| `eqeditor`: axes, units to values, value text | `ValueScale` |
+| `eqeditor`: nearest marker, move by an offset | `CurveView` |
+| `eqeditor`: band rules (type cycle, no gain on a filter) | stay in synth |
+| the plot, its markers and its drag | `CurveView` |
+| the table of bands, drawn as text | widgets: the eight bands as a `SegmentedControl`, and `PowerButton`, type `DropDown`, Freq, Gain and Q knobs for the band chosen |
+| the letter and digit keys, Space | dropped: they play notes and start playback in the rack |
+| `EqualizerDialog` | removed once the panel does all it does; its tests move to the panel |
+
+What it settled, to carry over: a press selects and only a drag moves; a drag
+moves by as much as the pointer does, and straight up leaves the frequency alone;
+Escape during a drag takes it back; each marker is a one-cell plane over the
+plot, so its number shows over a picture; the view draws from the song, so undo
+shows by itself.
 
 ## Order of work
 
@@ -371,8 +409,9 @@ Each step can be merged alone.
    here, and expected to look bad.
 5. cellui `CurveView`, `PolarPad`, `RangeBar`; then the four panels: Reverb,
    Delay, Haze, Granular. Looks are improved from here on, in the widgets.
-6. Phase 2: read-only track racks, live settings, wrap/unwrap, the panels a few
-   at a time.
+6. Phase 2: track racks with the equalizer's panel first, since its settings
+   are live already; then the other effects' live settings, notes held through a
+   change of structure, and the other panels a few at a time.
 
 ## Tests and docs
 
