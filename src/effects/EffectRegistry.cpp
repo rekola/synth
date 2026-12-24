@@ -16,6 +16,7 @@ const std::vector<EffectDescriptor> & effectRegistry() {
       {"Bitcrusher", "distortion", {{"type", "bitcrush"}, {"param", "8"}}},
       {"Compressor", "compressor", {{"threshold", "-24"}, {"ratio", "12"}, {"knee", "12"}, {"postgain", "-3"}}},
       {"Tape", "tapeDegradation", {}},
+      {"Equalizer", "equalizer", {}}, // flat until its bands are set
   };
   return registry;
 }

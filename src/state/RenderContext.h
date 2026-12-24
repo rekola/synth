@@ -138,6 +138,8 @@ struct SampleTrackEvent {
   bool is_background = false;
 };
 
+struct CompiledTracks;
+
 class RenderContext {
  public:
   RenderContext(ChannelConfiguration config) : channel_config_(config) { }
@@ -569,6 +571,11 @@ class RenderContext {
 
   const ChannelConfiguration & getChannelConfiguration() const { return channel_config_; }
 
+  // The tracks of the content being rendered, for a state that follows edits
+  // to its settings. Set before every render: good for that call only.
+  void setTracks(const CompiledTracks * tracks) { tracks_ = tracks; }
+  const CompiledTracks * getTracks() const { return tracks_; }
+
   // The tempo now, dropping any change still waiting (a song load).
   void setBpm(float bpm) {
     bpm_ = bpm;
@@ -599,6 +606,7 @@ class RenderContext {
   just_intonation::ScaleCorrections scale_corrections_;
   std::unordered_map<int, std::map<int, std::vector<SampleTrackEvent> > > pending_sample_events_;
   float bpm_ = 0.0f;
+  const CompiledTracks * tracks_ = nullptr;
   std::map<int, float> pending_bpm_;
   int transport_epoch_ = 0;
 

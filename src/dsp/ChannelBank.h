@@ -3,6 +3,7 @@
 
 #include "Vec8.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <vector>
@@ -120,6 +121,10 @@ class BiquadBank : public PlaneTable {
   };
 
   BiquadBank(int slots, const Coefficients & c) : PlaneTable(slots, 4), c_(c), z_(static_cast<size_t>(groups())) { }
+
+  // New coefficients from the next apply() on; the state is kept.
+  void setCoefficients(const Coefficients & c) { c_ = c; }
+  void clearState() { std::fill(z_.begin(), z_.end(), State{}); }
 
   void apply(int frames) {
     const v4d a0 = {c_.a0, c_.a0, c_.a0, c_.a0}, a1 = {c_.a1, c_.a1, c_.a1, c_.a1}, a2 = {c_.a2, c_.a2, c_.a2, c_.a2};

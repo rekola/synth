@@ -198,6 +198,12 @@ paths:
   (`voices`/`rate`/`delay`/`depth`/`mix`), with `decorrelate = false` so a
   silent channel stays silent, and processes Main and `AuxA`/`AuxB` through
   independent always-present state.
+- An effect on a track is built once, so by default it plays with the
+  settings it was made with. One that follows edits passes its internal id to
+  `EffectTrackState` and implements `settingsChanged()`, called on the
+  rendering thread (a worker's too) when the tracks were edited; `Equalizer`
+  does. The track it is given comes from `RenderContext::getTracks()`, set
+  before every render call and good for that call only.
 - Nonlinear per-track effects (`Chorus`, `Distortion`) reduce their children
   to `MONO` before rendering (`reduceForEffect`) — panning deliberately
   doesn't survive under them — and re-encode with `encodeMonoAsPoint()` (W

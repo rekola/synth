@@ -1416,6 +1416,48 @@ Controller::glideTrackAzimuth(int track_id, float target_degrees, float duration
     static_cast<int>(target_degrees * 10.0f + (target_degrees >= 0.0f ? 0.5f : -0.5f)), static_cast<int>(std::max(0.0f, duration_seconds) * 1000.0f + 0.5f)));
 }
 
+const Equalizer *
+Controller::findEqualizer(int effect_id) const {
+  return dynamic_cast<const Equalizer *>(getSong().getMasterTrack().getChildByInternalId(effect_id));
+}
+
+int Controller::findEqualizerFor(int track_id) const {
+  int found = 0;
+  const Track * at = &getSong().getMasterTrack();
+  while (at && at->getInternalId() != track_id) {
+    const Track * next = nullptr;
+    for (auto & child : at->getChildren()) {
+      if (child->getInternalId() == track_id || child->getChildByInternalId(track_id)) next = child.get();
+    }
+    at = next;
+    if (dynamic_cast<const Equalizer *>(at)) found = at->getInternalId();
+  }
+  return found;
+}
+
+void Controller::setEqualizerBand(int effect_id, int band, const Equalizer::Band & value) {
+  auto eq = findEqualizer(effect_id);
+  if (!eq || band < 0 || band >= Equalizer::kBands || eq->getBand(band) == Equalizer::clamped(value)) return;
+  auto song = getCurrentSong();
+  Song::Edit edit(*song, "edit equalizer");
+  song->editTrack(effect_id, [&](Track & track) {
+    if (auto edited = dynamic_cast<Equalizer *>(&track)) edited->setBand(band, value);
+  });
+}
+
+void Controller::beginEqualizerGesture() {
+  auto song = getCurrentSong();
+  if (!song || equalizer_gesture_song_ || song->inEdit() || song->document().inGroup()) return;
+  song->document().beginGroup("edit equalizer");
+  equalizer_gesture_song_ = song;
+}
+
+void Controller::endEqualizerGesture() {
+  if (!equalizer_gesture_song_) return;
+  if (equalizer_gesture_song_->document().inGroup()) equalizer_gesture_song_->document().endGroup();
+  equalizer_gesture_song_.reset();
+}
+
 void
 Controller::setBusEffectKind(int slot, BusEffectKind kind) {
   auto song = getCurrentSong();

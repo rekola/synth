@@ -3606,7 +3606,7 @@ TEST(terminal_ui_outline_commands_are_listed_with_descriptions_and_bound) {
   for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();
   CHECK(f.terminal.info().focus == "outline-view");
   auto names = f.controller->commandCompletions("outline-");
-  for (auto name : {"outline-info", "outline-delete-row", "outline-context-menu", "outline-add-effect", "outline-move-up", "outline-move-down", "outline-promote", "outline-demote", "outline-preview-rhythm", "outline-choose-target-track", "outline-stop-preview"}) {
+  for (auto name : {"outline-info", "outline-delete-row", "outline-context-menu", "outline-add-effect", "outline-effect-settings", "outline-move-up", "outline-move-down", "outline-promote", "outline-demote", "outline-preview-rhythm", "outline-choose-target-track", "outline-stop-preview"}) {
     CHECK(std::find(names.begin(), names.end(), name) != names.end());
     CHECK(!commandDescription(name).empty());
   }
@@ -3624,6 +3624,8 @@ TEST(terminal_ui_outline_commands_are_listed_with_descriptions_and_bound) {
 // --- Restructuring the song in the outline ---
 
 namespace {
+
+constexpr int kEqualizerChoice = 9; // its place in the list of effects
 
 struct OutlineFixture : UIFixture {
   explicit OutlineFixture(cellui::DisplayInfo display = {}) : UIFixture(repoSong("demo3.xml"), UI::View::LIVE, std::move(display)) {
@@ -3659,7 +3661,9 @@ struct OutlineFixture : UIFixture {
   }
   // Opens the menu of the row that names `word` and runs `body` in it.
   void menu(const std::string & word, std::function<void()> body) {
-    auto y = rowOf(word);
+    menuAt(rowOf(word), std::move(body));
+  }
+  void menuAt(int y, std::function<void()> body) {
     CHECK(y >= 0);
     inModal([this, y, body = std::move(body)] {
       terminal.pushMouse(y, 10, cellui::Key::Button3, 0, cellui::Input::Kind::RELEASE); // the menu stays up
@@ -3798,6 +3802,44 @@ TEST(outline_menu_offers_what_the_row_can_do) {
     f.press(Key::Escape);
   });
   CHECK(f.song().getPlayableTrackIds() == ids);
+}
+
+TEST(outline_menu_opens_the_settings_of_that_equalizer) {
+  OutlineFixture f;
+  f.addEffect("T0", kEqualizerChoice);
+  f.addEffect("T1", kEqualizerChoice);
+  // T1's, while the current track is T0.
+  f.song().setCurrentTrackId(f.song().getPlayableTrackIds()[0]);
+  auto second = f.root(1).getInternalId();
+  auto band = [&](size_t index) { return f.controller->findEqualizer(f.root(index).getInternalId())->getBand(3); };
+  bool opened = false;
+  f.menuAt(f.rowOf("T1") - 1, [&] {
+    f.pick("Settings...", [&] {
+      f.ui->step();
+      opened = f.text().find("Equalizer: T1") != std::string::npos;
+      f.press('4');
+      f.press(Key::Up);
+      f.press(Key::Escape);
+    });
+  });
+  CHECK(opened);
+  CHECK(f.root(1).getInternalId() == second);
+  CHECK(band(1).gain_db > 0.0f);
+  CHECK(band(0).gain_db == 0.0f);
+}
+
+TEST(outline_menu_settings_only_on_effects_that_have_them) {
+  OutlineFixture f;
+  f.menu("T0", [&] {
+    CHECK(f.text().find("Settings...") == std::string::npos);
+    f.press(Key::Escape);
+  });
+  f.addEffect("T0", 2);
+  f.menu("Chorus", [&] {
+    f.pick("Settings..."); // dimmed: nothing happens and the menu stays
+    CHECK(f.text().find("Remove Effect") != std::string::npos);
+    f.press(Key::Escape);
+  });
 }
 
 TEST(outline_menu_opens_from_the_keyboard_at_the_cursor) {

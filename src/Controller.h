@@ -18,6 +18,7 @@
 #include "ambisonic/MixerType.h"
 #include "ambisonic/SofaHrtf.h"
 #include "bus/BusEffectRegistry.h"
+#include "effects/Equalizer.h"
 #include <cellui/CommandRegistry.h>
 #include "util/constants.h"
 #include "Buffer.h"
@@ -957,6 +958,18 @@ class Controller {
   void setTrackSendB(int track_id, float value);
   void setTrackSendMain(int track_id, float value);
   void setTrackAzimuth(int track_id, float value);
+
+  // The equalizer on the song's tracks with this internal id, or null. Good
+  // until the next edit.
+  const Equalizer * findEqualizer(int effect_id) const;
+  // The id of the innermost equalizer that is `track_id` or wraps it, 0 if
+  // none does.
+  int findEqualizerFor(int track_id) const;
+  // Sets one band (clamped); heard from the next block while it plays.
+  void setEqualizerBand(int effect_id, int band, const Equalizer::Band & value);
+  // Equalizer edits between begin and end undo as one step (a drag).
+  void beginEqualizerGesture();
+  void endEqualizerGesture();
   // Holds a performance effect on a track, at `pressure` (0-127), or
   // releases it (performance::kRelease). Only the audio thread's playback
   // changes; the song is untouched.
@@ -1558,6 +1571,7 @@ class Controller {
   bool note_held_ = false;
   bool undo_group_chord_only_ = false; // the open undo group is only the keys of a chord
   std::shared_ptr<Song> undo_group_song_;
+  std::shared_ptr<Song> equalizer_gesture_song_; // the song a drag holds an undo group open on
   int auto_record_sessions_ = 0;
   // setClipGridFocused()/setClipGridCursor()'s own backing fields -
   // see their shared doc comment.
