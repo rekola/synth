@@ -33,6 +33,9 @@ class ChordStack {
   int columns() const;
   // The note column of a child that a column of the stack is.
   std::pair<int, int> locate(int column) const;
+  // The note column of a track that a note sounding in `column` of it is written in: a second voice goes after the columns of
+  // the stack, and one more has no column left (-1).
+  static int writtenColumn(int column);
   // The stack column of a child's first note column, and how many it has: 0 for a track that is no child of the stack.
   int firstColumn(int child_id) const;
   int columnsOf(int child_id) const;

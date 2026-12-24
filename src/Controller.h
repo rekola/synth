@@ -3,7 +3,6 @@
 #define _CONTROLLER_H_
 
 #include "playback/NoteRoute.h"
-#include "playback/NoteRoute.h"
 #include "audio/AudioBuffer.h"
 #include "audio/DeviceSettings.h"
 #include "model/Version.h"
@@ -467,8 +466,9 @@ class Controller {
     trimGroupTakes(track_id);
   }
   void toggleTrackArmed(int track_id) {
+    // A track armed with its group is disarmed with it.
     if (isTrackArmed(track_id))
-      disarmTrack(track_id);
+      disarmTrack(*armed_track_);
     else armTrack(track_id);
   }
   // A group with a chord stack is armed as one: its stack's tracks are armed with it.
@@ -511,16 +511,17 @@ class Controller {
   }
   bool isClipRecording(int track_id) const { return clip_recording_takes_.count(track_id) > 0; }
   bool isAnyClipRecording() const { return !clip_recording_takes_.empty(); }
-  // Every track currently mid-take, for a caller (LaunchpadManager's own
-  // per-step extendClipRecordingClipIfNeeded() loop) that needs to
-  // reach all of them, not just check whether any exist.
   // The armed group a take of one of its tracks is running on, or none.
   std::optional<int> getTakeGroup() const;
   // A note (or an off) a track of a group take has just played, into its clip where the live clock is.
+  // `column` is the one it sounds in (ChordStack::locate()); a voice past the last note column is not recorded.
   void recordTakeNote(int track_id, int column, int value, int velocity);
   void recordTakeOff(int track_id, int column);
   // Pressure on such a note: stored in the take's rows after it. Returns what to sound.
   short recordTakePressure(int track_id, int column, short pressure);
+  // Every track currently mid-take, for a caller (LaunchpadManager's own
+  // per-step extendClipRecordingClipIfNeeded() loop) that needs to
+  // reach all of them, not just check whether any exist.
   std::vector<int> getClipRecordingTrackIds() const {
     std::vector<int> ids;
     ids.reserve(clip_recording_takes_.size());
@@ -1615,7 +1616,6 @@ class Controller {
   // See getGlobalOctave()'s own comment - deliberately global, unlike the
   // per-buffer state above.
   int global_octave_ = 4;
-  // The tracks added to the selected one, and the one they were added to.
   // Controller's own named commands ("save-buffer", ...) - sendCommand()
   // tries this first, then command_fallback_; commandCompletions() reads
   // its prefix index the same way.

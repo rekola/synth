@@ -1050,8 +1050,7 @@ InteractiveUI::initializeWidgets() {
     auto & song = getController().getSong();
     const auto current = song.getCurrentTrackId();
     const int scene = pattern_editor_->getLiveScene(ChordStack::leadOf(song, current));
-    auto stack = ChordStack::of(song, current);
-    for (auto track_id : stack ? stack->children() : std::vector<int>{current}) getController().getClipPlayer().triggerClip(track_id, scene);
+    getController().getClipPlayer().launchSlot(current, scene);
   });
   commands_.define(cellui::Command{"launch-scene"}, [this]() {
     if (!pattern_editor_->isLiveMode()) return;

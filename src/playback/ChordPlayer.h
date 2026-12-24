@@ -48,7 +48,7 @@ class ChordPlayer {
   bool completes(int track_id) const;
 
   // A key goes down: the note sounds as played (`root_only`, or any note when no chord is made),
-  // or is the body of a chord that sounds at once. `key` names it for release(); a root held on
+  // or is the body of a chord that sounds at once. `key` names it for release().
   // `release_reported`: a release will follow, else the note stops by itself.
   void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false, bool shifted = false);
   bool holds(int key) const { return held_.count(key) != 0; }

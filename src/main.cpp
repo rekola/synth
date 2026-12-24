@@ -55,7 +55,7 @@ printUsage() {
   fmt::print(
       "usage: synth [options] [song.xml]\n"
       "       synth --render out.wav [options] song.xml\n"
-      "With no song, starts a new one: percussion and a group of three instruments.\n"
+      "With no song, starts a new one: percussion and a group of two instruments.\n"
       "\n"
       "Audio:\n");
   printCommonOptionsUsage(stdout);
