@@ -67,7 +67,7 @@ class ChordPlayer {
   // A note column of the track sounding for this player.
   bool columnInUse(int track_id, int column) const;
   // Sounds a chord given as its notes, in place of one sounded so before, for kChordTime: to hear it, nothing is written or recorded.
-  // False where the track is not one that plays notes of the song's tuning.
+  // False where the track is not one that plays notes of the song's tuning (percussion, an effect, a group with no instrument).
   bool soundChord(int track_id, std::vector<int> notes);
   static constexpr std::chrono::milliseconds kChordTime{1500};
   // Ends everything it sounds.
@@ -79,6 +79,8 @@ class ChordPlayer {
   void glideNote(int track_id, int column, int note, int code);
   // Whether the track is a group with a chord stack.
   bool isStack(int track_id) const;
+  // Whether the player sounds a note sent to the track: an instrument, percussion, or a group through its chord stack.
+  bool playsNotes(int track_id) const;
   // The columns a chord is made over on the track: a stack's eight, one anywhere else.
   int widthOf(int track_id) const;
   // The width a chord key writes at. On a stack it is the Alto, with Shift the Alto and the Soprano; elsewhere its Tenor without

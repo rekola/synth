@@ -76,6 +76,7 @@ ChordGraphDialog::~ChordGraphDialog() = default;
 
 void ChordGraphDialog::close() {
   activated_.disconnect();
+  clicked_.disconnect();
   moved_.disconnect();
   graph_.reset();
   plane_.reset();
@@ -96,10 +97,12 @@ void ChordGraphDialog::layout(cellui::Plane & screen, int rows, int cols) {
     graph_ = std::make_unique<cellui::Graph>(*plane_, charts_);
     // In the tree for its frames; its keys and the pointer are handed to it here.
     graph_->attach(root_);
+    graph_->setDialog(this);
     graph_->postDirect(cellui::FocusIn{});
     graph_->setAccessibleName("Chords");
     graph_->setOverGlass(true);
     activated_ = graph_->activated.connect([this](uint32_t node) { sound(node); });
+    clicked_ = graph_->clicked.connect([this](uint32_t node) { sound(node); });
     moved_ = graph_->selection_changed.connect([this](std::optional<uint32_t>) { drawDetails(); });
   }
   graph_->resize(std::max(1, rows_ - kOtherRows), std::max(1, cols_ - 2 * kMarginCols));
@@ -165,19 +168,12 @@ void ChordGraphDialog::keyDown(const cellui::KeyDown & e) {
 void ChordGraphDialog::mouseDown(const cellui::MouseDown & e) {
   const int row = e.row - top_, col = e.col - left_;
   if (row < 0 || row >= rows_ || col < 0 || col >= cols_) return done(0); // a click away from the dialog puts it away
-  if (e.button == 1) pressed_ = {e.row, e.col};
   graph_->postDirect(e);
 }
 
 void ChordGraphDialog::mouseMove(const cellui::MouseMove & e) { graph_->postDirect(e); }
 
-void ChordGraphDialog::mouseUp(const cellui::MouseUp & e) {
-  graph_->postDirect(e);
-  if (e.button != 1) return;
-  const bool clicked = pressed_ == std::pair{e.row, e.col};
-  pressed_.reset();
-  if (auto node = graph_->nodeAt(e.row, e.col); clicked && node) sound(*node);
-}
+void ChordGraphDialog::mouseUp(const cellui::MouseUp & e) { graph_->postDirect(e); }
 
 void ChordGraphDialog::wheel(const cellui::Wheel & e) { graph_->postDirect(e); }
 
