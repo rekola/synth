@@ -979,7 +979,7 @@ bool ClipGrid::openContextMenu(const cellui::MouseDown & e) {
   using Item = ContextMenuItem;
   if (getController().getSong().isGroupTrack(track_id)) {
     if (header)
-      menu.items = {Item::named(isFolded(song, track_id) ? "Unfold Group" : "Fold Group", "toggle-track-collapse"), Item::line(), Item::named("Mute", "toggle-mute"), Item::named("Solo", "toggle-solo"), Item::line(), Item::named("Rename Track...", "rename-track"), Item::named("Stop Track Clips", "stop-track-clips")};
+      menu.items = {Item::named(isFolded(song, track_id) ? "Unfold Group" : "Fold Group", "toggle-track-collapse"), Item::line(), Item::named("Mute", "toggle-mute"), Item::named("Solo", "toggle-solo"), Item::named("Arm for Recording", "toggle-record-arm"), Item::line(), Item::named("Rename Track...", "rename-track"), Item::named("Stop Track Clips", "stop-track-clips")};
     else
       menu.items = {{"Launch", [this] { activateCell(getController().getSong(), getController().getSong().getClipColumnIds()); }},
                     Item::named("Stop Track Clips", "stop-track-clips")};
@@ -1229,7 +1229,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   auto clipState = [&](int track_index, int clip_row) {
     if (!clip_state_source_ || track_index >= num_tracks || clip_row >= clip_rows) return ClipHighlight::NONE;
     auto id = track_ids[static_cast<size_t>(track_index)];
-    return song.isGroupTrack(id) ? combinedClipState(under[static_cast<size_t>(track_index)], clip_row, clip_state_source_) : clip_state_source_(id, clip_row);
+    return song.isGroupTrack(id) ? groupClipState(under[static_cast<size_t>(track_index)], clip_row, clip_state_source_) : clip_state_source_(id, clip_row);
   };
   auto sceneState = [&](int clip_row) {
     if (!clip_state_source_ || clip_row >= clip_rows) return ClipHighlight::NONE;

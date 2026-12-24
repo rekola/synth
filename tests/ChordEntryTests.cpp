@@ -3534,3 +3534,30 @@ TEST(pad_on_a_group_column_launches_the_clips_of_its_tracks) {
   pads.manager.handleLivePadEvent(LaunchpadPadEvent(0, column, 7, LaunchpadPadEvent::PRESS, 100, LaunchpadProtocol::Model::X), *f.controller);
   for (auto id : f.parts) CHECK(f.controller->getClipPlayer().clipHighlight(id, 0) != ClipHighlight::NONE);
 }
+
+// Pads played during a group take sound its stack, and each track's clip keeps the notes it sounded.
+TEST(pads_in_a_group_take_record_into_the_clips_of_its_tracks) {
+  StackFixture f(2);
+  f.controller->armTrack(f.stack_id);
+  for (auto id : f.parts) f.controller->armClipTrackRecording(id, 0, f.parts);
+  Pads pads(f);
+  pads.pad(LaunchpadPadEvent::PRESS);
+  for (int i = 0; i < 20; i++) {
+    f.advance(std::chrono::milliseconds(20));
+  }
+  pads.pad(LaunchpadPadEvent::RELEASE);
+  auto notes_in = [&](int id) {
+    int count = 0;
+    for (auto clip : f.controller->getSong().getClips(id)) {
+      for (const auto & [row, notes] : clip.getLeafPattern().getNotesByRow()) {
+        for (const auto & note : notes) {
+          if (note.isDefined() && !note.isOff()) count++;
+        }
+      }
+    }
+    return count;
+  };
+  CHECK(notes_in(f.parts[0]) + notes_in(f.parts[1]) > 0);
+  CHECK(!f.controller->getSong().getClips(f.parts[0]).empty());
+  CHECK(!f.controller->getSong().getClips(f.parts[1]).empty());
+}

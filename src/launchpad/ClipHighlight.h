@@ -45,4 +45,21 @@ ClipHighlight combinedClipState(const std::vector<int> & track_ids, int clip_ind
   return state;
 }
 
+// A group's slot: its tracks' recording states first, as each press there records them together; an empty armed slot
+// only where all are.
+template <typename StateOf>
+ClipHighlight groupClipState(const std::vector<int> & track_ids, int clip_index, StateOf && state_of) {
+  bool all_armed_empty = !track_ids.empty();
+  auto recording = ClipHighlight::NONE;
+  for (auto id : track_ids) {
+    const auto one = state_of(id, clip_index);
+    all_armed_empty = all_armed_empty && one == ClipHighlight::ARMED_EMPTY;
+    if (one == ClipHighlight::RECORD_STOPPING || (one == ClipHighlight::RECORDING && recording != ClipHighlight::RECORD_STOPPING) ||
+        (one == ClipHighlight::RECORD_QUEUED && recording == ClipHighlight::NONE))
+      recording = one;
+  }
+  if (recording != ClipHighlight::NONE) return recording;
+  return all_armed_empty ? ClipHighlight::ARMED_EMPTY : combinedClipState(track_ids, clip_index, state_of);
+}
+
 #endif

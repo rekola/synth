@@ -175,8 +175,16 @@ class ClipPlayer {
   // A pending take. STOP ends just the in-flight take, leaving the track
   // armed; FRESH_TAKE carries the pressed empty slot; OVERDUB the playing
   // clip to record into without restarting it.
-  struct QueuedRecording { enum Kind { STOP, FRESH_TAKE, OVERDUB } kind; int clip_index = 0; };
+  struct QueuedRecording {
+    enum Kind { STOP,
+                FRESH_TAKE,
+                OVERDUB } kind;
+    int clip_index = 0;
+    std::vector<int> group = {};
+  };
   std::unordered_map<int, QueuedRecording> queued_recording_;
+  // A press on an armed group's slot: its stack's tracks record, stop or launch together.
+  void triggerGroup(int group_id, int clip_index);
   // Selects the track of a take just queued and pins the selection to it until the take ends.
   void holdTakeTrack(int track_id);
 

@@ -1475,6 +1475,10 @@ LaunchpadManager::handleTrackPickerPadEvent(const LaunchpadPadEvent & ev, Contro
     toggle_each([](const LeafTrack & t) { return t.isSolo(); }, [&](int id) { controller.toggleTrackSolo(id); });
     break;
   case DeviceState::TrackPickerPurpose::RECORD_ARM:
+    if (song.isGroupTrack(track_id) && !ChordStack::of(song, track_id)) {
+      controller.log("A group records through its chord stack, and this one has none");
+      break;
+    }
     // Pure per-track bookkeeping regardless of track type (Controller::
     // toggleTrackArmed()'s own comment) - a SampleTrack's own audio
     // capture isn't on the new quantized-start-via-pad-press path yet
@@ -1895,7 +1899,12 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     }
   }
 
-  if (!recording_track_ids.empty()) track_id = recording_track_ids.front();
+  // A take on a group is played on its stack, which records each note on the track that sounds it.
+  const auto take_group = controller.getTakeGroup();
+  if (take_group)
+    track_id = *take_group;
+  else if (!recording_track_ids.empty())
+    track_id = recording_track_ids.front();
 
   // The step view's playing rows are the scale in order.
   bool in_step_view = !controller.isAnyClipRecording() && controller.getFocusedClipTrackId() == track_id;
@@ -1905,6 +1914,17 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   }
   auto note_value = resolveNote(song, device_id, track_id, ev.getX(), ev.getY(), in_step_view);
   if (note_value < 0) return; // unused percussion pad (row 7), or an unpitched/degenerate tuning
+
+  if (take_group && ev.getKind() == LaunchpadPadEvent::PRESS) {
+    std::optional<std::size_t> ratio;
+    if (auto track = song.getMasterTrack().getChildByInternalId(track_id)) {
+      ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords()).noteAt(note_value);
+    }
+    const bool root = routePad(controller.getKeySplit(), track_id, role(device_id) == Role::ROOT).root;
+    controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), track_id, 0, note_value, ratio, true, root, -1, !root);
+    chord_pads_.insert(editor_pad);
+    return;
+  }
 
   // Nothing recording and no clip open for step editing: a pad enters its note in the pattern editor
   // when that has the input and is armed, at its cursor like a typed key, and the editor sounds it.
@@ -2471,7 +2491,8 @@ LaunchpadManager::triggerAuditionStep(const Song & song, int track_id, Controlle
 
 void LaunchpadManager::chordPadPressure(Controller & controller, int key, int velocity) {
   for (auto [track_id, column] : controller.chordPlayer().soundingCells(key)) {
-    controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::NOTE_PRESSURE, controller.getCurrentSongName(), track_id, column, 0, velocity::from7(velocity)));
+    const auto pressure = controller.recordTakePressure(track_id, column, static_cast<short>(velocity::from7(velocity)));
+    controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::NOTE_PRESSURE, controller.getCurrentSongName(), track_id, column, 0, pressure));
   }
 }
 
@@ -3337,7 +3358,7 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
       for (int y = 0; y < 8; y++) {
         auto clip_index = 7 - y;
         auto state_of = [&](int id, int slot) { return controller.getClipPlayer().clipHighlight(id, slot); };
-        auto highlight = group ? combinedClipState(under, clip_index, state_of) : state_of(live_track_id, clip_index);
+        auto highlight = group ? groupClipState(under, clip_index, state_of) : state_of(live_track_id, clip_index);
         clip_highlight[static_cast<size_t>(y * 8 + x)] = highlight;
         // An armed track's red states need no identity color underneath (refreshLeds() never reads it for them); an
         // empty, unarmed slot stays dark.

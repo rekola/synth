@@ -66,6 +66,7 @@ void ChordPlayer::sendNote(int track_id, int column, int note, int velocity) {
     return;
   }
   const auto cell = noteColumnOf(controller_.getSong(), track_id, column);
+  if (cell.first != track_id) controller_.recordTakeNote(cell.first, cell.second, note, velocity); // a group take
   if (silencedChild(track_id, cell.first)) return;
   queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller_.getCurrentSongName(), cell.first, cell.second, note, velocity));
 }
@@ -77,6 +78,8 @@ void ChordPlayer::glideNote(int track_id, int column, int note, int code) {
     return;
   }
   const auto cell = noteColumnOf(controller_.getSong(), track_id, column);
+  // A take has no glide: a hammered note is recorded as a new one.
+  if (cell.first != track_id) controller_.recordTakeNote(cell.first, cell.second, note, constants::DEFAULT_NOTE_ON_VELOCITY);
   if (silencedChild(track_id, cell.first)) return; // the player would strike a silent column's glide as a note
   queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::GLIDE_NOTE, controller_.getCurrentSongName(), cell.first, cell.second, note, code, constants::DEFAULT_NOTE_ON_VELOCITY));
 }
@@ -91,6 +94,7 @@ void ChordPlayer::stopNote(int track_id, int column) {
     return;
   }
   const auto cell = noteColumnOf(controller_.getSong(), track_id, column);
+  if (cell.first != track_id) controller_.recordTakeOff(cell.first, cell.second);
   controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller_.getCurrentSongName(), cell.first, cell.second));
 }
 

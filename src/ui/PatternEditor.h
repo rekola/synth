@@ -84,6 +84,7 @@ class PatternEditor : public UIElement {
   // Whether notes are written (toggle-edit-arm): from the computer keyboard, a MIDI keyboard and the pads. Off at the
   // start, as in a tracker where entry is a mode: notes then only play. The cursor and the playhead are red while it is on.
   bool isEditArmed() const;
+  bool writesNotes() const;
   // A note from a pad controller, entered like a typed note key: at the cursor, then the cursor steps by the
   // edit step. `pad_id` tells the pad's release apart. Returns whether it was taken (not while edit is
   // disarmed or something has the keys; a release only for a press that was taken).

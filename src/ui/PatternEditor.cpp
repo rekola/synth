@@ -1811,7 +1811,7 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
     if (selected != track_ids.end() && static_cast<int>(selected - track_ids.begin()) != current_cursor.track) {
       current_cursor.track = static_cast<int>(selected - track_ids.begin());
       force_full_redraw_ = true;
-    } else if (getController().hasAnyTrackArmed() && !getController().isTrackArmed(song.getCurrentTrackId())) {
+    } else if (getController().hasAnyTrackArmed() && getController().getArmedTrack() != song.getCurrentTrackId()) {
       getController().armTrack(song.getCurrentTrackId());
     }
   }
@@ -2013,7 +2013,7 @@ void PatternEditor::handleMidiEvent(const MidiEvent & ev) {
   int track_id = track_ids[static_cast<size_t>(new_cursor.track)];
 
   MidiNoteInput::Options options;
-  options.write = isEditArmed();
+  options.write = writesNotes();
   // A key on a group track plays its stack; written, MidiNoteInput gives it to the stack's first track.
   if (group_id_ >= 0) track_id = group_id_;
   options.pressure_follows_transport = source_->cursorFollowsTransport();
@@ -2110,7 +2110,7 @@ void PatternEditor::padPressure(int pad_id, int velocity) {
   const auto cells = heldCells(key);
   if (cells.empty()) return;
   // Stored only where the transport gives it rows of its own: the note's row holds the note.
-  const bool write = isEditArmed() && info.isPlaying() && source_->cursorFollowsTransport();
+  const bool write = writesNotes() && info.isPlaying() && source_->cursorFollowsTransport();
   std::optional<Song::Edit> edit;
   if (write) edit.emplace(song, "note pressure", Song::Edit::Kind::CONTENT);
   for (auto & cell : cells) {
@@ -2633,6 +2633,11 @@ bool PatternEditor::isEditArmed() const {
   return getController().hasAnyTrackArmed();
 }
 
+// Keys and pads step notes in while armed, except during a take on a group, which records what they play.
+bool PatternEditor::writesNotes() const {
+  return isEditArmed() && !getController().getTakeGroup();
+}
+
 void PatternEditor::setEditArmed(bool armed, bool announce) {
   auto & controller = getController();
   if (armed == isEditArmed()) return;
@@ -2747,7 +2752,7 @@ bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int p
     if (active_keyboard_notes_.find(key) == active_keyboard_notes_.end() && !getController().chordPlayer().holds(key)) return false;
     return keyUp(cellui::KeyUp{key, {}});
   }
-  if (!isEditArmed() || isReaderActive() || pending_.valid) return false; // disarmed, the pad only plays, which is not the editor's
+  if (!writesNotes() || isReaderActive() || pending_.valid) return false; // disarmed, the pad only plays, which is not the editor's
   cellui::KeyDown e;
   e.key = key;
   e.release_reported = true; // a pad reports its release
@@ -3185,7 +3190,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
           root_only = isRootKey(note_key, song.getScale());
           auto & controller = getController();
           route = routeKey(controller.getKeySplit(), track_id, root_only, controller.getGlobalOctave());
-          if (isEditArmed()) route.track_id = track_id;
+          if (writesNotes()) route.track_id = track_id;
           auto track = song.getMasterTrack().getChildByInternalId(route.track_id);
 	  auto tuning = track ? song.getTuningForTrack(*track) : song.getTuning();
           key_note = keyToNote(note_key, tuning, song.getScale(), song.getKey(), route.octave);
@@ -3212,7 +3217,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
         }
 
         // Disarmed, a note key only plays (completed to a chord at a wide cursor): nothing is written and the cursor stays.
-        if (!isEditArmed() && (midi_note >= 0 || is_off || is_lost || is_lacuna)) {
+        if (!writesNotes() && (midi_note >= 0 || is_off || is_lost || is_lacuna)) {
           if (pad_note_) return false; // a pad is the Launchpad's own to play
           if (midi_note >= 0) {
             auto split = getController().getKeySplit();

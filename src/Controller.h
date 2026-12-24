@@ -463,13 +463,15 @@ class Controller {
       arrangement_record_armed_ = false;
     }
     trimClipRecordingClip(track_id);
+    trimGroupTakes(track_id);
   }
   void toggleTrackArmed(int track_id) {
     if (isTrackArmed(track_id))
       disarmTrack(track_id);
     else armTrack(track_id);
   }
-  bool isTrackArmed(int track_id) const { return armed_track_ == track_id; }
+  // A group with a chord stack is armed as one: its stack's tracks are armed with it.
+  bool isTrackArmed(int track_id) const;
   bool hasAnyTrackArmed() const { return armed_track_.has_value(); }
   std::optional<int> getArmedTrack() const { return armed_track_; }
 
@@ -500,8 +502,9 @@ class Controller {
   // currently-selected track) and by LaunchpadManager's own queued-
   // recording resolution (any armed track, once its own press's boundary
   // arrives).
-  void armClipTrackRecording(int track_id, int clip_index) {
-    clip_recording_takes_[track_id] = ClipRecordingTake{ clip_index, false, -1 };
+  // `group_tracks`: of a take on a group, every track taking it, which all end at one length.
+  void armClipTrackRecording(int track_id, int clip_index, std::vector<int> group_tracks = {}) {
+    clip_recording_takes_[track_id] = ClipRecordingTake{clip_index, false, -1, false, std::move(group_tracks)};
     syncTrackPin();
     updateUndoGroup();
   }
@@ -510,6 +513,13 @@ class Controller {
   // Every track currently mid-take, for a caller (LaunchpadManager's own
   // per-step extendClipRecordingClipIfNeeded() loop) that needs to
   // reach all of them, not just check whether any exist.
+  // The armed group a take of one of its tracks is running on, or none.
+  std::optional<int> getTakeGroup() const;
+  // A note (or an off) a track of a group take has just played, into its clip where the live clock is.
+  void recordTakeNote(int track_id, int column, int value, int velocity);
+  void recordTakeOff(int track_id, int column);
+  // Pressure on such a note: stored in the take's rows after it. Returns what to sound.
+  short recordTakePressure(int track_id, int column, short pressure);
   std::vector<int> getClipRecordingTrackIds() const {
     std::vector<int> ids;
     ids.reserve(clip_recording_takes_.size());
@@ -1607,7 +1617,14 @@ class Controller {
   // `origin_step` itself doesn't change meaning afterward, so
   // extendClipRecordingClipIfNeeded()/trimClipRecordingClip() can
   // still tell an overdub apart from a fresh take long after arming.
-  struct ClipRecordingTake { int clip_index = -1; bool clip_ready = false; int origin_step = -1; bool is_overdub = false; };
+  struct ClipRecordingTake {
+    int clip_index = -1;
+    bool clip_ready = false;
+    int origin_step = -1;
+    bool is_overdub = false;
+    std::vector<int> group_tracks = {};
+  };
+  void trimGroupTakes(int group_id);
   void trimTakenClip(int track_id, const ClipRecordingTake & take);
   std::unordered_map<int, ClipRecordingTake> clip_recording_takes_;
   // takeCompletedClipRecording()'s own backing queue - see its shared

@@ -243,6 +243,9 @@ They act on the clip under the cursor.
   them). A track moves only among those in its own group, or at the top
   level. It stays the current track. Escape puts it back.
 
+A group with a chord stack can be armed like a track (`toggle-record-arm` on its column). A take on an empty slot of
+its column records what the stack sounds into one clip for each of its tracks, all looping at one length.
+
 ### Clip properties (Live View)
 
 Click a clip's body to select it. Click its launch icon or press Enter with

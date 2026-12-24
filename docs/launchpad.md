@@ -256,6 +256,11 @@ Pad lighting: green pulses while playing and flashes while queued. On an armed
 track the column is red instead: dim for an empty slot, flashing when queued
 to record, pulsing while recording.
 
+Arming a group that has a chord stack arms the group as one. A press on an empty slot of its column starts a take on
+every track of the stack, at the next bar. The pads then play the stack, and each note is recorded in the clip of the
+track that sounds it; the clips loop at one length. Pressing the slot again stops the take. A press on a slot that
+already holds clips launches them. Glides are recorded as new notes.
+
 ### Session Record (98)
 
 A tap overdubs the playing clip of the armed track (the followed track's if

@@ -1512,8 +1512,7 @@ void InteractiveUI::tickControls() {
   pattern_editor_->tickControl();
   if (clip_grid_focused) {
     if (auto track_id = clip_grid_->getCursorTrackId(); track_id >= 0) {
-      // A group's column names no clip slot, for what acts on the slot under the cursor.
-      getController().setClipGridCursor(track_id, song.isGroupTrack(track_id) ? -1 : clip_grid_->getCursorClipIndex());
+      getController().setClipGridCursor(track_id, clip_grid_->getCursorClipIndex());
     }
   }
 
