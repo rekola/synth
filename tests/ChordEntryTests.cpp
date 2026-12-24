@@ -3514,3 +3514,23 @@ TEST(chord_stack_refuses_commands_that_need_one_track) {
   CHECK(columns(f.drum) == drum_columns && columns(f.parts[0]) == first_columns);
   CHECK(f.controller->getSong().getClips(f.drum).size() == clips);
 }
+
+// On a Launchpad's Live grid a group has a column too: its pads launch the clips of all its tracks.
+TEST(pad_on_a_group_column_launches_the_clips_of_its_tracks) {
+  StackFixture f(2);
+  auto & song = f.controller->getSong();
+  for (auto id : f.parts) {
+    Clip clip(id);
+    clip.setLength(16);
+    clip.getLeafPattern().setNote(0, 0, Note(kC, 100, 0));
+    song.addClip(std::move(clip));
+  }
+  Pads pads(f);
+  const auto columns = song.getClipColumnIds();
+  LaunchpadManager::LiveWindow live;
+  live.track_ids = columns;
+  pads.manager.refresh(song, song.getPlayableTrackIds(), f.controller->getPlaybackInfo(), 0, *f.controller, live);
+  const auto column = static_cast<int>(std::find(columns.begin(), columns.end(), f.stack_id) - columns.begin());
+  pads.manager.handleLivePadEvent(LaunchpadPadEvent(0, column, 7, LaunchpadPadEvent::PRESS, 100, LaunchpadProtocol::Model::X), *f.controller);
+  for (auto id : f.parts) CHECK(f.controller->getClipPlayer().clipHighlight(id, 0) != ClipHighlight::NONE);
+}

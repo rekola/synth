@@ -1223,29 +1223,17 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   bool dials_changed = dials_state != current_dials_state_;
   current_dials_state_ = dials_state;
   auto clip_rows = clipRowCount();
-  // The state of several tracks' slots at once, for a scene's and a group's: queued while any is about to launch
-  // or record, playing while any plays or records.
-  auto combinedState = [&](const std::vector<int> & ids, int clip_row) {
-    auto state = ClipHighlight::NONE;
-    for (auto id : ids) {
-      auto s = clip_state_source_(id, clip_row);
-      if (s == ClipHighlight::QUEUED || s == ClipHighlight::RECORD_QUEUED) return ClipHighlight::QUEUED;
-      if (s == ClipHighlight::PLAYING || s == ClipHighlight::RECORDING) state = ClipHighlight::PLAYING;
-      if (s == ClipHighlight::PAUSED && state == ClipHighlight::NONE) state = ClipHighlight::PAUSED;
-    }
-    return state;
-  };
   // The tracks of each column, a group's being those it holds.
   std::vector<std::vector<int>> under;
   for (auto id : track_ids) under.push_back(song.getPlayableTrackIdsUnder(id));
   auto clipState = [&](int track_index, int clip_row) {
     if (!clip_state_source_ || track_index >= num_tracks || clip_row >= clip_rows) return ClipHighlight::NONE;
     auto id = track_ids[static_cast<size_t>(track_index)];
-    return song.isGroupTrack(id) ? combinedState(under[static_cast<size_t>(track_index)], clip_row) : clip_state_source_(id, clip_row);
+    return song.isGroupTrack(id) ? combinedClipState(under[static_cast<size_t>(track_index)], clip_row, clip_state_source_) : clip_state_source_(id, clip_row);
   };
   auto sceneState = [&](int clip_row) {
     if (!clip_state_source_ || clip_row >= clip_rows) return ClipHighlight::NONE;
-    return combinedState(song.getPlayableTrackIds(), clip_row);
+    return combinedClipState(song.getPlayableTrackIds(), clip_row, clip_state_source_);
   };
   auto master_id = song.getMasterTrack().getInternalId();
   // The track (or, past the last track, the master) a column index shows.

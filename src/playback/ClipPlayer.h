@@ -58,6 +58,8 @@ class ClipPlayer {
   void launchScene(int clip_index, const std::vector<int> & track_ids);
   // One slot of each of `track_ids` on the same bar, without the scene's tempo or time signature.
   void launchClips(int clip_index, const std::vector<int> & track_ids);
+  // A press on a Live View column's slot: triggerClip() for a track, the slots of all its tracks for a group.
+  void launchSlot(int column_id, int clip_index);
   // With Record Arm on, a launched scene's tempo and time signature are
   // written into the arrangement at the bar its clips are placed on, when
   // they differ from what the arrangement has there.

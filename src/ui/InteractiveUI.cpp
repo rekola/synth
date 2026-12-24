@@ -753,12 +753,7 @@ InteractiveUI::initializeWidgets() {
   // view pad press on the same cell (ClipPlayer::triggerClip(), same as
   // handleLivePadEvent() itself resolves to).
   clip_grid_->setTriggerCallback([this](int track_id, int clip_index) {
-    auto & player = getController().getClipPlayer();
-    auto & song = getController().getSong();
-    if (song.isGroupTrack(track_id))
-      player.launchClips(clip_index, song.getPlayableTrackIdsUnder(track_id));
-    else
-      player.triggerClip(track_id, clip_index);
+    getController().getClipPlayer().launchSlot(track_id, clip_index);
   });
   clip_grid_->setGroupCallback([this](int group_id) {
     // A group with no chord stack is not one the pattern editor can select: the current track stays.
@@ -1534,7 +1529,7 @@ void InteractiveUI::tickControls() {
     // wherever a press would actually land (see LaunchpadManager::
     // LiveWindow's own comment).
     LaunchpadManager::LiveWindow live;
-    live.track_ids = arrangement_grid_->getVisibleTrackIds(song);
+    live.track_ids = song.getClipColumnIds();
     launchpad_manager_->refresh(song, track_ids, getController().getPlaybackInfo(),
                                 track_ids.empty() ? -1 : currentTrackIndex(song, track_ids), getController(), live);
   }

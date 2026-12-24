@@ -234,6 +234,14 @@ void ClipPlayer::launchClips(int clip_index, const vector<int> & track_ids) {
   events.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::BATCH_END, controller_.getCurrentSongName()));
 }
 
+void ClipPlayer::launchSlot(int column_id, int clip_index) {
+  auto & song = controller_.getSong();
+  if (song.isGroupTrack(column_id))
+    launchClips(clip_index, song.getPlayableTrackIdsUnder(column_id));
+  else
+    triggerClip(column_id, clip_index);
+}
+
 void ClipPlayer::recordSceneChange(int clip_index) {
   if (!controller_.isArrangementRecordArmed()) return;
   auto & song = controller_.getSong();

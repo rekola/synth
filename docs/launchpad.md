@@ -244,7 +244,8 @@ colour. 120 shows a blue 1, a white 2 and a blue 0, 50 a white 5 and an orange
 
 ## Live View
 
-Rows are a track's clip list, columns are the tracks. Every connected device
+Rows are a track's clip list, columns are the tracks, with a group's own column before the tracks it holds (a folded
+group's column alone): its pads launch and stop theirs together, and what needs one track's clips does nothing there. Every connected device
 follows one shared cursor track. Launching is quantized to the next bar and
 plays inside the one transport, per track: a launch takes the track over from
 the arrangement, a stop takes it over silently, and "back-to-arrangement"
