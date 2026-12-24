@@ -435,6 +435,27 @@ void ChordPlayer::tick() {
   }
 }
 
+bool ChordPlayer::soundChord(int track_id, std::vector<int> notes) {
+  auto tuning = tuningOf(track_id);
+  if (!tuning || *tuning == Tuning::PERCUSSION || *tuning != controller_.getSong().getTuning()) return false;
+  endAudition();
+  std::sort(notes.begin(), notes.end());
+  if (arpeggio_.with_key) stopBody();
+  arpeggio_ = Arpeggio();
+  arpeggio_.track_id = track_id;
+  arpeggio_.values = std::move(notes);
+  if (isStack(track_id)) {
+    // Each note in a column of the Alto's, or the next that is there.
+    for (std::size_t i = 0; i < arpeggio_.values.size(); i++) arpeggio_.columns.push_back(chords::kAltoFirst + static_cast<int>(i));
+  }
+  arpeggio_.next = controller_.now();
+  audition_.active = true;
+  audition_.track_id = track_id;
+  audition_.until = arpeggio_.next + kArpeggioStep * static_cast<int>(arpeggio_.values.size()) + kChordTime;
+  playArpeggio(arpeggio_.next);
+  return true;
+}
+
 void ChordPlayer::stopAll() {
   said_.reset();
   bass_line_ = Line();

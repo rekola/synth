@@ -510,6 +510,7 @@ UI::initializeCommands() {
     else
       reply("There is no equalizer on the current track");
   });
+  commands_.define(cellui::Command{"chord-graph"}, [this]() { showChordGraph(); });
   commands_.define(cellui::Command{"about"}, [this]() { showInfoDialog(kAboutTitle, kAboutMarkdown); });
 
   // The device pickers list what is available right now (read fresh each

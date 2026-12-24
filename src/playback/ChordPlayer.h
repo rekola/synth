@@ -73,6 +73,10 @@ class ChordPlayer {
   bool active() const { return audition_.active || !arpeggio_.values.empty() || !held_.empty() || !later_.empty() || said_.has_value(); }
   // A note column of the track sounding for this player.
   bool columnInUse(int track_id, int column) const;
+  // Sounds a chord given as its notes, in place of one sounded so before, for kChordTime: to hear it, nothing is written.
+  // False where the track is not one that plays notes of the song's tuning.
+  bool soundChord(int track_id, std::vector<int> notes);
+  static constexpr std::chrono::milliseconds kChordTime{1500};
   // Ends everything it sounds.
   void stopAll();
   // A note in a column of a track; on a group track, a column of its chord stack, sounded by the child that column is.

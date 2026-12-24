@@ -60,6 +60,10 @@ and fifth, like C E G). Not to be confused with a keyboard
 *shortcut* (a key with its modifiers, `KeyStroke` in the code) or a *key
 sequence* (several shortcuts in a row, such as `C-x C-s`).
 
+**Chord movement**
+Going from one chord of the scale to another. The chord graph joins the chords
+whose movement is likely to sound good (docs/user-interface.md, Chord graph).
+
 **Borrowed chord, borrowed note**
 A seventh chord that takes notes from both the otonal and the utonal scale; each
 scale may borrow three of the six (extended-diamond.md, Borrowed chords), and the

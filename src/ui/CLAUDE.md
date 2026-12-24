@@ -137,7 +137,9 @@ page (`InteractiveUI::showSongSettings()`, a cellui `FormModal` with drop-down f
 the check of them together and `apply()`, which does what differs in one edit, tuning first, then scale, then key); the
 commands above still set each alone (`set-song-key` through the same check and apply). `UI::showEffectSettings(effect id)` opens an effect's
 editor by its internal id, from wherever the effect was picked (`edit-equalizer` finds the current track's, the outline's `outline-effect-settings` its row's): so far only `EqualizerDialog`,
-a `ModalDialog` that writes each change to the song and draws from it. What needs a cursor
+a `ModalDialog` that writes each change to the song and draws from it. `chord-graph` (`UI::showChordGraph()`, `ChordGraphDialog`) shows the
+scale's chords in a cellui `Graph`: the nodes, the edges and the voicing come from `model/ChordMovement.h`, and `ChordPlayer::soundChord()` plays one.
+The dialog hands its keys and pointer to the graph (`postDirect()`), which is attached to the UI only for its frames. What needs a cursor
 (`set-tempo-change`, `set-signature-change`) or the display (`set-quality`, `set-cadence-divisor`) is not here.
 The transport commands (`toggle-playing`, `play`, `pause`) change it and say nothing: `UI::noteTransport()`,
 called for every playback snapshot, says "Playing" or "Paused" when a buffer's state changes, so the one report
