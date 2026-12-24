@@ -480,6 +480,12 @@ the next. The song's own tempo and signature hold before the first. A
 live recording writes them when a launched scene has either. See
 time_signatures.md.
 
+**Track status**
+The clip grid's row between the clip slots and the Sends: a button that stops
+the track's clips, the input the track monitors, and how far its playing clip
+is, a pie for a looping clip and a bar for a one-shot (user-interface.md, Track
+status).
+
 **Tuning correction**
 A note's pitch offset, stored in its fx as a fine `+hh`/`-hh` (sixteenths of
 a cent, up to 15 15/16) or a coarse `>hh`/`<hh` (whole cents, up to 255)

@@ -506,6 +506,7 @@ ClipPlayer::playheads() const {
       auto clip = clips[static_cast<size_t>(live_track.clip_index)];
       playhead.clip_index = live_track.clip_index;
       playhead.row = clipPlayheadRow(info.getLiveClock(), live_track.launch_clock, clip.getLength(), clip.isLooping());
+      playhead.length = clip.getLength();
       playhead.looping = clip.isLooping();
       if (playhead.row >= 0) playhead.elapsed = info.getLiveClock() - live_track.launch_clock;
     }
@@ -537,6 +538,7 @@ ClipPlayer::playheads() const {
       auto & playhead = result[track_id];
       playhead.clip_index = active.clip_index;
       playhead.row = clipPlayheadRow(position, active.start_row, clip.getLength(), clip.isLooping());
+      playhead.length = clip.getLength();
       playhead.looping = clip.isLooping();
       playhead.elapsed = playhead.row >= 0 ? position - active.start_row : -1;
     }

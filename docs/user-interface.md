@@ -206,7 +206,7 @@ button the same way). Mute, solo and stopping a group's column act on all its tr
 a chord stack selects the group in the pattern editor below. `toggle-track-collapse` on a group's column, or a click on
 the mark beside its name, folds its tracks out of the grid (and off a Launchpad); the pattern editor still shows them. The clip commands below are refused on a group's slot.
 
-They act on the clip under the cursor.
+Cut, copy and yank act on the clip under the cursor.
 
 - **Duplicate a clip:** copy it, move to another slot (the one below, say) and
   yank. The paste is an independent copy under a fresh id and replaces what is
@@ -246,6 +246,24 @@ They act on the clip under the cursor.
 
 A group with a chord stack can be armed like a track (`toggle-record-arm` on its column). A take on an empty slot of
 its column records what the stack sounds into one clip for each of its tracks, all looping at one length.
+
+### Track status (Live View)
+
+The row between a track's clip slots and its Sends shows, from the left:
+
+- **A stop button:** click the square to stop the track's clips at the next bar, whatever
+  track is selected (the selection stays). It is dim with nothing to stop and
+  green while a stop waits for its bar. `stop-track-clips` does the same for the
+  cursor's track.
+- **The input it monitors:** 🎹 on a note track whose live notes are heard, 🎤
+  on an audio track whose input is heard. With Monitor on Auto that is the
+  selected note track, or an armed audio track; `cycle-monitor` changes it.
+- **The clip it plays:** a looping clip shows a pie that fills once a pass, with
+  the number of passes it has completed at its left and the loop's length in
+  beats at its right. A one-shot shows a bar and the time left in minutes and
+  seconds. Both are dim while the transport is paused; a track with no clip
+  playing, or one recording a new take, shows neither. Where the display has no
+  pictures the pie is one of ○ ◔ ◑ ◕ ●.
 
 ### Clip properties (Live View)
 
