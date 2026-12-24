@@ -145,7 +145,7 @@ italic) and the query are on the display's own background. The status line is
 still used for messages and for prompts that ask for a name.
 
 - Typing narrows the list by fuzzy matching: the letters in order, not
-  adjacent (`tgv` finds `toggle-view`); an exact name ranks first, then a
+  adjacent (`nxv` finds `next-view`); an exact name ranks first, then a
   prefix, then matches at the start of words, then scattered letters.
 - Tab completes what is typed as far as every command starting with it agrees,
   the way Emacs completes a command name; `[No match]` shows when none does. It never runs
@@ -245,7 +245,10 @@ Cut, copy and yank act on the clip under the cursor.
   level. It stays the current track. Escape puts it back.
 
 A group with a chord stack can be armed like a track (`toggle-record-arm` on its column). A take on an empty slot of
-its column records what the stack sounds into one clip for each of its tracks, all looping at one length.
+its column records what the stack sounds into one clip for each of its tracks, all looping at one length; launching the
+scene, or `launch-clip` with the group selected, does the same. Its tracks are armed and disarmed with it:
+`toggle-record-arm` on one of them disarms the group. A note that sounds while another holds its column is written in the
+columns after the stack's; with those taken too it sounds but is not recorded.
 
 ### Track status (Live View)
 
@@ -319,7 +322,7 @@ everything in it, and each action is one undo step:
 | Menu | Command | Key | |
 |---|---|---|---|
 | Add Effect... | `outline-add-effect` | | asks for an effect and puts it around the row (around an effect too, so effects chain, the last one added outermost) |
-| Settings... | `outline-effect-settings` | | opens the editor of the effect ("Equalizer" below; the other effects have none yet, so it is dimmed) |
+| Settings... | `outline-effect-settings` | | shows the effect in the rack ("Effects rack" below) |
 | Move Up, Move Down | `outline-move-up`, `outline-move-down` | Alt+Up, Alt+Down (M-Up, M-Down) | trades places with its neighbour in the same parent; a pool instrument too |
 | Move Out of ... | `outline-promote` | | out of its effect or group, to the place after it |
 | Move Into ... | `outline-demote` | | into the effect or group just above it, last |
@@ -330,10 +333,10 @@ in it, onto another track takes that track's place, and onto the Tracks heading
 puts it last at the top level. A pool instrument is dropped on another one to
 take its place; every track keeps the instrument it had.
 
-A track that is put in or taken out of an effect while the song plays is cut
-off and sounds again from its next note. An effect starts with settings that
-are easily heard, but for the equalizer, which is flat (`docs/effects.md`); changing them is done
-in the song file, except the equalizer's.
+What a track is sounding goes on when it is put in or taken out of an effect
+while the song plays. An effect starts with settings that are easily heard, but
+for the equalizer, which is flat (`docs/effects.md`); they are changed in the
+rack ("Effects rack" below).
 
 ## Moving a paused playhead
 
@@ -495,7 +498,7 @@ several note columns: `add-note-column` and `remove-note-column` (command palett
 most 16, and empty columns at its right end go when the cursor leaves it and when the song is saved.
 
 **The levels.** A chord is a stack of levels, one per octave, each dividing its octave one round further than the
-one below: Bass, Tenor and Alto (the Soprano above them is switched off for now: no key writes it and the cursor stops at 8 columns). With K the keyboard's octave:
+one below: Bass, Tenor and Alto (the Soprano above them is switched off for now: no key writes it). With K the keyboard's octave:
 
 | Level | Anchor | Upward | Downward | Written by |
 |---|---|---|---|---|
@@ -516,7 +519,7 @@ The stack has eight columns:
 |---|---|
 | 1 + 2 + 4 + 1 | Bass, Tenor, Alto, the column for the Alto's closing note |
 
-The last column of widths 4, 7 and 8 holds only a closing note: the first column of the next register.
+The last column holds only a closing note: the first column of the next register.
 
 **What each key writes.** Without Shift a bass key writes the Bass and a chord key the Tenor, on its own note. Shift moves each key up a register.
 
@@ -532,7 +535,7 @@ writes the Bass and a chord pad or MIDI chord key writes the Alto.
 
 **The closing note.** The Tenor's closing note goes in the first Alto column. It is the anchor of the next register up, for an upward and a downward chord alike: the key's note at K (after a triad, the same note the Alto's would be, at K + 1 after the Alto). The Bass has none. A closing note adds nothing to a name.
 
-Over C otonal at width 8:
+Over C otonal:
 
 | Keys | Bass | Tenor | Alto |
 |---|---|---|---|
@@ -599,9 +602,8 @@ column left empty on a chord's row so that a bass still held is not cut off. In 
 releases the keys are grouped by their timing as before, and each bass key is a row of its own. Backspace,
 Clear Cursor and OFF act on the whole cursor, the bass column included; Delete clears just the active cell.
 
-**Completion.** In a song whose scale is otonal, utonal or diamond, a cursor of
-N columns (N above 1) completes the notes you play to a chord of N - 1 notes (the chord columns) of the
-scale. Every chord is one of two directions. An **upward** chord (harmonic
+**Completion.** In a song whose scale is otonal, utonal or diamond, a chord key on a group track
+completes the note you play to a chord of the scale. Every chord is one of two directions. An **upward** chord (harmonic
 seventh, major seventh, 7♯9, major triad and the larger chords built on them;
 its proportion is whole numbers, 4:5:6:7) is built from its lowest note, whose
 overtones the others are. A **downward** chord (subharmonic seventh, minor triad, and
@@ -712,7 +714,7 @@ rows as before, one to a row, and sound as playback will play them. The cursor s
 keys are released; on a terminal that reports no key releases it steps at once.
 One entry is one undo step.
 
-Nothing is completed when the cursor is one column wide, when the key is not a note of the
+Nothing is completed on a track that is no group, when the key is not a note of the
 scale, and when no chord of the degree exists, which the status line says (the note is written as played).
 Other scales have no chords.
 
@@ -785,7 +787,7 @@ window in Japanese text input: each move writes the chord it lands on.
   note there, the palette opens with no chord (below). A note that is not a note of
   the scale, or a song whose scale is not otonal, utonal or diamond, does not open
   it, and the status line says why.
-- **The bass.** With a cursor of two or more columns the palette reads the first column as the bass and the others as the chord. It writes its chords in the chord columns and leaves the bass alone, and names them over it ("C harmonic seventh / F"). If the chord columns hold no chord of the library the palette says it does not recognise the chord and changes nothing. At a width of two there is no room for a chord and it does not open.
+- **The bass.** The palette reads the first column as the bass and the others as the chord. It writes its chords in the chord columns and leaves the bass alone, and names them over it ("C harmonic seventh / F"). If the chord columns hold no chord of the library the palette says it does not recognise the chord and changes nothing.
 - **Size.** The chords of the palette have 2 to 5 notes. The size starts at
   the number of notes of the chord the cursor holds (the closing note not counted; at most 6); with no chord column, at the size last used
   there, 4 the first time. So you can play one or more
@@ -929,34 +931,55 @@ C), and the status line says so. A drum note yanked onto a pitched track, or
 the other way round, is refused.
 `undo` takes any of these back. Not on the Launchpad.
 
-## Equalizer
+## Effects rack
 
-`edit-equalizer` (M-x) opens the editor of the equalizer on the current track:
-the innermost `<equalizer>` that wraps it. The title names every track it is
-on. A track with none says so: Add Effect... in the outline puts one on it, and
-Settings... on an equalizer's own row there opens that one. The box shows the combined response from 20 Hz to 20 kHz,
-+-24 dB, with a numbered marker for each of the eight bands, and each band's
-type, frequency, gain and Q under it. Edits are heard at once, also while the
-song plays.
+The third view (Tab goes round Live View, the arrangement and the rack,
+Shift+Tab the other way; `rack-view`, `--view rack`) shows the effects as a
+rack. On the left is a list of where effects are: the send bus
+(`docs/bus_effects.md`), each track, and the master, whose effects are around
+every track. On the right are the units of the chosen one, stacked in the order
+the sound goes through them. For a track that is its instrument, its effects
+(the innermost first) and its sends.
+
+Each unit has a title row and the panel of its effect. The title row has a
+button that folds the panel, the power button, the effect's name, its preset
+where it has presets (`*` when something differs from the preset), and what
+else the effect is on. A bus effect's return level stands beside its panel.
+
+Everything turned here is heard at once and is an ordinary edit of the song,
+so undo works as everywhere. A drag is one undo step, and so is a run of key
+steps on one control. A held note goes on sounding when an effect is changed,
+turned off, added, moved or taken away.
 
 | Key | Does |
 |---|---|
-| Left / Right, 1-8, Home / End | select a band |
-| Up / Down (Shift: 3 dB steps) | gain, 0.5 dB steps |
-| Shift + Left / Right | frequency, a twelfth of an octave |
-| `[` / `]` | Q |
-| `t` / `T` | next / previous filter type |
-| Space | band on / off |
-| `r` | reset the band |
-| `undo`, `undo-redo` by their single keys | as outside the dialog |
-| Enter, Escape, `q`, C-g | close |
+| Left / Right | the control before / after |
+| Page Up / Page Down | the unit before / after |
+| Up / Down | turn the control (Shift: fine steps); on a title, the unit before / after |
+| digits, `-`, `.` | type a value; Enter takes it, Escape does not |
+| Delete, Backspace | on a control its default; on a title, remove the effect |
+| Enter | on a name, choose another effect for this place; on a button, press it; on a graph, a form with its values |
+| Home / End | the ends of a control's range; on a curve, the point before / after |
+| Ctrl+Up / Ctrl+Down (C-Up / C-Down) | move the effect up / down |
+| Ctrl+X, Ctrl+C, Ctrl+V (C-w, M-w, C-y) | cut, copy, paste the effect with its settings |
 
-A click in the plot selects the nearest band and leaves it as it is; a drag
-moves it by as much as the pointer moves (frequency across, gain up and down)
-and is one undo step, which Escape during the drag takes back. The wheel
-changes the selected band's Q (Shift: gain). A click in the table selects a
-band; on the selected one, a click on its number switches it on or off and one
-on its type steps it. A click outside closes the editor.
+With the pointer: drag a control up or down (Shift: finer), wheel over it to
+step it, double-click it for its default, right-click for its menu. Drag the
+points of a curve. Drag a title onto another unit to move the effect there. A
+right-click on a title has all that can be done with the unit. The note keys
+play the current track, to hear what is being turned.
+
+`toggle-effect`, `switch-effect`, `add-effect`, `remove-effect`,
+`move-effect-up`, `move-effect-down`, `choose-effect-preset` and `fold-effect`
+are the same as commands (M-x). Switching to another effect starts from that
+effect's own settings.
+
+The equalizer's graph shows the combined response from 20 Hz to 20 kHz, +-24
+dB, with a numbered marker for each of the eight bands. A click chooses the
+nearest band and a drag moves it (frequency across, gain up and down); the
+wheel changes its Q and a double-click turns it on or off. The controls beside
+it are the chosen band's. `edit-equalizer` (M-x) goes to the equalizer on the
+current track, the innermost one around it.
 
 ## Humanize
 

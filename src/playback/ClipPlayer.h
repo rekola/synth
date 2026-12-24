@@ -184,7 +184,12 @@ class ClipPlayer {
     std::vector<int> group = {};
   };
   std::unordered_map<int, QueuedRecording> queued_recording_;
-  // A press on an armed group's slot: its stack's tracks record, stop or launch together.
+  // Launches or stops a track at a slot, whether or not it is armed: queued for the next bar, or written into the
+  // arrangement with Record Arm on.
+  void playSlot(int track_id, int clip_index);
+  // triggerClip() for each of the tracks, an armed group's stack among them triggered as one.
+  void triggerTracks(int clip_index, const std::vector<int> & track_ids);
+  // An armed group's stack at a slot: its tracks record, stop or launch together.
   void triggerGroup(int group_id, int clip_index);
   // Selects the track of a take just queued and pins the selection to it until the take ends.
   void holdTakeTrack(int track_id);

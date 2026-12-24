@@ -135,9 +135,8 @@ prints the list, one label per line, the one in use marked `*`; with some, the l
 identifier since a label may be a number) or `reply()` says that none or which several match. `song-settings` shows the song's key, scale, tuning, time signature, launch quantization and tempo on one
 page (`InteractiveUI::showSongSettings()`, a cellui `FormModal` with drop-down fields and the key as a spinner wheel whose names follow the tuning field; `ui/SongSettings.h` holds the fields,
 the check of them together and `apply()`, which does what differs in one edit, tuning first, then scale, then key); the
-commands above still set each alone (`set-song-key` through the same check and apply). `UI::showEffectSettings(effect id)` opens an effect's
-editor by its internal id, from wherever the effect was picked (`edit-equalizer` finds the current track's, the outline's `outline-effect-settings` its row's): so far only `EqualizerDialog`,
-a `ModalDialog` that writes each change to the song and draws from it. `chord-graph` (`UI::showChordGraph()`, `ChordGraphDialog`) shows the
+commands above still set each alone (`set-song-key` through the same check and apply). `UI::showEffectSettings(effect id)` shows an effect in the
+rack by its internal id, from wherever the effect was picked (`edit-equalizer` finds the current track's, the outline's `outline-effect-settings` its row's). `chord-graph` (`UI::showChordGraph()`, `ChordGraphDialog`) shows the
 scale's chords in a cellui `Graph`: the nodes, the edges and the voicing come from `model/ChordMovement.h`, and `ChordPlayer::soundChord()` plays one.
 The dialog hands its keys and pointer to the graph (`postDirect()`), which is attached to the UI only for its frames. What needs a cursor
 (`set-tempo-change`, `set-signature-change`) or the display (`set-quality`, `set-cadence-divisor`) is not here.
@@ -371,8 +370,8 @@ covers a command, a key, a pad and autoplay alike.
 
 ## Arrangement view, Live View, clip grid
 
-- `toggle-view` (Tab) flips views; `arrangement-view`/`live-view`/
-  `outline-view` select one. `PatternEditor` reads and writes through a
+- `next-view`/`previous-view` (Tab, Shift+Tab) go round live, arrangement and rack; `arrangement-view`/`live-view`/
+  `rack-view`/`outline-view` select one. `PatternEditor` reads and writes through a
   `PatternSource`: `ArrangementPatternSource` (the one timeline and placed
   clips, the transport as cursor row) or `ScenePatternSource` (clips directly,
   no locators).
@@ -558,6 +557,20 @@ covers a command, a key, a pad and autoplay alike.
   crosses the floor upward; a voice that never ends (a note held when the transport pauses) keeps them going. Renderers are supplied by the backend, never chosen by synth's quality profile.
 - A fresh session opens in Live View on the clip grid
   (`UI::setInitialView()`, `--view`).
+
+## Effects rack
+
+- `EffectsRack` is the third view: a `cellui::Tree` of places (bus, tracks, master) and a stack of units. A unit is a
+  `RackTitle` and a `RackPanel`; it is made again only when its `Model` (kind, place, element) changes, and everything
+  else is fed from the song after every version change, so undo needs nothing of its own.
+- All edits go through `effectedit` (`effects/EffectEdits.h`), the same functions for a bus slot and a track effect. A
+  drag is one undo step (`Controller::beginEffectGesture()`), a run of key steps is one until the focus moves
+  (`Song::breakTypingRun()`).
+- `effects/EffectParameters.h` describes each effect's settings (range, unit, taper, choices). A new effect needs its
+  parameters there; without a panel of its own it gets `GeneratedPanel`.
+- A panel (`RackPanels.cpp`) composes cellui controls and draws nothing itself; a graph is a widget fed with numbers.
+  Its colours are a `PanelColors` of the `StyleProvider`. What a display cannot show is the widget's to degrade.
+- Left and Right move the focus between controls in every panel, so no control may use them bare. Tab is the views'.
 
 ## Edit arm
 

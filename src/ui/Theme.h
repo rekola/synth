@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../model/Color.h"
+#include <array>
 #include <cellui/Ansi16.h>
 #include <cellui/Theme.h>
 
@@ -85,6 +86,26 @@ struct TrackPalette {
 // The colour roles that exist only because this is a tracker: clip and
 // transport states, the pattern editor's rows and data columns, track flags,
 // locators, note-name arrows. cellui's Theme has the generic roles.
+// The effects rack's panels, by the colours they have: the plain ones the
+// theme's, the others each a set of its own.
+enum class PanelLook { PLAIN,
+                       DELAY,
+                       GRANULAR,
+                       HAZE,
+                       FILTER,
+                       TREMOLO,
+                       CHORUS,
+                       PHASER,
+                       DISTORTION,
+                       TAPE };
+constexpr size_t kPanelLooks = 10;
+struct PanelColors {
+  Color plate, ink, quiet, accent; // what the controls lie on, what is written on it, and what is lit
+  Color track;                     // the unlit part of a control
+  Color cap, pointer;              // a knob
+  Color screen, screen_ink;        // a graph
+};
+
 struct SynthPalette {
   // State, each with its dim form (paused; armed or stopping).
   Color state_playing;
@@ -128,6 +149,39 @@ struct SynthPalette {
   Color comma_up;
   Color comma_down;
 
+  std::array<PanelColors, kPanelLooks> panels;
+
+  static PanelColors plainPanel(const cellui::Theme & t) {
+    return {t.surface_raised, t.text_primary, t.text_secondary, t.accent, t.surface_base.blend(0.3f, t.text_disabled), t.surface_panel, t.text_primary, t.surface_base, t.text_secondary};
+  }
+  // Every set in the order of PanelLook, the first the theme's own.
+  static std::array<PanelColors, kPanelLooks> darkPanels(const cellui::Theme & t) {
+    auto c = [](const char * hex) { return Color(hex); };
+    return {plainPanel(t),
+            PanelColors{c("#1d4a4c"), c("#e6f2ee"), c("#9cc4bf"), c("#6fe3d2"), c("#12302f"), c("#0f2526"), c("#f3ead2"), c("#0b1f20"), c("#8fc9c0")},
+            PanelColors{c("#35285a"), c("#efeaff"), c("#b5a6e0"), c("#b993ff"), c("#1f1739"), c("#4b3b7c"), c("#ffffff"), c("#140e26"), c("#a894dc")},
+            PanelColors{c("#7a3d17"), c("#fbeed3"), c("#e2bb8c"), c("#ffd08a"), c("#4a230b"), c("#2a1507"), c("#fbeed3"), c("#2a1507"), c("#e2bb8c")},
+            PanelColors{c("#5b6d80"), c("#f4f8fc"), c("#c4d2df"), c("#9fdcff"), c("#3a4754"), c("#26303a"), c("#ffffff"), c("#18212a"), c("#a9bccd")},
+            PanelColors{c("#d9cba6"), c("#33291a"), c("#6d5d40"), c("#a3411f"), c("#b3a47d"), c("#4a3c26"), c("#fff6df"), c("#33291a"), c("#d9cba6")},
+            PanelColors{c("#1f4391"), c("#edf3ff"), c("#a5bdf0"), c("#8fc1ff"), c("#122a60"), c("#0d1c42"), c("#ffffff"), c("#0a1734"), c("#90aee8")},
+            PanelColors{c("#7a2560"), c("#ffeefa"), c("#e2a3cd"), c("#ff9be0"), c("#4b1239"), c("#2f0a24"), c("#ffffff"), c("#250519"), c("#d793bf")},
+            PanelColors{c("#c9a41c"), c("#1c1705"), c("#574913"), c("#1c1705"), c("#97790f"), c("#1c1705"), c("#ffe27a"), c("#1c1705"), c("#e0c04a")},
+            PanelColors{c("#4a2f1e"), c("#f4e6c8"), c("#c5a67f"), c("#f0c987"), c("#2d1b10"), c("#efe0bf"), c("#4a2f1e"), c("#20120a"), c("#cdb08a")}};
+  }
+  static std::array<PanelColors, kPanelLooks> lightPanels(const cellui::Theme & t) {
+    auto c = [](const char * hex) { return Color(hex); };
+    return {plainPanel(t),
+            PanelColors{c("#a9d8d3"), c("#0d3436"), c("#3a6b6c"), c("#0b6f6d"), c("#7db7b1"), c("#1f5557"), c("#f3ead2"), c("#e4f4f1"), c("#2f6263")},
+            PanelColors{c("#d3c6f2"), c("#291a55"), c("#62529a"), c("#6a37d6"), c("#ab9adb"), c("#5a43a0"), c("#ffffff"), c("#f3eeff"), c("#5d4b97")},
+            PanelColors{c("#ecae78"), c("#3b1c06"), c("#7a4519"), c("#9c3c00"), c("#c98853"), c("#5b2c0c"), c("#fbeed3"), c("#fdf0e0"), c("#7a4519")},
+            PanelColors{c("#c3d0dc"), c("#1b2732"), c("#4e6070"), c("#1a6f9e"), c("#9badbd"), c("#3d4d5b"), c("#ffffff"), c("#eef4f9"), c("#4e6070")},
+            PanelColors{c("#efe4c6"), c("#33291a"), c("#74643f"), c("#a3411f"), c("#cdbe94"), c("#5a4a2f"), c("#fff6df"), c("#fffaf0"), c("#74643f")},
+            PanelColors{c("#b3c9f5"), c("#10275c"), c("#42609f"), c("#1a4fc0"), c("#85a4e0"), c("#234a98"), c("#ffffff"), c("#ecf2ff"), c("#42609f")},
+            PanelColors{c("#f0b7dc"), c("#4b1239"), c("#8c4574"), c("#ad1f82"), c("#d187b8"), c("#7a2560"), c("#ffffff"), c("#ffeefa"), c("#8c4574")},
+            PanelColors{c("#ecc93c"), c("#1c1705"), c("#6a5a17"), c("#1c1705"), c("#bf9f23"), c("#1c1705"), c("#ffe27a"), c("#fff6d2"), c("#6a5a17")},
+            PanelColors{c("#c9a27c"), c("#2f1b0d"), c("#6b492c"), c("#7a3d10"), c("#a27b56"), c("#f4e6c8"), c("#4a2f1e"), c("#f8ecd8"), c("#6b492c")}};
+  }
+
   // What the modern looks start from: the first look's roles.
   static SynthPalette base() {
     SynthPalette p;
@@ -162,6 +216,7 @@ struct SynthPalette {
   static SynthPalette dark(const cellui::Theme & t) {
     SynthPalette p = base();
     p.tracks = TrackPalette::modern();
+    p.panels = darkPanels(t);
     p.state_playing = Color("#009722");
     p.state_playing_dim = Color("#668666");
     p.state_recording = Color("#e23532");
@@ -197,6 +252,7 @@ struct SynthPalette {
 
   static SynthPalette light(const cellui::Theme & t) {
     SynthPalette p = dark(t);
+    p.panels = lightPanels(t);
     p.heading_bg = t.surface_raised;
     p.panel_border = Color("#d2d4da");
     p.key_go_bg = Color("#bfe4ee");
@@ -225,6 +281,8 @@ struct SynthPalette {
     bool light = luma(t.surface_base) > luma(t.text_primary);
     auto c = [&](int i) { return cellui::ansi16Color(eight && i >= 8 ? (i == 8 ? 0 : i - 8) : i); };
     SynthPalette p = dark(t);
+    // Sixteen colours have no hues to spare: every panel is the theme's.
+    p.panels.fill({t.surface_panel, t.text_primary, t.text_secondary, t.accent, t.text_disabled, t.surface_raised, t.text_primary, t.surface_base, t.text_secondary});
     p.tracks = eight ? TrackPalette::ansi8() : TrackPalette::ansi16();
     p.heading_bg = t.surface_raised;
     p.panel_border = t.text_disabled;

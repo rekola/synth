@@ -46,9 +46,6 @@ constexpr float kInjectionGain = 0.35355339059327373f;
 constexpr float kDiffuserMs[3] = { 3.0f, 5.0f, 7.0f };
 constexpr float kDiffuserGain = 0.5f;
 
-// How long a `size` change's tap-output fade takes - see FDNReverb.h.
-constexpr float kSizeChangeFadeMs = 10.0f;
-
 // size/decay/damping/preDelay/wet for each named preset (see
 // FDNReverbPreset in FDNReverb.h) - used both by loadParameters() (as the
 // fallback default for any attribute not explicitly present) and
@@ -136,10 +133,8 @@ FDNReverb::setParameters(float size, float decayRT60Seconds, float damping, floa
   rawDamping_ = damping;
   rawPreDelay_ = preDelaySeconds;
 
-  if (fabsf(size - currentSize_) > 0.0001f) {
-    fadeTotal_ = fadeRemaining_ = static_cast<int>(kSizeChangeFadeMs * 0.001f * static_cast<float>(getSampleRate())) + 1;
-    currentSize_ = size;
-  }
+  currentSize_ = size;
+  const int glide = running_ ? glideFrames() : 0;
 
   // Distinct integer lengths, re-derived every call (cheap - 8 lines) so
   // this always reflects the live `size` without reallocating: buffers
@@ -158,12 +153,16 @@ FDNReverb::setParameters(float size, float decayRT60Seconds, float damping, floa
 
     auto & line = lines_[static_cast<size_t>(i)];
     int cap = static_cast<int>(line.buffer.size());
-    line.length = len < cap ? len : cap - 1;
+    const int length = len < cap ? len : cap - 1;
+    if (glide > 0)
+      line.delay.glideTo(length, glide);
+    else
+      line.delay.snapTo(length);
 
     // gain_i = 10^(-3 * delay_i / (RT60 * fs))
-    float delaySeconds = static_cast<float>(line.length) / static_cast<float>(getSampleRate());
-    line.feedbackGain = powf(10.0f, -3.0f * delaySeconds / decayRT60Seconds);
-    assert(line.feedbackGain < 1.0f); // must hold for any finite RT60 > 0 - see setParameters()'s clamp above
+    float delaySeconds = static_cast<float>(length) / static_cast<float>(getSampleRate());
+    line.feedbackGain.glideTo(powf(10.0f, -3.0f * delaySeconds / decayRT60Seconds), glide);
+    assert(line.feedbackGain.getTargetValue() < 1.0f); // must hold for any finite RT60 > 0 - see setParameters()'s clamp above
   }
 
   // The one-pole filter's actual coefficient is the inverse of the
@@ -177,11 +176,13 @@ FDNReverb::setParameters(float size, float decayRT60Seconds, float damping, floa
   // signal - not just the highs a damping filter is meant to affect - to
   // whatever the state was last frozen at (0, at startup). Clamping to a
   // small nonzero floor keeps it a heavy-but-real low-pass instead.
-  dampingCoef_ = 1.0f - damping;
-  if (dampingCoef_ < 0.01f) dampingCoef_ = 0.01f;
-  predelayLength_ = static_cast<int>(preDelaySeconds * static_cast<float>(getSampleRate()));
-  int predelayCap = static_cast<int>(predelayBuffer_.size());
-  if (predelayLength_ >= predelayCap) predelayLength_ = predelayCap - 1;
+  dampingCoef_.glideTo(max(1.0f - damping, 0.01f), glide);
+  int predelay = static_cast<int>(preDelaySeconds * static_cast<float>(getSampleRate()));
+  predelay = min(predelay, static_cast<int>(predelayBuffer_.size()) - 1);
+  if (glide > 0)
+    predelay_.glideTo(predelay, glide);
+  else
+    predelay_.snapTo(predelay);
 }
 
 void
@@ -190,13 +191,12 @@ FDNReverb::process(const float * input, int frames) {
     if (static_cast<int>(tap.size()) != frames) tap.resize(static_cast<size_t>(frames));
   }
 
+  running_ = true;
   int predelayBufLen = static_cast<int>(predelayBuffer_.size());
 
   for (int i = 0; i < frames; i++) {
     // Pre-delay.
-    int predelayReadPos = predelayWritePos_ - predelayLength_;
-    if (predelayReadPos < 0) predelayReadPos += predelayBufLen;
-    float predelayed = predelayBuffer_[static_cast<size_t>(predelayReadPos)];
+    float predelayed = predelay_.read(predelayBuffer_.data(), predelayBufLen, predelayWritePos_);
     predelayBuffer_[static_cast<size_t>(predelayWritePos_)] = input[i];
     predelayWritePos_++;
     if (predelayWritePos_ >= predelayBufLen) predelayWritePos_ = 0;
@@ -220,28 +220,18 @@ FDNReverb::process(const float * input, int frames) {
     for (int l = 0; l < kNumLines; l++) {
       auto & line = lines_[static_cast<size_t>(l)];
       int bufLen = static_cast<int>(line.buffer.size());
-      int readPos = line.writePos - line.length;
-      if (readPos < 0) readPos += bufLen;
-      lineOut[l] = line.buffer[static_cast<size_t>(readPos)];
+      lineOut[l] = line.delay.read(line.buffer.data(), bufLen, line.writePos);
     }
 
-    // Fade only the tap output actually returned to the caller, not the
-    // feedback path itself - the network keeps running at full level
-    // underneath (no energy/state lost), only the audible jump right at
-    // a `size` change is masked briefly.
-    float fadeGain = 1.0f;
-    if (fadeRemaining_ > 0) {
-      fadeGain = static_cast<float>(fadeTotal_ - fadeRemaining_) / static_cast<float>(fadeTotal_);
-      fadeRemaining_--;
-    }
-    for (int l = 0; l < kNumLines; l++) taps_[static_cast<size_t>(l)][static_cast<size_t>(i)] = lineOut[l] * fadeGain;
+    for (int l = 0; l < kNumLines; l++) taps_[static_cast<size_t>(l)][static_cast<size_t>(i)] = lineOut[l];
 
     // Damping (one-pole) + RT60-derived feedback gain, per line.
+    const float dampingCoef = dampingCoef_.advance(1);
     float damped[kNumLines];
     for (int l = 0; l < kNumLines; l++) {
       auto & line = lines_[static_cast<size_t>(l)];
-      line.dampingState += dampingCoef_ * (lineOut[l] - line.dampingState);
-      damped[l] = line.dampingState * line.feedbackGain;
+      line.dampingState += dampingCoef * (lineOut[l] - line.dampingState);
+      damped[l] = line.dampingState * line.feedbackGain.advance(1);
     }
 
     // Lossless Householder feedback matrix, O(N) reflection form (not a
@@ -264,6 +254,13 @@ FDNReverb::process(const float * input, int frames) {
       if (line.writePos >= bufLen) line.writePos = 0;
     }
   }
+}
+
+void FDNReverb::copyParameters(const BusEffect & from) {
+  BusEffect::copyParameters(from);
+  auto & other = static_cast<const FDNReverb &>(from);
+  preset_ = other.preset_;
+  setParameters(other.getSize(), other.getDecay(), other.getDamping(), other.getPreDelay());
 }
 
 void
@@ -306,7 +303,7 @@ FDNReverb::storeParameters(ParameterSource & output) const {
   // Deviation-only - FDNReverbPreset::DEFAULT's to_string() is ""
   // specifically so this stays quiet for it, matching every other
   // implicit-default attribute this class writes below.
-  if (preset_ != FDNReverbPreset::DEFAULT) output.set("preset", to_string(preset_));
+  output.set("preset", to_string(preset_), std::string());
 
   PresetValues d = presetValues(preset_);
   output.set("size", getSize(), d.size);

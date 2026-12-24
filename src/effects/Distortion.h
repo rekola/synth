@@ -41,11 +41,20 @@ class Distortion : public MonoEffect {
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
 
+  // What a sample becomes. TANH has a curve of its own that nothing changes;
+  // `param` is a threshold for HARD_CLIP and bits for BITCRUSH.
+  static float shaped(DistortionType type, float x, float drive, float param);
+
   // Overridden (not just createVoiceState()) so the note's real position
   // can be captured - createVoiceState() alone never sees it. Mirrors
   // TapeDegradation::playNote() exactly - see its own doc comment.
   std::unique_ptr<VoiceState> playNote(const ChannelConfiguration & config, const SphericalPosition & position, SpatialMode spatial_mode, Tuning tuning, float detune,
                                         float velocity, int note_value, const SendLevels & sends, const NoteCoordinate & note_coord) const override;
+
+  DistortionType getDistortionType() const { return type_; }
+  float getParam() const { return param_; }
+  float getDryMix() const { return drymix_; }
+  float getDrive() const { return drive_; }
 
  private:
   DistortionType type_ { DistortionType::HARD_CLIP };

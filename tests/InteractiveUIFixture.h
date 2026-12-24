@@ -2,6 +2,7 @@
 
 #include "TestFramework.h"
 
+#include "../src/effects/EffectEdits.h"
 #include "../src/Controller.h"
 #include "../src/ambisonic/ChannelConfiguration.h"
 #include "../src/ui/InteractiveUI.h"

@@ -36,6 +36,7 @@
 #include "../model/Note.h"
 #include "../model/TimeSignature.h"
 #include "../bus/BusEffectRegistry.h"
+#include "../effects/EffectEdits.h"
 #include "../model/ArrangementOps.h"
 #include "../model/PatternBlockOps.h"
 #include "../playback/LogEvent.h"
@@ -505,10 +506,12 @@ UI::initializeCommands() {
   // Every song-wide setting on one page; the commands below set each alone.
   commands_.define(cellui::Command{"song-settings"}, [this]() { showSongSettings(); });
   commands_.define(cellui::Command{"edit-equalizer"}, [this]() {
-    if (int id = getController().findEqualizerFor(getController().getSong().getCurrentTrackId()))
-      showEffectSettings(id);
-    else
-      reply("There is no equalizer on the current track");
+    auto & song = getController().getSong();
+    // The innermost, else one that is around everything.
+    for (int track : {song.getCurrentTrackId(), song.getMasterTrack().getInternalId()})
+      for (int id : effectedit::chainOf(song, track))
+        if (effectedit::element(song, EffectPlace::track(id)) == "equalizer") return showEffectSettings(id);
+    reply("There is no equalizer on the current track");
   });
   commands_.define(cellui::Command{"chord-graph"}, [this]() { showChordGraph(); });
   commands_.define(cellui::Command{"about"}, [this]() { showInfoDialog(kAboutTitle, kAboutMarkdown); });
@@ -635,13 +638,18 @@ UI::initializeCommands() {
     getController().cycleBuffer(false);
   });
   // How the active song is shown - see UI::View. The live-sequencer
-  // convention of one key flipping between the two is toggle-view; the
+  // convention of one key going round them is next-view; the
   // outline panel only exists in Live View, so showing it switches
   // there.
   commands_.define(cellui::Command{"arrangement-view"}, [this]() { setView(View::ARRANGEMENT); });
   commands_.define(cellui::Command{"live-view"}, [this]() { setView(View::LIVE); });
   commands_.define(cellui::Command{"cycle-monitor"}, [this]() { getController().cycleTrackMonitor(getController().getSong().getCurrentTrackId()); });
-  commands_.define(cellui::Command{"toggle-view"}, [this]() { setView(view_ == View::LIVE ? View::ARRANGEMENT : View::LIVE); });
+  commands_.define(cellui::Command{"rack-view"}, [this]() { setView(View::RACK); });
+  // The views in a ring, so either way is one step from any to any other.
+  commands_.define(cellui::Command{"next-view"}, [this]() { setView(view_ == View::LIVE ? View::ARRANGEMENT : view_ == View::ARRANGEMENT ? View::RACK
+                                                                                                                                         : View::LIVE); });
+  commands_.define(cellui::Command{"previous-view"}, [this]() { setView(view_ == View::LIVE ? View::RACK : view_ == View::RACK ? View::ARRANGEMENT
+                                                                                                                               : View::LIVE); });
   commands_.define(cellui::Command{"toggle-outline"}, [this]() {
     bool show = !(outline_visible_ && view_ == View::LIVE);
     setOutlineVisible(show);

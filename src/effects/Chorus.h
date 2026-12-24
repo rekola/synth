@@ -38,6 +38,12 @@ class Chorus : public MonoEffect {
   std::unique_ptr<VoiceState> playNote(const ChannelConfiguration & config, const SphericalPosition & position, SpatialMode spatial_mode, Tuning tuning, float detune,
                                         float velocity, int note_value, const SendLevels & sends, const NoteCoordinate & note_coord) const override;
 
+  int getVoices() const { return voices_; }
+  float getRate() const { return rate_; }
+  float getDelay() const { return delay_; }
+  float getDepth() const { return depth_; }
+  float getMix() const { return mix_; }
+
  private:
   int voices_ = 3;
   float rate_ = 0.5f;   // Hz

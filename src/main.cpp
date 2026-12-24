@@ -55,7 +55,7 @@ printUsage() {
   fmt::print(
       "usage: synth [options] [song.xml]\n"
       "       synth --render out.wav [options] song.xml\n"
-      "With no song, starts a new one: percussion and a group of three instruments.\n"
+      "With no song, starts a new one: percussion and a group of two instruments.\n"
       "\n"
       "Audio:\n");
   printCommonOptionsUsage(stdout);
@@ -86,7 +86,7 @@ printUsage() {
       "                         terminal, one that cannot be addressed included: there it\n"
       "                         is the plain prompt; CELLUI_PLATFORM names one too\n"
       "  --fullscreen           start the window fullscreen (--ui window)\n"
-      "  --view VIEW            live or arrangement: the view to start in (default live)\n"
+      "  --view VIEW            live, arrangement or rack: the view to start in (default live)\n"
       "  --keymap KEYMAP        gui or terminal: the key bindings to use instead of the\n"
       "                         display's own (the window uses gui, the terminal terminal)\n"
       "  --theme THEME          dark, light, ansi16 or ansi8 (default: from the terminal's colours)\n"
@@ -122,7 +122,7 @@ int main(int argc, char *argv[]) {
   // --reduced-motion (or SYNTH_REDUCED_MOTION=1): no easing, no pulsing.
   bool reduced_motion = getenv("SYNTH_REDUCED_MOTION") != nullptr && strcmp(getenv("SYNTH_REDUCED_MOTION"), "0") != 0;
   cellui::BackendKind ui_kind = cellui::BackendKind::AUTO; // --ui auto|terminal|window|vulkan|line|headless: which platform the program runs on
-  UI::View initial_view = UI::View::LIVE; // --view live|arrangement: which view the UI starts in
+  UI::View initial_view = UI::View::LIVE;                  // --view live|arrangement|rack: which view the UI starts in
   // --keymap gui|terminal: the keymap to use instead of the display's own.
   std::optional<cellui::KeymapProfile> keymap_profile;
   // --dither nearest|ordered|floyd-steinberg: how what has to meet the
@@ -159,9 +159,11 @@ int main(int argc, char *argv[]) {
     } else if (strcmp(argv[i], "--view") == 0) {
       if (i + 1 < argc && strcmp(argv[i + 1], "live") == 0) initial_view = UI::View::LIVE;
       else if (i + 1 < argc && strcmp(argv[i + 1], "arrangement") == 0) initial_view = UI::View::ARRANGEMENT;
+      else if (i + 1 < argc && strcmp(argv[i + 1], "rack") == 0)
+        initial_view = UI::View::RACK;
       else {
-	fmt::print(stderr, "--view requires 'live' or 'arrangement'\n");
-	exit(1);
+        fmt::print(stderr, "--view requires 'live', 'arrangement' or 'rack'\n");
+        exit(1);
       }
       i++;
     } else if (strcmp(argv[i], "--keymap") == 0) {

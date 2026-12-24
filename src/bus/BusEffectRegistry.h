@@ -36,6 +36,7 @@ enum class BusEffectKind { None, Reverb, Delay, Granular, Haze };
 struct BusEffectDescriptor {
   BusEffectKind kind;
   const char * xmlName;              // "none" / "reverb" / "delay" / "granular"
+  const char * displayName;
   std::unique_ptr<BusEffect> (*factory)(int sampleRate);
   // No load/save function pointers here - each concrete BusEffect
   // subclass implements its own loadParameters()/storeParameters()

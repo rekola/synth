@@ -1,6 +1,7 @@
 #include "ChordStack.h"
 
 #include "Chords.h"
+#include "LeafTrack.h"
 #include "Song.h"
 
 #include <algorithm>
@@ -63,6 +64,11 @@ std::pair<int, int> ChordStack::locate(int column) const {
   size_t child = 0;
   while (child + 1 < children_.size() && base >= registerStart(first_[child + 1])) child++;
   return {children_[child], base - registerStart(first_[child]) + voice * kVoiceStride};
+}
+
+int ChordStack::writtenColumn(int column) {
+  const int written = column % kVoiceStride + column / kVoiceStride * chords::kAltoWidth;
+  return written < LeafTrack::kMaxNoteColumns ? written : -1;
 }
 
 int ChordStack::firstColumn(int child_id) const {

@@ -3,7 +3,6 @@
 #define _CONTROLLER_H_
 
 #include "playback/NoteRoute.h"
-#include "playback/NoteRoute.h"
 #include "audio/AudioBuffer.h"
 #include "audio/DeviceSettings.h"
 #include "model/Version.h"
@@ -467,8 +466,9 @@ class Controller {
     trimGroupTakes(track_id);
   }
   void toggleTrackArmed(int track_id) {
+    // A track armed with its group is disarmed with it.
     if (isTrackArmed(track_id))
-      disarmTrack(track_id);
+      disarmTrack(*armed_track_);
     else armTrack(track_id);
   }
   // A group with a chord stack is armed as one: its stack's tracks are armed with it.
@@ -511,16 +511,17 @@ class Controller {
   }
   bool isClipRecording(int track_id) const { return clip_recording_takes_.count(track_id) > 0; }
   bool isAnyClipRecording() const { return !clip_recording_takes_.empty(); }
-  // Every track currently mid-take, for a caller (LaunchpadManager's own
-  // per-step extendClipRecordingClipIfNeeded() loop) that needs to
-  // reach all of them, not just check whether any exist.
   // The armed group a take of one of its tracks is running on, or none.
   std::optional<int> getTakeGroup() const;
   // A note (or an off) a track of a group take has just played, into its clip where the live clock is.
+  // `column` is the one it sounds in (ChordStack::locate()); a voice past the last note column is not recorded.
   void recordTakeNote(int track_id, int column, int value, int velocity);
   void recordTakeOff(int track_id, int column);
   // Pressure on such a note: stored in the take's rows after it. Returns what to sound.
   short recordTakePressure(int track_id, int column, short pressure);
+  // Every track currently mid-take, for a caller (LaunchpadManager's own
+  // per-step extendClipRecordingClipIfNeeded() loop) that needs to
+  // reach all of them, not just check whether any exist.
   std::vector<int> getClipRecordingTrackIds() const {
     std::vector<int> ids;
     ids.reserve(clip_recording_takes_.size());
@@ -971,17 +972,10 @@ class Controller {
   void setTrackSendMain(int track_id, float value);
   void setTrackAzimuth(int track_id, float value);
 
-  // The equalizer on the song's tracks with this internal id, or null. Good
-  // until the next edit.
-  const Equalizer * findEqualizer(int effect_id) const;
-  // The id of the innermost equalizer that is `track_id` or wraps it, 0 if
-  // none does.
-  int findEqualizerFor(int track_id) const;
-  // Sets one band (clamped); heard from the next block while it plays.
-  void setEqualizerBand(int effect_id, int band, const Equalizer::Band & value);
-  // Equalizer edits between begin and end undo as one step (a drag).
-  void beginEqualizerGesture();
-  void endEqualizerGesture();
+  // Song edits between begin and end undo as one step (a drag).
+  void beginEffectGesture(const std::string & label);
+  void endEffectGesture();
+  int getSampleRate() const { return channel_config.getAudioOutSampleRate(); }
   // Holds a performance effect on a track, at `pressure` (0-127), or
   // releases it (performance::kRelease). Only the audio thread's playback
   // changes; the song is untouched.
@@ -1027,12 +1021,8 @@ class Controller {
   // of its tracks; the current track keeps its own in the editor.
   bool saveTrimmed(const std::string & filename);
 
-  // Sets slot 0 (A) or 1 (B) of the shared send bus (Song::setBusSlotKind())
-  // to a fresh, default-parameter instance of `kind`, and - same reasoning
-  // as toggleTrackMuted()/setTrackSendA() above - pushes the matching
-  // PlaybackControlEvent so an already-running SongState's own live
-  // SendBusProcessor slot is swapped too, not just the Track model: unlike
-  // those, this needs no LeafTrack resolution and always applies.
+  // Puts an effect of `kind` with its default settings in slot 0 (A) or 1 (B)
+  // of the send bus. It is on or off as the one before it was.
   void setBusEffectKind(int slot, BusEffectKind kind);
 
   // Single, shared home for the whole-row-replace sweep a realtime
@@ -1577,7 +1567,7 @@ class Controller {
   bool note_held_ = false;
   bool undo_group_chord_only_ = false; // the open undo group is only the keys of a chord
   std::shared_ptr<Song> undo_group_song_;
-  std::shared_ptr<Song> equalizer_gesture_song_; // the song a drag holds an undo group open on
+  std::shared_ptr<Song> effect_gesture_song_; // the song a drag holds an undo group open on
   int auto_record_sessions_ = 0;
   // setClipGridFocused()/setClipGridCursor()'s own backing fields -
   // see their shared doc comment.
@@ -1626,7 +1616,6 @@ class Controller {
   // See getGlobalOctave()'s own comment - deliberately global, unlike the
   // per-buffer state above.
   int global_octave_ = 4;
-  // The tracks added to the selected one, and the one they were added to.
   // Controller's own named commands ("save-buffer", ...) - sendCommand()
   // tries this first, then command_fallback_; commandCompletions() reads
   // its prefix index the same way.

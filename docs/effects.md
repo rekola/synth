@@ -56,6 +56,11 @@ drive="4"`, bitcrusher `<distortion type="bitcrush" param="8">`, compressor
 tape reduces what is in it to mono and places the result itself, so it takes
 over the position of the track it is put around.
 
+The effects rack (`docs/user-interface.md`) shows the effects around a track as units with their
+controls, and adds, replaces, moves and removes them. A track's effect follows edits while the song
+plays, and a held note goes on sounding through all of them. Every effect takes `enabled="false"`,
+which turns it off without taking it out; one inside an instrument takes edits from the next note.
+
 ## What effects exist
 
 | Element | What it does |
@@ -68,7 +73,7 @@ over the position of the track it is put around.
 | `<amplifier>` | Flat gain. `gain` (dB). |
 | `<tremolo>` | Amplitude LFO. `frequency` (Hz), `amplitude` (0.0-1.0 depth), `aftertouch` (boolean - depth follows channel pressure instead of being fixed). |
 | `<biquadFilter>` | A single biquad (see `dsp/Biquad.h`'s `FilterType`). `type`, `fc` (Hz - `BiquadFilter::createVoiceState()` normalizes it internally by the output sample rate, so it's authored as a real cutoff frequency, e.g. `fc="2000"`, not a pre-normalized 0.0-0.5 fraction), `Q`, `peakGainDB`, `aftertouch` (boolean - `fc` follows channel pressure). |
-| `<equalizer>` | Eight-band parametric equalizer. Band n (1-8) is `bnType` (`peak`, `lowshelf`, `highshelf`, `lowpass`, `highpass`, `bandpass`, `notch`), `bnFreq` (Hz, 20-20000), `bnGain` (dB, +-24, peak and shelves only), `bnQ` (0.1-18, a shelf's up to 2) and `bnOn` (boolean). Defaults: 1 high-pass 30 Hz (off), 2 low shelf 100 Hz, 3-6 peaks at 250/800/2500/6000 Hz, 7 high shelf 10 kHz, 8 low-pass 18 kHz (off); a peak or shelf at 0 dB is skipped. A shelf has half its gain at its frequency, and its Q sets how steeply it gets there (over 0.71 it overshoots). A frequency past what the device's sample rate can carry is kept in the song and filtered just below half that rate. Every channel, the aux sends too, is filtered alike. On a track it follows edits while the song plays; inside an instrument it takes them from the next note. Edit it with `edit-equalizer` (`docs/user-interface.md`). |
+| `<equalizer>` | Eight-band parametric equalizer. Band n (1-8) is `bnType` (`peak`, `lowshelf`, `highshelf`, `lowpass`, `highpass`, `bandpass`, `notch`), `bnFreq` (Hz, 20-20000), `bnGain` (dB, +-24, peak and shelves only), `bnQ` (0.1-18, a shelf's up to 2) and `bnOn` (boolean). Defaults: 1 high-pass 30 Hz (off), 2 low shelf 100 Hz, 3-6 peaks at 250/800/2500/6000 Hz, 7 high shelf 10 kHz, 8 low-pass 18 kHz (off); a peak or shelf at 0 dB is skipped. A shelf has half its gain at its frequency, and its Q sets how steeply it gets there (over 0.71 it overshoots). A frequency past what the device's sample rate can carry is kept in the song and filtered just below half that rate. Every channel, the aux sends too, is filtered alike. Edit it with `edit-equalizer` (`docs/user-interface.md`). |
 | `<resonantFilter>` | Moog-style resonant lowpass (`dsp/MoogVCF.h`). `cut`/`cutmin`/`cutmax`, `res`, `aftertouch`. |
 | `<tapeDegradation>` | Tape/media degradation - wow/flutter, hiss, dropouts, saturation. See `docs/tape_degradation.md` for the full reference; it's also the one effect here where the track/voice distinction above changes its *character*, not just its scope - worth reading if you only read one section of that page. |
 

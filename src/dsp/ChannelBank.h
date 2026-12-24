@@ -108,6 +108,8 @@ class PlaneTable {
   }
   float * const * group(int g) const { return &planes_[static_cast<size_t>(g * lanes_)]; }
 
+  void takeActive(const PlaneTable & other) { active_ = other.active_; }
+
   int lanes_;
   std::vector<float *> planes_;
   std::vector<unsigned char> active_; // not vector<bool>: plain bytes, no proxy references
@@ -124,7 +126,11 @@ class BiquadBank : public PlaneTable {
 
   // New coefficients from the next apply() on; the state is kept.
   void setCoefficients(const Coefficients & c) { c_ = c; }
-  void clearState() { std::fill(z_.begin(), z_.end(), State{}); }
+  // The history of a bank of the same size, so this one goes on where it was.
+  void takeState(const BiquadBank & other) {
+    takeActive(other);
+    z_ = other.z_;
+  }
 
   void apply(int frames) {
     const v4d a0 = {c_.a0, c_.a0, c_.a0, c_.a0}, a1 = {c_.a1, c_.a1, c_.a1, c_.a1}, a2 = {c_.a2, c_.a2, c_.a2, c_.a2};
@@ -154,21 +160,27 @@ class MoogBank : public PlaneTable {
  public:
   explicit MoogBank(int slots) : PlaneTable(slots, kLanes), s_(static_cast<size_t>(groups())) { }
 
+  void takeState(const MoogBank & other) {
+    takeActive(other);
+    s_ = other.s_;
+  }
+
   void apply(int frames, float fc, float res) {
     if (fc < 0) fc = 0;
     if (fc > 1) fc = 1;
     if (res < 0) res = 0;
     if (res > 4) res = 4;
 
-    float f = fc * 1.16f;
+    float f = fc * kTuning;
     const float ff = f * f;
     const float fb = res * (1.0f - 0.15f * ff);
     f = 1 - f;
 
-    const v8f vf = splat(f), vfb = splat(fb), gain = splat(0.35013f * ff * ff), k = splat(0.3f);
+    const v8f vf = splat(f), vfb = splat(fb), gain = splat(kGain * ff * ff), k = splat(0.3f);
     for (int g = 0; g < groups(); g++) {
-      if (!wake(g)) continue;
       State & s = s_[static_cast<size_t>(g)];
+      s.w = fc * kTuning;
+      if (!wake(g)) continue;
       runPlanes8(group(g), frames, [&](v8f x) {
         x -= s.out4 * vfb;
         x *= gain;
@@ -185,10 +197,74 @@ class MoogBank : public PlaneTable {
     }
   }
 
+  // The same filter with its cutoff moving in a straight line from fc_from to
+  // fc_to, which the last frame reaches. apply() has the whole gain, the
+  // fourth power of the cutoff, at its input, so its stored signals belong to
+  // the cutoff they were made at and are far too large after a fall. Here
+  // each pole has its own share of the gain, which leaves the stored signals
+  // at a level that doesn't depend on the cutoff.
+  void applySweep(int frames, float fc_from, float fc_to, float res) {
+    if (frames <= 0) return;
+    if (fc_from == fc_to && s_[0].w == std::clamp(fc_to, 0.0f, 1.0f) * kTuning) {
+      apply(frames, fc_to, res); // nothing moves
+      return;
+    }
+    const float from = std::clamp(fc_from, kMinSweepCutoff, 1.0f) * kTuning;
+    const float to = std::clamp(fc_to, kMinSweepCutoff, 1.0f) * kTuning;
+    const float step = (to - from) / static_cast<float>(frames);
+    res = std::clamp(res, 0.0f, 4.0f);
+
+    const v8f k = splat(0.3f), input_gain = splat(kGain);
+    for (int g = 0; g < groups(); g++) {
+      State & s = s_[static_cast<size_t>(g)];
+      const float before = s.w;
+      s.w = to;
+      if (!wake(g)) continue;
+      if (before < kMinSweepCutoff * kTuning)
+        s = State{.w = to}; // closed: nothing passed
+      else
+        s.scale(1.0f / before);
+      float w = from;
+      runPlanes8(group(g), frames, [&](v8f x) {
+        w += step;
+        const v8f vw = splat(w), vf = splat(1.0f - w);
+        x -= s.out4 * splat(res * (1.0f - 0.15f * w * w));
+        x *= input_gain;
+        s.out1 = vw * (x + k * s.in1) + vf * s.out1;
+        s.in1 = x;
+        s.out2 = vw * (s.out1 + k * s.in2) + vf * s.out2;
+        s.in2 = s.out1;
+        s.out3 = vw * (s.out2 + k * s.in3) + vf * s.out3;
+        s.in3 = s.out2;
+        s.out4 = vw * (s.out3 + k * s.in4) + vf * s.out4;
+        s.in4 = s.out3;
+        return s.out4;
+      });
+      s.scale(to);
+    }
+  }
+
  private:
+  static constexpr float kTuning = 1.16f;
+  static constexpr float kGain = 0.35013f;
+  static constexpr float kMinSweepCutoff = 1e-4f; // about 2 Hz
+
   struct State {
     v8f in1 = {}, in2 = {}, in3 = {}, in4 = {};
     v8f out1 = {}, out2 = {}, out3 = {}, out4 = {};
+    float w = 0.0f; // the tuned cutoff the signals above were stored at
+
+    // Each stored signal has the cutoff to the power of the poles still ahead of it.
+    void scale(float r) {
+      const float r2 = r * r, r3 = r2 * r;
+      in1 *= splat(r2 * r2);
+      out1 *= splat(r3);
+      in2 *= splat(r3);
+      out2 *= splat(r2);
+      in3 *= splat(r2);
+      out3 *= splat(r);
+      in4 *= splat(r);
+    }
   };
   std::vector<State> s_;
 };

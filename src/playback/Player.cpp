@@ -67,6 +67,7 @@ buildState(const Song & song, const ChannelConfiguration & config, const Control
   live_config.setAsyncSampleVariants(true);
   auto state = std::make_unique<SongState>(live_config);
   state->initialize(song, reader_slot);
+  state->setBackgroundBusEffects(true);
   if (buffering.threads > 0 && block_frames > 0) {
     // The lead is a whole number of blocks: the tracks are rendered a block at a time.
     const int lead = (std::max(buffering.lead_frames, block_frames) + block_frames - 1) / block_frames * block_frames;
@@ -777,10 +778,6 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     float target = ev.getParameter2() / 10.0f;
     state.onTrack<LeafTrackState>(ev.getParameter1(), [=](LeafTrackState & t) { t.glideAzimuth(target, frames); });
     }
-    break;
-
-  case PlaybackControlEvent::SET_BUS_EFFECT:
-    state.setBusEffectKind(ev.getParameter1(), static_cast<BusEffectKind>(ev.getParameter2()));
     break;
 
   default:

@@ -259,7 +259,8 @@ to record, pulsing while recording.
 Arming a group that has a chord stack arms the group as one. A press on an empty slot of its column starts a take on
 every track of the stack, at the next bar. The pads then play the stack, and each note is recorded in the clip of the
 track that sounds it; the clips loop at one length. Pressing the slot again stops the take. A press on a slot that
-already holds clips launches them. Glides are recorded as new notes.
+already holds clips launches them. A scene button treats the group's tracks the same way, and picking one of them in the
+Record Arm picker disarms the group. Glides are recorded as new notes.
 
 ### Session Record (98)
 

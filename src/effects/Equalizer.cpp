@@ -1,6 +1,6 @@
 #include "Equalizer.h"
 
-#include "EffectTrackState.h"
+#include "LiveEffectState.h"
 #include "EffectVoiceState.h"
 
 #include "../dsp/Biquad.h"
@@ -71,13 +71,10 @@ class EqualizerDsp {
     }
   }
 
-  // Follows `eq` if its bands differ from the ones in use.
-  void update(const Equalizer & eq) {
+  // A band that was off starts with no history.
+  void carryFrom(const EqualizerDsp & old) {
     for (int b = 0; b < Equalizer::kBands; b++) {
-      if (eq.getBand(b) == bands_[b]) continue;
-      bool was_active = bands_[b].isActive();
-      bands_[b] = eq.getBand(b);
-      configure(b, !was_active);
+      if (old.bands_[b].isActive()) banks_[static_cast<size_t>(b)].takeState(old.banks_[static_cast<size_t>(b)]);
     }
   }
 
@@ -108,9 +105,8 @@ class EqualizerDsp {
   }
 
  private:
-  void configure(int b, bool fresh = false) {
+  void configure(int b) {
     auto & bank = banks_[static_cast<size_t>(b)];
-    if (fresh) bank.clearState();
     if (!bands_[b].isActive()) return;
     bank.setCoefficients(coefficientsOf(bands_[b], sample_rate_));
   }
@@ -121,22 +117,20 @@ class EqualizerDsp {
   vector<dsp::BiquadBank> banks_;
 };
 
-class EqualizerTrackState : public EffectTrackState {
- public:
-  EqualizerTrackState(const ChannelConfiguration & config, const Equalizer & eq)
-      : EffectTrackState(config, eq.getInternalId()), dsp_(config, eq) {}
-
- protected:
-  void applyEffect(AudioBuffer & input) override {
-    setEffectActive(dsp_.applyEffect(input));
-    setTrackInfo(TrackInfo(isEffectActive(), input.isClipping()));
+// The DSP as a track's state runs it.
+struct EqualizerOnTrack {
+  EqualizerOnTrack(const ChannelConfiguration & config, const Equalizer & model) : dsp(config, model) {}
+  AudioBuffer run(AudioBuffer data) {
+    const bool active = dsp.applyEffect(data);
+    track_info = TrackInfo(active, data.isClipping());
+    return data;
   }
-  void settingsChanged(const Track & effect) override {
-    if (auto eq = dynamic_cast<const Equalizer *>(&effect)) dsp_.update(*eq);
-  }
+  AudioBuffer bypass(AudioBuffer data) const { return data; }
+  const TrackInfo & info() const { return track_info; }
+  void carryFrom(const EqualizerOnTrack & old) { dsp.carryFrom(old.dsp); }
 
- private:
-  EqualizerDsp dsp_;
+  EqualizerDsp dsp;
+  TrackInfo track_info;
 };
 
 class EqualizerVoiceState : public EffectVoiceState {
@@ -193,8 +187,8 @@ float Equalizer::responseDb(float hz, float sample_rate) const {
 }
 
 unique_ptr<TrackState>
-Equalizer::createState(const ChannelConfiguration & config, const SongStructure &) const {
-  return make_unique<EqualizerTrackState>(config, *this);
+Equalizer::createState(const ChannelConfiguration & channel_config, const SongStructure &) const {
+  return make_unique<LiveEffectState<Equalizer, EqualizerOnTrack>>(channel_config, *this);
 }
 
 unique_ptr<VoiceState>

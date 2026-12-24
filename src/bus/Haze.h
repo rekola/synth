@@ -100,11 +100,8 @@ class Haze : public BusEffect {
   // setRowDuration() split uses. diffusion: 0-1, read by encodeDirect()
   // below - 0 = W-only/centered, 1 = fully isotropic (see
   // AmbisonicDiffuseEncoder.h's own doc comment for the per-degree taper
-  // in between). Never allocates beyond what the constructor already
-  // sized (the oversample/decimate HalfbandFilter cascade's own delay
-  // lines are fixed-size regardless of `shape`, and the pre-delay line is
-  // sized once to its own 40ms ceiling) - safe to call at any time,
-  // including mid-playback.
+  // in between). Safe while running: the settings glide, except a change of
+  // `shape` (see needsNewInstance()).
   void setParameters(float driveDb, SaturatorShape shape, float bias, float hpfHz, float lpfHz, float tiltDb, float trimDb, HazePreDelayDivision predelay, float diffusion);
 
   // The song's current tempo resolved to seconds-per-row
@@ -168,16 +165,22 @@ class Haze : public BusEffect {
   // storeParameters(), called first. Same idiom as MultiTapDelay's own
   // loadParameters()/storeParameters() - see that class for the exact
   // shape being mirrored here.
+  void copyParameters(const BusEffect & from) override;
+  // Another curve runs at another oversampling: it comes in as an effect of its own.
+  bool needsNewInstance(const BusEffect & from) const override { return static_cast<const Haze &>(from).shape_ != shape_; }
+  void prepare() override;
+  // The curve of the shaper, for drawing it.
+  static float transfer(float x, SaturatorShape shape, float bias);
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
 
   // Read back the (clamped) values setParameters() last stored - used
   // only for deviation-only project-file saving (storeParameters()
   // above), not by any DSP code here (which works from the already-
-  // derived driveLinear_/autoGainCompensation_/etc. instead).
+  // derived driveLinear_/postGain_/etc. instead).
   float getDriveDb() const { return rawDriveDb_; }
   SaturatorShape getShape() const { return shape_; }
-  float getBias() const { return bias_; }
+  float getBias() const { return rawBias_; }
   float getHpf() const { return rawHpfHz_; }
   float getLpf() const { return rawLpfHz_; }
   float getTilt() const { return rawTiltDb_; }
@@ -189,8 +192,11 @@ class Haze : public BusEffect {
  private:
   static constexpr int kMaxOversampleStages = 3; // 8x, for `fold`
 
-  Biquad<float> hpf_, lpf_;
-  Biquad<float> tiltLow_, tiltHigh_;
+  struct Filters {
+    Biquad<float> hpf{FilterType::highpass}, lpf{FilterType::lowpass};
+    Biquad<float> tiltLow{FilterType::lowshelf}, tiltHigh{FilterType::highshelf};
+  };
+  Filters filters_, old_filters_; // the old ones run on during a glide, crossfaded with the new
 
   std::array<HalfbandFilter, kMaxOversampleStages> upStages_;
   std::array<HalfbandFilter, kMaxOversampleStages> downStages_;
@@ -200,17 +206,31 @@ class Haze : public BusEffect {
   SaturatorShape shape_ = SaturatorShape::Tanh;
   float bias_ = 0.0f;
   float driveLinear_ = 1.0f;
-  float autoGainCompensation_ = 1.0f;
-  float trimLinear_ = 1.0f;
+  float postGain_ = 1.0f; // the static compensation and the trim
   int oversampleStages_ = 2;
+
+  // The settings that glide: from one, to the other, and what is wanted after that.
+  struct Tone {
+    float driveDb = 0.0f, bias = 0.0f, hpfHz = 1.0f, lpfHz = 1.0f, tiltDb = 0.0f, postGain = 1.0f;
+    bool operator==(const Tone &) const = default;
+  };
+  Tone tone_from_, tone_, wanted_;
+  float mix_ = 1.0f; // how much of the new filters is heard
+  int glide_left_ = 0, glide_total_ = 1;
+  bool warm_ = false; // prepare() has run: settings glide from here on
+  static constexpr int kGlidePiece = 32;
+  void setFilters();
+  void setLevels(float progress);
+  void beginGlide();
+  void processPiece(const float * input, float * output, int frames, float from_drive, float from_bias, float from_gain, float from_mix, bool gliding);
 
   // Raw (clamped) inputs to setParameters(), cached purely so the public
   // getDriveDb()/getHpf()/getLpf()/getTilt()/getTrim() getters above can
   // read them back - the DSP itself only ever consumes the already-
-  // derived driveLinear_/autoGainCompensation_/biquad coefficients/etc.,
+  // derived driveLinear_/postGain_/biquad coefficients/etc.,
   // never these fields directly (same convention as FDNReverb's/
   // MultiTapDelay's own raw* members).
-  float rawDriveDb_ = 0.0f, rawHpfHz_ = 0.0f, rawLpfHz_ = 0.0f, rawTiltDb_ = 0.0f, rawTrimDb_ = 0.0f;
+  float rawDriveDb_ = 0.0f, rawBias_ = 0.0f, rawHpfHz_ = 0.0f, rawLpfHz_ = 0.0f, rawTiltDb_ = 0.0f, rawTrimDb_ = 0.0f;
 
   float diffusion_ = 1.0f;
   HazePreset preset_ = HazePreset::DEFAULT;
@@ -238,6 +258,7 @@ class Haze : public BusEffect {
   std::vector<float> predelayBuffer_;
   int predelayWritePos_ = 0;
   int predelaySamples_ = 1;
+  dsp::GlidingDelay predelay_;
   std::vector<float> predelayed_;
 
   // Cached inputs to recomputePredelaySamples() (the .cpp) - either can be

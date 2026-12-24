@@ -108,7 +108,7 @@ class MultiTapDelay : public BusEffect {
   // The feedback tap's own extra gain multiplier (Recede mode only - stays
   // 1.0 in every other mode), on top of its fixed kTapGain - exposed
   // mainly so tests can verify the per-pass compounding directly.
-  float getFeedbackGainMultiplier() const { return feedbackGainMul_; }
+  float getFeedbackGainMultiplier() const { return feedbackGainMul_.getTargetValue(); }
 
   // Read back the (clamped) values setParameters() last stored - used
   // only for deviation-only project-file saving (storeParameters() below),
@@ -127,6 +127,7 @@ class MultiTapDelay : public BusEffect {
   // - see MultiTapDelay.cpp's presetValues()) implies - wet/chainSend are
   // handled generically by BusEffect::loadParameters()/storeParameters(),
   // called first.
+  void copyParameters(const BusEffect & from) override;
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
 
@@ -151,17 +152,19 @@ class MultiTapDelay : public BusEffect {
   // This tap's fixed relative gain (baked into taps_'s output directly) and
   // resolved read length in samples, per tap - see recomputeTapLengths().
   static constexpr float kTapGain[kNumTaps] = { 1.00f, 0.75f, 0.55f, 0.40f };
-  int length_[kNumTaps] = { 1, 1, 1, 1 };
+  dsp::GlidingDelay length_[kNumTaps];
 
   // Per-tap direction: fixed for taps 0-2, evolving for tap 3 (index
   // kFeedbackTap) under Ping-pong/Orbit/Recede - see advancePass().
   static constexpr int kFeedbackTap = kNumTaps - 1;
-  float azimuth_[kNumTaps] = { 30.0f, -30.0f, 60.0f, -60.0f };
+  static constexpr float kFeedbackAzimuth = -60.0f;
+  float azimuth_[kNumTaps] = {30.0f, -30.0f, 60.0f, kFeedbackAzimuth};
   float elevation_[kNumTaps] = { 0.0f, 0.0f, 0.0f, 0.0f };
-  float feedbackGainMul_ = 1.0f; // Recede's per-pass shrink, applied on top of kTapGain[kFeedbackTap]
+  dsp::ValueRamp feedbackGainMul_; // Recede's per-pass shrink, applied on top of kTapGain[kFeedbackTap]
 
   float feedbackGain_ = 0.0f;
-  float dampingCoef_ = 1.0f;
+  dsp::ValueRamp feedback_, dampingCoef_; // what the loop runs with, on its way to the settings
+  bool running_ = false;                  // something has been processed: settings glide from here on
   float dampingState_ = 0.0f;
   float rawDamping_ = 0.0f; // cached purely for getDamping() - DSP uses dampingCoef_
 

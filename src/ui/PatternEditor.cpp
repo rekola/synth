@@ -6127,29 +6127,18 @@ void PatternEditor::stepChordPalette(int direction) {
     if (width > 1 && opened.column >= chords::cursorColumns(width).lower) readBass(opened.track_id, opened.row, opened.column - chords::cursorColumns(width).lower, opened);
   } else {
     opened.track_id = cursorTrackId(track_ids, current_cursor.track);
-    auto track = song.getMasterTrack().getChildByInternalId(opened.track_id);
-    auto info = getTrackInfoFor(song, opened.track_id);
-    const bool on_stack = group_id_ >= 0 && opened.track_id == group_id_;
-    if (!on_stack) {
+    if (group_id_ < 0 || opened.track_id != group_id_) {
       controller.log("Chords are entered on a group track");
       return;
     }
-    bool on_notes = true;
     // Without a note the palette still opens, on no chord: it is where its settings are.
-    if (on_notes) {
-      if (isLiveMode() && !on_stack) scene_source_->selectClip(opened.track_id);
-      opened.row = source_->cursor();
-      opened.column = on_stack ? 0 : anchorNote(info, current_cursor.col);
-      // With a cursor wider than a column the first is the bass column and the chord is in the others.
-      if (widthOn(opened.track_id) > 1) {
-        readBass(opened.track_id, opened.row, opened.column, opened);
-        opened.column += chords::cursorColumns(widthOn(opened.track_id)).lower;
-      }
-      auto there = chordAt(opened.track_id, opened.row, opened.column, &opened.ratios);
-      if (!there.empty()) opened.given = {there[0]};
-    } else {
-      opened.row = source_->cursor();
-    }
+    opened.row = source_->cursor();
+    // The first column is the bass column and the chord is in the others.
+    opened.column = 0;
+    readBass(opened.track_id, opened.row, opened.column, opened);
+    opened.column += chords::cursorColumns(widthOn(opened.track_id)).lower;
+    auto there = chordAt(opened.track_id, opened.row, opened.column, &opened.ratios);
+    if (!there.empty()) opened.given = {there[0]};
   }
   auto track = song.getMasterTrack().getChildByInternalId(opened.track_id);
   if (!track) return;

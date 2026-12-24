@@ -102,7 +102,7 @@ the rules files above.
   release tail until silence, capped at 10 s) and exits — use it to verify
   audio changes and to regression-test songs.
 - Other options: `--samplerate N`, `--stereo`, `--ambisonic [order]`,
-  `--legacy-binaural`, `--view live|arrangement`, `--keymap gui|terminal`,
+  `--legacy-binaural`, `--view live|arrangement|rack`, `--keymap gui|terminal`,
   `--playback-device`/`--capture-device`/`--midi-input`, `--list-devices`,
   `--null-audio`, `--licenses`. `--help` lists them all (`printUsage()` in
   `main.cpp`, shared ones in `printCommonOptionsUsage()`, used by
@@ -229,7 +229,7 @@ Things that are easy to get wrong without the scoped files loaded:
   opens the palette, **C-SPC**/**C-w**/**M-w**/**C-y** mark/kill/copy/yank)
   and the desktop one (Ctrl+Q, Ctrl+Shift+P, Ctrl+X/C/V). Where Emacs has a
   convention for an action, follow it on the terminal keymap. **Space**
-  toggles playback on both; **Tab** (`toggle-view`) flips views.
+  toggles playback on both; **Tab** (`next-view`) goes round the views: live, arrangement, effects rack.
   `docs/user-interface.md` has the table.
 - Live playback changes (launches, stops, scene changes) apply on the next
   bar, never immediately; a launch never toggles.

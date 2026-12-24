@@ -3,6 +3,16 @@ cmake_minimum_required(VERSION 3.10)
 # set the project name
 project(synth VERSION 0.1)
 
+# Compile through ccache where it is installed; -DCMAKE_CXX_COMPILER_LAUNCHER= turns it off.
+find_program(CCACHE_PROGRAM ccache)
+if(CCACHE_PROGRAM)
+  foreach(lang C CXX)
+    if(NOT DEFINED CMAKE_${lang}_COMPILER_LAUNCHER)
+      set(CMAKE_${lang}_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
+    endif()
+  endforeach()
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -149,6 +159,8 @@ add_library(synth_engine STATIC
 	src/effects/Amplifier.cpp
 	src/effects/EnvelopeFilter.cpp
 	src/effects/Compressor.cpp
+	src/effects/EffectEdits.cpp
+	src/effects/EffectParameters.cpp
 	src/effects/TapeDegradation.cpp
 	src/effects/EffectRegistry.cpp
 	src/dsp/TapeTransport.cpp
@@ -279,7 +291,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG 3c18d850c6743f695f09de5d3f9f218a151cc999)
+  GIT_TAG e4ebecd4c6dd65d5dd8197ef8fbf353a795b1f63)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
@@ -370,7 +382,9 @@ if(SYNTH_BUILD_INTERACTIVE)
     target_sources(synth_ui PRIVATE
       src/ui/ChordGraphDialog.cpp
       src/ui/ClipProperties.cpp
-      src/ui/EqualizerDialog.cpp
+      src/ui/EffectsRack.cpp
+      src/ui/RackPanel.cpp
+      src/ui/RackPanels.cpp
       src/ui/InteractiveUI.cpp
       src/ui/MeterSlotSink.cpp
       src/ui/SpectrumSlotSink.cpp

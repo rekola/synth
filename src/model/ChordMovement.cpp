@@ -37,7 +37,7 @@ Pairing pair(const std::vector<std::size_t> & from, const std::vector<std::size_
   // A chord has six notes at most, so every order is tried.
   std::vector<std::size_t> order(many.size()), best;
   std::iota(order.begin(), order.end(), std::size_t{0});
-  double least = std::numeric_limits<double>::infinity();
+  double least = std::numeric_limits<double>::max();
   do {
     double sum = 0.0;
     for (std::size_t f = 0; f < few.size(); f++) sum += distance(f, order[f]);

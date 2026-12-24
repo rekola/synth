@@ -16,6 +16,9 @@ namespace glyph {
   // A track heading's toggle.
   inline constexpr const char * kCollapsed = "▸";
   inline constexpr const char * kExpanded = "◂";
+  // A unit of the rack that is open, and a name that offers others.
+  inline constexpr const char * kOpen = "▾";
+  inline constexpr const char * kOffers = "▾";
 
   // The Caps Lock key, where the display reports it.
   inline constexpr const char * kCapsLock = "⇪";

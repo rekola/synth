@@ -63,6 +63,7 @@ PresetValues presetValues(MultiTapDelayPreset preset) {
 // default (kDefaultChainSendLevel) - delay feeding a bit of reverb by
 // default is exactly the case that default exists for (BusEffect.h).
 MultiTapDelay::MultiTapDelay(int sampleRate) : BusEffect(sampleRate, kDefaultWet) {
+  feedbackGainMul_.snapTo(1.0f);
   buffer_.assign(static_cast<size_t>(kMaxDelaySeconds * static_cast<float>(sampleRate)) + 1, 0.0f);
 
   // rowDurationSeconds_'s own member initializer assumes the Song's own
@@ -86,8 +87,15 @@ MultiTapDelay::setParameters(float baseRows, float feedbackGain, float damping, 
   // FDNReverb::setParameters() - a literal 0 coefficient would freeze the
   // damping filter's state forever, crushing the whole tap, not just the
   // highs.
-  dampingCoef_ = 1.0f - damping;
-  if (dampingCoef_ < 0.01f) dampingCoef_ = 0.01f;
+  const int glide = running_ ? glideFrames() : 0;
+  dampingCoef_.glideTo(max(1.0f - damping, 0.01f), glide);
+  feedback_.glideTo(feedbackGain, glide);
+  if (pattern != pattern_) {
+    // The new pattern starts from where the last tap stands by itself.
+    azimuth_[kFeedbackTap] = kFeedbackAzimuth;
+    elevation_[kFeedbackTap] = 0.0f;
+    feedbackGainMul_.glideTo(1.0f, glide);
+  }
   pattern_ = pattern;
   patternSpeed_ = patternSpeed;
 
@@ -110,7 +118,10 @@ MultiTapDelay::recomputeTapLengths() {
     int len = static_cast<int>(seconds * static_cast<float>(getSampleRate()) + 0.5f);
     if (len < 1) len = 1;
     if (len >= cap) len = cap - 1;
-    length_[i] = len;
+    if (running_)
+      length_[i].glideTo(len, glideFrames());
+    else
+      length_[i].snapTo(len);
   }
 }
 
@@ -133,7 +144,7 @@ MultiTapDelay::advancePass() {
     float gainMul = 1.0f - patternSpeed_ / 100.0f;
     if (gainMul < 0.0f) gainMul = 0.0f;
     if (gainMul > 1.0f) gainMul = 1.0f;
-    feedbackGainMul_ *= gainMul;
+    feedbackGainMul_.snapTo(feedbackGainMul_.getTargetValue() * gainMul);
 
     float elev = elevation_[kFeedbackTap] - patternSpeed_ / 4.0f;
     if (elev < -90.0f) elev = -90.0f;
@@ -150,6 +161,7 @@ MultiTapDelay::process(const float * input, int frames) {
     if (static_cast<int>(tap.size()) != frames) tap.resize(static_cast<size_t>(frames));
   }
 
+  running_ = true;
   int bufLen = static_cast<int>(buffer_.size());
 
   for (int i = 0; i < frames; i++) {
@@ -157,18 +169,15 @@ MultiTapDelay::process(const float * input, int frames) {
     // block's genuine buffer state, not next sample's - same ordering
     // FDNReverb's lines use.
     float tapRaw[kNumTaps];
-    for (int t = 0; t < kNumTaps; t++) {
-      int readPos = writePos_ - length_[t];
-      if (readPos < 0) readPos += bufLen;
-      tapRaw[t] = buffer_[static_cast<size_t>(readPos)];
-    }
+    for (int t = 0; t < kNumTaps; t++) tapRaw[t] = length_[t].read(buffer_.data(), bufLen, writePos_);
 
-    dampingState_ += dampingCoef_ * (tapRaw[kFeedbackTap] - dampingState_);
-    float dampedFeedback = dampingState_ * feedbackGain_;
+    dampingState_ += dampingCoef_.advance(1) * (tapRaw[kFeedbackTap] - dampingState_);
+    float dampedFeedback = dampingState_ * feedback_.advance(1);
+    const float gainMul = feedbackGainMul_.advance(1);
 
     for (int t = 0; t < kNumTaps; t++) {
       float gain = kTapGain[t];
-      if (t == kFeedbackTap) gain *= feedbackGainMul_;
+      if (t == kFeedbackTap) gain *= gainMul;
       taps_[static_cast<size_t>(t)][static_cast<size_t>(i)] = tapRaw[t] * gain;
     }
 
@@ -185,11 +194,18 @@ MultiTapDelay::process(const float * input, int frames) {
     // passCounter_ still catches up correctly instead of needing several
     // more blocks to unwind.
     passCounter_++;
-    while (passCounter_ >= length_[kFeedbackTap]) {
-      passCounter_ -= length_[kFeedbackTap];
+    while (passCounter_ >= length_[kFeedbackTap].length()) {
+      passCounter_ -= length_[kFeedbackTap].length();
       advancePass();
     }
   }
+}
+
+void MultiTapDelay::copyParameters(const BusEffect & from) {
+  BusEffect::copyParameters(from);
+  auto & other = static_cast<const MultiTapDelay &>(from);
+  preset_ = other.preset_;
+  setParameters(other.getBaseRows(), other.getFeedbackGain(), other.getDamping(), other.getPattern(), other.getPatternSpeed());
 }
 
 void
@@ -233,7 +249,7 @@ MultiTapDelay::storeParameters(ParameterSource & output) const {
   // Deviation-only - MultiTapDelayPreset::DEFAULT's to_string() is ""
   // specifically so this stays quiet for it, matching every other
   // implicit-default attribute this class writes below.
-  if (preset_ != MultiTapDelayPreset::DEFAULT) output.set("preset", to_string(preset_));
+  output.set("preset", to_string(preset_), std::string());
 
   PresetValues d = presetValues(preset_);
   output.set("baseRows", getBaseRows(), d.baseRows);

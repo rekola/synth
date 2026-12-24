@@ -18,7 +18,7 @@ TEST(visualization_thread_audio_block_event_produces_fft_result) {
   thread.setDiracSink(sinks);
 
   // sample_rate/10 = 300, so configure()'s "largest whole multiple of
-  // frame_count that fits in 100ms" loop lands on exactly one multiple
+  // frame_count that fits in 100ms" is exactly one multiple
   // (256) - a single AudioBlockEvent of that many frames already satisfies
   // SpectrumAnalyzer::addData()'s fill threshold, so the result is ready
   // after just one handleAudioBlockEvent() call.
@@ -213,4 +213,16 @@ TEST(visualization_thread_analyses_the_signal_before_the_limiter) {
     thread.handleAudioBlockEvent(silence);
   }
   CHECK((sinks->last_samples == std::vector<float>(256, 0.0f)));
+}
+
+// An audio device that failed to open has blocks of no frames.
+TEST(visualization_thread_is_configured_with_no_audio_device) {
+  Controller controller{ChannelConfiguration(44100, 1)};
+  VisualizationThread thread(&controller);
+  auto sinks = std::make_shared<RecordingSinks>();
+  thread.setSpectrumSink(sinks);
+  thread.configure(44100, 0);
+  AudioBlockEvent terminate_ev{AudioBuffer(), AudioBuffer(), AudioBuffer(), AudioBuffer()};
+  thread.handleAudioBlockEvent(terminate_ev);
+  CHECK(sinks->fft_calls == 0);
 }

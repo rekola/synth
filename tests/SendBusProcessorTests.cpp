@@ -157,6 +157,7 @@ TEST(send_bus_processor_return_levels_scale_each_slot_separately) {
   bus.process(auxA, auxB, frames, 0.5f, 1.0f);
   CHECK_NEAR(bus.getBusAmbisonic().getChannelData(0)[0], FakeDirectEffect::kMarker * 1.5f, 1e-6f);
 
+  // The levels glide over the block to their new values.
   bus.process(auxA, auxB, frames, 1.0f, 0.0f);
-  CHECK_NEAR(bus.getBusAmbisonic().getChannelData(0)[0], FakeDirectEffect::kMarker, 1e-6f);
+  CHECK_NEAR(bus.getBusAmbisonic().getChannelData(0)[frames - 1], FakeDirectEffect::kMarker, 1e-6f);
 }
