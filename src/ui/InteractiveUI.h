@@ -192,6 +192,8 @@ class InteractiveUI : public UI {
   bool stepped_once_ = false;
   // Whether a widget is mid-animation and wants another frame.
   bool animating();
+  // A scope picture was published and no frame has loaded it yet.
+  bool scopePictureFresh() const;
   bool redraw_requested_ = false;
   // Audio/visualization changes are coalesced until the autonomous frame is due.
   bool audio_redraw_requested_ = false;

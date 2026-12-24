@@ -623,6 +623,12 @@ void InteractiveUI::setCadencePin(std::optional<cellui::CadenceDivisor> pin) {
 }
 
 bool
+InteractiveUI::scopePictureFresh() const {
+  return meter_slot_.fresh() || meter_cell_slot_.fresh() || spectrum_slot_.fresh() || spectrum_cell_slot_.fresh() || heatmap_slot_.fresh() || heatmap_cell_slot_.fresh() ||
+    waveform_slot_.fresh() || waveform_cell_slot_.fresh();
+}
+
+bool
 InteractiveUI::animating() {
   return (getView() == View::LIVE && (clip_grid_->scrolling() || clip_grid_->isAnimating() || outline_view_->animating())) ||
     arrangement_grid_->animating() || arrangement_grid_->isAnimating() || pattern_editor_->isAnimating() ||
@@ -636,7 +642,7 @@ InteractiveUI::step() {
   // A frame only when something asked for one, as the frame hook does.
   bool pending = redraw_requested_ || audio_redraw_requested_;
   pending |= renderComponents();
-  pending |= meter_slot_.fresh() || meter_cell_slot_.fresh() || spectrum_slot_.fresh() || spectrum_cell_slot_.fresh() || heatmap_slot_.fresh() || heatmap_cell_slot_.fresh();
+  pending |= scopePictureFresh();
   pending |= animating();
   if (pending || !stepped_once_) render();
   stepped_once_ = true;
@@ -2369,8 +2375,7 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     if (components) count("frame:components-asked-redraw");
     render_pending |= components;
     // The meter's picture published since the last frame.
-    render_pending |= meter_slot_.fresh() || meter_cell_slot_.fresh() || spectrum_slot_.fresh() || spectrum_cell_slot_.fresh() || heatmap_slot_.fresh() || heatmap_cell_slot_.fresh()
-      || waveform_slot_.fresh() || waveform_cell_slot_.fresh();
+    render_pending |= scopePictureFresh();
     if (animating()) app_.requestAutonomousFrame();
     if (!render_pending) return false;
     count("present");
