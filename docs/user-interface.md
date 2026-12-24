@@ -80,12 +80,13 @@ works in both. The commands that have one so far:
 | `add-sample-track` | Ctrl+T | C-c t |
 | `add-instrument-track` | Ctrl+Shift+T | C-c T |
 | `add-group-track` | Ctrl+G | C-c g |
+| `group-track` | Ctrl+Shift+G | C-c G |
 | `add-percussion-track` | Ctrl+Shift+D | C-c d |
 | `set-mark` (start a selection; on the desktop Shift+arrows set it and extend it) | Shift+Up/Down/Left/Right | C-SPC |
 | `keyboard-quit` (cancel the selection) | Escape | C-g |
 | `toggle-edit-arm` (pattern editor: whether notes are written or only play, see [Edit arm](#edit-arm)) | Escape | Escape |
 | `mark-whole-buffer` (select all) | Ctrl+A | C-x h |
-| `widen-cursor`, `narrow-cursor` (the pattern editor's cursor, to the next of its widths 1, 4, 7, 8; the size of the chords in the open chord palette) | Ctrl+Shift+Right, Ctrl+Shift+Left | C-S-Right, C-S-Left |
+| `widen-cursor`, `narrow-cursor` (a note more or less in the chords of the open chord palette) | Ctrl+Shift+Right, Ctrl+Shift+Left | C-S-Right, C-S-Left |
 | `chord-palette` (open the chord palette; Up and Down choose in it) | Ctrl+Space | M-/ |
 | `toggle-stop-button` (clip grid) | Ctrl+E | |
 | `stop-track-clips` (the cursor track's clips, not the others) | Ctrl+Enter | |
@@ -198,6 +199,13 @@ the track, copy it, move to another track and yank.
 
 ### Clip grid (Live View)
 
+Each track is a column, and so is each group, before the tracks it holds. A group holds no clips: its slot is filled,
+in the colour of its first track's clip, when a track in it has a clip in that scene, and launching it launches the
+clips of all of them on the next bar, without the scene's tempo and time signature (an empty slot acts as a stop
+button the same way). Mute, solo and stopping a group's column act on all its tracks. Moving the cursor to a group with
+a chord stack selects the group in the pattern editor below. `toggle-track-collapse` on a group's column, or a click on
+the mark beside its name, folds its tracks out of the grid (and off a Launchpad); the pattern editor still shows them. The clip commands below are refused on a group's slot.
+
 Cut, copy and yank act on the clip under the cursor.
 
 - **Duplicate a clip:** copy it, move to another slot (the one below, say) and
@@ -235,6 +243,9 @@ Cut, copy and yank act on the clip under the cursor.
   between shift one place, and the track numbers, which follow position, with
   them). A track moves only among those in its own group, or at the top
   level. It stays the current track. Escape puts it back.
+
+A group with a chord stack can be armed like a track (`toggle-record-arm` on its column). A take on an empty slot of
+its column records what the stack sounds into one clip for each of its tracks, all looping at one length.
 
 ### Track status (Live View)
 
@@ -388,8 +399,8 @@ and waits until the clip is stopped.
 
 Notes are written into the pattern editor only while **edit arm** is on (`toggle-edit-arm`). Disarmed, which is
 how a song opens, a note key, a MIDI key or a Launchpad pad only plays: nothing is written and the cursor stays.
-With a wide cursor the keys are still completed to a chord, which is named and sounds, but is not written. Armed, a note is written at the cursor and the cursor then moves down by the edit step; a
-wide cursor makes a chord of notes played together; and a Launchpad in Note mode enters its pads the same way
+On a group track the keys are still completed to a chord, which is named and sounds, but is not written. Armed, a note is written at the cursor and the cursor then moves down by the edit step; a
+group track makes a chord of notes played together; and a Launchpad in Note mode enters its pads the same way
 (while the pattern editor has the input, nothing records and no clip is open for step editing). Delete,
 Backspace and the other columns are not entry and work either way. The cursor (its band and the field it marks) and
 the playhead are drawn in the recording red while it is on, from the moment it is toggled.
@@ -477,23 +488,11 @@ Each of them shows the new edit step on the status line.
 
 ## Chord entry
 
-The pattern editor's cursor is 1, 4, 7 or 8 note columns wide, and that width is the chord width of every source of notes: pads and MIDI keys play chords of it too, whichever widget has the keyboard and in `--ui dumb` or headless (`set-chord-width` sets it). `widen-cursor`
-widens it from note column zero and `narrow-cursor` takes columns off its right end.
-A wide cursor's chords and clear-cursor always start at note column zero, but
-its sub-cursor (Left and Right) moves over every field of the columns it spans:
-a single-cell clear, typed velocity, delay and effect, and the column-cell shifts
-act on the field under it. It lies within one track, and keeps its width
-as it moves and after an entry, until you change it. The width has nothing to
-do with the mark: neither changes the other. With no mark, the region is the
-cursor, so cut, copy and transpose take all the columns it covers.
-
-**Note columns follow the notes.** Widening beyond a track's existing number
-of note columns adds the necessary columns, and so does a chord, a paste or a recording that needs
-more; a track has at most 16. Narrowing removes none, and a track never loses
-a column while the cursor is in it. The empty columns at the right end of a
-track go when the cursor leaves the track and when the song is saved (an
-empty column with a used one to its right stays). `add-note-column` and
-`remove-note-column` are in the command palette and have no shortcut.
+Chords are entered on a **group track** ([below](#chords-on-a-group-track)). On any other track a note key writes one note
+in the cursor's column, with or without Shift. `group-track` puts the current track alone into a new group, where all
+the registers are its own; add more instrument tracks to the group to share them out. A track may hold a chord in
+several note columns: `add-note-column` and `remove-note-column` (command palette) add and remove them, a track has at
+most 16, and empty columns at its right end go when the cursor leaves it and when the song is saved.
 
 **The levels.** A chord is a stack of levels, one per octave, each dividing its octave one round further than the
 one below: Bass, Tenor and Alto (the Soprano above them is switched off for now: no key writes it and the cursor stops at 8 columns). With K the keyboard's octave:
@@ -511,15 +510,11 @@ block is written falling from its anchor. The bass is always two octaves below t
 the overtones 4 to 7 of the note two octaves below its root, so a bass key plays the chord's fundamental); the
 keyboard's octave moves both.
 
-The cursor has four widths: 1, 4, 7 and 8. `widen-cursor` and `narrow-cursor` step through them, and any other
-width (`set-chord-width`, a pad's setting) takes the next one down.
+The stack has eight columns:
 
-| Cursor width | Columns | Levels |
-|---|---|---|
-| 1 | the key's note | a plain note |
-| 4 | 1 + 2 + 1 | Bass, Tenor, the column for the Tenor's closing note |
-| 7 | 1 + 2 + 3 + 1 | Bass, Tenor, a triad, the column for its closing note |
-| 8 | 1 + 2 + 4 + 1 | Bass, Tenor, Alto, the column for the Alto's closing note |
+| Columns | Levels |
+|---|---|
+| 1 + 2 + 4 + 1 | Bass, Tenor, Alto, the column for the Alto's closing note |
 
 The last column of widths 4, 7 and 8 holds only a closing note: the first column of the next register.
 
@@ -528,15 +523,11 @@ The last column of widths 4, 7 and 8 holds only a closing note: the first column
 | Key | Without Shift | With Shift |
 |---|---|---|
 | bass key | Bass | Tenor and its closing note (no Bass) |
-| chord key | Tenor and its closing note | Alto (or a triad at width 7) and its closing note |
+| chord key | Tenor and its closing note | Alto and its closing note |
 
-A register the cursor does not cover is not written, and the status line says so ("The cursor does not reach the Alto"):
-the key then writes what fits (a Shift chord key at width 4 writes the Tenor). Existing notes are
+Existing notes are
 replaced according to the register clearing rules below. The Tenor of a chord key is on the key's note at K − 1 (the fifth above for an upward chord and the
-fifth below for a downward one, the key's own kind deciding whatever the bass is). At width 7 the Shift chord is a
-triad, the first of: the key's own run of three (4:5:6 above it, or 1/4:1/5:1/6 below it); a major or minor
-triad the key is the root of; the first triad of the chord library in the usual order. A seventh with no third is not a
-triad. No chord is cut to a width. At width 1 Shift changes nothing. Pads and MIDI keys have no Shift: a bass pad
+fifth below for a downward one, the key's own kind deciding whatever the bass is). Pads and MIDI keys have no Shift: a bass pad
 writes the Bass and a chord pad or MIDI chord key writes the Alto.
 
 **The closing note.** The Tenor's closing note goes in the first Alto column. It is the anchor of the next register up, for an upward and a downward chord alike: the key's note at K (after a triad, the same note the Alto's would be, at K + 1 after the Alto). The Bass has none. A closing note adds nothing to a name.
@@ -586,7 +577,7 @@ fifth, if it is downward the bass an octave up with its fifth below. A note the 
 The scale's kind plays no part.
 
 A chord key pressed under a bass conforms to it. If the bass and the key's note are not at an interval of the gamut, the
-chord key writes only its own note (at width 4 only the Tenor's anchor), and the Tenor stays. Otherwise the chord is the first of the key's four-note chords that has
+chord key writes only its own note, and the Tenor stays. Otherwise the chord is the first of the key's four-note chords that has
 the kind the bass committed to and has the bass as its *fundamental* (octaves ignored): for an upward chord on R the bass
 is R, or R divided by 3, 5 or 7; for a downward chord it is one of the chord's four notes. Among those a chord the key owns
 comes first, then one no key gives first, then a plain chord before a suspended or sharp-nine one, then the list's order.
@@ -606,8 +597,7 @@ note and no OFF), so the bass goes on sounding. Of several bass keys held, the l
 transport gives the timing: each key is written on the row the transport is at when it is pressed, the bass
 column left empty on a chord's row so that a bass still held is not cut off. In a terminal that reports no key
 releases the keys are grouped by their timing as before, and each bass key is a row of its own. Backspace,
-Clear Cursor and OFF act on the whole cursor, the bass column included; Delete clears just the active cell. With two tracks selected the split is
-played only for now; entry writes to the cursor's track by the rule above.
+Clear Cursor and OFF act on the whole cursor, the bass column included; Delete clears just the active cell.
 
 **Completion.** In a song whose scale is otonal, utonal or diamond, a cursor of
 N columns (N above 1) completes the notes you play to a chord of N - 1 notes (the chord columns) of the
@@ -669,7 +659,7 @@ downward chord hangs from the note an octave above the played one (a chord's
 pitch follows its lowest note, so one hung from the played note itself would
 sound an octave low); that is its first column. The minor triad is upward
 again: A C E from A, and from E it is the downward run E C A. Otonal C at
-width 4 gives C E G A♯↑, utonal C gives C5 A♭4 F4 E𝄫4.
+four notes give C E G A♯↑, utonal C gives C5 A♭4 F4 E𝄫4.
 
 A chord's name does not depend on its voicing or on the cursor's width beyond the cut at fewer than four upper columns:
 the Tenor and the closing notes add nothing to it.
@@ -724,8 +714,7 @@ One entry is one undo step.
 
 Nothing is completed when the cursor is one column wide, when the key is not a note of the
 scale, and when no chord of the degree exists, which the status line says (the note is written as played).
-Other scales have no chords: the cursor widens all the same, and notes
-played together are written side by side as they are played.
+Other scales have no chords.
 
 ### Chords on a group track
 
@@ -737,7 +726,7 @@ removing or reordering the tracks changes it:
 | Instruments | First | Second | Third | Fourth |
 |---|---|---|---|---|
 | 1 | B T A S | | | |
-| 2 | B T | A S | | |
+| 2 | B | T A S | | |
 | 3 | B | T | A S | |
 | 4 | B | T | A | S |
 
@@ -798,16 +787,15 @@ window in Japanese text input: each move writes the chord it lands on.
   it, and the status line says why.
 - **The bass.** With a cursor of two or more columns the palette reads the first column as the bass and the others as the chord. It writes its chords in the chord columns and leaves the bass alone, and names them over it ("C harmonic seventh / F"). If the chord columns hold no chord of the library the palette says it does not recognise the chord and changes nothing. At a width of two there is no room for a chord and it does not open.
 - **Size.** The chords of the palette have 2 to 5 notes. The size starts at
-  the number of notes of the chord the cursor holds (a triad's three at width 7, the closing note not counted; at most 6); with a cursor of one column, at the size last used
-  there, 4 the first time. So with a narrow cursor you can play one or more
+  the number of notes of the chord the cursor holds (the closing note not counted; at most 6); with no chord column, at the size last used
+  there, 4 the first time. So you can play one or more
   notes and open the palette to complete them. While it is open,
-  `widen-cursor` and `narrow-cursor` change the size and leave the cursor's
-  width alone.
+  `widen-cursor` and `narrow-cursor` change the size.
 - **Lines.** One line per completion of the given notes at that size, found
   as for [chord entry](#chord-entry) and in the same order, no chord twice:
   its name, then its notes.
 - **Opening** selects the chord now in the pattern, if it is in the list, and
-  plays it. If it is not (two notes played with a narrow cursor, say), the
+  plays it. If it is not (two notes written one by one, say), the
   first chord is selected and written.
 - **Up and Down** move the selection, round the list. Each move writes the
   selected chord in place of the last and plays it on the track's instrument,
@@ -991,7 +979,7 @@ rows around it; the layout is made for a Finnish keyboard, and a US one lacks
 the keys `ö` and `ä`. In an otonal or utonal song all eighteen notes of the scale
 are on keys, in two layouts that run in parallel: each key holds an otonal note or the utonal note nearest to it in pitch (neither is the other reversed; spellings as in
 [extended-diamond.md](extended-diamond.md)). The keys of the `q` row and the number row play a note with its
-chord at a wide cursor; the bottom row and the home row play roots alone (below). The number row is
+chord on a group track; the bottom row and the home row play roots alone (below). The number row is
 staggered, so a key on it sits between two keys of the `q` row. The `q` row has the core and the tritone:
 the seven notes of the 7-note step of the scale with the tritone between F and G on `q w e r t y u i`, then
 the tonic and the next note of the row an octave up on `o p`. The number row has the other ten notes in rising
@@ -1013,7 +1001,7 @@ A note with no chord of its own gets an inversion of a seventh chord with that n
 C, F, G are the same ratios in both scales. D𝄫, D♭↓, B and B♯ (on `1`, `2`, `9` and `0`) are the same name and the same 53-EDO key in both, and stand for a different ratio in each: D♭↓ is 15/14 in otonal and 16/15 in utonal.
 
 **Root keys.** The bottom row `z x c v b n m , . -` plays the roots of `q w e r t y u i o p`, and the home row
-`a s d f g h j k l ö ä` the roots of `1 2 3 4 5 6 7 8 9 0 +`, each the note of the chord key it lies under. A root is never completed to a chord at a wide cursor, so a left hand can play the root and a
+`a s d f g h j k l ö ä` the roots of `1 2 3 4 5 6 7 8 9 0 +`, each the note of the chord key it lies under. A root is never completed to a chord, so a left hand can play the root and a
 right hand the chord. The root keys, the bass keys, sound two octaves below the chord keys (a harmonic seventh is the overtones 4 to 7 of the note two octaves
 below its root, so the root key plays the chord's fundamental), whatever the keyboard's octave. A root held under a chord key is not turned
 over or merged into the chord: the chord stays as the key gives it.
@@ -1029,11 +1017,7 @@ above it rise from there. Chord entry takes the ratios of the keys pressed.
 In the key of C nothing is different. With the chords on the `q` row and the
 roots on the bottom row this gives an accordion's bass and chords, such as a waltz
 with the root on beat 1 and the chord on beats 2 and 3.
-**Two tracks at once.** Shift+click on a track in Live View adds it to the selected one (shift+click again takes it out; `add-next-track-to-selection`,
-`add-previous-track-to-selection` and `clear-track-selection` do it from the keyboard). With two pitched tracks selected the root keys play the
-lower one (the root track, marked R in its header) and the chord keys the other (the chord track, marked C); the chord is whole, its own
-root included, whatever the root track plays. The keys are only played: armed, the notes are written where the cursor is, as with one track,
-and the status line says the split is played and not written. Moving the cursor off the track ends the selection. (In 12, 19 and 31-EDO four keys whose
+(In 12, 19 and 31-EDO four keys whose
 name is a step off the nearest step of their ratio now give that step.)
 
 In a **diamond** song the 13 notes are on two rows like a piano: the eight

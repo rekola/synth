@@ -1,6 +1,8 @@
 #ifndef _CLIPHIGHLIGHT_H_
 #define _CLIPHIGHLIGHT_H_
 
+#include <vector>
+
 // A clip slot's transport/recording state (LaunchpadManager::
 // clipHighlight()) - on a Launchpad, Live View's per-pad overlay
 // (DeviceState::clip_highlight) on top of a clip's own identity-hue
@@ -28,5 +30,36 @@
 // than a new color, to keep the palette small, but tracked as its own
 // state since it overrides RECORDING rather than combining with it.
 enum class ClipHighlight { NONE, QUEUED, PLAYING, PAUSED, ARMED_EMPTY, RECORD_QUEUED, RECORDING, RECORD_STOPPING };
+
+// The state of several tracks' slots at once, for a group's slot and a scene's: queued while any is about to launch or
+// record, playing while any plays or records. `state_of` gives one track's.
+template <typename StateOf>
+ClipHighlight combinedClipState(const std::vector<int> & track_ids, int clip_index, StateOf && state_of) {
+  auto state = ClipHighlight::NONE;
+  for (auto id : track_ids) {
+    const auto one = state_of(id, clip_index);
+    if (one == ClipHighlight::QUEUED || one == ClipHighlight::RECORD_QUEUED) return ClipHighlight::QUEUED;
+    if (one == ClipHighlight::PLAYING || one == ClipHighlight::RECORDING) state = ClipHighlight::PLAYING;
+    if (one == ClipHighlight::PAUSED && state == ClipHighlight::NONE) state = ClipHighlight::PAUSED;
+  }
+  return state;
+}
+
+// A group's slot: its tracks' recording states first, as each press there records them together; an empty armed slot
+// only where all are.
+template <typename StateOf>
+ClipHighlight groupClipState(const std::vector<int> & track_ids, int clip_index, StateOf && state_of) {
+  bool all_armed_empty = !track_ids.empty();
+  auto recording = ClipHighlight::NONE;
+  for (auto id : track_ids) {
+    const auto one = state_of(id, clip_index);
+    all_armed_empty = all_armed_empty && one == ClipHighlight::ARMED_EMPTY;
+    if (one == ClipHighlight::RECORD_STOPPING || (one == ClipHighlight::RECORDING && recording != ClipHighlight::RECORD_STOPPING) ||
+        (one == ClipHighlight::RECORD_QUEUED && recording == ClipHighlight::NONE))
+      recording = one;
+  }
+  if (recording != ClipHighlight::NONE) return recording;
+  return all_armed_empty ? ClipHighlight::ARMED_EMPTY : combinedClipState(track_ids, clip_index, state_of);
+}
 
 #endif

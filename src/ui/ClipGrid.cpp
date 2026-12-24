@@ -39,6 +39,12 @@ asLeafTrack(const Song & song, int track_id) {
   return dynamic_cast<const LeafTrack *>(song.getMasterTrack().getChildByInternalId(track_id));
 }
 
+// A group whose tracks are folded out of the grid.
+bool isFolded(const Song & song, int track_id) {
+  auto track = song.getMasterTrack().getChildByInternalId(track_id);
+  return track && track->getType() == TrackType::GROUP && track->isCollapsed();
+}
+
 // Where a clip slot's background sits between its dark and bright state
 // color right now (0..1): playing and recording pulse smoothly, queued
 // states flash on and off - the terminal's stand-in for the Launchpad's own
@@ -137,30 +143,22 @@ ClipGrid::ClipGrid(cellui::Plane & parent) : UIElement(parent) {
   commands_.define(cellui::Command{"rename"}, [this]() { startRename(); });
   commands_.define(cellui::Command{"rename-track"}, [this]() {
     const Song & song = getController().getSong();
-    startTrackRename(song, song.getPlayableTrackIds());
+    startTrackRename(song, song.getClipColumnIds());
   });
   commands_.define(cellui::Command{"toggle-mute"}, [this]() {
-    auto & song = getController().getSong();
-    auto track_ids = song.getPlayableTrackIds();
-    if (cursor_track_index_ < 0 || cursor_track_index_ >= static_cast<int>(track_ids.size())) return;
-    auto track_id = track_ids[static_cast<size_t>(cursor_track_index_)];
-    bool now_muted = getController().toggleTrackMuted(track_id);
-    getController().log(now_muted ? "Muted" : "Unmuted");
+    if (auto id = getCursorTrackId(); id >= 0) toggleColumn(id, false);
   });
   commands_.define(cellui::Command{"cycle-monitor"}, [this]() {
-    auto & song = getController().getSong();
-    auto track_ids = song.getPlayableTrackIds();
-    if (cursor_track_index_ < 0 || cursor_track_index_ >= static_cast<int>(track_ids.size())) return;
-    getController().cycleTrackMonitor(track_ids[static_cast<size_t>(cursor_track_index_)]);
+    if (auto id = getCursorTrackId(); id >= 0 && !refusedOnGroup(id)) getController().cycleTrackMonitor(id);
   });
   commands_.define(cellui::Command{"toggle-solo"}, [this]() {
-    auto & song = getController().getSong();
-    auto track_ids = song.getPlayableTrackIds();
-    if (cursor_track_index_ < 0 || cursor_track_index_ >= static_cast<int>(track_ids.size())) return;
-    auto track_id = track_ids[static_cast<size_t>(cursor_track_index_)];
-    bool now_solo = getController().toggleTrackSolo(track_id);
-    getController().log(now_solo ? "Solo on" : "Solo off");
+    if (auto id = getCursorTrackId(); id >= 0) toggleColumn(id, true);
   });
+  // Folds a group's tracks out of the grid; on a track's own column, what it does in the pattern editor.
+  commands_.define(cellui::Command{"toggle-track-collapse"}, [this]() {
+    if (auto id = getCursorTrackId(); id >= 0) getController().toggleTrackCollapsed(id);
+  });
+  keymap_.bind(cellui::KeymapProfile::TERMINAL, cellui::KeyStroke::pack('c', true, false, true, false), cellui::Command{"toggle-track-collapse"});
   // 'm'/'s' are this view's own shortcuts; backslash/Ctrl-backslash match
   // PatternEditor's own toggle-mute/toggle-solo bindings, so either works
   // regardless of which of the two views is currently focused.
@@ -173,8 +171,9 @@ ClipGrid::ClipGrid(cellui::Plane & parent) : UIElement(parent) {
   // The slot under the cursor, when it's a clip row on a real track.
   auto cursor_slot = [this]() -> std::optional<std::pair<int, int>> {
     if (rowKindFor(cursor_row_) != RowKind::CLIP) return std::nullopt;
-    auto track_ids = getController().getSong().getPlayableTrackIds();
+    auto track_ids = getController().getSong().getClipColumnIds();
     if (cursor_track_index_ < 0 || cursor_track_index_ >= static_cast<int>(track_ids.size())) return std::nullopt;
+    if (refusedOnGroup(track_ids[static_cast<size_t>(cursor_track_index_)])) return std::nullopt;
     // A CLIP row's own physical offset doubles as its clip-list index.
     return std::make_pair(track_ids[static_cast<size_t>(cursor_track_index_)], physicalFor(cursor_row_));
   };
@@ -231,25 +230,27 @@ ClipGrid::ClipGrid(cellui::Plane & parent) : UIElement(parent) {
   commands_.define(cellui::Command{"quantize-clip"}, [this]() {
     if (rowKindFor(cursor_row_) != RowKind::CLIP) return;
     auto & song = getController().getSong();
-    auto track_ids = song.getPlayableTrackIds();
+    auto track_ids = song.getClipColumnIds();
     if (cursor_track_index_ < 0 || cursor_track_index_ >= static_cast<int>(track_ids.size())) return;
+    if (refusedOnGroup(track_ids[static_cast<size_t>(cursor_track_index_)])) return;
     auto done = quantizeClip(song, track_ids[static_cast<size_t>(cursor_track_index_)], physicalFor(cursor_row_));
     getController().log(done ? "Quantised clip" : "Quantise: nothing to quantise there");
   });
   // Stops the cursor track's clips on the next bar, leaving the other tracks.
   commands_.define(cellui::Command{"stop-track-clips"}, [this]() {
-    auto track_ids = getController().getSong().getPlayableTrackIds();
+    auto track_ids = getController().getSong().getClipColumnIds();
     if (cursor_track_index_ < 0 || cursor_track_index_ >= static_cast<int>(track_ids.size())) return;
-    getController().getClipPlayer().stopTrack(track_ids[static_cast<size_t>(cursor_track_index_)]);
+    for (auto id : getController().getSong().getPlayableTrackIdsUnder(track_ids[static_cast<size_t>(cursor_track_index_)])) getController().getClipPlayer().stopTrack(id);
   });
   // Adds or removes the stop button of the empty slot under the cursor -
   // a no-op on a slot with a clip, same as kill-region on an empty one.
   commands_.define(cellui::Command{"toggle-stop-button"}, [this]() {
     if (rowKindFor(cursor_row_) != RowKind::CLIP) return;
     auto & song = getController().getSong();
-    auto track_ids = song.getPlayableTrackIds();
+    auto track_ids = song.getClipColumnIds();
     if (cursor_track_index_ < 0 || cursor_track_index_ >= static_cast<int>(track_ids.size())) return;
     auto track_id = track_ids[static_cast<size_t>(cursor_track_index_)];
+    if (refusedOnGroup(track_id)) return;
     auto clip_row = physicalFor(cursor_row_);
     auto clips = song.getClips(track_id);
     if (clip_row < 0 || (static_cast<size_t>(clip_row) < clips.size() && !clips[static_cast<size_t>(clip_row)].isEmpty())) return;
@@ -418,6 +419,10 @@ ClipGrid::startTrackRename(const Song & song, const std::vector<int> & track_ids
   const int chip_width = 1;
   auto name_area_width = kColWidth - kHeaderFlagsWidth - chip_width;
   auto field = track_name_edit::field(synthStyles(), structure.getBaselineInfo(track_id), track->getName(), 0, col_x + chip_width, name_area_width);
+  if (song.isGroupTrack(track_id)) { // no number before the name
+    field.col = col_x + chip_width;
+    field.width = name_area_width;
+  }
   renaming_track_id_ = track_id;
   inline_editor_.open(field, [this, track_id](std::string text) {
     auto & target_song = getController().getSong();
@@ -475,6 +480,7 @@ ClipGrid::hitTest(int screen_y, int screen_x, int num_tracks) const {
   hit.column = column;
   if (y == 0) {
     hit.physical = -1;
+    hit.launch = cell % (kColWidth + 1) == 1; // a group's fold mark
     return hit;
   }
   auto physical = rowAtCell(y - 1);
@@ -544,10 +550,63 @@ cellui::Dial & ClipGrid::dialAt(int track_id, int send) {
   return *slot;
 }
 
+void ClipGrid::setCursorTrack(int track_id) {
+  const Song & song = getController().getSong();
+  auto columns = song.getClipColumnIds();
+  auto it = std::find(columns.begin(), columns.end(), track_id);
+  // A track folded away is stood for by its group.
+  if (it == columns.end()) {
+    it = std::find_if(columns.begin(), columns.end(), [&](int id) {
+      return isFolded(song, id) && song.getMasterTrack().getChildByInternalId(id)->getChildByInternalId(track_id);
+    });
+  }
+  if (it != columns.end()) cursor_track_index_ = static_cast<int>(it - columns.begin());
+}
+
+int ClipGrid::getCursorTrackId() const {
+  auto columns = getController().getSong().getClipColumnIds();
+  return cursor_track_index_ >= 0 && cursor_track_index_ < static_cast<int>(columns.size()) ? columns[static_cast<size_t>(cursor_track_index_)] : -1;
+}
+
+void ClipGrid::selectColumn(int track_id) {
+  if (getController().getSong().isGroupTrack(track_id) && group_callback_)
+    group_callback_(track_id);
+  else
+    getController().getSong().setCurrentTrackId(track_id);
+}
+
+bool ClipGrid::refusedOnGroup(int track_id) {
+  if (!getController().getSong().isGroupTrack(track_id)) return false;
+  getController().log("A group holds no clips: move into one of its tracks");
+  return true;
+}
+
+void ClipGrid::toggleColumn(int track_id, bool solo) {
+  auto & song = getController().getSong();
+  auto ids = song.getPlayableTrackIdsUnder(track_id);
+  auto on = [&](int id) {
+    auto leaf = asLeafTrack(song, id);
+    return leaf && (solo ? leaf->isSolo() : leaf->isMuted());
+  };
+  const bool all = std::all_of(ids.begin(), ids.end(), on);
+  Song::Edit edit(song, solo ? "toggle solo" : "toggle mute", Song::Edit::Kind::STRUCTURE, Song::Edit::Origin::SYNC);
+  for (auto id : ids) {
+    if (on(id) != all) continue;
+    if (solo)
+      getController().toggleTrackSolo(id);
+    else
+      getController().toggleTrackMuted(id);
+  }
+  if (solo)
+    getController().log(all ? "Solo off" : "Solo on");
+  else
+    getController().log(all ? "Unmuted" : "Muted");
+}
+
 // Puts the cursor on a dial, the way a click on any cell does.
 void ClipGrid::selectDial(int track_id, int send) {
   const Song & song = getController().getSong();
-  auto track_ids = song.getPlayableTrackIds();
+  auto track_ids = song.getClipColumnIds();
   auto num_tracks = static_cast<int>(track_ids.size());
   int column = num_tracks; // the master's
   for (int i = 0; i < num_tracks; i++) {
@@ -557,7 +616,7 @@ void ClipGrid::selectDial(int track_id, int send) {
   cursor_send_ = std::max(0, send - 1);
   cursor_row_ = clipRowCount() + (send == 0 ? 2 : 1);
   view_detached_ = false;
-  if (column < num_tracks) getController().getSong().setCurrentTrackId(track_id);
+  if (column < num_tracks) selectColumn(track_id);
 }
 
 // The dial under the cursor, if it is on one.
@@ -565,10 +624,11 @@ cellui::Dial * ClipGrid::cursorDial() {
   auto kind = rowKindFor(cursor_row_);
   if (kind != RowKind::SENDS && kind != RowKind::MAIN) return nullptr;
   const Song & song = getController().getSong();
-  auto track_ids = song.getPlayableTrackIds();
+  auto track_ids = song.getClipColumnIds();
   auto num_tracks = static_cast<int>(track_ids.size());
   if (cursor_track_index_ < 0 || cursor_track_index_ > num_tracks) return nullptr;
   auto track_id = cursor_track_index_ < num_tracks ? track_ids[static_cast<size_t>(cursor_track_index_)] : song.getMasterTrack().getInternalId();
+  if (song.isGroupTrack(track_id)) return nullptr;
   return &dialAt(track_id, kind == RowKind::MAIN ? 0 : cursor_send_ + 1);
 }
 
@@ -615,7 +675,7 @@ bool ClipGrid::dialWheel(int row, int col, bool up, bool shift) {
 
 bool ClipGrid::handleMouse(int row, int col, float fy, bool shift, bool release) {
   const Song & song = getController().getSong(); // see keyDown()'s own comment on why const
-  auto track_ids = song.getPlayableTrackIds();
+  auto track_ids = song.getClipColumnIds();
   auto num_tracks = static_cast<int>(track_ids.size());
   auto target = hitTest(row, col, num_tracks);
 
@@ -643,27 +703,28 @@ bool ClipGrid::handleMouse(int row, int col, float fy, bool shift, bool release)
 
   // A stop leaves the selection, and so where live notes go, alone.
   if (isStopButton(target)) {
-    getController().getClipPlayer().stopTrack(track_ids[static_cast<size_t>(target.column)]);
+    for (auto id : song.getPlayableTrackIdsUnder(track_ids[static_cast<size_t>(target.column)])) getController().getClipPlayer().stopTrack(id);
     return true;
   }
 
-  // Shift adds a track to the selected one (a second one splits the keys), or takes it out again.
-  if (shift && target.column < num_tracks) {
-    getController().toggleSplitTrack(track_ids[static_cast<size_t>(target.column)]);
+  cursor_track_index_ = target.column;
+  if (target.logical_row == 0) { // the header, or a label/divider row: only the track is picked
+    if (target.column < num_tracks && song.isGroupTrack(track_ids[static_cast<size_t>(target.column)])) {
+      selectColumn(track_ids[static_cast<size_t>(target.column)]);
+      if (target.launch && target.physical == -1) getController().toggleTrackCollapsed(track_ids[static_cast<size_t>(target.column)]);
+    }
     return true;
   }
-  getController().clearSplitTracks();
-  cursor_track_index_ = target.column;
-  if (target.logical_row == 0) return true; // the header, or a label/divider row: only the track is picked
   cursor_send_ = std::max(0, target.send); // meaningful on the Sends row only
   cursor_row_ = target.logical_row;
   view_detached_ = false;
-  if (target.column < num_tracks) getController().getSong().setCurrentTrackId(track_ids[static_cast<size_t>(target.column)]); // non-const, see keyDown()'s own `song` comment
+  if (target.column < num_tracks) selectColumn(track_ids[static_cast<size_t>(target.column)]);
 
   // The dials' groups only take the cursor; the dials open their own editors.
   auto kind = rowKindFor(cursor_row_);
   if (kind == RowKind::CLIP && cursor_track_index_ < num_tracks && !target.launch) {
     auto track_id = track_ids[static_cast<size_t>(cursor_track_index_)];
+    if (song.isGroupTrack(track_id)) return true;
     int slot = physicalFor(cursor_row_);
     auto clip = song.getClips(track_id)[static_cast<size_t>(slot)];
     if (select_callback_ && clip && !clip.isEmpty()) select_callback_(track_id, slot);
@@ -678,7 +739,7 @@ bool ClipGrid::handleMouse(int row, int col, float fy, bool shift, bool release)
 // scene slot, the scene.
 void ClipGrid::startRename() {
   const Song & song = getController().getSong();
-  auto track_ids = song.getPlayableTrackIds();
+  auto track_ids = song.getClipColumnIds();
   auto num_tracks = static_cast<int>(track_ids.size());
   if (cursor_track_index_ == num_tracks && rowKindFor(cursor_row_) == RowKind::CLIP) {
     startSceneRename();
@@ -725,7 +786,7 @@ void ClipGrid::putClipSlot(cellui::Plane & plane, int y, int x, const string & t
 }
 
 std::optional<std::pair<int, int>> ClipGrid::clipSlotAt(int row, int col) const {
-  auto num_tracks = static_cast<int>(getController().getSong().getPlayableTrackIds().size());
+  auto num_tracks = static_cast<int>(getController().getSong().getClipColumnIds().size());
   auto hit = hitTest(row, col, num_tracks);
   if (hit.column < 0 || hit.column >= num_tracks || hit.logical_row <= 0 || rowKindFor(hit.logical_row) != RowKind::CLIP) return std::nullopt;
   return std::make_pair(hit.column, hit.physical);
@@ -748,7 +809,7 @@ void ClipGrid::startClipDrag(const cellui::MouseMove & e) {
     return;
   }
   auto & song = getController().getSong();
-  auto track_ids = song.getPlayableTrackIds();
+  auto track_ids = song.getClipColumnIds();
   if (candidate.track_index >= static_cast<int>(track_ids.size())) return;
   auto track_id = track_ids[static_cast<size_t>(candidate.track_index)];
   auto clips = song.getClips(track_id);
@@ -786,20 +847,24 @@ void ClipGrid::startClipDrag(const cellui::MouseMove & e) {
 std::string ClipGrid::trackLabel(int track_id, bool editing) const {
   auto & song = getController().getSong();
   SongStructure structure(song);
-  auto leaf = dynamic_cast<const LeafTrack *>(song.getMasterTrack().getChildByInternalId(track_id));
+  auto track = song.getMasterTrack().getChildByInternalId(track_id);
+  if (song.isGroupTrack(track_id)) return editing ? "" : track->getName().empty() ? "Group"
+                                                                                  : track->getName();
+  auto leaf = dynamic_cast<const LeafTrack *>(track);
   return track_name_edit::label(structure.getBaselineInfo(track_id).color_ordinal_, leaf ? leaf->getName() : std::string(), editing);
 }
 
 // A track picked up by its header: a ghost of the header follows the pointer,
 // and the header it was lifted from shows dim.
 void ClipGrid::startTrackDrag(const DragCandidate & candidate, const cellui::MouseMove & e) {
-  auto track_ids = getController().getSong().getPlayableTrackIds();
+  auto track_ids = getController().getSong().getClipColumnIds();
   if (candidate.track_index >= static_cast<int>(track_ids.size())) return;
   auto track_id = track_ids[static_cast<size_t>(candidate.track_index)];
   auto label = trackLabel(track_id);
   auto & styles = synthStyles();
   SongStructure structure(getController().getSong());
-  Color chip = styles.trackChipColor(structure.getBaselineInfo(track_id).color_ordinal_);
+  auto under = getController().getSong().getPlayableTrackIdsUnder(track_id);
+  Color chip = styles.trackChipColor(structure.getBaselineInfo(under.empty() ? track_id : under.front()).color_ordinal_);
   auto cell = contentCell(e.col - screenPosition().second);
   float grab_x = static_cast<float>(cell % (kColWidth + 1)) + (e.x - static_cast<float>(e.col));
   float grab_y = e.y - static_cast<float>(e.row);
@@ -827,7 +892,7 @@ void ClipGrid::startTrackDrag(const DragCandidate & candidate, const cellui::Mou
 bool ClipGrid::trackDragOver(const cellui::DragOver & e) {
   auto * drag = e.payload.get<TrackDrag>();
   auto & song = getController().getSong();
-  auto track_ids = song.getPlayableTrackIds();
+  auto track_ids = song.getClipColumnIds();
   auto hit = hitTest(e.row, e.col, static_cast<int>(track_ids.size()));
   bool accepted = drag && hit.column >= 0 && hit.column < static_cast<int>(track_ids.size()) &&
                   song.canMoveTrack(drag->track_id, track_ids[static_cast<size_t>(hit.column)]);
@@ -844,7 +909,7 @@ bool ClipGrid::trackDragOver(const cellui::DragOver & e) {
 bool ClipGrid::trackDrop(const cellui::Drop & e) {
   auto * drag = e.payload.get<TrackDrag>();
   auto & song = getController().getSong();
-  auto track_ids = song.getPlayableTrackIds();
+  auto track_ids = song.getClipColumnIds();
   auto hit = hitTest(e.row, e.col, static_cast<int>(track_ids.size()));
   if (!drag || hit.column < 0 || hit.column >= static_cast<int>(track_ids.size())) return false;
   auto onto = track_ids[static_cast<size_t>(hit.column)];
@@ -864,7 +929,7 @@ bool ClipGrid::dragOver(const cellui::DragOver & e) {
   std::optional<std::pair<int, int>> target;
   bool accepted = false;
   if (slot) {
-    auto track_ids = getController().getSong().getPlayableTrackIds();
+    auto track_ids = getController().getSong().getClipColumnIds();
     // Its own slot is a candidate like any other; dropping there does nothing.
     accepted = canHold(track_ids[static_cast<size_t>(slot->first)], drag->track_type);
     if (accepted) target = slot;
@@ -885,7 +950,7 @@ bool ClipGrid::drop(const cellui::Drop & e) {
   auto slot = clipSlotAt(e.row, e.col);
   if (!drag || !slot) return false;
   auto & song = getController().getSong();
-  auto track_ids = song.getPlayableTrackIds();
+  auto track_ids = song.getClipColumnIds();
   auto target_track = track_ids[static_cast<size_t>(slot->first)];
   if (!canHold(target_track, drag->track_type)) return false;
   if (target_track == drag->track_id && slot->second == drag->clip_index) return true;
@@ -899,7 +964,7 @@ bool ClipGrid::drop(const cellui::Drop & e) {
 bool ClipGrid::openContextMenu(const cellui::MouseDown & e) {
   if (inline_editor_.isOpen() || isDialEditing()) return true;
   const Song & song = getController().getSong();
-  auto track_ids = song.getPlayableTrackIds();
+  auto track_ids = song.getClipColumnIds();
   auto num_tracks = static_cast<int>(track_ids.size());
   auto target = hitTest(e.row, e.col, num_tracks);
   if (target.column < 0 || target.column >= num_tracks) return false; // the master column has none
@@ -910,13 +975,19 @@ bool ClipGrid::openContextMenu(const cellui::MouseDown & e) {
   if (!header) cursor_row_ = target.logical_row;
   view_detached_ = false;
   auto track_id = track_ids[static_cast<size_t>(target.column)];
-  getController().getSong().setCurrentTrackId(track_id);
+  selectColumn(track_id);
 
   OpenContextMenu menu;
   menu.row = e.row;
   menu.col = e.col;
   using Item = ContextMenuItem;
-  if (header) {
+  if (getController().getSong().isGroupTrack(track_id)) {
+    if (header)
+      menu.items = {Item::named(isFolded(song, track_id) ? "Unfold Group" : "Fold Group", "toggle-track-collapse"), Item::line(), Item::named("Mute", "toggle-mute"), Item::named("Solo", "toggle-solo"), Item::named("Arm for Recording", "toggle-record-arm"), Item::line(), Item::named("Rename Track...", "rename-track"), Item::named("Stop Track Clips", "stop-track-clips")};
+    else
+      menu.items = {{"Launch", [this] { activateCell(getController().getSong(), getController().getSong().getClipColumnIds()); }},
+                    Item::named("Stop Track Clips", "stop-track-clips")};
+  } else if (header) {
     menu.items = {Item::named("Monitor", "cycle-monitor"), Item::named("Mute", "toggle-mute"), Item::named("Solo", "toggle-solo"), Item::named("Arm for Recording", "toggle-record-arm"),
                   Item::line(), Item::named("Rename Track...", "rename-track"), Item::named("Stop Track Clips", "stop-track-clips")};
   } else {
@@ -924,7 +995,7 @@ bool ClipGrid::openContextMenu(const cellui::MouseDown & e) {
     auto clips = song.getClips(track_id);
     bool populated = clip_index >= 0 && clip_index < static_cast<int>(clips.size()) && !clips[static_cast<size_t>(clip_index)].isEmpty();
     if (populated) {
-      menu.items = {{"Launch", [this] { activateCell(getController().getSong(), getController().getSong().getPlayableTrackIds()); }},
+      menu.items = {{"Launch", [this] { activateCell(getController().getSong(), getController().getSong().getClipColumnIds()); }},
                     Item::named("Stop Track Clips", "stop-track-clips"),
                     Item::line(),
                     Item::named("Clip Properties...", "clip-properties"),
@@ -962,12 +1033,12 @@ bool ClipGrid::mouseDown(const cellui::MouseDown & e) {
   // A press on a clip may turn into a drag.
   drag_candidate_.reset();
   if (taken) {
-    auto num_tracks = static_cast<int>(getController().getSong().getPlayableTrackIds().size());
+    auto num_tracks = static_cast<int>(getController().getSong().getClipColumnIds().size());
     auto hit = hitTest(e.row, e.col, num_tracks);
     if (hit.column >= 0 && hit.column < num_tracks && hit.physical == -1) {
       drag_candidate_ = DragCandidate{hit.column, -1, e.y, e.x};
     } else if (auto slot = clipSlotAt(e.row, e.col)) {
-      auto track_ids = getController().getSong().getPlayableTrackIds();
+      auto track_ids = getController().getSong().getClipColumnIds();
       auto clips = getController().getSong().getClips(track_ids[static_cast<size_t>(slot->first)]);
       if (slot->second < static_cast<int>(clips.size()) && !clips[static_cast<size_t>(slot->second)].isEmpty())
         drag_candidate_ = DragCandidate{slot->first, slot->second, e.y, e.x};
@@ -1020,7 +1091,7 @@ bool ClipGrid::keyDown(const cellui::KeyDown & e) {
   // loop toggle) each fetch their own non-const reference locally instead
   // of widening this one.
   const Song & song = getController().getSong();
-  auto track_ids = song.getPlayableTrackIds();
+  auto track_ids = song.getClipColumnIds();
   auto num_tracks = static_cast<int>(track_ids.size());
 
   // While a rename editor is open it owns every key.
@@ -1084,7 +1155,7 @@ bool ClipGrid::keyDown(const cellui::KeyDown & e) {
   // background needs to find the right track regardless of which widget
   // actually moved the cursor last).
   if (cursor_track_index_ >= 0 && cursor_track_index_ < num_tracks) {
-    getController().getSong().setCurrentTrackId(track_ids[static_cast<size_t>(cursor_track_index_)]); // non-const, see `song`'s own comment above
+    selectColumn(track_ids[static_cast<size_t>(cursor_track_index_)]);
   }
 
   return true;
@@ -1099,7 +1170,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
     for (auto & [key, dial] : dials_) dial->cancelEdit();
   }
   const Song & song = getController().getSong(); // see keyDown()'s own comment on why const
-  auto track_ids = song.getPlayableTrackIds();
+  auto track_ids = song.getClipColumnIds();
   auto num_tracks = static_cast<int>(track_ids.size());
 
   auto [ rows, cols ] = getDim();
@@ -1156,21 +1227,17 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   bool dials_changed = dials_state != current_dials_state_;
   current_dials_state_ = dials_state;
   auto clip_rows = clipRowCount();
+  // The tracks of each column, a group's being those it holds.
+  std::vector<std::vector<int>> under;
+  for (auto id : track_ids) under.push_back(song.getPlayableTrackIdsUnder(id));
   auto clipState = [&](int track_index, int clip_row) {
     if (!clip_state_source_ || track_index >= num_tracks || clip_row >= clip_rows) return ClipHighlight::NONE;
-    return clip_state_source_(track_ids[static_cast<size_t>(track_index)], clip_row);
+    auto id = track_ids[static_cast<size_t>(track_index)];
+    return song.isGroupTrack(id) ? groupClipState(under[static_cast<size_t>(track_index)], clip_row, clip_state_source_) : clip_state_source_(id, clip_row);
   };
-  // A scene's state, for its master slot: queued while any track in it is
-  // about to launch or record, playing while any plays or records.
   auto sceneState = [&](int clip_row) {
-    auto state = ClipHighlight::NONE;
-    for (int t = 0; t < num_tracks; t++) {
-      auto s = clipState(t, clip_row);
-      if (s == ClipHighlight::QUEUED || s == ClipHighlight::RECORD_QUEUED) return ClipHighlight::QUEUED;
-      if (s == ClipHighlight::PLAYING || s == ClipHighlight::RECORDING) state = ClipHighlight::PLAYING;
-      if (s == ClipHighlight::PAUSED && state == ClipHighlight::NONE) state = ClipHighlight::PAUSED;
-    }
-    return state;
+    if (!clip_state_source_ || clip_row >= clip_rows) return ClipHighlight::NONE;
+    return combinedClipState(song.getPlayableTrackIds(), clip_row, clip_state_source_);
   };
   auto master_id = song.getMasterTrack().getInternalId();
   // The track (or, past the last track, the master) a column index shows.
@@ -1286,7 +1353,6 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
 
   SongStructure structure(song);
   auto cursor_physical = physicalFor(cursor_row_);
-  const auto split = getController().getKeySplit();
 
   for (auto vc = 0; vc < drawn_cols; vc++) {
     auto track_index = first_col_ + vc;
@@ -1300,6 +1366,10 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
     auto x = vc * (kColWidth + 1) - col_shift_;
     auto * leaf = asLeafTrack(song, track_id);
     auto clips = song.getClips(track_id);
+    const bool group = song.isGroupTrack(track_id);
+    const auto & tracks = under[static_cast<size_t>(track_index)];
+    // What a group's column shows of its tracks: all muted, all soloed, any taken over.
+    auto all_of = [&](auto test) { return !tracks.empty() && std::all_of(tracks.begin(), tracks.end(), [&](int id) { auto l = asLeafTrack(song, id); return l && test(*l); }); };
 
     // Header (row 0, never part of the scrolled/cursor-addressable row
     // axis below) - the exact same "T<N> name" label PatternEditor's own
@@ -1336,33 +1406,31 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
     if (drop_here) header_plane.putstr(0, x, string(static_cast<size_t>(kColWidth), ' '));
     if (lifted) header_plane.setFgColor(styles.window_border_color);
     bool renaming = renaming_track_id_ == track_id && inline_editor_.isOpen();
-    header_plane.putText(0, x + chip_width, name_width, trackLabel(track_id, renaming), cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS});
+    const int mark_width = group && !renaming ? 2 : 0;
+    if (mark_width) header_plane.putstr(0, x + chip_width, isFolded(song, track_id) ? glyph::kCollapsed : glyph::kExpanded);
+    header_plane.putText(0, x + chip_width + mark_width, name_width - mark_width, trackLabel(track_id, renaming), cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS});
     if (drop_here) {
       header_plane.setFgColor(styles.window_fg_color);
       bool before = track_drag_source_ && track_index < *track_drag_source_;
       header_plane.putstr(0, before ? x : x + kColWidth - 1, before ? "<" : ">");
     }
     if (chip_width > 0) {
-      header_plane.setFgColor(styles.trackChipColor(structure.getBaselineInfo(track_id).color_ordinal_));
+      header_plane.setFgColor(styles.trackChipColor(structure.getBaselineInfo(group ? tracks.front() : track_id).color_ordinal_));
       header_plane.putstr(0, x, glyph::kLeftHalfBlock);
     }
-    bool muted = leaf && leaf->isMuted();
-    bool solo = leaf && leaf->isSolo();
+    bool muted = all_of([](const LeafTrack & l) { return l.isMuted(); });
+    bool solo = all_of([](const LeafTrack & l) { return l.isSolo(); });
     auto monitor = leaf ? leaf->getMonitor() : LeafTrack::Monitor::AUTO;
     // The leading two cells mark a track playing Live View rather than
     // the arrangement; otherwise they're left to the header's own blank.
-    if (getController().getClipPlayer().isTakenOver(track_id)) {
+    if (std::any_of(tracks.begin(), tracks.end(), [&](int id) { return getController().getClipPlayer().isTakenOver(id); })) {
       header_plane.setFgColor(styles.clip_override_color);
       header_plane.putstr(0, x + name_width, glyph::kDiamond);
     }
     // Two selected tracks play together: R for the one the root keys play, C the chord keys.
-    if (split.has(track_id)) {
-      header_plane.setFgColor(styles.window_fg_color);
-      header_plane.putstr(0, x + name_width + 1, track_id == split.root_track ? "R" : "C");
-    }
     header_plane.setFgColor(monitor == LeafTrack::Monitor::IN ? styles.monitor_color : monitor == LeafTrack::Monitor::AUTO ? styles.window_fg_color
                                                                                                                            : styles.window_border_color);
-    header_plane.putstr(0, x + name_width + 2, monitor == LeafTrack::Monitor::AUTO ? "A" : "I");
+    if (!group) header_plane.putstr(0, x + name_width + 2, monitor == LeafTrack::Monitor::AUTO ? "A" : "I");
     header_plane.setFgColor(muted ? styles.mute_color : styles.window_border_color);
     header_plane.putstr(0, x + name_width + 3, "M");
     header_plane.setFgColor(solo ? styles.solo_color : styles.window_border_color);
@@ -1379,8 +1447,8 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
       // The rows of the Sends and Main groups are the dials': a plain
       // background here (and the Sends caption), the dials drawn over it
       // after the loop.
-      if ((physical_row >= clip_rows + kSendsTop && physical_row <= clip_rows + kSendsBottom) ||
-          (physical_row >= clip_rows + kMainTop && physical_row <= clip_rows + kMainBottom)) {
+      if (!group && ((physical_row >= clip_rows + kSendsTop && physical_row <= clip_rows + kSendsBottom) ||
+                     (physical_row >= clip_rows + kMainTop && physical_row <= clip_rows + kMainBottom))) {
         putDialGroupRow(styles, y, x, physical_row - clip_rows);
         continue;
       }
@@ -1416,7 +1484,26 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
         // genuinely past the list's own end.
         bool has_real_clip = clip_row < clips.size() && !clips[clip_row].isEmpty() &&
                              !(drag_source_ && !drag_copy_ && *drag_source_ == std::make_pair(track_index, static_cast<int>(clip_row))); // its clip is in the air
-        if (has_real_clip) {
+        if (group) {
+          // A group slot is filled, in the colour of its first track with a clip there, and launches them all.
+          std::optional<int> first;
+          bool stops = false;
+          for (auto id : tracks) {
+            auto held = song.getClips(id);
+            const bool has = clip_row < held.size() && !held[clip_row].isEmpty();
+            if (has && !first) first = id;
+            stops = stops || clip_row >= held.size() || held[clip_row].hasStopButton();
+          }
+          if (first) {
+            text = " P";
+            row_bg = structure.getBaselineInfo(*first).getColor(styles.tracks).blend(0.3f, styles.grid_bg_color);
+            has_real_clip = true;
+          } else {
+            text = stops ? " S" : "";
+            row_fg = styles.window_fg_color.blend(0.5f, Color(0, 0, 0));
+            row_bg = styles.grid_bg_color.blend(0.07f, Color(255, 255, 255));
+          }
+        } else if (has_real_clip) {
           auto clip = clips[clip_row];
           // The number as the pattern editor counts clips, then the name if it has one.
           auto name = std::to_string(clip_row + 1);
@@ -1519,7 +1606,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
         // cursor stands as high, so no clip's shadow falls on it, but casts none
         // of its own.
         if (has_real_clip || previewed || is_cursor_cell) clip_card::lift(body_plane, styles, is_cursor_cell);
-        putClipSlot(body_plane, y, x, text, clip_label, label_cols, previewed ? drag_looping_ : has_real_clip && clips[clip_row].isLooping(), is_edited_clip && !previewed, row_fg, row_bg);
+        putClipSlot(body_plane, y, x, text, clip_label, label_cols, previewed ? drag_looping_ : !group && has_real_clip && clips[clip_row].isLooping(), is_edited_clip && !previewed, row_fg, row_bg);
         if (state_glyph) {
           body_plane.setFgColor(glyph_fg);
           putButtonGlyph(body_plane, y, x, state_glyph);
@@ -1535,7 +1622,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
       if (is_divider) {
         text = dividerLine(physical_row - clip_rows);
         fg = styles.window_border_color;
-      } else if (physical_row == clip_rows + kDirectionLabel) { // Direction label (decorative)
+      } else if (physical_row == clip_rows + kDirectionLabel && !group) { // Direction label (decorative)
         text = fmt::format("{:>4}{:>5}{:>6}", "Az", "El", "Dist");
         fg = styles.window_accent_fg_color;
       } else if (physical_row == clip_rows + kDirectionValue && leaf) { // Direction value, azimuth/elevation/distance on one line
@@ -1560,7 +1647,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
     }
 
     if (leaf) renderDials(styles, x, drawn_rows, track_index, track_id, leaf->getSends());
-    renderMeter(styles, x, drawn_rows, track_id);
+    if (!group) renderMeter(styles, x, drawn_rows, track_id);
 
     setFgColor(styles.window_border_color);
     setBgColor(styles.heading_bg_color); // the header row's own backdrop, not the plain window background below it
@@ -1595,7 +1682,7 @@ ClipGrid::renderMasterColumn(const StyleProvider & styles, int x, int rows, bool
   auto clip_rows = clipRowCount();
   auto cursor_physical = physicalFor(cursor_row_);
   bool cursor_here = cursor_track_index_ == num_tracks;
-  auto track_ids = song.getPlayableTrackIds();
+  auto track_ids = song.getClipColumnIds();
   auto & body_plane = body();
 
   // Header: the master has no Mute/Solo or Monitor - only leaf tracks do.
@@ -1706,6 +1793,11 @@ TrackStatus ClipGrid::trackStatus(int track_id) const {
   auto & controller = getController();
   const Song & song = controller.getSong();
   auto & info = controller.getPlaybackInfo();
+  if (song.isGroupTrack(track_id)) {
+    // Its stop button stands for those of its tracks: queued while any is, else lit while any has something to stop.
+    for (auto id : song.getPlayableTrackIdsUnder(track_id)) status.stop = std::max(status.stop, trackStatus(id).stop);
+    return status;
+  }
   auto leaf = asLeafTrack(song, track_id);
   if (leaf && controller.isMonitoring(track_id)) status.input = leaf->getType() == TrackType::SAMPLE ? TrackStatus::Input::AUDIO : TrackStatus::Input::NOTES;
 

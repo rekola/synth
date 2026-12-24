@@ -1108,7 +1108,7 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
     const bool kit = row.kind == OutlineRowKind::LIBRARY_INSTRUMENT && isKitPath(row.ref_name);
     const Tuning key_tuning = kit ? Tuning::PERCUSSION : preview_song.getTuning();
     const bool root_key = !kit && isRootKey(note_key, preview_song.getScale());
-    const int preview_octave = routeKey({}, -1, root_key, getController().getGlobalOctave()).octave;
+    const int preview_octave = routeKey(-1, root_key, getController().getGlobalOctave()).octave;
     if (auto key_note = kit ? std::nullopt : keyToNote(note_key, preview_song.getTuning(), preview_song.getScale(), preview_song.getKey(), preview_octave)) {
       midi_note = key_note->value;
       key_ratio = key_note->gamut_index;
@@ -1123,7 +1123,7 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
       auto & chord_player = getController().chordPlayer();
       chord_player.setPreviewInstrument(row.ref_name);
       if (chord_player.completes(ChordPlayer::kPreviewTrack)) {
-        chord_player.press(note_key, ChordPlayer::kPreviewTrack, 0, midi_note, key_ratio, e.release_reported, root_key, -1, shifted);
+        chord_player.press(note_key, ChordPlayer::kPreviewTrack, 0, midi_note, key_ratio, e.release_reported, root_key, shifted);
         return true;
       }
     }

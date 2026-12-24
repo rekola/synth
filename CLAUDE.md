@@ -111,7 +111,7 @@ the rules files above.
   `~/.config/synth/devices.conf`, never in a song (`docs/devices.md`).
 - With no file, the default song is made in code (`fillDefaultSong()`,
   `src/model/DefaultSong.cpp`), as is every new buffer: percussion and a group
-  of three instruments, otonal, 53-EDO. The tests replace it with a plain
+  of a bass and a piano, otonal, 53-EDO. The tests replace it with a plain
   piano and percussion song (`Controller::new_song_content`). The UI starts in Live View on the
   clip grid. SIGINT/SIGTERM/SIGHUP end any
   UI mode cleanly.

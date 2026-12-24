@@ -386,6 +386,10 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
       // to be running for.
       if (!clip_grid_focused_ && !getPlaybackInfo().isPlaying()) startAutoRecordPlayback(record_arm_auto_started_playback_);
     } else if (clip_grid_focused_) {
+      if (song.isGroupTrack(track_id) && !ChordStack::of(song, track_id)) {
+        log("A group records through its chord stack, and this one has none");
+        return;
+      }
       // Per-track Live View note capture: arming alone starts nothing
       // (toggleTrackArmed() is pure readiness, and already stops/finalizes
       // any in-flight take on the way to disarming - see its own doc
@@ -1129,6 +1133,96 @@ void Controller::armTrack(int track_id) {
   if (auto song = getCurrentSong()) song->setCurrentTrackId(track_id);
 }
 
+bool Controller::isTrackArmed(int track_id) const {
+  if (armed_track_ == track_id) return true;
+  auto song = getCurrentSong();
+  return armed_track_ && song && ChordStack::holds(*song, *armed_track_, track_id);
+}
+
+std::optional<int>
+Controller::getTakeGroup() const {
+  auto song = getCurrentSong();
+  if (!song || !armed_track_) return std::nullopt;
+  for (auto & [track_id, take] : clip_recording_takes_) {
+    if (ChordStack::holds(*song, *armed_track_, track_id)) return armed_track_;
+  }
+  return std::nullopt;
+}
+
+void Controller::trimGroupTakes(int group_id) {
+  auto song = getCurrentSong();
+  auto stack = song ? ChordStack::of(*song, group_id) : std::nullopt;
+  if (!stack) return;
+  for (auto id : stack->children()) trimClipRecordingClip(id);
+}
+
+void Controller::recordTakeNote(int track_id, int column, int value, int velocity) {
+  auto it = clip_recording_takes_.find(track_id);
+  auto song = getCurrentSong();
+  if (it == clip_recording_takes_.end() || !song) return;
+  const auto take_step = song->getRecordQuantize() ? clip_player_.quantizedStep() : clip_player_.rawStep();
+  // Every track of the take gets its clip with the first note, so each has one to play back.
+  for (auto id : it->second.group_tracks) {
+    if (id != track_id) ensureClipRecordingClip(id, take_step.step, take_step.bar_start);
+  }
+  const auto row = ensureClipRecordingClip(track_id, take_step.step, take_step.bar_start);
+  auto clips = song->getClips(track_id);
+  const auto clip_index = getClipRecordingClipIndex(track_id);
+  if (row < 0 || clip_index < 0 || clip_index >= static_cast<int>(clips.size())) return;
+  auto clip = clips[static_cast<size_t>(clip_index)];
+  Note note(value, static_cast<short>(velocity), static_cast<short>(take_step.delay));
+  tuneNewNote(*song, track_id, note);
+  Song::Edit edit(*song, "record note");
+  clip.getLeafPattern().setNote(row % std::max(1, clip.getLength()), column, note);
+}
+
+void Controller::recordTakeOff(int track_id, int column) {
+  auto it = clip_recording_takes_.find(track_id);
+  auto song = getCurrentSong();
+  if (it == clip_recording_takes_.end() || !it->second.clip_ready || !song) return;
+  endNotePressure(track_id, column);
+  const auto take_step = song->getRecordQuantize() ? clip_player_.quantizedStep() : clip_player_.rawStep();
+  const auto row = ensureClipRecordingClip(track_id, take_step.step, take_step.bar_start);
+  auto clips = song->getClips(track_id);
+  const auto clip_index = getClipRecordingClipIndex(track_id);
+  if (row < 0 || clip_index < 0 || clip_index >= static_cast<int>(clips.size())) return;
+  auto clip = clips[static_cast<size_t>(clip_index)];
+  auto pattern = clip.getLeafPattern();
+  const auto clip_row = row % std::max(1, clip.getLength());
+  // A row holds the note or its off, and the note is kept.
+  const auto at = pattern.getNote(clip_row, column);
+  if (at.isDefined() && !at.isOff() && !at.isAftertouch()) return;
+  Song::Edit edit(*song, "record note release");
+  pattern.setNote(clip_row, column, Note::off(constants::NEUTRAL_VELOCITY, static_cast<short>(take_step.delay)));
+}
+
+short Controller::recordTakePressure(int track_id, int column, short pressure) {
+  auto song = getCurrentSong();
+  if (!song || !isClipRecording(track_id)) return pressure;
+  auto current_row = [this, track_id, song]() {
+    if (!isClipRecording(track_id)) return -1;
+    const auto step = song->getRecordQuantize() ? clip_player_.quantizedStep() : clip_player_.rawStep();
+    return ensureClipRecordingClip(track_id, step.step, step.bar_start);
+  };
+  auto write_row = [this, track_id, column, song](int row, short value) {
+    auto clips = song->getClips(track_id);
+    const auto clip_index = getClipRecordingClipIndex(track_id);
+    if (row < 0 || clip_index < 0 || clip_index >= static_cast<int>(clips.size())) return;
+    auto clip = clips[static_cast<size_t>(clip_index)];
+    auto pattern = clip.getLeafPattern();
+    const auto clip_row = row % std::max(1, clip.getLength());
+    auto note = pattern.getNote(clip_row, column);
+    if (note.isDefined() && !note.isAftertouch()) return; // the note's own row keeps the note
+    note.setDelay(0);
+    note.setVelocity(value);
+    pattern.setNote(clip_row, column, note);
+  };
+  const int row = current_row();
+  const auto step = song->getRecordQuantize() ? clip_player_.quantizedStep() : clip_player_.rawStep();
+  Song::Edit edit(*song, "note pressure");
+  return notePressure(row, track_id, column, pressure, step.delay, write_row, current_row);
+}
+
 void Controller::armArrangementRecord() {
   arrangement_record_armed_ = true;
   if (armed_track_) return;
@@ -1153,49 +1247,6 @@ Controller::getLiveTrackId() const {
   return song->getCurrentTrackId();
 }
 
-std::vector<int>
-Controller::getSelectedTrackIds() const {
-  auto song = getCurrentSong();
-  if (!song) return {};
-  int current = song->getCurrentTrackId();
-  if (current != split_anchor_) {
-    split_extra_.clear();
-    split_anchor_ = current;
-  }
-  if (current < 0) return {};
-  std::vector<int> out;
-  for (int id : song->getPlayableTrackIds()) {
-    if (id == current || split_extra_.count(id)) out.push_back(id);
-  }
-  return out;
-}
-
-void Controller::toggleSplitTrack(int track_id) {
-  auto selected = getSelectedTrackIds(); // moves the anchor to the current track
-  if (track_id == split_anchor_) return;
-  if (!split_extra_.erase(track_id)) {
-    if (!getCurrentSong() || !getCurrentSong()->getMasterTrack().getChildByInternalId(track_id)) return;
-    split_extra_.insert(track_id);
-  }
-}
-
-void Controller::clearSplitTracks() {
-  split_extra_.clear();
-}
-
-KeySplit Controller::getKeySplit() const {
-  auto song = getCurrentSong();
-  if (!song) return {};
-  std::vector<int> pitched;
-  for (int id : getSelectedTrackIds()) {
-    auto track = asLeafTrack(song->getMasterTrack().getChildByInternalId(id));
-    if (track && track->getType() != TrackType::SAMPLE && song->getTuningForTrack(*track) != Tuning::PERCUSSION) pitched.push_back(id);
-  }
-  // Two tracks are what a split has: the lower ordinal plays the roots.
-  if (pitched.size() != 2) return {};
-  return {pitched[0], pitched[1]};
-}
-
 bool
 Controller::isMonitoring(int track_id) const {
   auto song = getCurrentSong();
@@ -1207,7 +1258,7 @@ Controller::isMonitoring(int track_id) const {
   // note track hears its notes while it is the live track.
   if (leaf_track->getType() == TrackType::SAMPLE) return isTrackArmed(track_id) || (isThresholdArmed() && track_id == getRecordingTrackId());
   const auto live = getLiveTrackId();
-  return live == track_id || (live && ChordStack::holds(*song, *live, track_id)) || getKeySplit().has(track_id);
+  return live == track_id || (live && ChordStack::holds(*song, *live, track_id));
 }
 
 void
@@ -1235,14 +1286,12 @@ Controller::getRealtimeTrackIds() const {
   auto song = getCurrentSong();
   if (!song) return {};
   std::set<int> ids;
-  // Where live notes go: the selection (a take pins it).
+  // Where live notes go: the current track (a take pins it).
   if (auto live = getLiveTrackId()) ids.insert(*live);
-  if (auto split = getKeySplit(); split.active()) {
-    ids.insert(split.root_track);
-    ids.insert(split.chord_track);
-  }
   // Where a take goes, whether or not it is the selection.
-  if (armed_track_) ids.insert(*armed_track_);
+  if (armed_track_) {
+    for (int id : song->getPlayableTrackIdsUnder(*armed_track_)) ids.insert(id);
+  }
   if (threshold_armed_ || isRecording()) ids.insert(getRecordingTrackId());
   auto playable = song->getPlayableTrackIds();
   // What hears the input: a sample track while it monitors.
@@ -1808,6 +1857,12 @@ Controller::trimTakenClip(int track_id, const ClipRecordingTake & take) {
   Song::Edit edit(*song, "finish take clip");
   int last_row = -1;
   for (auto & [ row, notes ] : clip.getLeafPattern().getNotesByRow()) last_row = std::max(last_row, static_cast<int>(row));
+  // The tracks of a group take loop together: as long as the last note of any of them needs.
+  for (auto id : take.group_tracks) {
+    auto other = song->getClips(id);
+    if (id == track_id || take.clip_index >= static_cast<int>(other.size())) continue;
+    for (auto & [row, notes] : other[static_cast<size_t>(take.clip_index)].getLeafPattern().getNotesByRow()) last_row = std::max(last_row, static_cast<int>(row));
+  }
   auto rows_per_bar = song->barRowsAt(song->barStartAtOrBefore(take.origin_step));
   // Nothing actually landed (the take was armed and disarmed with no note
   // ever written) - one bar, matching every other freshly-created clip's

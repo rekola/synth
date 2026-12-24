@@ -110,7 +110,7 @@ inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale)
     }
   } else if (scale == Scale::OTONAL || scale == Scale::UTONAL) {
     // The scale's eighteen notes, on a Finnish keyboard. The keys of the q row and the number
-    // row play a note's whole chord at a wide cursor; the bottom row and the home row play
+    // row play a note's whole chord on a group track; the bottom row and the home row play
     // roots alone (rootKeyName()). The q row has the core and the tritone: the seven of the
     // core with the tritone (otonal F♯↑, utonal G♭↓) between F and G on q w e r t y u i, then
     // the tonic and the next note of the row an octave up on o p. The number row has the other
@@ -227,7 +227,7 @@ inline bool keyboardGivesRatios(Scale scale) {
 }
 
 // The bottom row and the home row of an otonal or utonal layout play roots alone: never completed
-// to a chord at a wide cursor, so a left hand can play the root and a right hand the chord. The
+// to a chord on a group track, so a left hand can play the root and a right hand the chord. The
 // bottom row z x c v b n m , . - is the roots of the q row's q w e r t y u i o p, and the home row
 // a s d f g h j k l ö ä the roots of the number row's 1 2 3 4 5 6 7 8 9 0 +. Returns the note's name,
 // or empty for a key that is no root.

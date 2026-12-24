@@ -680,17 +680,22 @@ class Song : public SongObject {
   // ArrangementGrid::getVisibleTrackIds()'s own identical filter, which
   // exists for the same reason.
   std::vector<int> getPlayableTrackIds() const;
+  // Live View's columns: the playable tracks, each group before the ones it holds.
+  std::vector<int> getClipColumnIds() const;
+  bool isGroupTrack(int track_id) const;
+  // The playable tracks of a group; a playable track itself.
+  std::vector<int> getPlayableTrackIdsUnder(int track_id) const;
 
-private:
- // The song-level state lives in the document, on the root node (scalars)
- // and its scenes slot; these accessors are the typed view of it.
- // A write opens its own Edit, which joins the caller's if there is one.
- template <typename T>
- T read(const doc::Prop<T> & prop) const { return doc::get(*doc_, doc_->root(), prop); }
- template <typename T>
- void write(const char * label, const doc::Prop<T> & prop, T value) {
-   Edit edit(*this, label);
-   doc::set(*doc_, doc_->root(), prop, value);
+ private:
+  // The song-level state lives in the document, on the root node (scalars)
+  // and its scenes slot; these accessors are the typed view of it.
+  // A write opens its own Edit, which joins the caller's if there is one.
+  template <typename T>
+  T read(const doc::Prop<T> & prop) const { return doc::get(*doc_, doc_->root(), prop); }
+  template <typename T>
+  void write(const char * label, const doc::Prop<T> & prop, T value) {
+    Edit edit(*this, label);
+    doc::set(*doc_, doc_->root(), prop, value);
   }
   int sceneCount() const;
   bool sceneHasFollowData(int scene) const;

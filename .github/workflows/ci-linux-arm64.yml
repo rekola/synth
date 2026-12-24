@@ -22,14 +22,30 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04-arm
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
 
     steps:
       - uses: actions/checkout@v4
+
+      # -march=native: ccache hashes the flag, not what it expands to, so an
+      # object from a runner with another CPU must not be found.
+      - name: Identify the CPU
+        id: cpu
+        run: echo "id=$(lscpu | grep -E '^(Model name|Flags)' | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-arm64-${{ steps.cpu.outputs.id }}-${{ github.sha }}
+          restore-keys: ccache-linux-arm64-${{ steps.cpu.outputs.id }}-
 
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            ccache \
             cmake \
             libfmt-dev \
             libsndfile1-dev \
@@ -52,6 +68,9 @@ jobs:
       # ("received a shutdown signal"). Cap at one job per core.
       - name: Build
         run: cmake --build build -j"$(nproc)"
+
+      - name: ccache statistics
+        run: ccache -s
 
       - name: Test
         run: ctest --test-dir build --output-on-failure

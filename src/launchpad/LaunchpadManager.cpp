@@ -19,7 +19,7 @@
 #include "../model/SongStructure.h"
 #include "../model/ArrangementOps.h"
 #include "../Controller.h"
-#include "../playback/KeySplit.h"
+#include "../playback/NoteRoute.h"
 #include "../util/constants.h"
 #include "../model/Color.h"
 #include "../ui/Theme.h"
@@ -1386,9 +1386,11 @@ void LaunchpadManager::handlePerformancePadEvent(const LaunchpadPadEvent & ev, C
   if (ev.getKind() == LaunchpadPadEvent::PRESS) {
     // A held pad some units resend Note On for is not a new press.
     if (state.performance_held[i] || effect == PerformanceEffect::NONE) return;
-    if (x >= static_cast<int>(live_.track_ids.size())) return; // no track behind this column
+    // The performance grid plays tracks: a group has no column here.
+    const auto tracks = controller.getSong().getPlayableTrackIds();
+    if (x >= static_cast<int>(tracks.size())) return; // no track behind this column
     state.performance_held[i] = true;
-    state.performance_track[i] = live_.track_ids[static_cast<size_t>(x)];
+    state.performance_track[i] = tracks[static_cast<size_t>(x)];
     state.performance_pressure[i] = 0;
     controller.setPerformanceEffect(state.performance_track[i], effect, 0);
   } else if (ev.getKind() == LaunchpadPadEvent::AFTERTOUCH) {
@@ -1447,17 +1449,36 @@ LaunchpadManager::handleTrackPickerPadEvent(const LaunchpadPadEvent & ev, Contro
   if (track_index < 0 || track_index >= static_cast<int>(live_.track_ids.size())) return; // no track behind this column
   auto track_id = live_.track_ids[static_cast<size_t>(track_index)];
 
+  auto & song = controller.getSong();
+  const auto under = song.getPlayableTrackIdsUnder(track_id);
+  // On for every track unless all were on.
+  auto toggle_each = [&](auto && is_on, auto && toggle) {
+    auto on = [&](int id) {
+      auto leaf = dynamic_cast<const LeafTrack *>(song.getMasterTrack().getChildByInternalId(id));
+      return leaf && is_on(*leaf);
+    };
+    const bool all = std::all_of(under.begin(), under.end(), on);
+    Song::Edit edit(song, "toggle tracks", Song::Edit::Kind::STRUCTURE, Song::Edit::Origin::SYNC);
+    for (auto id : under) {
+      if (on(id) == all) toggle(id);
+    }
+  };
+
   switch (state.track_picker_purpose) {
   case DeviceState::TrackPickerPurpose::STOP_CLIP:
-    controller.getClipPlayer().stopTrack(track_id);
+    for (auto id : under) controller.getClipPlayer().stopTrack(id);
     break;
   case DeviceState::TrackPickerPurpose::MUTE:
-    controller.toggleTrackMuted(track_id);
+    toggle_each([](const LeafTrack & t) { return t.isMuted(); }, [&](int id) { controller.toggleTrackMuted(id); });
     break;
   case DeviceState::TrackPickerPurpose::SOLO:
-    controller.toggleTrackSolo(track_id);
+    toggle_each([](const LeafTrack & t) { return t.isSolo(); }, [&](int id) { controller.toggleTrackSolo(id); });
     break;
   case DeviceState::TrackPickerPurpose::RECORD_ARM:
+    if (song.isGroupTrack(track_id) && !ChordStack::of(song, track_id)) {
+      controller.log("A group records through its chord stack, and this one has none");
+      break;
+    }
     // Pure per-track bookkeeping regardless of track type (Controller::
     // toggleTrackArmed()'s own comment) - a SampleTrack's own audio
     // capture isn't on the new quantized-start-via-pad-press path yet
@@ -1844,7 +1865,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     }
     return;
   }
-  // A pad the chord player took (a wide chord width, nothing written): its release ends the note.
+  // A pad the chord player took (nothing written): its release ends the note.
   if (ev.getKind() != LaunchpadPadEvent::PRESS && chord_pads_.count(editor_pad)) {
     if (ev.getKind() == LaunchpadPadEvent::RELEASE) {
       chord_pads_.erase(editor_pad);
@@ -1878,7 +1899,12 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     }
   }
 
-  if (!recording_track_ids.empty()) track_id = recording_track_ids.front();
+  // A take on a group is played on its stack, which records each note on the track that sounds it.
+  const auto take_group = controller.getTakeGroup();
+  if (take_group)
+    track_id = *take_group;
+  else if (!recording_track_ids.empty())
+    track_id = recording_track_ids.front();
 
   // The step view's playing rows are the scale in order.
   bool in_step_view = !controller.isAnyClipRecording() && controller.getFocusedClipTrackId() == track_id;
@@ -1888,6 +1914,17 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   }
   auto note_value = resolveNote(song, device_id, track_id, ev.getX(), ev.getY(), in_step_view);
   if (note_value < 0) return; // unused percussion pad (row 7), or an unpitched/degenerate tuning
+
+  if (take_group && ev.getKind() == LaunchpadPadEvent::PRESS) {
+    std::optional<std::size_t> ratio;
+    if (auto track = song.getMasterTrack().getChildByInternalId(track_id)) {
+      ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords()).noteAt(note_value);
+    }
+    const bool root = role(device_id) == Role::ROOT;
+    controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), track_id, 0, note_value, ratio, true, root, !root);
+    chord_pads_.insert(editor_pad);
+    return;
+  }
 
   // Nothing recording and no clip open for step editing: a pad enters its note in the pattern editor
   // when that has the input and is armed, at its cursor like a typed key, and the editor sounds it.
@@ -1899,17 +1936,16 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     if (auto track = song.getMasterTrack().getChildByInternalId(track_id)) {
       ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords()).noteAt(note_value);
     }
-    // Grouped, a device is a root or a chord one; with two tracks selected they go one each (KeySplit.h).
-    auto split = controller.getKeySplit();
-    auto route = routePad(split, track_id, role(device_id) == Role::ROOT);
-    if (editor_note_input_ && editor_note_input_(note_value, velocity7, true, chordPadKey(static_cast<int>(device_id), ev), ratio, route.root)) {
+    // Grouped, a device is a root or a chord one, which is the bass or the chord of a group's stack.
+    const bool root = role(device_id) == Role::ROOT;
+    if (editor_note_input_ && editor_note_input_(note_value, velocity7, true, chordPadKey(static_cast<int>(device_id), ev), ratio, root)) {
       editor_pads_.insert(editor_pad);
       return;
     }
-    // Not written (disarmed, or the editor has no input): a wide chord width still completes pads played together,
-    // and a split or a grouped device plays through the chord player, which sounds a note as played at width one.
-    if (split.active() || route.root || controller.chordPlayer().completes(route.track_id)) {
-      controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), route.track_id, 0, note_value, ratio, true, route.root, split.active() ? split.root_track : -1, !route.root); // a pad has no Shift: its chord is the Alto
+    // Not written (disarmed, or the editor has no input): a stack, and a grouped root device, play through the chord
+    // player.
+    if (root || controller.chordPlayer().completes(track_id)) {
+      controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), track_id, 0, note_value, ratio, true, root, !root); // a pad has no Shift: its chord is the Alto
       chord_pads_.insert(editor_pad);
       return;
     }
@@ -2238,6 +2274,15 @@ LaunchpadManager::handleLivePadEvent(const LaunchpadPadEvent & ev, Controller & 
   // Delete held (shift + Pan): every press is swallowed; a populated slot
   // loses its clip, an empty one its stop button. Instant unless the clip
   // is sounding on a running transport (ClipPlayer::deleteClip()).
+  // A group's column holds no clips: what needs one does nothing there.
+  if (ev.getX() >= 0 && ev.getX() < static_cast<int>(live_.track_ids.size()) && controller.getSong().isGroupTrack(live_.track_ids[static_cast<size_t>(ev.getX())]) &&
+      (state.delete_held || state.quantize_held || state.duplicate_held || state.row_up_shift_held)) {
+    if (ev.getKind() == LaunchpadPadEvent::PRESS) {
+      state.row_up_shift_combined = state.row_up_shift_held;
+      controller.log("A group holds no clips: use one of its tracks");
+    }
+    return;
+  }
   if (state.delete_held) {
     if (ev.getKind() != LaunchpadPadEvent::PRESS) return;
     auto column = ev.getX();
@@ -2309,14 +2354,14 @@ LaunchpadManager::handleLivePadEvent(const LaunchpadPadEvent & ev, Controller & 
   if (track_index < 0 || track_index >= static_cast<int>(live_.track_ids.size())) return;
   auto track_id = live_.track_ids[static_cast<size_t>(track_index)];
 
-  controller.getClipPlayer().triggerClip(track_id, 7 - ev.getY());
+  controller.getClipPlayer().launchSlot(track_id, 7 - ev.getY());
 }
 
 void
 LaunchpadManager::triggerSceneRow(Controller & controller, int row) {
   // Same y-flip Live View's own columns use (handleLivePadEvent()) -
   // row 0 (bottom) is clip index 7, row 7 (top) is clip index 0.
-  controller.getClipPlayer().launchScene(7 - row, live_.track_ids);
+  controller.getClipPlayer().launchScene(7 - row, controller.getSong().getPlayableTrackIds());
 }
 
 void
@@ -2445,7 +2490,8 @@ LaunchpadManager::triggerAuditionStep(const Song & song, int track_id, Controlle
 
 void LaunchpadManager::chordPadPressure(Controller & controller, int key, int velocity) {
   for (auto [track_id, column] : controller.chordPlayer().soundingCells(key)) {
-    controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::NOTE_PRESSURE, controller.getCurrentSongName(), track_id, column, 0, velocity::from7(velocity)));
+    const auto pressure = controller.recordTakePressure(track_id, column, static_cast<short>(velocity::from7(velocity)));
+    controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::NOTE_PRESSURE, controller.getCurrentSongName(), track_id, column, 0, pressure));
   }
 }
 
@@ -3062,6 +3108,8 @@ LaunchpadManager::refreshLeds(int device_id, DeviceState & state) {
 
 void
 LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, const PlaybackInfo & playback_info, int fallback_track_index, Controller & controller, const LiveWindow & live) {
+  // Cached for handleLivePadEvent() - see live_'s own comment.
+  live_ = live;
   if (!launchpad_io_) return;
 
   flushPendingPanPresses(controller);
@@ -3077,8 +3125,6 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
   cached_record_quantize_ = song.getRecordQuantize();
   cached_can_undo_ = song.canUndo();
   cached_can_redo_ = song.canRedo();
-  // Cached for handleLivePadEvent() - see live_'s own comment.
-  live_ = live;
 
   // Record Arm's own note-capture side effects live in this file (this
   // class's own auto-started-transport tracking, not reachable from
@@ -3287,41 +3333,44 @@ LaunchpadManager::refresh(const Song & song, const vector<int> & track_ids, cons
     for (int x = 0; x < 8; x++) {
       if (x >= static_cast<int>(live.track_ids.size())) continue;
       auto live_track_id = live.track_ids[static_cast<size_t>(x)];
-      // Same hue/near-fully-saturated identity the overview's own
-      // terminal glyphs use, but at its own, dimmer lightness: a directly-
-      // emitted LED pixel at a given lightness reads brighter than the
-      // same value does as terminal glyph text, so the two surfaces are
-      // tuned independently here rather than sharing one constant.
-      auto identity = padTrackColor(structure.getBaselineInfo(live_track_id).color_ordinal_);
-      auto clips = song.getClips(live_track_id);
-      // STOP_CLIP's own picker-row state: a clip is playing right now - a
-      // launched one on a taken-over track, else whatever the arrangement
-      // has at the transport's position.
-      bool any_playing = false;
-      if (clip_player.isTakenOver(live_track_id)) {
-        any_playing = clip_player.isLaunched(live_track_id);
-      } else if (playback_info.isPlaying()) {
-        any_playing = resolveInstanceAt(song, live_track_id, playback_info.getAbsolutePosition()).clip_index >= 0;
+      // A group's column shows what its tracks do, in the hue of the first with a clip in the slot.
+      const auto under = song.getPlayableTrackIdsUnder(live_track_id);
+      if (under.empty()) continue;
+      bool any_playing = false, armed = false, soloed = true, muted = true;
+      for (auto id : under) {
+        // STOP_CLIP's own picker-row state: a clip is playing right now - a launched one on a taken-over track, else
+        // whatever the arrangement has at the transport's position.
+        if (clip_player.isTakenOver(id))
+          any_playing = any_playing || clip_player.isLaunched(id);
+        else if (playback_info.isPlaying())
+          any_playing = any_playing || resolveInstanceAt(song, id, playback_info.getAbsolutePosition()).clip_index >= 0;
+        armed = armed || controller.isTrackArmed(id);
+        auto leaf_track = dynamic_cast<const LeafTrack *>(song.getMasterTrack().getChildByInternalId(id));
+        soloed = soloed && leaf_track && leaf_track->isSolo();
+        muted = muted && leaf_track && leaf_track->isMuted();
       }
       track_picker_playing[static_cast<size_t>(x)] = any_playing;
-      track_picker_armed[static_cast<size_t>(x)] = controller.isTrackArmed(live_track_id);
-      auto track = song.getMasterTrack().getChildByInternalId(live_track_id);
-      if (track) {
-        auto & leaf_track = dynamic_cast<const LeafTrack &>(*track);
-        track_picker_soloed[static_cast<size_t>(x)] = leaf_track.isSolo();
-        track_picker_muted[static_cast<size_t>(x)] = leaf_track.isMuted();
-      }
+      track_picker_armed[static_cast<size_t>(x)] = armed;
+      track_picker_soloed[static_cast<size_t>(x)] = soloed;
+      track_picker_muted[static_cast<size_t>(x)] = muted;
+      const bool group = song.isGroupTrack(live_track_id);
       for (int y = 0; y < 8; y++) {
         auto clip_index = 7 - y;
-        auto highlight = controller.getClipPlayer().clipHighlight(live_track_id, clip_index);
+        auto state_of = [&](int id, int slot) { return controller.getClipPlayer().clipHighlight(id, slot); };
+        auto highlight = group ? groupClipState(under, clip_index, state_of) : state_of(live_track_id, clip_index);
         clip_highlight[static_cast<size_t>(y * 8 + x)] = highlight;
-        // An armed track's red states need no identity color underneath
-        // (refreshLeds() never reads it for them); an empty, unarmed slot
-        // stays dark.
-        bool has_clip = clip_index < static_cast<int>(clips.size()) && !clips[static_cast<size_t>(clip_index)].isEmpty();
-        bool recording_state = highlight == ClipHighlight::ARMED_EMPTY || highlight == ClipHighlight::RECORD_QUEUED ||
-          highlight == ClipHighlight::RECORDING || highlight == ClipHighlight::RECORD_STOPPING;
-        if (has_clip && !recording_state) clip_colors[static_cast<size_t>(y * 8 + x)] = identity;
+        // An armed track's red states need no identity color underneath (refreshLeds() never reads it for them); an
+        // empty, unarmed slot stays dark.
+        const bool recording_state = highlight == ClipHighlight::ARMED_EMPTY || highlight == ClipHighlight::RECORD_QUEUED ||
+                                     highlight == ClipHighlight::RECORDING || highlight == ClipHighlight::RECORD_STOPPING;
+        if (recording_state) continue;
+        for (auto id : under) {
+          auto clips = song.getClips(id);
+          if (clip_index >= static_cast<int>(clips.size()) || clips[static_cast<size_t>(clip_index)].isEmpty()) continue;
+          // Dimmer than the terminal's glyphs: an emitted LED reads brighter than glyph text at one lightness.
+          clip_colors[static_cast<size_t>(y * 8 + x)] = padTrackColor(structure.getBaselineInfo(id).color_ordinal_);
+          break;
+        }
       }
     }
   }

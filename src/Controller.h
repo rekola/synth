@@ -2,6 +2,8 @@
 #ifndef _CONTROLLER_H_
 #define _CONTROLLER_H_
 
+#include "playback/NoteRoute.h"
+#include "playback/NoteRoute.h"
 #include "audio/AudioBuffer.h"
 #include "audio/DeviceSettings.h"
 #include "model/Version.h"
@@ -12,7 +14,6 @@
 #include "playback/PlaybackControlEvent.h"
 #include "playback/ClipPlayer.h"
 #include "playback/ChordPlayer.h"
-#include "playback/KeySplit.h"
 #include "playback/PerformanceEffect.h"
 #include "state/PlaybackInfo.h"
 #include "ambisonic/ChannelConfiguration.h"
@@ -463,13 +464,15 @@ class Controller {
       arrangement_record_armed_ = false;
     }
     trimClipRecordingClip(track_id);
+    trimGroupTakes(track_id);
   }
   void toggleTrackArmed(int track_id) {
     if (isTrackArmed(track_id))
       disarmTrack(track_id);
     else armTrack(track_id);
   }
-  bool isTrackArmed(int track_id) const { return armed_track_ == track_id; }
+  // A group with a chord stack is armed as one: its stack's tracks are armed with it.
+  bool isTrackArmed(int track_id) const;
   bool hasAnyTrackArmed() const { return armed_track_.has_value(); }
   std::optional<int> getArmedTrack() const { return armed_track_; }
 
@@ -500,8 +503,9 @@ class Controller {
   // currently-selected track) and by LaunchpadManager's own queued-
   // recording resolution (any armed track, once its own press's boundary
   // arrives).
-  void armClipTrackRecording(int track_id, int clip_index) {
-    clip_recording_takes_[track_id] = ClipRecordingTake{ clip_index, false, -1 };
+  // `group_tracks`: of a take on a group, every track taking it, which all end at one length.
+  void armClipTrackRecording(int track_id, int clip_index, std::vector<int> group_tracks = {}) {
+    clip_recording_takes_[track_id] = ClipRecordingTake{clip_index, false, -1, false, std::move(group_tracks)};
     syncTrackPin();
     updateUndoGroup();
   }
@@ -510,6 +514,13 @@ class Controller {
   // Every track currently mid-take, for a caller (LaunchpadManager's own
   // per-step extendClipRecordingClipIfNeeded() loop) that needs to
   // reach all of them, not just check whether any exist.
+  // The armed group a take of one of its tracks is running on, or none.
+  std::optional<int> getTakeGroup() const;
+  // A note (or an off) a track of a group take has just played, into its clip where the live clock is.
+  void recordTakeNote(int track_id, int column, int value, int velocity);
+  void recordTakeOff(int track_id, int column);
+  // Pressure on such a note: stored in the take's rows after it. Returns what to sound.
+  short recordTakePressure(int track_id, int column, short pressure);
   std::vector<int> getClipRecordingTrackIds() const {
     std::vector<int> ids;
     ids.reserve(clip_recording_takes_.size());
@@ -1320,14 +1331,6 @@ class Controller {
   // Shared by the keyboard's bass row and a root Launchpad.
   int getRootOctave() const { return std::clamp(global_octave_ + kBassOctaveOffset, constants::MIN_OCTAVE, constants::MAX_OCTAVE); }
 
-  // The tracks played together: the selected one and those added to it (shift+click). The cursor leaving the
-  // track it was on ends the selection. Two pitched tracks split the keys (KeySplit.h).
-  void toggleSplitTrack(int track_id);
-  void clearSplitTracks();
-  // The tracks of the selection, by ordinal; one when nothing was added.
-  std::vector<int> getSelectedTrackIds() const;
-  KeySplit getKeySplit() const;
-
   const InstrumentProvider & getInstrumentProvider() const { return instrument_provider; }
   // Fills every song made new. The tests replace it with a plain two-track song.
   static inline std::function<void(Song &, const InstrumentProvider &)> new_song_content = fillDefaultSong;
@@ -1596,7 +1599,14 @@ class Controller {
   // `origin_step` itself doesn't change meaning afterward, so
   // extendClipRecordingClipIfNeeded()/trimClipRecordingClip() can
   // still tell an overdub apart from a fresh take long after arming.
-  struct ClipRecordingTake { int clip_index = -1; bool clip_ready = false; int origin_step = -1; bool is_overdub = false; };
+  struct ClipRecordingTake {
+    int clip_index = -1;
+    bool clip_ready = false;
+    int origin_step = -1;
+    bool is_overdub = false;
+    std::vector<int> group_tracks = {};
+  };
+  void trimGroupTakes(int group_id);
   void trimTakenClip(int track_id, const ClipRecordingTake & take);
   std::unordered_map<int, ClipRecordingTake> clip_recording_takes_;
   // takeCompletedClipRecording()'s own backing queue - see its shared
@@ -1606,8 +1616,6 @@ class Controller {
   // per-buffer state above.
   int global_octave_ = 4;
   // The tracks added to the selected one, and the one they were added to.
-  mutable std::set<int> split_extra_;
-  mutable int split_anchor_ = -1;
   // Controller's own named commands ("save-buffer", ...) - sendCommand()
   // tries this first, then command_fallback_; commandCompletions() reads
   // its prefix index the same way.

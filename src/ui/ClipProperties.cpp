@@ -63,11 +63,9 @@ InteractiveUI::selectedClip() const {
   const auto & song = getController().getSong();
   const auto active = active_element_.lock();
   if (active == clip_grid_) {
-    auto tracks = song.getPlayableTrackIds();
-    int column = clip_grid_->getCursorTrackIndex();
+    int track_id = clip_grid_->getCursorTrackId();
     int slot = clip_grid_->getCursorClipIndex();
-    if (column >= 0 && column < static_cast<int>(tracks.size()) && slot >= 0)
-      return ClipTarget{tracks[static_cast<size_t>(column)], slot};
+    if (track_id >= 0 && slot >= 0 && !song.isGroupTrack(track_id)) return ClipTarget{track_id, slot};
   }
   if (active == pattern_editor_) {
     int track_id = song.getCurrentTrackId();
@@ -293,10 +291,7 @@ void InteractiveUI::runClipAction(ClipTarget target, ClipAction action) {
     case ClipAction::COPY:
     case ClipAction::CUT:
     case ClipAction::PASTE: {
-      auto tracks = song.getPlayableTrackIds();
-      auto column = std::find(tracks.begin(), tracks.end(), track_id);
-      if (column == tracks.end()) return;
-      clip_grid_->setCursorTrackIndex(static_cast<int>(column - tracks.begin()));
+      clip_grid_->setCursorTrack(track_id);
       clip_grid_->setCursorClipIndex(slot);
       clip_grid_->executeCommand(action == ClipAction::COPY ? "kill-ring-save" : action == ClipAction::CUT ? "kill-region"
                                                                                                            : "yank");
