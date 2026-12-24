@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<song temperament="53edo" tempo="120" volume="1.0">
+  <instruments>
+    <instrument id="i1" from="piano.acoustic.grand"/>
+  </instruments>
+  <tracks>
+    <track id="piano" instrument="i1" azimuth="-30" distance="2"/>
+    <percussionTrack id="drums" azimuth="30" distance="3">
+    </percussionTrack>
+  </tracks>
+</song>

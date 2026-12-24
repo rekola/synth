@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../model/ChordStack.h"
 #include "../model/Chords.h"
 #include "../model/Hammer.h"
 
@@ -58,6 +59,8 @@ class ChordPlayer {
   // `release_reported`: a release will follow, else the note stops by itself.
   void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false, int bass_track_id = -1, bool shifted = false);
   bool holds(int key) const { return held_.count(key) != 0; }
+  // The (track, note column) pairs a held key sounds in.
+  std::vector<std::pair<int, int>> soundingCells(int key) const;
   void release(int key);
   // What a bass key and a chord key say on the status line. They are said together after a moment, so keys pressed almost at
   // once give one message, the chord's name over the bass (`refine` reads it again when the moment is up and says nothing if the
@@ -72,15 +75,23 @@ class ChordPlayer {
   bool columnInUse(int track_id, int column) const;
   // Ends everything it sounds.
   void stopAll();
+  // A note in a column of a track; on a group track, a column of its chord stack, sounded by the child that column is.
+  void sendNote(int track_id, int column, int note, int velocity);
+  void stopNote(int track_id, int column);
+  void glideNote(int track_id, int column, int note, int code);
+  // Whether the track is a group with a chord stack.
+  bool isStack(int track_id) const;
+  // The width chords are made at on the track: a stack's own, one on a track of a group, else the cursor's.
+  int widthOf(int track_id) const;
+  // The width a chord key writes at. On a stack it is the Alto, with Shift the Alto and the Soprano; elsewhere its Tenor without
+  // Shift, with Shift the Alto, as far as the width reaches.
+  int keyWidth(int track_id, bool shifted) const;
+  // Where the next voice of the same note column goes: a column of its own, on a stack still in the same child.
+  int voiceStep(int track_id) const { return isStack(track_id) ? ChordStack::kVoiceStride : 1; }
 
  private:
-  // The width a chord key writes at: its Tenor without Shift, with Shift the Alto, as far as the width reaches.
-  int keyWidth(int track_id, bool shifted) const {
-    const int width = widthOf(track_id);
-    return width <= 1 || shifted ? width : chords::kTenorWidth;
-  }
-  // The cursor's width, except for the library preview, which has no cursor and always reaches the Alto.
-  int widthOf(int track_id) const { return track_id == kPreviewTrack ? chords::kAltoWidth : width_; }
+  // Whether `child_id`, a track of group `track_id`, is switched not to monitor: it stays silent under its group's keys.
+  bool silencedChild(int track_id, int child_id) const;
   struct Held {
     int track_id;
     int column;           // -1 for a body key: its notes are the body's
@@ -138,6 +149,7 @@ class ChordPlayer {
     int from_column = 0;
     bool with_key = false;   // the notes belong to the body, else to the audition
     std::vector<int> values; // still to sound, rising
+    std::vector<int> columns;                                 // on a stack, the column each one is written in
     std::vector<std::chrono::steady_clock::time_point> times; // when each is due, where they are spread; else `next` and the step
     std::vector<int> velocities;                              // each one's, with `times`
     std::chrono::steady_clock::time_point next;
@@ -153,9 +165,7 @@ class ChordPlayer {
   int freeColumn(int track_id, int from) const;
   // The tuning a track's notes are in; none where the track is gone.
   std::optional<Tuning> tuningOf(int track_id) const;
-  void sendNote(int track_id, int column, int note, int velocity);
   void playNote(int track_id, int column, int note);
-  void stopNote(int track_id, int column);
   void stopBody();
   void playTenor(Held * bass, const chords::Tenor & tenor, int track_id, int first_column);
   void playStack(Held * bass, const std::vector<chords::Column> & columns, const std::vector<chords::Spread> & spreads, int track_id, int first_column);

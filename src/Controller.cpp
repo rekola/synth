@@ -8,10 +8,12 @@
 #endif
 #include "util/Paths.h"
 
+#include "model/ChordStack.h"
 #include "model/PatternBlockOps.h"
 #include "model/Song.h"
 #include "model/TrackType.h"
 #include "model/LeafTrack.h"
+#include "model/DefaultSong.h"
 #include "model/InstrumentTrack.h"
 #include "model/PercussionTrack.h"
 #include "model/ArrangementOps.h"
@@ -253,7 +255,8 @@ Controller::Controller(ChannelConfiguration _channel_config) : channel_config(_c
   // arrangement note or placement, but never while the song plays.
   auto follow = [this](Song & song) {
     auto place = song.lastUndoPlace();
-    if (place.track_id >= 0) song.setCurrentTrackId(place.track_id);
+    // A selected group stays selected for a change in its own stack.
+    if (place.track_id >= 0 && !ChordStack::holds(song, song.getCurrentTrackId(), place.track_id)) song.setCurrentTrackId(place.track_id);
     if (place.clip_index >= 0)
       focusUndoneClip(place.track_id, place.clip_index, place.row);
     else if (place.row >= 0 && !getPlaybackInfo().isPlaying()) setEditPosition(place.row);
@@ -715,24 +718,9 @@ Controller::switchToBuffer(const string & name) {
   {
     std::lock_guard<std::mutex> guard(song_mutex_);
     if (buffers_.find(song_id) == buffers_.end()) {
-      // Not open yet - create it fresh, same starter content "New" used
-      // to set up back when it was its own command (see this method's own
-      // doc comment on Controller.h).
+      // Not open yet - create it fresh.
       auto song = make_shared<Song>();
-      // Playable at once: a grand piano on track 0, percussion on track 1.
-      auto piano = make_unique<GenericInstrument>();
-      piano->setFrom("piano.acoustic.grand");
-      piano->prepare(getInstrumentProvider());
-      song->addInstrument(std::move(piano));
-      // Spread across the stage so the starter song has some spatiality.
-      auto piano_track = make_unique<InstrumentTrack>(0);
-      piano_track->setAzimuth(-30);
-      piano_track->setDistance(2);
-      song->addTrack(std::move(piano_track));
-      auto drum_track = make_unique<PercussionTrack>();
-      drum_track->setAzimuth(30);
-      drum_track->setDistance(3);
-      song->addTrack(std::move(drum_track));
+      new_song_content(*song, getInstrumentProvider());
       // A song never opened from a file is compiled without a provider, which
       // leaves the drum kit unresolved; do it once here, as open() does.
       song->compileTracks(&getInstrumentProvider());
@@ -1218,7 +1206,8 @@ Controller::isMonitoring(int track_id) const {
   // Auto (a note track's In counts as Auto): a sample track hears the input while it records or is armed; a
   // note track hears its notes while it is the live track.
   if (leaf_track->getType() == TrackType::SAMPLE) return isTrackArmed(track_id) || (isThresholdArmed() && track_id == getRecordingTrackId());
-  return getLiveTrackId() == track_id || getKeySplit().has(track_id);
+  const auto live = getLiveTrackId();
+  return live == track_id || (live && ChordStack::holds(*song, *live, track_id)) || getKeySplit().has(track_id);
 }
 
 void

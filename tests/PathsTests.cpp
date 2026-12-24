@@ -60,7 +60,6 @@ TEST(config_and_data_dirs_follow_the_windows_environment) {
 TEST(installed_data_on_windows_is_next_to_the_executable) {
   CHECK(!paths::executableDir().empty());
   CHECK(paths::installDataDir() == paths::executableDir() / "share");
-  CHECK(fs::path(paths::installedWelcomeSongPath()) == paths::installDataDir() / "synth" / "songs" / "welcome.xml");
 }
 
 #else

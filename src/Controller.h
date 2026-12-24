@@ -6,6 +6,7 @@
 #include "audio/DeviceSettings.h"
 #include "model/Version.h"
 #include "instruments/InstrumentProvider.h"
+#include "model/DefaultSong.h"
 #include "playback/AudioBlockEvent.h"
 #include "playback/MessageQueue.h"
 #include "playback/PlaybackControlEvent.h"
@@ -1339,6 +1340,8 @@ class Controller {
   KeySplit getKeySplit() const;
 
   const InstrumentProvider & getInstrumentProvider() const { return instrument_provider; }
+  // Fills every song made new. The tests replace it with a plain two-track song.
+  static inline std::function<void(Song &, const InstrumentProvider &)> new_song_content = fillDefaultSong;
 
   // Forces `instrument`'s own PadSynth node(s), if any, to build their wavetable for note_value's octave region right
   // now, on the calling thread, so the audio thread never builds one at a first note. Call it on the UI thread before

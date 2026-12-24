@@ -164,7 +164,7 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP "synth-installed"
           Start-Process -Wait -FilePath $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$dir", "/TASKS=addtopath"
           if (-not (Test-Path "$dir\synth.exe")) { throw "synth.exe was not installed" }
-          if (-not (Test-Path "$dir\share\synth\songs\welcome.xml")) { throw "the welcome song was not installed" }
+          if (-not (Test-Path "$dir\share\synth\songs\trance_test.xml")) { throw "the songs were not installed" }
           $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
           if (-not (";$userPath;".ToUpper().Contains(";$($dir.ToUpper());"))) { throw "the install directory is not on the user PATH" }
           $binaural = Test-Path "$dir\share\sofa\MIT_KEMAR_normal_pinna.sofa"

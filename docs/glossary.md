@@ -14,6 +14,9 @@ The octave the bass keys (the root keys: the bottom and home rows of the otonal 
 **Level (Bass, Tenor, Alto, Soprano)**
 A chord is a stack of levels, one per octave, each dividing its octave one round further than the one below. A bass key writes the Bass (K − 2); a chord key writes the Tenor (K − 1: the bass and a second note from the key's chord, its fifth or else its fourth, above or below) and its closing note; with Shift each moves up a register: the bass key the Tenor, the chord key the Alto (K: 4:5:6:7), upward or downward (docs/user-interface.md, Chord entry). The Soprano (K + 1, from a larger chord of the library) is switched off: no key writes it and the cursor is at most 8 columns wide.
 
+**Chord stack**
+The pitched instrument tracks of a group track, as the players of a chord's registers: chord entry on the group writes each register to its track (docs/user-interface.md, Chords on a group track).
+
 **Closing note**
 The anchor of the next level up (the key's note an octave above that level's anchor), written in the first column of that level: the Tenor's after the Tenor, in the first Alto column, and the Alto's (or a triad's) would be in the first Soprano column, which is switched off. It is written only where that level is not used (the same entry writes it, or the row already holds a note of it there), never over a note, and a key of the same entry that then writes the level replaces it. The Bass has none, and the Soprano's is written only where a larger chord was found; it adds nothing to a name.
 

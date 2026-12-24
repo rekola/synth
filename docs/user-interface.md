@@ -709,6 +709,49 @@ scale, and when no chord of the degree exists, which the status line says (the n
 Other scales have no chords: the cursor widens all the same, and notes
 played together are written side by side as they are played.
 
+### Chords on a group track
+
+A group track turns chord entry into the entry of a **stack**: its pitched instrument tracks, in their order in the
+group, are the instruments that play the chord's registers. Drum tracks and nested groups in the group are skipped, and
+only the first four instrument tracks count. How the registers are shared depends only on how many there are, so adding,
+removing or reordering the tracks changes it:
+
+| Instruments | First | Second | Third | Fourth |
+|---|---|---|---|---|
+| 1 | B T A S | | | |
+| 2 | B T | A S | | |
+| 3 | B | T | A S | |
+| 4 | B | T | A | S |
+
+Each track's heading shows its registers. To reach the group, move left or right by tracks: it is a stop just before its
+first track. A click on the group's heading selects it too.
+
+On the group the cursor covers every column of the stack and is as high as the edit step, and nothing changes its width.
+The keys write what they write at the widest cursor of one track (8 columns): a bass key the Bass, a chord key the
+Tenor, and with Shift the Tenor and the Alto. The Soprano is not played: its column only takes the Alto's closing note.
+Each column belongs to one track, and its note is written there and sounds on that track's instrument. Delete and note
+off act on the row in every column of the stack. The chord palette, hammer-ons, recording and a pair of Launchpads
+made with `group-launchpads` work on the stack as they do on one track. A MIDI keyboard plays the stack while nothing is
+written; with edit armed its note is written to, and sounds on, the first instrument track.
+
+Other commands on the group:
+
+| Command | On a group |
+|---|---|
+| mark, kill, copy | the stack's columns over the marked rows (the cursor's row with no mark); other tracks and columns are left |
+| yank | a stack's (or one track's) copied notes go into the stack's columns; whole-track and effect copies are refused |
+| `toggle-mute`, `toggle-solo`, `toggle-track-collapse` | every instrument track of the stack: on for all unless all were on |
+| `rename-track` | refused: rename the tracks one at a time |
+| `insert-row`, `remove-row`, `kill-row` | every track of the stack together, as one undo step; rows are not moved where the tracks' clips differ |
+| `insert-column-cell`, `remove-column-cell`, `add-note-column`, `remove-note-column`, `copy-to-clip` | refused: move into one of the tracks |
+| `launch-clip`, `launch-scene` | the scene the cursor is in; `launch-clip` launches that scene's clip of every track of the stack |
+
+Undo and redo of notes in the stack leave the group selected. On a Launchpad, the lights take a selected group as its
+first instrument track, and the next and previous track buttons step over the whole group.
+
+A stack plays only in the otonal, utonal and diamond scales. On a track inside a group the cursor is one column wide and
+a note key writes a single note.
+
 ### Hammer-on and hammer-off
 
 A note key pressed while another key of the same kind is held is a *hammer-on*: a bass key under a held bass key, or a chord key under a held chord key, in every register. A chord key under only a bass key is no hammer; it is ordinary two-handed entry. Letting go of the newest held key of a kind while an older one is still held is a *hammer-off*: the notes go back to the older key's. Letting go of an older key while a newer one is held changes nothing.

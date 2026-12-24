@@ -3531,10 +3531,6 @@ TEST(a_scope_writer_under_a_paused_slot_draws_nothing_and_once_after_the_resume)
 }
 
 #ifndef _WIN32
-struct UILoopAccess {
-  static void start(InteractiveUI & ui, AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad) { ui.startUI(audio, midi, launchpad); }
-};
-
 // A delayed note must sound on its musical deadline without waiting for
 // the next autonomous presentation. A key then bypasses that same skip.
 TEST(musical_control_and_input_do_not_wait_for_a_slow_graphical_cadence) {

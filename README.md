@@ -16,6 +16,7 @@ Example song made with synth: [watch on YouTube](https://www.youtube.com/watch?v
 - Live sequencer with sample and note based clips
 - Microtonal: 12, 19, 24, 31 or 53 equal divisions of the octave (EDO)
 - Just intonation (static only)
+- Chord entry that writes a chord's registers to the instruments of a group track
 - SoundFont 2 (General MIDI) instruments
 - Headless mode (for art installations or escape rooms)
 - 3D spatial audio (ambisonics), heard binaurally on headphones
@@ -64,7 +65,7 @@ The application draws on several traditions.
 ## Scales and Tunings
 
 - **Tunings.** A song is tuned to 12, 19, 24, 31 or 53 equal divisions of the
-  octave (EDO); a new song starts in 53-EDO, whose fifths are almost pure.
+  octave (EDO); a new song starts in 53-EDO, whose fifths are almost pure, with a percussion track and a group of three instruments to play chords on.
   Jing Fang noted in the first century BC that 53 fifths nearly make 31
   octaves, Nicholas Mercator worked the division out in the 17th century, and
   R. H. M. Bosanquet built a 53-tone harmonium in the 1870s. 31-EDO is the
