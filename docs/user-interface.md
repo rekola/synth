@@ -240,7 +240,7 @@ Cut, copy and yank act on the clip under the cursor.
 
 The row between a track's clip slots and its Sends shows, from the left:
 
-- **A stop button:** click ◻ to stop the track's clips at the next bar, whatever
+- **A stop button:** click the square to stop the track's clips at the next bar, whatever
   track is selected (the selection stays). It is dim with nothing to stop and
   green while a stop waits for its bar. `stop-track-clips` does the same for the
   cursor's track.
