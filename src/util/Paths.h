@@ -27,7 +27,6 @@ std::filesystem::path executableDir();
 
 // The song `synth` opens when given none, as installed: the path baked in at
 // configure time (Linux); relative to the executable (Windows).
-std::string installedWelcomeSongPath();
 
 } // namespace paths
 

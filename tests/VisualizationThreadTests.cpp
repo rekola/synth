@@ -6,6 +6,7 @@
 #include "../src/Controller.h"
 #include "../src/dsp/DiracAnalyzer.h"
 
+#include <algorithm>
 #include <cmath>
 
 TEST(visualization_thread_audio_block_event_produces_fft_result) {
@@ -176,4 +177,40 @@ TEST(visualization_thread_terminate_sentinel_produces_no_result) {
   thread.handleAudioBlockEvent(terminate_ev);
 
   CHECK(sinks->level_calls == 0 && sinks->fft_calls == 0 && sinks->grid_calls == 0);
+}
+
+// The waveform and the spectrum get the decoded signal before the limiter, over full scale where it is, and the
+// waveform zeros for a block with nothing on the bus.
+TEST(visualization_thread_analyses_the_signal_before_the_limiter) {
+  Controller controller{ChannelConfiguration(44100, 1)};
+  VisualizationThread thread(&controller);
+  auto sinks = std::make_shared<RecordingSinks>();
+  thread.setWaveformSink(sinks);
+  thread.setSpectrumSink(sinks);
+  thread.configure(44100, 256);
+  AudioBuffer master(2, 256);
+  master.zero();
+  // The loudest sample and bin of a tone of `level`.
+  auto peaks = [&](float level) {
+    float sample = 0.0f;
+    for (int n = 0; n < 40; n++) {
+      AudioBuffer raw_bus(4, 256);
+      raw_bus.zero();
+      for (int i = 0; i < 256; i++) raw_bus.getChannelData(0)[i] = level * sinf(static_cast<float>(n * 256 + i) * 0.03f);
+      AudioBlockEvent sound(master, std::move(raw_bus), AudioBuffer(), AudioBuffer());
+      thread.handleAudioBlockEvent(sound);
+      CHECK(sinks->last_samples.size() == 256);
+      if (n >= 20) for (float v : sinks->last_samples) sample = std::max(sample, std::fabs(v));
+    }
+    return std::pair{sample, *std::max_element(sinks->last_fft.begin(), sinks->last_fft.end())};
+  };
+  const auto quiet = peaks(0.1f), loud = peaks(10.0f);
+  CHECK(loud.first > 1.0f);
+  CHECK_NEAR(loud.first / quiet.first, 100.0f, 0.5f);
+  CHECK_NEAR(loud.second - quiet.second, 40.0f, 0.1f);
+  for (int n = 0; n < 1500; n++) {
+    AudioBlockEvent silence(master, AudioBuffer(0, false, false, 256), AudioBuffer(), AudioBuffer());
+    thread.handleAudioBlockEvent(silence);
+  }
+  CHECK((sinks->last_samples == std::vector<float>(256, 0.0f)));
 }

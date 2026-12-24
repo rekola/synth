@@ -1,4 +1,5 @@
 #include "LaunchpadManager.h"
+#include "../model/ChordStack.h"
 #include "../model/Chords.h"
 #include "../model/SendFader.h"
 
@@ -1622,7 +1623,21 @@ LaunchpadManager::handleCommand(string_view name, int device_id, int fallback_tr
     // track_move_callback_'s own comment for why every connected
     // Launchpad, not just this one, follows the result.
     if (track_move_callback_) {
-      track_move_callback_(LaunchpadLayout::advanceTrackIndex(fallback_track_index, name == "pad-next-track" ? 1 : -1, num_tracks));
+      const int step = name == "pad-next-track" ? 1 : -1;
+      int from = fallback_track_index;
+      // A selected group is left whole: from its last track going on, from its first going back.
+      auto & song = controller.getSong();
+      const int current = song.getCurrentTrackId();
+      auto group = ChordStack::of(song, current) ? song.getMasterTrack().getChildByInternalId(current) : nullptr;
+      if (group) {
+        auto track_ids = song.getPlayableTrackIds();
+        for (int i = 0; i < static_cast<int>(track_ids.size()); i++) {
+          if (!group->getChildByInternalId(track_ids[static_cast<size_t>(i)])) continue;
+          from = i;
+          if (step < 0) break;
+        }
+      }
+      track_move_callback_(LaunchpadLayout::advanceTrackIndex(from, step, num_tracks));
     }
     return true;
   }
@@ -1696,9 +1711,10 @@ LaunchpadManager::resolveKeyboardNotes(const Song & song, int device_id, bool st
 
 namespace {
 // The key a pad goes by with whatever it is handed to, above the ids of the display's keys.
-int chordPadKey(int device_id, const LaunchpadPadEvent & ev) {
-  return static_cast<int>(device_id) * 64 + ev.getY() * 8 + ev.getX();
+int chordPadKey(int device_id, int x, int y) {
+  return device_id * 64 + y * 8 + x;
 }
+int chordPadKey(int device_id, const LaunchpadPadEvent & ev) { return chordPadKey(device_id, ev.getX(), ev.getY()); }
 } // namespace
 
 void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller & controller, int fallback_track_index, int edit_step_size) {
@@ -1799,6 +1815,8 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     track_ids = song.getPlayableTrackIds();
   }
   int track_id = track_ids[static_cast<size_t>(track_index)];
+  // A selected group track is played as its chord stack.
+  if (controller.chordPlayer().isStack(song.getCurrentTrackId())) track_id = song.getCurrentTrackId();
   // A drum clip open for editing (Controller::getFocusedClipTrackId(),
   // opened with shift + pad) pins every connected NOTES-grid device
   // to it, regardless of wherever the shared cursor itself has since
@@ -1806,6 +1824,11 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   // PatternEditor, ...) - editing stays open until CC95 or the same
   // gesture closes it, never merely by looking at a different track meanwhile.
   if (controller.getFocusedClipTrackId() >= 0) track_id = controller.getFocusedClipTrackId();
+
+  // A running clip take is on the armed track, which is the selected one, and decides what plays.
+  auto recording_track_ids = controller.getClipRecordingTrackIds();
+  // Read once the open clip has had its say: it takes the pads away from a selected group.
+  const bool stack = recording_track_ids.empty() && controller.chordPlayer().isStack(track_id);
 
   // CUSTOM has nothing built for it yet.
   if (grid_mode == GridMode::CUSTOM) return;
@@ -1816,6 +1839,8 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     if (ev.getKind() == LaunchpadPadEvent::RELEASE) {
       editor_pads_.erase(editor_pad);
       if (editor_note_input_) editor_note_input_(0, 0, false, chordPadKey(static_cast<int>(device_id), ev), std::nullopt, false);
+    } else if (editor_pad_pressure_ && LaunchpadProtocol::getModelInfo(ev.getModel()).poly_aftertouch) {
+      editor_pad_pressure_(chordPadKey(static_cast<int>(device_id), ev), ev.getVelocity());
     }
     return;
   }
@@ -1824,6 +1849,8 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     if (ev.getKind() == LaunchpadPadEvent::RELEASE) {
       chord_pads_.erase(editor_pad);
       controller.chordPlayer().release(chordPadKey(static_cast<int>(device_id), ev));
+    } else if (LaunchpadProtocol::getModelInfo(ev.getModel()).poly_aftertouch) {
+      chordPadPressure(controller, chordPadKey(static_cast<int>(device_id), ev), ev.getVelocity());
     }
     return;
   }
@@ -1851,8 +1878,6 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     }
   }
 
-  // A running clip take is on the armed track, which is the selected one, and decides what plays.
-  auto recording_track_ids = controller.getClipRecordingTrackIds();
   if (!recording_track_ids.empty()) track_id = recording_track_ids.front();
 
   // The step view's playing rows are the scale in order.
@@ -1867,7 +1892,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   // Nothing recording and no clip open for step editing: a pad enters its note in the pattern editor
   // when that has the input and is armed, at its cursor like a typed key, and the editor sounds it.
   if (ev.getKind() == LaunchpadPadEvent::PRESS && recording_track_ids.empty() &&
-      controller.getFocusedClipTrackId() < 0 && !controller.isArrangementRecordArmed()) {
+      controller.getFocusedClipTrackId() < 0 && (stack || !controller.isArrangementRecordArmed())) {
     auto velocity7 = LaunchpadProtocol::getModelInfo(ev.getModel()).velocity_sensitive ? ev.getVelocity() : 100;
     // The pad's gamut note, so a chord is built on its ratio: the scale's own, or the other side's for a pad out of the scale.
     std::optional<std::size_t> ratio;
@@ -1889,6 +1914,8 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
       return;
     }
   }
+
+  if (stack) return; // a group track holds no notes of its own
 
   auto current_delay = info.getCurrentDelay();
   auto & event_queue = controller.getPlaybackEventQueue();
@@ -2416,8 +2443,21 @@ LaunchpadManager::triggerAuditionStep(const Song & song, int track_id, Controlle
   }
 }
 
+void LaunchpadManager::chordPadPressure(Controller & controller, int key, int velocity) {
+  for (auto [track_id, column] : controller.chordPlayer().soundingCells(key)) {
+    controller.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::NOTE_PRESSURE, controller.getCurrentSongName(), track_id, column, 0, velocity::from7(velocity)));
+  }
+}
+
 void LaunchpadManager::handleChannelPressureEvent(const LaunchpadChannelPressureEvent & ev, Controller & controller) {
   auto device_id = ev.getDeviceIndex();
+  // Pads the editor or the chord player took press on their own notes.
+  for (auto [device, x, y] : editor_pads_) {
+    if (device == device_id && editor_pad_pressure_) editor_pad_pressure_(chordPadKey(device, x, y), ev.getVelocity());
+  }
+  for (auto [device, x, y] : chord_pads_) {
+    if (device == device_id) chordPadPressure(controller, chordPadKey(device, x, y), ev.getVelocity());
+  }
   auto * state = findDeviceState(device_id);
   if (!state || state->active_notes.empty()) return;
 

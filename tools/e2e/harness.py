@@ -12,6 +12,8 @@ ALSA I/O (via the fake_launchpad_*.c simulators, see README.md), which
 `ctest`'s pure-function unit tests deliberately don't touch.
 """
 import os
+import tempfile
+import shutil
 import re
 import signal
 import sys
@@ -86,16 +88,17 @@ def wait_ready(scr, timeout=10.0):
 
 
 def new_buffer(scr, name):
-    """Switches to a fresh, empty buffer named `name` via C-x b
-    (select-named-buffer, Emacs's own switch-to-buffer) - there's no
-    standalone new-song/Ctrl-N command any more. switchToBuffer() creates
-    a fresh blank buffer for a name that isn't already open, same as
-    Emacs's own switch-to-buffer, so this doubles as "New" too."""
+    """Switches to a buffer named after `name` holding a plain song, a piano track and a percussion track: a copy of
+    plain_song.xml opened by C-x C-f (find-file). A buffer made by name would hold the default song."""
+    path = os.path.join(tempfile.mkdtemp(prefix="e2e-"), name)
+    shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "plain_song.xml"), path)
     scr.send(ctrl('x'))
     scr.pump(0.3)
-    scr.send(b"b")
+    scr.send(ctrl('f'))
     scr.pump(0.3)
-    scr.send(name.encode() + b"\r")
+    scr.send(ctrl('a') + ctrl('k'))  # the prompt starts with the songs' folder
+    scr.pump(0.3)
+    scr.send(path.encode() + b"\r")
     scr.pump(1.0)
 
 

@@ -17,7 +17,7 @@ import time
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BINARY = os.path.join(REPO_ROOT, "build", "synth")
 SONG = os.path.join(REPO_ROOT, "songs", "demo3.xml")
-OTHER = os.path.join(REPO_ROOT, "songs", "welcome.xml")
+OTHER = os.path.join(REPO_ROOT, "songs", "trance_test.xml")
 
 failures = []
 

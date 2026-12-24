@@ -23,6 +23,8 @@
 // gesture that reaches EVERYTHING without also touching the locator, so
 // treating it like TRACK there would silently transpose notes a user
 // positioned no differently than for a no-op LOCATOR-only selection.
+// STACK is the columns of the selected group's chord stack in its children; it is kept
+// on the clipboard as NOTE_COLUMN, the stack's columns side by side.
 // SCENES and ARRANGEMENT are the whole song at once (mark-whole-buffer), by the
 // view it is made in: every clip, or the arrangement's backgrounds and the
 // clips it places. The single-block region model cannot express either: it
@@ -35,7 +37,8 @@ enum class SelectionScope { TRACK,
                             LOCATOR,
                             EVERYTHING,
                             SCENES,
-                            ARRANGEMENT };
+                            ARRANGEMENT,
+                            STACK };
 
 inline bool isWholeSong(SelectionScope scope) {
   return scope == SelectionScope::SCENES || scope == SelectionScope::ARRANGEMENT;

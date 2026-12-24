@@ -6,6 +6,7 @@
 #include "../src/ambisonic/ChannelConfiguration.h"
 #include "../src/ambisonic/Mixer.h"
 #include "../src/ambisonic/MixerFactory.h"
+#include "../src/effects/EffectRegistry.h"
 #include "../src/instruments/Oscillator.h"
 #include "../src/instruments/WaveformType.h"
 #include "../src/model/Clip.h"
@@ -2656,4 +2657,120 @@ TEST(blocks_keep_flowing_while_the_mixer_is_replaced) {
   CHECK(audio.blocksPlayed() >= before + 20);
   queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::TERMINATE));
   audio_thread.join();
+}
+
+// --- Restructuring the track tree while it plays ---
+
+namespace {
+struct PlayingSong {
+  ChannelConfiguration config{48000, 1};
+  ThreeTrackSong fixture;
+  std::unique_ptr<Mixer> mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state{config};
+  explicit PlayingSong(bool buffered) {
+    // Only the first track is heard.
+    for (int i = 1; i < 3; i++) fixture.song.editTrack(fixture.ids[static_cast<size_t>(i)], [](Track & track) { static_cast<LeafTrack &>(track).setMuted(true); });
+    state.initialize(fixture.song);
+    state.setBuffered(buffered);
+    if (buffered) state.setRenderAhead(1024);
+    state.setIsPlaying(true);
+  }
+  // The loudest sample of the last three quarters of `blocks`.
+  float run(int blocks) {
+    float peak = 0;
+    for (int i = 0; i < blocks; i++) {
+      state.renderBlock(128, fixture.song, *mixer);
+      auto out = mixer->encode();
+      for (int j = 0; j < 128; j++) {
+        CHECK(!std::isnan(out.getChannelData(0)[j]));
+        if (i >= blocks / 4) peak = max(peak, fabsf(out.getChannelData(0)[j]));
+      }
+    }
+    return peak;
+  }
+};
+} // namespace
+
+TEST(a_track_wrapped_moved_and_unwrapped_while_playing_keeps_sounding) {
+  for (bool buffered : {false, true}) {
+    PlayingSong playing(buffered);
+    auto & song = playing.fixture.song;
+    auto id = playing.fixture.ids[0];
+    CHECK(playing.run(150) > 0.001f);
+    auto effect = song.wrapTrack(id, makeEffect(effectRegistry()[0]));
+    CHECK(playing.run(150) > 0.001f);
+    // One state for the track, inside the effect's: a stale one would sound beside it.
+    CHECK(playing.state.getChildren().size() == 3);
+    CHECK(playing.state.getChildByInternalId(effect)->getChildByInternalId(id) != nullptr);
+    CHECK(song.reparentTrack(playing.fixture.ids[1], effect, 0));
+    CHECK(playing.run(150) > 0.001f);
+    CHECK(playing.state.getChildren().size() == 2);
+    CHECK(song.unwrapTrack(effect));
+    CHECK(playing.run(150) > 0.001f);
+    CHECK(playing.state.getChildren().size() == 3);
+    CHECK(playing.state.getChildByInternalId(effect) == nullptr);
+    CHECK(song.undo());
+    CHECK(playing.run(150) > 0.001f);
+    CHECK(playing.state.getChildByInternalId(effect) != nullptr);
+  }
+}
+
+TEST(every_effect_offered_for_a_track_lets_it_be_heard) {
+  for (auto & descriptor : effectRegistry()) {
+    PlayingSong playing(false);
+    auto dry = playing.run(150);
+    playing.fixture.song.wrapTrack(playing.fixture.ids[0], makeEffect(descriptor));
+    auto wet = playing.run(150);
+    CHECK(wet > dry * 0.05f);
+    CHECK(wet < dry * 8.0f);
+  }
+}
+
+TEST(a_playing_track_follows_its_instrument_when_the_pool_is_reordered) {
+  PlayingSong playing(false);
+  auto & song = playing.fixture.song;
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+  playing.run(50);
+  auto instrument_id = [&] { return dynamic_cast<InstrumentTrackState &>(*playing.state.getChildByInternalId(playing.fixture.ids[0])).getInstrumentId(); };
+  CHECK(instrument_id() == 0);
+  CHECK(song.moveInstrument(0, 1));
+  playing.run(10);
+  CHECK(instrument_id() == 1);
+}
+
+TEST(the_track_tree_is_restructured_while_workers_render_it) {
+  ChannelConfiguration config(48000, 1);
+  ThreeTrackSong fixture;
+  auto & song = fixture.song;
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  SongState state(config);
+  state.initialize(song);
+  state.setBuffered(true);
+  state.setRenderAhead(1024);
+  state.setRenderWorkers(2);
+  state.setIsPlaying(true);
+  auto run = [&](int blocks) {
+    float peak = 0;
+    for (int i = 0; i < blocks; i++) {
+      state.renderBlock(128, song, *mixer);
+      auto out = mixer->encode();
+      for (int j = 0; j < 128; j++) peak = max(peak, fabsf(out.getChannelData(0)[j]));
+      this_thread::sleep_for(chrono::milliseconds(1));
+    }
+    return peak;
+  };
+  run(40);
+  for (int round = 0; round < 8; round++) {
+    auto effect = song.wrapTrack(fixture.ids[0], makeEffect(effectRegistry()[static_cast<size_t>(round) % effectRegistry().size()]));
+    run(3); // while the workers are busy with what is given up
+    song.reparentTrack(fixture.ids[1], effect, 0);
+    run(3);
+    song.unwrapTrack(effect);
+    run(3);
+  }
+  CHECK(run(150) > 0.001f);
+  CHECK(state.getChildren().size() == 3);
+  state.quiesceWorkers();
+  retire::drain();
+  CHECK(retire::pending() == 0);
 }
