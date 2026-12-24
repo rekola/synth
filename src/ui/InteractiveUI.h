@@ -186,6 +186,9 @@ class InteractiveUI : public UI {
   cellui::Application & app_;
   cellui::Backend & backend_;
   // A handler of something another thread posted wants the screen redrawn.
+  bool stepped_once_ = false;
+  // Whether a widget is mid-animation and wants another frame.
+  bool animating();
   bool redraw_requested_ = false;
   // Audio/visualization changes are coalesced until the autonomous frame is due.
   bool audio_redraw_requested_ = false;

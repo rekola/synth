@@ -614,12 +614,24 @@ void InteractiveUI::setCadencePin(std::optional<cellui::CadenceDivisor> pin) {
   backend_.setCadencePin(pin);
 }
 
+bool
+InteractiveUI::animating() {
+  return (getView() == View::LIVE && (clip_grid_->scrolling() || clip_grid_->isAnimating() || outline_view_->animating())) ||
+    arrangement_grid_->animating() || arrangement_grid_->isAnimating() || pattern_editor_->isAnimating() ||
+    (activeModal() && activeModal()->animating()) || octave_control_->animating();
+}
+
 void
 InteractiveUI::step() {
   readInput();
   tickControls();
-  renderComponents();
-  render();
+  // A frame only when something asked for one, as the frame hook does.
+  bool pending = redraw_requested_ || audio_redraw_requested_;
+  pending |= renderComponents();
+  pending |= meter_slot_.fresh() || meter_cell_slot_.fresh() || spectrum_slot_.fresh() || spectrum_cell_slot_.fresh() || heatmap_slot_.fresh() || heatmap_cell_slot_.fresh();
+  pending |= animating();
+  if (pending || !stepped_once_) render();
+  stepped_once_ = true;
   redraw_requested_ = audio_redraw_requested_ = false;
 }
 
@@ -2175,11 +2187,6 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   string waiting_stderr;
   // Only the backend decides when autonomous and input-driven frames run.
   // Request another opportunity while a visual animation is still active.
-  auto animating = [&]() {
-    return (getView() == View::LIVE && (clip_grid_->scrolling() || clip_grid_->isAnimating() || outline_view_->animating())) ||
-      arrangement_grid_->animating() || arrangement_grid_->isAnimating() || pattern_editor_->isAnimating() ||
-      (activeModal() && activeModal()->animating()) || octave_control_->animating();
-  };
   using Clock = std::chrono::steady_clock;
   auto last_frame = Clock::now();
   auto next_controls = Clock::now();
