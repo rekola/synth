@@ -72,6 +72,9 @@ Optional, auto-detected, and cmake says when each isn't used:
 - `libmysofa-dev` (`SYNTH_ENABLE_BINAURAL`) — binaural ambisonic decoding;
   without it the cardioid stereo decoder is used.
 
+`SYNTH_ENABLE_ALSA` (default ON on Linux, off on macOS and Windows) is the ALSA audio and MIDI; off, the
+program has no sound output and runs on `--null-audio`.
+
 `SYNTH_BUILD_INTERACTIVE` (default ON) selects the full `synth` over the
 render-only one (`src/main_render.cpp`); `SYNTH_BUILD_TERMINAL_UI` (default
 ON) adds the interactive UI. Windows and macOS builds: `docs/building.md` and

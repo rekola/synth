@@ -537,8 +537,10 @@ UI::initializeCommands() {
   auto deviceDialogTitle = [](const std::string & what) {
 #ifdef _WIN32
     return what + " (Windows audio)";
-#else
+#elif defined(SYNTH_HAVE_ALSA)
     return what + (pipeWireAvailable() ? " (PipeWire)" : " (ALSA sound cards)");
+#else
+    return what + " (no sound output in this build)";
 #endif
   };
   commands_.defineWithArgs(cellui::Command{"select-capture-device"}, "", [this, chooseDevice, deviceDialogTitle](const std::string & typed) {

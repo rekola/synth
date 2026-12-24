@@ -16,12 +16,15 @@ canvas' Quartz 2D backend includes Apple's framework headers (blocks syntax),
 and Homebrew's `fmt`/`sound-touch` are built against libc++, which GCC's
 libstdc++ cannot link. Clang does not search `/opt/homebrew`, so set
 `CPATH=/opt/homebrew/include` and `LIBRARY_PATH=/opt/homebrew/lib`. There is
-no audio or MIDI backend yet, so only `-DSYNTH_BUILD_INTERACTIVE=OFF` (the
-render-only `synth`, the engine and the tests) builds;
-`.github/workflows/ci-macos-arm64.yml` does that on a native Apple Silicon
-runner, runs ctest (`synth_tests` and the two source scans; cellui's tests are
-not built in synth) and renders songs, checking only the WAVs' sizes. Nothing
-of the UI, headless mode, Launchpad or e2e scripts is built or run there. Clang optimizes on `-ffinite-math-only` harder than GCC, so
+no audio or MIDI backend yet: `SYNTH_ENABLE_ALSA` is off there (it can be
+turned off on Linux to try the same build), `AudioDevicesNone.cpp` and
+`NoMidi.cpp` stand in for the device lists and MIDI, and `main.cpp` needs
+`--null-audio`. `.github/workflows/ci-macos-arm64.yml` builds the full
+program on a native Apple Silicon runner, runs ctest (`synth_tests`, which
+includes the terminal UI tests on the test display, and the two source scans;
+cellui's tests are not built in synth), a headless smoke test and the song
+renders, checking only the WAVs' sizes. Not run there: real audio, MIDI, the
+Launchpad, the e2e scripts and the dumb prompt. Clang optimizes on `-ffinite-math-only` harder than GCC, so
 `CMakeLists.txt` keeps `-fno-finite-math-only` with `-ffast-math` there. The
 pixel scopes draw through canvas' Quartz 2D backend (no Cairo or fontconfig);
 Core Text falls back to another font for a missing glyph by itself, so

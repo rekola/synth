@@ -1,7 +1,7 @@
 #ifdef _WIN32
 #include "ui/Theme.h"
 #include "audio/WasapiAudio.h"
-#else
+#elif defined(SYNTH_HAVE_ALSA)
 #include "audio/AlsaAudio.h"
 #endif
 #include "audio/NullAudio.h"
@@ -289,7 +289,13 @@ int main(int argc, char *argv[]) {
   }
 
   if (list_devices) {
+#if defined(SYNTH_HAVE_ALSA)
     fmt::print("{}\n", pipeWireAvailable() ? "Audio devices (PipeWire):" : "Audio devices (ALSA - PipeWire not available):");
+#elif defined(_WIN32)
+    fmt::print("Audio devices (Windows audio):\n");
+#else
+    fmt::print("Audio devices (none: this build has no sound output):\n");
+#endif
     auto print = [](const char * heading, const char * flag, const auto & entries) {
       fmt::print("\n{}:\n", heading);
       for (auto & entry : entries) {
@@ -375,11 +381,16 @@ int main(int argc, char *argv[]) {
 #ifdef _WIN32
     auto device = make_unique<WasapiAudio>(channel_config.getAudioOutSampleRate(), channel_config.getDeviceChannels());
     (void)buffer_request; // WASAPI shared mode picks its own block size
-#else
+#elif defined(SYNTH_HAVE_ALSA)
     auto device = make_unique<AlsaAudio>(channel_config.getAudioOutSampleRate(), channel_config.getDeviceChannels(), buffer_request);
+#else
+    fmt::print(stderr, "This build has no sound output; use --null-audio\n");
+    exit(1);
 #endif
+#if defined(_WIN32) || defined(SYNTH_HAVE_ALSA)
     device->initialize(logger, devices);
     audio_device = std::move(device);
+#endif
   }
   AudioAPI & audio = *audio_device;
   channel_config.setAudioOutSampleRate(audio.getFrequency());
