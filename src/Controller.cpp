@@ -1247,49 +1247,6 @@ Controller::getLiveTrackId() const {
   return song->getCurrentTrackId();
 }
 
-std::vector<int>
-Controller::getSelectedTrackIds() const {
-  auto song = getCurrentSong();
-  if (!song) return {};
-  int current = song->getCurrentTrackId();
-  if (current != split_anchor_) {
-    split_extra_.clear();
-    split_anchor_ = current;
-  }
-  if (current < 0) return {};
-  std::vector<int> out;
-  for (int id : song->getPlayableTrackIds()) {
-    if (id == current || split_extra_.count(id)) out.push_back(id);
-  }
-  return out;
-}
-
-void Controller::toggleSplitTrack(int track_id) {
-  auto selected = getSelectedTrackIds(); // moves the anchor to the current track
-  if (track_id == split_anchor_) return;
-  if (!split_extra_.erase(track_id)) {
-    if (!getCurrentSong() || !getCurrentSong()->getMasterTrack().getChildByInternalId(track_id)) return;
-    split_extra_.insert(track_id);
-  }
-}
-
-void Controller::clearSplitTracks() {
-  split_extra_.clear();
-}
-
-KeySplit Controller::getKeySplit() const {
-  auto song = getCurrentSong();
-  if (!song) return {};
-  std::vector<int> pitched;
-  for (int id : getSelectedTrackIds()) {
-    auto track = asLeafTrack(song->getMasterTrack().getChildByInternalId(id));
-    if (track && track->getType() != TrackType::SAMPLE && song->getTuningForTrack(*track) != Tuning::PERCUSSION) pitched.push_back(id);
-  }
-  // Two tracks are what a split has: the lower ordinal plays the roots.
-  if (pitched.size() != 2) return {};
-  return {pitched[0], pitched[1]};
-}
-
 bool
 Controller::isMonitoring(int track_id) const {
   auto song = getCurrentSong();
@@ -1301,7 +1258,7 @@ Controller::isMonitoring(int track_id) const {
   // note track hears its notes while it is the live track.
   if (leaf_track->getType() == TrackType::SAMPLE) return isTrackArmed(track_id) || (isThresholdArmed() && track_id == getRecordingTrackId());
   const auto live = getLiveTrackId();
-  return live == track_id || (live && ChordStack::holds(*song, *live, track_id)) || getKeySplit().has(track_id);
+  return live == track_id || (live && ChordStack::holds(*song, *live, track_id));
 }
 
 void
@@ -1329,12 +1286,8 @@ Controller::getRealtimeTrackIds() const {
   auto song = getCurrentSong();
   if (!song) return {};
   std::set<int> ids;
-  // Where live notes go: the selection (a take pins it).
+  // Where live notes go: the current track (a take pins it).
   if (auto live = getLiveTrackId()) ids.insert(*live);
-  if (auto split = getKeySplit(); split.active()) {
-    ids.insert(split.root_track);
-    ids.insert(split.chord_track);
-  }
   // Where a take goes, whether or not it is the selection.
   if (armed_track_) {
     for (int id : song->getPlayableTrackIdsUnder(*armed_track_)) ids.insert(id);

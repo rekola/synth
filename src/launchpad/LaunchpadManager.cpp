@@ -19,7 +19,7 @@
 #include "../model/SongStructure.h"
 #include "../model/ArrangementOps.h"
 #include "../Controller.h"
-#include "../playback/KeySplit.h"
+#include "../playback/NoteRoute.h"
 #include "../util/constants.h"
 #include "../model/Color.h"
 #include "../ui/Theme.h"
@@ -1865,7 +1865,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     }
     return;
   }
-  // A pad the chord player took (a wide chord width, nothing written): its release ends the note.
+  // A pad the chord player took (nothing written): its release ends the note.
   if (ev.getKind() != LaunchpadPadEvent::PRESS && chord_pads_.count(editor_pad)) {
     if (ev.getKind() == LaunchpadPadEvent::RELEASE) {
       chord_pads_.erase(editor_pad);
@@ -1920,8 +1920,8 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     if (auto track = song.getMasterTrack().getChildByInternalId(track_id)) {
       ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords()).noteAt(note_value);
     }
-    const bool root = routePad(controller.getKeySplit(), track_id, role(device_id) == Role::ROOT).root;
-    controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), track_id, 0, note_value, ratio, true, root, -1, !root);
+    const bool root = role(device_id) == Role::ROOT;
+    controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), track_id, 0, note_value, ratio, true, root, !root);
     chord_pads_.insert(editor_pad);
     return;
   }
@@ -1936,17 +1936,16 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     if (auto track = song.getMasterTrack().getChildByInternalId(track_id)) {
       ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords()).noteAt(note_value);
     }
-    // Grouped, a device is a root or a chord one; with two tracks selected they go one each (KeySplit.h).
-    auto split = controller.getKeySplit();
-    auto route = routePad(split, track_id, role(device_id) == Role::ROOT);
-    if (editor_note_input_ && editor_note_input_(note_value, velocity7, true, chordPadKey(static_cast<int>(device_id), ev), ratio, route.root)) {
+    // Grouped, a device is a root or a chord one, which is the bass or the chord of a group's stack.
+    const bool root = role(device_id) == Role::ROOT;
+    if (editor_note_input_ && editor_note_input_(note_value, velocity7, true, chordPadKey(static_cast<int>(device_id), ev), ratio, root)) {
       editor_pads_.insert(editor_pad);
       return;
     }
-    // Not written (disarmed, or the editor has no input): a wide chord width still completes pads played together,
-    // and a split or a grouped device plays through the chord player, which sounds a note as played at width one.
-    if (split.active() || route.root || controller.chordPlayer().completes(route.track_id)) {
-      controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), route.track_id, 0, note_value, ratio, true, route.root, split.active() ? split.root_track : -1, !route.root); // a pad has no Shift: its chord is the Alto
+    // Not written (disarmed, or the editor has no input): a stack, and a grouped root device, play through the chord
+    // player.
+    if (root || controller.chordPlayer().completes(track_id)) {
+      controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), track_id, 0, note_value, ratio, true, root, !root); // a pad has no Shift: its chord is the Alto
       chord_pads_.insert(editor_pad);
       return;
     }

@@ -747,8 +747,8 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   });
 
   // With the chord palette open they change the size of its chords instead.
-  commands_.define(cellui::Command{"widen-cursor"}, [this]() { chord_palette_.open ? resizeChordPalette(1) : changeCursorWidth(1); });
-  commands_.define(cellui::Command{"narrow-cursor"}, [this]() { chord_palette_.open ? resizeChordPalette(-1) : changeCursorWidth(-1); });
+  commands_.define(cellui::Command{"widen-cursor"}, [this]() { if (chord_palette_.open) resizeChordPalette(1); });
+  commands_.define(cellui::Command{"narrow-cursor"}, [this]() { if (chord_palette_.open) resizeChordPalette(-1); });
   // Opens the palette; again, accepts what it shows.
   commands_.define(cellui::Command{"chord-palette"}, [this]() { chord_palette_.open ? closeChordPalette(true) : stepChordPalette(0); });
 
@@ -1780,6 +1780,8 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
   // is never set on a cursor, only current_scroll_) - one comparison
   // instead of a field-by-field list that has to be remembered and kept
   // in sync by hand whenever GridPosition itself gains a new field.
+  // Something else made a group the current track: the cursor goes to its stack.
+  if (const int current = song.getCurrentTrackId(); current != seen_current_ && current != group_id_) showGroup(current);
   // A group that is gone, or whose stack the cursor no longer stands on, is no longer selected.
   if (group_id_ >= 0) {
     auto stops = groupsBefore(song, track_ids, new_cursor.track);
@@ -1815,6 +1817,7 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
       getController().armTrack(song.getCurrentTrackId());
     }
   }
+  seen_current_ = song.getCurrentTrackId();
   if (isEditArmed() != seen_armed_) {
     seen_armed_ = isEditArmed();
     force_full_redraw_ = true;
@@ -3184,13 +3187,9 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
           midi_note = pad_note_->value;
           root_only = pad_note_->root;
         } else if (!is_off && !is_lost && !is_lacuna) {
-          // The bottom and home rows play roots alone. With two tracks selected the roots and the chords go to
-          // one each (disarmed: nothing is written, and an armed split writes where the cursor is); the root keys
-          // sound in the root octave.
+          // The bottom and home rows play roots, which sound in the root octave.
           root_only = isRootKey(note_key, song.getScale());
-          auto & controller = getController();
-          route = routeKey(controller.getKeySplit(), track_id, root_only, controller.getGlobalOctave());
-          if (writesNotes()) route.track_id = track_id;
+          route = routeKey(track_id, root_only, getController().getGlobalOctave());
           auto track = song.getMasterTrack().getChildByInternalId(route.track_id);
 	  auto tuning = track ? song.getTuningForTrack(*track) : song.getTuning();
           key_note = keyToNote(note_key, tuning, song.getScale(), song.getKey(), route.octave);
@@ -3216,18 +3215,14 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
           if (is_lost || is_lacuna) return true; // marks of one note, not of a chord
         }
 
-        // Disarmed, a note key only plays (completed to a chord at a wide cursor): nothing is written and the cursor stays.
+        // Disarmed, a note key only plays (a chord on a group): nothing is written and the cursor stays.
         if (!writesNotes() && (midi_note >= 0 || is_off || is_lost || is_lacuna)) {
           if (pad_note_) return false; // a pad is the Launchpad's own to play
           if (midi_note >= 0) {
-            auto split = getController().getKeySplit();
-            getController().chordPlayer().press(note_key, route.track_id, note_column, midi_note, entryRatio(key_note), e.release_reported, root_only, split.active() ? split.root_track : -1, shifted);
+            getController().chordPlayer().press(note_key, route.track_id, note_column, midi_note, entryRatio(key_note), e.release_reported, root_only, shifted);
           }
           return true;
         }
-
-        // Armed on two selected tracks the note is written where the cursor is, as with one: the split is only played.
-        if (midi_note >= 0 && !pad_note_ && getController().getKeySplit().active()) getController().log("Two tracks selected: the split is played, not written");
 
         // A key pressed while one of its kind is held bends the notes sounding to its own.
         if (midi_note >= 0 && !pad_note_ && e.release_reported && cursorWidth() > 1 && entry_track && song.getTuningForTrack(*entry_track) != Tuning::PERCUSSION) {
@@ -3914,11 +3909,6 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 	    // design this fallback around.
             auto name = !is_color_eligible ? string()
                                            : track_name_edit::label(vis_info->color_ordinal_, track->getName(), renaming_track_id_ == track->getInternalId() && inline_editor_.isOpen());
-            // Two selected tracks play together: R before the name for the one the root keys play, C the chord keys.
-            if (is_color_eligible) {
-              auto split = getController().getKeySplit();
-              if (split.has(track->getInternalId())) name = (track->getInternalId() == split.root_track ? "R " : "C ") + name;
-            }
             if (has_collapse_toggle) {
 	      // White, matching the heading text - a heading control, not a
 	      // status indicator (contrast the faint Mute/Solo OFF glyphs
@@ -5254,50 +5244,6 @@ void PatternEditor::shiftAtCursor(bool insert, bool column) {
   row_edited = true;
 }
 
-void PatternEditor::changeCursorWidth(int delta) {
-  auto & controller = getController();
-  auto & song = controller.getSong();
-  auto track_ids = trackIds(song);
-  if (track_ids.empty() || current_cursor.track < 0 || current_cursor.track >= static_cast<int>(track_ids.size())) return;
-  if (group_id_ >= 0) {
-    controller.log("A group's cursor covers its chord stack");
-    return;
-  }
-  if (ChordStack::isGrouped(song, track_ids[static_cast<size_t>(current_cursor.track)])) {
-    controller.log("On a track of a group the cursor is one column wide: the group track has the chords");
-    return;
-  }
-  // The cursor has the widths of chords::kCursorWidths only: a step goes to the next one.
-  const int width = delta > 0 ? chords::widerCursorWidth(cursorWidth()) : chords::narrowerCursorWidth(cursorWidth());
-  if (width == cursorWidth()) {
-    controller.log(delta > 0 ? fmt::format("The cursor is at its widest ({} columns)", kMaxCursorWidth) : "The cursor is one column wide");
-    return;
-  }
-  if (delta > 0) {
-    auto track_id = track_ids[static_cast<size_t>(current_cursor.track)];
-    auto track = song.getMasterTrack().getChildByInternalId(track_id);
-    auto info = getTrackInfoFor(song, track_id);
-    bool on_notes = track && dynamic_cast<const LeafTrack *>(track) && track->getType() != TrackType::SAMPLE && info.has_note_column_ && !info.collapsed_ &&
-                    !current_cursor.isOnLocator() && !info.isTrackFxColumn(current_cursor.col);
-    if (!on_notes) {
-      controller.log("The cursor widens over note columns only");
-      return;
-    }
-    // Past the track's last note column, the track gains one.
-    int columns = width;
-    if (columns > LeafTrack::kMaxNoteColumns) {
-      controller.log(fmt::format("A track has at most {} note columns", LeafTrack::kMaxNoteColumns));
-      return;
-    }
-    if (columns > info.num_subtracks_) controller.ensureNoteColumns(track_id, columns);
-    new_cursor.col = current_cursor.col = 0;
-    new_cursor.subcol = current_cursor.subcol = 0;
-  }
-  controller.chordPlayer().setWidth(width);
-  force_full_redraw_ = true;
-  controller.log(fmt::format("Cursor width: {}", width));
-}
-
 void PatternEditor::syncNoteColumns(const Song & song) {
   auto track_ids = trackIds(song);
   int track_id = cursorTrackId(track_ids, new_cursor.track);
@@ -6184,8 +6130,11 @@ void PatternEditor::stepChordPalette(int direction) {
     auto track = song.getMasterTrack().getChildByInternalId(opened.track_id);
     auto info = getTrackInfoFor(song, opened.track_id);
     const bool on_stack = group_id_ >= 0 && opened.track_id == group_id_;
-    bool on_notes = on_stack || (track && dynamic_cast<const LeafTrack *>(track) && track->getType() != TrackType::SAMPLE && info.has_note_column_ && !info.collapsed_ &&
-                                 !current_cursor.isOnLocator() && !info.isTrackFxColumn(current_cursor.col) && song.getTuningForTrack(*track) != Tuning::PERCUSSION);
+    if (!on_stack) {
+      controller.log("Chords are entered on a group track");
+      return;
+    }
+    bool on_notes = true;
     // Without a note the palette still opens, on no chord: it is where its settings are.
     if (on_notes) {
       if (isLiveMode() && !on_stack) scene_source_->selectClip(opened.track_id);

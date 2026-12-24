@@ -513,12 +513,12 @@ private:
   // The note a cursor's chords start at: column 0 where it is wide, else the one under the sub-cursor.
   int anchorNote(const VisibleTrackInfo & info, int column) const;
   int wideCursorEnd(const VisibleTrackInfo & info) const;
-  void changeCursorWidth(int delta);
   // The track the cursor is in: its empty note columns at the right end go
   // when the cursor leaves it.
   int columns_track_id_ = -1;
   // A group track has no column: the cursor's track is then its first child's, and this names the group.
   int group_id_ = -1;
+  int seen_current_ = -1; // the current track as last drawn
   int shown_group_ = -1;
   // The stack groups whose first track is `index`, outermost first: the cursor stops on each just before it.
   std::vector<int> groupsBefore(const Song & song, const std::vector<int> & track_ids, int index) const;

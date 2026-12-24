@@ -2,6 +2,8 @@
 #ifndef _CONTROLLER_H_
 #define _CONTROLLER_H_
 
+#include "playback/NoteRoute.h"
+#include "playback/NoteRoute.h"
 #include "audio/AudioBuffer.h"
 #include "audio/DeviceSettings.h"
 #include "model/Version.h"
@@ -12,7 +14,6 @@
 #include "playback/PlaybackControlEvent.h"
 #include "playback/ClipPlayer.h"
 #include "playback/ChordPlayer.h"
-#include "playback/KeySplit.h"
 #include "playback/PerformanceEffect.h"
 #include "state/PlaybackInfo.h"
 #include "ambisonic/ChannelConfiguration.h"
@@ -1341,14 +1342,6 @@ class Controller {
   // Shared by the keyboard's bass row and a root Launchpad.
   int getRootOctave() const { return std::clamp(global_octave_ + kBassOctaveOffset, constants::MIN_OCTAVE, constants::MAX_OCTAVE); }
 
-  // The tracks played together: the selected one and those added to it (shift+click). The cursor leaving the
-  // track it was on ends the selection. Two pitched tracks split the keys (KeySplit.h).
-  void toggleSplitTrack(int track_id);
-  void clearSplitTracks();
-  // The tracks of the selection, by ordinal; one when nothing was added.
-  std::vector<int> getSelectedTrackIds() const;
-  KeySplit getKeySplit() const;
-
   const InstrumentProvider & getInstrumentProvider() const { return instrument_provider; }
   // Fills every song made new. The tests replace it with a plain two-track song.
   static inline std::function<void(Song &, const InstrumentProvider &)> new_song_content = fillDefaultSong;
@@ -1634,8 +1627,6 @@ class Controller {
   // per-buffer state above.
   int global_octave_ = 4;
   // The tracks added to the selected one, and the one they were added to.
-  mutable std::set<int> split_extra_;
-  mutable int split_anchor_ = -1;
   // Controller's own named commands ("save-buffer", ...) - sendCommand()
   // tries this first, then command_fallback_; commandCompletions() reads
   // its prefix index the same way.

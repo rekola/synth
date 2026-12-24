@@ -10,10 +10,6 @@
 
 using std::make_unique;
 
-void ChordPlayer::setWidth(int width) {
-  width_ = chords::cursorWidthOrBelow(std::clamp(width, 1, kMaxWidth));
-}
-
 std::optional<Tuning> ChordPlayer::tuningOf(int track_id) const {
   auto & song = controller_.getSong();
   if (track_id == kPreviewTrack) return song.getTuning();
@@ -29,10 +25,7 @@ bool ChordPlayer::isStack(int track_id) const {
 int ChordPlayer::widthOf(int track_id) const {
   // The library preview has no cursor and always reaches the Alto.
   if (track_id == kPreviewTrack) return chords::kAltoWidth;
-  if (!controller_.getCurrentSong()) return width_;
-  auto & song = controller_.getSong();
-  if (ChordStack::of(song, track_id)) return chords::kAltoWidth;
-  return ChordStack::isGrouped(song, track_id) ? 1 : width_;
+  return isStack(track_id) ? chords::kAltoWidth : 1;
 }
 
 int ChordPlayer::keyWidth(int track_id, bool shifted) const {
@@ -42,8 +35,7 @@ int ChordPlayer::keyWidth(int track_id, bool shifted) const {
 
 bool ChordPlayer::completes(int track_id) const {
   if (track_id == kPreviewTrack) return !preview_instrument_.empty();
-  if (width_ <= 1 && !isStack(track_id)) return false;
-  if (widthOf(track_id) <= 1) return false;
+  if (!isStack(track_id)) return false;
   auto tuning = tuningOf(track_id);
   return tuning && *tuning != Tuning::PERCUSSION;
 }
@@ -213,10 +205,9 @@ std::string ChordPlayer::chordStatus(int track_id, int note, std::optional<std::
   return levels.message.empty() ? levels.chord.name : levels.chord.name + " (" + levels.message + ")";
 }
 
-void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, int bass_track_id, bool shifted) {
+void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, bool shifted) {
   const bool preview = track_id == kPreviewTrack;
   if (!preview && !controller_.isMonitoring(track_id)) return;
-  const bool split = bass_track_id >= 0;
   auto & song = controller_.getSong();
   auto tuning = tuningOf(track_id);
   if (!tuning) return;
@@ -225,7 +216,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     controller_.log("A chord stack plays in an otonal, utonal or diamond scale");
     return;
   }
-  if (release_reported && !split && completes(track_id) && hammerOn(key, track_id, first_column, note, ratio, root_only, bass_track_id)) return;
+  if (release_reported && completes(track_id) && hammerOn(key, track_id, first_column, note, ratio, root_only)) return;
   if (!release_reported) {
     // Nothing reports a release: no key is held, so a line cannot be.
     bass_line_ = Line();
@@ -234,7 +225,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   if (root_only || !completes(track_id)) {
     int column = freeColumn(track_id, first_column);
     // Shift moves a bass key up to its Tenor: the Bass itself does not sound.
-    const bool tenor_key = root_only && shifted && !split && completes(track_id) && widthOf(track_id) >= chords::kTenorWidth;
+    const bool tenor_key = root_only && shifted && completes(track_id) && widthOf(track_id) >= chords::kTenorWidth;
     if (!tenor_key) playNote(track_id, column, note);
     Held h{track_id, column};
     h.root = root_only;
@@ -285,11 +276,9 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   stopBody();
   chords::ScaleChords scale(song.getScale(), *tuning, song.getKey(), song.getBorrowedChords());
   // The lowest root held is the chord's bass; it has sounded and stays as it is.
-  // On two tracks the bass is on the other one: it never takes part in the chord, which keeps its own root.
-  const int bass_track = split ? bass_track_id : track_id;
   Held * root = nullptr;
   for (auto & [k, h] : held_) {
-    if (h.root && h.track_id == bass_track && (!root || h.note < root->note)) root = &h;
+    if (h.root && h.track_id == track_id && (!root || h.note < root->note)) root = &h;
   }
   std::map<int, std::size_t> known;
   if (ratio) known[note] = *ratio;
@@ -511,7 +500,7 @@ bool ChordPlayer::startLine(Line & line, bool bass, int track_id) {
 }
 
 // A key pressed while one of its kind is held: its notes are not struck, the sounding ones glide to its chord.
-bool ChordPlayer::hammerOn(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool root_only, int) {
+bool ChordPlayer::hammerOn(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool root_only) {
   Line & line = root_only ? bass_line_ : chord_line_;
   if (line.back) {
     const LineKey target = *line.back;

@@ -763,27 +763,10 @@ UI::initializeCommands() {
     reply(rows == 0 ? std::string("Launch quantization: next bar") : "Launch quantization: " + std::to_string(rows) + " rows");
   };
   commands_.defineWithArgs(cellui::Command{"set-launch-quantization"}, "", [this, setQuantization](const std::string & typed) {
-    if (!typed.empty()) setQuantization(typed);
-    else ask({"set-launch-quantization", "a number of rows (0 = bar)", "Launch quantization (rows, 0 = bar): ", std::to_string(getController().getSong().getLaunchQuantization()), false, {}, setQuantization});
-  });
-  // How many note columns played notes are completed to a chord of (1, 3, 6, 7 or 13); 1 plays them as played.
-  auto setChordWidth = [this](const std::string & typed) {
-    if (typed.empty()) return;
-    int width = 0;
-    auto [end, error] = std::from_chars(typed.data(), typed.data() + typed.size(), width);
-    if (error != std::errc() || end != typed.data() + typed.size() || width < 1 || width > ChordPlayer::kMaxWidth) {
-      reply("Not a chord width (1-" + std::to_string(ChordPlayer::kMaxWidth) + "): " + typed);
-      return;
-    }
-    getController().chordPlayer().setWidth(width);
-    // Only the widths of the stack exist: another is the next one down.
-    reply("Chord width: " + std::to_string(getController().chordPlayer().width()));
-  };
-  commands_.defineWithArgs(cellui::Command{"set-chord-width"}, "", [this, setChordWidth](const std::string & typed) {
     if (!typed.empty())
-      setChordWidth(typed);
+      setQuantization(typed);
     else
-      ask({"set-chord-width", "a number of columns (1-" + std::to_string(ChordPlayer::kMaxWidth) + ")", "Chord width (columns, 1 = none): ", std::to_string(getController().chordPlayer().width()), false, {}, setChordWidth});
+      ask({"set-launch-quantization", "a number of rows (0 = bar)", "Launch quantization (rows, 0 = bar): ", std::to_string(getController().getSong().getLaunchQuantization()), false, {}, setQuantization});
   });
   commands_.define(cellui::Command{"toggle-hammer-voice-leading"}, "", [this]() {
     auto & player = getController().chordPlayer();
@@ -838,21 +821,6 @@ UI::initializeCommands() {
   // which widget currently has focus.
   commands_.define(cellui::Command{"octave-up"}, [this]() { getController().octaveUp(); });
   commands_.define(cellui::Command{"octave-down"}, [this]() { getController().octaveDown(); });
-  // Two tracks selected play together: the lower one the root keys, the other the chord keys.
-  auto addTrackToSelection = [this](int direction) {
-    auto & controller = getController();
-    auto playable = controller.getSong().getPlayableTrackIds();
-    auto selected = controller.getSelectedTrackIds();
-    if (selected.empty() || playable.empty()) return;
-    auto edge = std::find(playable.begin(), playable.end(), direction > 0 ? selected.back() : selected.front());
-    auto next = edge + direction;
-    if (edge == playable.end() || next < playable.begin() || next >= playable.end()) return;
-    controller.toggleSplitTrack(*next);
-    auto split = controller.getKeySplit();
-    setStatus(split.active() ? "Two tracks selected: roots on the lower, chords on the other" : "Selection: " + std::to_string(controller.getSelectedTrackIds().size()) + " track(s); a split takes two");
-  };
-  commands_.define(cellui::Command{"add-next-track-to-selection"}, [addTrackToSelection]() { addTrackToSelection(1); });
-  commands_.define(cellui::Command{"add-previous-track-to-selection"}, [addTrackToSelection]() { addTrackToSelection(-1); });
   // Two Launchpads grouped: one plays the roots (an octave offset of its own, the root keys'), the other the chords.
   commands_.define(cellui::Command{"group-launchpads"}, [this]() {
     if (!launchpad_manager_) return setStatus("No Launchpad");
@@ -865,7 +833,6 @@ UI::initializeCommands() {
   commands_.define(cellui::Command{"swap-launchpad-roles"}, [this]() {
     setStatus(launchpad_manager_ && launchpad_manager_->swapRoles() ? "Root and chord Launchpads exchanged" : "The Launchpads are not grouped");
   });
-  commands_.define(cellui::Command{"clear-track-selection"}, [this]() { getController().clearSplitTracks(); });
   commands_.define(cellui::Command{"save-buffer"}, [this]() {
     getController().sendCommand("save-buffer");
   });
@@ -900,6 +867,16 @@ UI::initializeCommands() {
   commands_.define(cellui::Command{"add-percussion-track"}, [add_track]() { add_track(std::make_unique<PercussionTrack>()); });
   // A plain container track with no audio of its own.
   commands_.define(cellui::Command{"add-group-track"}, [add_track]() { add_track(std::make_unique<Group>()); });
+  // Puts the current track into a new group, which takes its place and the cursor.
+  commands_.define(cellui::Command{"group-track"}, [this]() {
+    auto & song = getController().getSong();
+    const int track_id = song.getCurrentTrackId();
+    auto track = song.getMasterTrack().getChildByInternalId(track_id);
+    if (!track || track->getType() != TrackType::INSTRUMENT_CONTROL) return setStatus("Only an instrument track can be grouped");
+    if (ChordStack::isGrouped(song, track_id)) return setStatus("The track is in a group already");
+    const int group_id = song.wrapTrack(track_id, std::make_unique<Group>());
+    if (group_id >= 0) song.setCurrentTrackId(group_id);
+  });
 
   // The last playable track stays (Song::removeTrack() refuses it).
   commands_.define(cellui::Command{"delete-track"}, [this]() {

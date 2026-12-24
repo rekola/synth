@@ -29,7 +29,7 @@ above it. It is described in [drums-and-sequencer.md](drums-and-sequencer.md).
 
 With nothing recording and no clip open for step editing, a pad also reaches the pattern editor, whichever widget has
 the keyboard (see [Edit arm](user-interface.md#edit-arm)). Armed, it enters its note at the cursor: the
-cursor steps down by the edit step, and a wide cursor turns pads held together into a chord. Disarmed, a wide cursor
+cursor steps down by the edit step, and on a group track pads held together make a chord. Disarmed, a group track
 still completes the pads held together to a chord, which is named and played and not written. Neither the device's
 mode nor where the notes go follows the window's focus. `toggle-edit-arm` arms and disarms it.
 
@@ -40,9 +40,9 @@ pressure is also stored after them, in the same columns. The Mini MK3 senses no 
 ## Two Launchpads as a split keyboard
 
 `group-launchpads` makes the two lowest connected Launchpads a pair: the first is the root device (the left hand, its octave the keyboard's
-two octaves below, and its own octave buttons on top of that) and plays roots alone, the second the chord device. With two tracks selected
-(shift+click in Live View) the root device plays the lower track and the chord device the other, whole chords included; with one they both
-play the selected track and a root pad is never completed to a chord. `swap-launchpad-roles` exchanges them and `ungroup-launchpads` lets each follow the cursor again. As with the keyboard the split is played, not written.
+two octaves below, and its own octave buttons on top of that) and plays roots alone, the second the chord device. Both
+play the current track: on a group track the root device is the bass of its stack and the other its chords, and on
+any other track each pad plays one note. `swap-launchpad-roles` exchanges them and `ungroup-launchpads` lets each follow the cursor again.
 
 ## Grid modes
 

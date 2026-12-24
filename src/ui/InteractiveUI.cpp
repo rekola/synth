@@ -219,6 +219,7 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
                          {"Add Percussion Track", "add-percussion-track"},
                          {"Add Sample Track", "add-sample-track"},
                          {"Add Group Track", "add-group-track"},
+                         {"Group Track", "group-track"},
                          {"Rename Track...", "rename-track"},
                          {"Delete Track", "delete-track"},
                          {nullptr, nullptr},
