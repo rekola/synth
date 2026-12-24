@@ -1441,7 +1441,8 @@ InteractiveUI::renderComponents(bool refresh) {
   // Every frame, whichever view shows: a track whose clip stops stays
   // where playback left it.
   std::unordered_map<int, ScenePatternSource::Playhead> playheads;
-  for (auto & [ track_id, playhead ] : getController().getClipPlayer().playheads()) {
+  auto clip_playheads = getController().getClipPlayer().playheads();
+  for (auto & [track_id, playhead] : clip_playheads) {
     if (playhead.clip_index >= 0) playheads[track_id] = { playhead.clip_index, playhead.row, playhead.elapsed, playhead.looping };
   }
   pattern_editor_->setLivePlayheads(std::move(playheads));
@@ -1455,6 +1456,7 @@ InteractiveUI::renderComponents(bool refresh) {
       return getController().getClipPlayer().clipHighlight(track_id, clip_index);
     });
     clip_grid_->setTrackClipSource([this](int track_id) { return pattern_editor_->getLiveScene(track_id); });
+    clip_grid_->setPlayheads(std::move(clip_playheads));
     if (clip_grid_->render(styles_, refresh, active == clip_grid_)) { render = true; statCount("render:clip_grid_"); }
     if (isOutlineVisible()) if (outline_view_->render(styles_, refresh, active == outline_view_)) { render = true; statCount("render:outline_view_"); }
   }
