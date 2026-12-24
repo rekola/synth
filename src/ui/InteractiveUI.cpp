@@ -1,6 +1,7 @@
 #include "SongSettings.h"
 #include "ContextMenu.h"
 #include "EqualizerDialog.h"
+#include "../effects/EffectRegistry.h"
 #include <cellui/PopupMenu.h>
 #include <cellui/FormModal.h>
 #include "InteractiveUI.h"
@@ -761,6 +762,7 @@ InteractiveUI::initializeWidgets() {
   outline_view_->setChooser([this](const std::string & title, std::vector<std::pair<std::string, int>> entries, int current, std::function<void(const int &)> on_choose) {
     choose<int>(title, std::move(entries), current, std::move(on_choose));
   });
+  outline_view_->setSettingsOpener([this](int effect_id) { showEffectSettings(effect_id); });
   // Enter commits the cell under this grid's own (local, passive) cursor
   // to shared state - see ArrangementGrid.h's own comment on why this is a
   // callback rather than the grid reaching for PatternEditor/
@@ -1813,7 +1815,7 @@ void InteractiveUI::showEffectSettings(int effect_id) {
   auto effect = song.getMasterTrack().getChildByInternalId(effect_id);
   if (!effect) return;
   if (!dynamic_cast<const Equalizer *>(effect)) {
-    setStatus(effect->getDisplayName() + ": no settings to show yet");
+    setStatus(effectDisplayName(*effect) + ": no settings to show yet");
     return;
   }
   // Named by the tracks it is on.

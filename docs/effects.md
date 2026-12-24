@@ -52,7 +52,7 @@ the element's default: low-pass filter `<resonantFilter cut="2200" res="0.5">`,
 high-pass filter `<biquadFilter type="highpass" fc="200" Q="0.707">`, chorus,
 phaser, tremolo `frequency="4" amplitude="0.5"`, distortion `type="tanh"
 drive="4"`, bitcrusher `<distortion type="bitcrush" param="8">`, compressor
-`threshold="-24" ratio="12" knee="12" postgain="-3"`, and tape. A chorus, distortion or
+`threshold="-24" ratio="12" knee="12" postgain="-3"`, tape, and a flat equalizer. A chorus, distortion or
 tape reduces what is in it to mono and places the result itself, so it takes
 over the position of the track it is put around.
 

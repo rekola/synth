@@ -67,6 +67,7 @@ commandDescription(std::string_view name) {
       {"outline-context-menu", "Open the menu of the outline row"},
       {"outline-delete-row", "Delete the outline row's track or pool instrument, or take its effect away"},
       {"outline-add-effect", "Put an effect around the outline row's track"},
+      {"outline-effect-settings", "Open the settings of the outline row's effect"},
       {"outline-move-up", "Move the outline row's track or pool instrument up"},
       {"outline-move-down", "Move the outline row's track or pool instrument down"},
       {"outline-promote", "Move the outline row's track out of its group or effect"},

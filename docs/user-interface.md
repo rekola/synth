@@ -270,6 +270,7 @@ everything in it, and each action is one undo step:
 | Menu | Command | Key | |
 |---|---|---|---|
 | Add Effect... | `outline-add-effect` | | asks for an effect and puts it around the row (around an effect too, so effects chain, the last one added outermost) |
+| Settings... | `outline-effect-settings` | | opens the editor of the effect ("Equalizer" below; the other effects have none yet, so it is dimmed) |
 | Move Up, Move Down | `outline-move-up`, `outline-move-down` | Alt+Up, Alt+Down (M-Up, M-Down) | trades places with its neighbour in the same parent; a pool instrument too |
 | Move Out of ... | `outline-promote` | | out of its effect or group, to the place after it |
 | Move Into ... | `outline-demote` | | into the effect or group just above it, last |
@@ -282,7 +283,8 @@ take its place; every track keeps the instrument it had.
 
 A track that is put in or taken out of an effect while the song plays is cut
 off and sounds again from its next note. An effect starts with settings that
-are easily heard (`docs/effects.md`); changing them is still done in the song file.
+are easily heard, but for the equalizer, which is flat (`docs/effects.md`); changing them is done
+in the song file, except the equalizer's.
 
 ## Moving a paused playhead
 
@@ -831,8 +833,8 @@ the other way round, is refused.
 
 `edit-equalizer` (M-x) opens the editor of the equalizer on the current track:
 the innermost `<equalizer>` that wraps it. The title names every track it is
-on. A track with none says so; an equalizer is still added in the song's XML
-(`docs/effects.md`). The box shows the combined response from 20 Hz to 20 kHz,
+on. A track with none says so: Add Effect... in the outline puts one on it, and
+Settings... on an equalizer's own row there opens that one. The box shows the combined response from 20 Hz to 20 kHz,
 +-24 dB, with a numbered marker for each of the eight bands, and each band's
 type, frequency, gain and Q under it. Edits are heard at once, also while the
 song plays.
