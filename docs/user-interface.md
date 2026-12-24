@@ -198,7 +198,7 @@ the track, copy it, move to another track and yank.
 
 ### Clip grid (Live View)
 
-They act on the clip under the cursor.
+Cut, copy and yank act on the clip under the cursor.
 
 - **Duplicate a clip:** copy it, move to another slot (the one below, say) and
   yank. The paste is an independent copy under a fresh id and replaces what is
@@ -235,6 +235,24 @@ They act on the clip under the cursor.
   between shift one place, and the track numbers, which follow position, with
   them). A track moves only among those in its own group, or at the top
   level. It stays the current track. Escape puts it back.
+
+### Track status (Live View)
+
+The row between a track's clip slots and its Sends shows, from the left:
+
+- **A stop button:** click the square to stop the track's clips at the next bar, whatever
+  track is selected (the selection stays). It is dim with nothing to stop and
+  green while a stop waits for its bar. `stop-track-clips` does the same for the
+  cursor's track.
+- **The input it monitors:** 🎹 on a note track whose live notes are heard, 🎤
+  on an audio track whose input is heard. With Monitor on Auto that is the
+  selected note track, or an armed audio track; `cycle-monitor` changes it.
+- **The clip it plays:** a looping clip shows a pie that fills once a pass, with
+  the number of passes it has completed at its left and the loop's length in
+  beats at its right. A one-shot shows a bar and the time left in minutes and
+  seconds. Both are dim while the transport is paused; a track with no clip
+  playing, or one recording a new take, shows neither. Where the display has no
+  pictures the pie is one of ○ ◔ ◑ ◕ ●.
 
 ### Clip properties (Live View)
 

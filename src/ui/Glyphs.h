@@ -25,6 +25,10 @@ namespace glyph {
   inline constexpr const char * kDiamond = "◆";
   inline constexpr const char * kQuarterNote = "♩";
 
+  // The input a track monitors: notes or audio.
+  inline constexpr const char * kKeyboard = "🎹";
+  inline constexpr const char * kMicrophone = "🎤";
+
   inline constexpr const char * kLeftHalfBlock = "▌";
   inline constexpr const char * kVerticalLine = "│";
   inline constexpr const char * kHorizontalLine = "─";
