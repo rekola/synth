@@ -6,7 +6,7 @@
 namespace glyph {
   // A clip's or a scene's launch and stop buttons.
   inline constexpr const char * kPlay = "▷";
-  inline constexpr const char * kStop = "◻";
+  inline constexpr const char * kStop = "◼";
   // A clip slot's record states.
   inline constexpr const char * kRecordArmed = "○";
   inline constexpr const char * kRecording = "●";
