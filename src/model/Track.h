@@ -9,8 +9,10 @@
 #include "TrackType.h"
 #include "SendLevels.h"
 #include "NoteCoordinate.h"
+#include "ParameterDescriptor.h"
 #include "Tuning.h"
 
+#include <span>
 #include <string_view>
 #include <vector>
 #include <memory>
@@ -97,6 +99,9 @@ class Track : public StatefulSongObject {
   }
 
   virtual const char * getElementName() const = 0;
+
+  // The parameters of this node itself that a modulator can move.
+  virtual std::span<const ParameterDescriptor> getModulatableParameters() const { return {}; }
 
   // position: the track's (extent-resolved) position. spatial_mode: the
   // track's, which says how a leaf instrument places the note around it (the

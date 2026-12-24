@@ -11,10 +11,10 @@ using cellui::ValueScale;
 
 namespace {
 
-using Unit = EffectParameter::Unit;
-using Taper = EffectParameter::Taper;
+using Unit = ParameterDescriptor::Unit;
+using Taper = ParameterDescriptor::Taper;
 
-ValueScale::Taper taperOf(const EffectParameter & parameter) {
+ValueScale::Taper taperOf(const ParameterDescriptor & parameter) {
   switch (parameter.taper) {
     case Taper::LOG:
       return ValueScale::Taper::LOG;
@@ -47,9 +47,9 @@ std::optional<float> rowsFrom(const std::string & text) {
 
 } // namespace
 
-ValueScale scaleOf(const EffectParameter & p) {
+ValueScale scaleOf(const ParameterDescriptor & p) {
   const auto taper = taperOf(p);
-  if (p.kind == EffectParameter::Kind::WHOLE) return ValueScale::whole(static_cast<int>(p.min), static_cast<int>(p.max));
+  if (p.kind == ParameterDescriptor::Kind::WHOLE) return ValueScale::whole(static_cast<int>(p.min), static_cast<int>(p.max));
   switch (p.unit) {
     case Unit::PERCENT:
       return ValueScale::percent(p.min, p.max);
@@ -86,8 +86,8 @@ ValueScale scaleOf(const EffectParameter & p) {
 RackPanel::RackPanel(cellui::ChildOf parent, std::string element, const cellui::Charts & charts, float sample_rate)
     : Widget(parent), element_(std::move(element)), charts_(charts), sample_rate_(sample_rate) {}
 
-const EffectParameter & RackPanel::parameterOf(const char * name) const {
-  static const EffectParameter none{"", ""};
+const ParameterDescriptor & RackPanel::parameterOf(const char * name) const {
+  static const ParameterDescriptor none{"", ""};
   auto parameter = findEffectParameter(element_, name);
   return parameter ? *parameter : none;
 }
@@ -154,7 +154,7 @@ void RackPanel::groupOfMore() {
   const size_t before = widgets_.size();
   for (auto & parameter : effectParameters(element_)) {
     if (!parameter.more) continue;
-    if (parameter.kind == EffectParameter::Kind::SWITCH) {
+    if (parameter.kind == ParameterDescriptor::Kind::SWITCH) {
       groups.push_back({{item(latch(parameter.name), 1, static_cast<int>(std::string_view(parameter.label).size()) + 4)}});
     } else {
       groups.push_back({{knobItem(parameter.name)}});

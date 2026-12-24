@@ -85,6 +85,14 @@ public:
     T a0, a1, a2, b1, b2;
   };
   Coefficients coefficients() const { return { a0_, a1_, a2_, b1_, b2_ }; }
+  // For a filter gliding between two settings; the next set() replaces them.
+  void setCoefficients(const Coefficients & c) {
+    a0_ = c.a0;
+    a1_ = c.a1;
+    a2_ = c.a2;
+    b1_ = c.b1;
+    b2_ = c.b2;
+  }
 
   bool active_ = false;
   

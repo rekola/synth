@@ -48,9 +48,9 @@ class GeneratedPanel : public RackPanel {
   GeneratedPanel(cellui::ChildOf parent, const std::string & element, const cellui::Charts & charts, float rate) : RackPanel(parent, element, charts, rate) {
     for (auto & parameter : effectParameters(element)) {
       if (parameter.more || std::string_view(parameter.name) == "preset") continue;
-      if (parameter.kind == EffectParameter::Kind::CHOICE)
+      if (parameter.kind == ParameterDescriptor::Kind::CHOICE)
         group({{optionsItem(parameter.name)}});
-      else if (parameter.kind == EffectParameter::Kind::SWITCH)
+      else if (parameter.kind == ParameterDescriptor::Kind::SWITCH)
         group({{item(latch(parameter.name), 1, 12)}});
       else
         group({{knobItem(parameter.name)}});

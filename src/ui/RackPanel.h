@@ -22,7 +22,7 @@
 #include <vector>
 
 // How a setting's value lies along a control and reads.
-cellui::ValueScale scaleOf(const EffectParameter & parameter);
+cellui::ValueScale scaleOf(const ParameterDescriptor & parameter);
 
 // The controls of one effect: widgets laid out on a plate of the effect's own
 // colours. It is given the effect's settings and says what the user turns
@@ -92,7 +92,7 @@ class RackPanel : public cellui::Widget {
   }
   void edit(Change change) { edited.emit(change); }
   void edit(const char * name, float value) { edit({{name, effectNumberText(value)}}); }
-  const EffectParameter & parameterOf(const char * name) const;
+  const ParameterDescriptor & parameterOf(const char * name) const;
   const cellui::Charts & charts() const { return charts_; }
   float sampleRate() const { return sample_rate_; }
   bool chains() const { return chains_; }
