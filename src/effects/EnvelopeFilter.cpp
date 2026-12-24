@@ -1,6 +1,6 @@
 #include "EnvelopeFilter.h"
 
-#include "EffectTrackState.h"
+#include "LiveEffectState.h"
 #include "EffectVoiceState.h"
 #include "../state/EnvelopeState.h"
 #include "../util/Velocity.h"
@@ -96,6 +96,8 @@ public:
    }
   }
 
+  void carryFrom(const EnvelopeFilterDsp & old) { envelope_state_.continueFrom(old.envelope_state_); }
+
   bool isDone() const { return envelope_state_.isDone(); }
   float getLevel() const { return envelope_state_.getLevel(); }
 
@@ -132,19 +134,21 @@ private:
   int lift_ = constants::NEUTRAL_VELOCITY;
 };
 
-class EnvelopeFilterTrackState : public EffectTrackState {
-public:
- // A track-level envelope has no note to track, so it uses the neutral key.
- EnvelopeFilterTrackState(const ChannelConfiguration & channel_config, const Envelope & envelope)
-     : EffectTrackState(channel_config), dsp_(channel_config, envelope, kNeutralKey) {}
+// The DSP as a track's state runs it.
+struct EnvelopeFilterOnTrack {
+  EnvelopeFilterOnTrack(const ChannelConfiguration & config, const EnvelopeFilter & model) : dsp(config, model.getEnvelope(), kNeutralKey) {}
+  AudioBuffer run(AudioBuffer data) {
+    dsp.applyEffect(data);
+    track_info = TrackInfo(data.numberOfChannels() > 0, data.isClipping());
+    return data;
+  }
+  AudioBuffer bypass(AudioBuffer data) const { return data; }
+  const TrackInfo & info() const { return track_info; }
+  void carryFrom(const EnvelopeFilterOnTrack & old) { dsp.carryFrom(old.dsp); }
+  bool isActive() const { return !dsp.isDone(); }
 
- bool isActive() const override { return !dsp_.isDone(); }
-
-protected:
-  void applyEffect(AudioBuffer & input_data) override { dsp_.applyEffect(input_data); }
-
-private:
-  EnvelopeFilterDsp dsp_;
+  EnvelopeFilterDsp dsp;
+  TrackInfo track_info;
 };
 
 class EnvelopeFilterVoiceState : public EffectVoiceState {
@@ -178,8 +182,8 @@ private:
 }
 
 std::unique_ptr<TrackState>
-EnvelopeFilter::createState(const ChannelConfiguration & channel_config, const SongStructure & structure) const {
-  return make_unique<EnvelopeFilterTrackState>(channel_config, envelope_);
+EnvelopeFilter::createState(const ChannelConfiguration & channel_config, const SongStructure &) const {
+  return make_unique<LiveEffectState<EnvelopeFilter, EnvelopeFilterOnTrack>>(channel_config, *this);
 }
 
 std::unique_ptr<VoiceState>

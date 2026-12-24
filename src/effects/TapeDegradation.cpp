@@ -1,6 +1,6 @@
 #include "TapeDegradation.h"
 
-#include "EffectTrackState.h"
+#include "LiveEffectState.h"
 #include "EffectVoiceState.h"
 #include "../dsp/FractionalDelayLine.h"
 #include "../dsp/DelayLineTail.h"
@@ -138,6 +138,30 @@ public:
   // what keeps a track-attached instance running forever with no special
   // casing anywhere else (TapeTransportLifecycle defaults to, and stays
   // in, Running unless told otherwise).
+  TapeDegradationDsp(int sampleRate, uint32_t seed, const TapeDegradation::Machine & m)
+      : TapeDegradationDsp(sampleRate, seed, m.transport, m.saturation_drive_db, m.low_cut_hz, m.hf_rolloff_hz, m.head_bump_hz, m.head_bump_gain_db, m.mix,
+                           m.spin_up_ms, m.spin_up_depth_cents, m.spin_down_ms, m.droop_depth_cents) {}
+
+  // The tape runs on: where its wow, dropouts and noise had got to.
+  void continueTransport(const TapeDegradationDsp & old) { transport_ = old.transport_; }
+  void carryFrom(const TapeDegradationDsp & old) {
+    continueTransport(old);
+    auto take = [](ChannelState & own, const ChannelState & from) {
+      own.delay_line = from.delay_line;
+      own.low_cut.takeState(from.low_cut);
+      own.hf_rolloff.takeState(from.hf_rolloff);
+      own.head_bump.takeState(from.head_bump);
+    };
+    take(main_, old.main_);
+    take(auxA_, old.auxA_);
+    take(auxB_, old.auxB_);
+    envelope_ = old.envelope_;
+    delay_samples_ = old.delay_samples_;
+    lifecycle_ = old.lifecycle_;
+    delay_tail_ = old.delay_tail_;
+    encoder_ = old.encoder_;
+  }
+
   void noteOn() { lifecycle_.noteOn(spin_up_seconds_); }
   void noteOff() { lifecycle_.noteOff(spin_down_seconds_); }
   void noteOffFast() { lifecycle_.noteOff(kFastSpinDownSeconds); }
@@ -384,53 +408,37 @@ private:
   AmbisonicVoiceEncoder encoder_;
 };
 
-class TapeDegradationTrackState : public EffectTrackState {
-public:
-  // note_coord: the track's own identity (TapeDegradation::createState()
-  // passes getInternalId() - see NoteCoordinate.h's own doc comment on
-  // why this is safe to use as a coordinate component within one run) -
-  // a track-attached instance has no note to key off, unlike the
-  // voice-attached one below.
-  TapeDegradationTrackState(const ChannelConfiguration & channel_config, const SphericalPosition & position,
-                             const TapeTransportParams & transport_params,
-                             float saturationDriveDB, float lowCutHz, float hfRolloffHz, float headBumpHz, float headBumpGainDB, float mix,
-                             float spinUpMs, float spinUpDepthCents, float spinDownMs, float droopDepthCents,
-                             const NoteCoordinate & note_coord = {})
-    : EffectTrackState(channel_config), position_(position),
-      dsp_(channel_config.getAudioOutSampleRate(), seedFromCoord(note_coord), transport_params,
-           saturationDriveDB, lowCutHz, hfRolloffHz, headBumpHz, headBumpGainDB, mix,
-           spinUpMs, spinUpDepthCents, spinDownMs, droopDepthCents) { }
-  // No noteOn()/noteOff() ever called here - a track-attached instance's
-  // TapeTransportLifecycle simply stays in its default Running state for
-  // its whole (song-length) lifetime, so it always behaves exactly like
-  // the pre-lifecycle code: fully engaged, no spin-up/spin-down, never
-  // reclaimed. See dsp/TapeTransport.h's own doc comment on
-  // TapeTransportLifecycle.
+// The DSP as a track's state runs it: on the children's mono sum, placed at the effect's position.
+struct TapeDegradationOnTrack {
+  TapeDegradationOnTrack(const ChannelConfiguration & config, const TapeDegradation & model, uint32_t seed = 0) : config_(config), position_(model.getPosition()), dsp_(config.getAudioOutSampleRate(), seed, model.getMachine()) {}
 
-  AudioBuffer render(int frames, const InstrumentPool & instruments, RenderContext & context) override {
-    auto reduced_config = reduceForEffect(getChannelConfiguration());
-    auto raw = renderChildren(frames, instruments, context, reduced_config);
-    bool had_real_audio = raw.hasChannel(Channel::Main);
-    // A send, like Main, keeps hearing the machine (its hiss) once it has
-    // carried audio, after the voices feeding it have ended.
-    seen_aux_a_ |= raw.hasChannel(Channel::AuxA);
-    seen_aux_b_ |= raw.hasChannel(Channel::AuxB);
-    auto data = ensureAuxChannels(ensureMainChannel(std::move(raw), frames), seen_aux_a_, seen_aux_b_, frames);
+  AudioBuffer run(AudioBuffer data) {
+    const int frames = data.numberOfFrames();
+    const bool had_real_audio = data.hasChannel(Channel::Main);
+    // A send, once carried, keeps going through the machine: its hiss doesn't stop when the send does.
+    seen_aux_a_ |= data.hasChannel(Channel::AuxA);
+    seen_aux_b_ |= data.hasChannel(Channel::AuxB);
+    data = ensureAuxChannels(ensureMainChannel(std::move(data), frames), seen_aux_a_, seen_aux_b_, frames);
     dsp_.applyEffect(data, had_real_audio);
-    setEffectActive(data.numberOfChannels() > 0);
-    setTrackInfo(TrackInfo(isEffectActive(), data.isClipping()));
-    return dsp_.reencodeIfNeeded(getChannelConfiguration(), position_, std::move(data));
+    info_ = TrackInfo(true, data.isClipping());
+    return dsp_.reencodeIfNeeded(config_, position_, std::move(data));
   }
+  AudioBuffer bypass(AudioBuffer data) { return config_.isMono() ? data : encodeMonoEffectAsPoint(config_, position_, dry_encoder_, std::move(data)); }
+  const TrackInfo & info() const { return info_; }
+  void carryFrom(const TapeDegradationOnTrack & old) {
+    dsp_.carryFrom(old.dsp_);
+    dry_encoder_ = old.dry_encoder_;
+    seen_aux_a_ = old.seen_aux_a_;
+    seen_aux_b_ = old.seen_aux_b_;
+  }
+  void restartFrom(const TapeDegradationOnTrack & old) { dsp_.continueTransport(old.dsp_); }
 
-protected:
-  // Unused - render() above calls dsp_.applyEffect() directly (it needs
-  // the extra had_real_audio argument applyEffect(AudioBuffer&) alone
-  // doesn't carry), but EffectTrackState still requires an override.
-  void applyEffect(AudioBuffer &) override { }
-
-private:
+ private:
+  ChannelConfiguration config_;
   SphericalPosition position_;
   TapeDegradationDsp dsp_;
+  AmbisonicVoiceEncoder dry_encoder_;
+  TrackInfo info_;
   bool seen_aux_a_ = false, seen_aux_b_ = false;
 };
 
@@ -509,7 +517,7 @@ public:
   // InstrumentTrackState::renderVoices()/clearFinishedVoices() already
   // consult - no changes needed there at all.
   bool isActive() const override {
-    return VoiceState::isActive() || !dsp_.isSilent();
+    return EffectVoiceState::isActive() || !dsp_.isSilent();
   }
 
 protected:
@@ -520,6 +528,10 @@ private:
   TapeDegradationDsp dsp_;
 };
 
+}
+
+TapeDegradation::Machine TapeDegradation::getMachine() const {
+  return {buildTransportParams(), saturationDriveDB_, lowCutHz_, hfRolloffHz_, headBumpHz_, headBumpGainDB_, mix_, swoopTimeMs_, swoopStartCents_, spinDownMs_, droopDepthCents_};
 }
 
 TapeTransportParams
@@ -554,12 +566,8 @@ TapeDegradation::buildTransportParams() const {
 std::unique_ptr<TrackState>
 TapeDegradation::createState(const ChannelConfiguration & channel_config, const SongStructure & structure) const {
   // structure.getOrdinalFor(*this), not getInternalId() - the track's own
-  // stable ordinal, its own coordinate (see TapeDegradationTrackState's own
-  // doc comment above) - no note event to key off here.
-  return make_unique<TapeDegradationTrackState>(channel_config, getPosition(), buildTransportParams(),
-                                                 saturationDriveDB_, lowCutHz_, hfRolloffHz_, headBumpHz_, headBumpGainDB_, mix_,
-                                                 swoopTimeMs_, swoopStartCents_, spinDownMs_, droopDepthCents_,
-                                                 NoteCoordinate(structure.getOrdinalFor(*this), 0, 0));
+  // stable ordinal, its own coordinate - no note event to key off here.
+  return make_unique<LiveEffectState<TapeDegradation, TapeDegradationOnTrack>>(channel_config, *this, TapeDegradationOnTrack(channel_config, *this, seedFromCoord(NoteCoordinate(structure.getOrdinalFor(*this), 0, 0))));
 }
 
 std::unique_ptr<VoiceState>

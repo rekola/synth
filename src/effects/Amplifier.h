@@ -13,7 +13,9 @@ public:
   void loadParameters(const ParameterSource & element) override;
   void storeParameters(ParameterSource & element) const override;
 
-private:
+  float getGain() const { return gain_; }
+
+ private:
   float gain_ = 0.0f;
 };
 

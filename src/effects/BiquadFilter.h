@@ -15,7 +15,13 @@ class BiquadFilter : public Effect {
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
 
-private:
+  FilterType getFilterType() const { return type_; }
+  float getFc() const { return fc_; }
+  float getQ() const { return Q_; }
+  float getPeakGainDB() const { return peakGainDB_; }
+  const Envelope & getEnvelope() const { return envelope_; }
+
+ private:
   FilterType type_ { FilterType::lowpass };
   float fc_ = 0.0f, Q_ = 0.0f, peakGainDB_ = 0.0f;
   bool use_aftertouch_ = false;

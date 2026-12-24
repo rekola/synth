@@ -3,7 +3,7 @@
 #include "../dsp/ChorusEngine.h"
 #include "../dsp/DelayLineTail.h"
 #include "../audio/AudioBufferUtils.h"
-#include "EffectTrackState.h"
+#include "LiveEffectState.h"
 #include "EffectVoiceState.h"
 
 using namespace std;
@@ -79,6 +79,11 @@ public:
   // ChorusVoiceState (below) to size its own DelayLineTail.
   int getMaxDelaySamples() const { return engine_.getMaxDelaySamples(); }
 
+  void carryFrom(const ChorusDsp & old) {
+    engine_.takeState(old.engine_);
+    tap_encoders_ = old.tap_encoders_;
+  }
+
   // Non-spatial: `data` is already exactly the right shape (1 Main
   // channel matching channel_config's own MONO target) - pure
   // passthrough, same as every other MonoEffect's isMono() early-out.
@@ -115,29 +120,28 @@ private:
   array<AmbisonicVoiceEncoder, 2> tap_encoders_; // only meaningful when spatial_
 };
 
-class ChorusTrackState : public EffectTrackState {
-public:
-  ChorusTrackState(const ChannelConfiguration & channel_config, const SphericalPosition & position, int voices, float rate, float delay, float depth, float mix)
-    : EffectTrackState(channel_config), position_(position), dsp_(channel_config, voices, rate, delay, depth, mix) { }
+// The DSP as a track's state runs it: on the children's mono sum, placed at the effect's position.
+struct ChorusOnTrack {
+  ChorusOnTrack(const ChannelConfiguration & config, const Chorus & model) : config_(config), position_(model.getPosition()), dsp_(config, model.getVoices(), model.getRate(), model.getDelay(), model.getDepth(), model.getMix()) {}
 
-  AudioBuffer render(int frames, const InstrumentPool & instruments, RenderContext & context) override {
-    auto reduced_config = reduceForEffect(getChannelConfiguration());
-    auto data = renderChildren(frames, instruments, context, reduced_config);
+  AudioBuffer run(AudioBuffer data) {
     auto wet = dsp_.applyEffect(std::move(data));
-    setTrackInfo(TrackInfo( true, wet.isClipping() ));
-    return dsp_.reencodeIfNeeded(getChannelConfiguration(), position_, std::move(wet));
+    info_ = TrackInfo(true, wet.isClipping());
+    return dsp_.reencodeIfNeeded(config_, position_, std::move(wet));
+  }
+  AudioBuffer bypass(AudioBuffer data) { return config_.isMono() ? data : encodeMonoEffectAsPoint(config_, position_, dry_encoder_, std::move(data)); }
+  const TrackInfo & info() const { return info_; }
+  void carryFrom(const ChorusOnTrack & old) {
+    dsp_.carryFrom(old.dsp_);
+    dry_encoder_ = old.dry_encoder_;
   }
 
-protected:
-  // Unused - render() above calls dsp_.applyEffect() directly (it needs
-  // to return a possibly-widened buffer, which the in-place void contract
-  // below can't express) - same as TapeDegradation's identically-shaped
-  // stub.
-  void applyEffect(AudioBuffer &) override { }
-
-private:
+ private:
+  ChannelConfiguration config_;
   SphericalPosition position_;
   ChorusDsp dsp_;
+  AmbisonicVoiceEncoder dry_encoder_;
+  TrackInfo info_;
 };
 
 // Voice-attached only (a track-attached ChorusTrackState is always
@@ -185,7 +189,7 @@ public:
   // "my own state, not just my children, decides isActive()" precedent
   // (effects/EnvelopeFilter.cpp).
   bool isActive() const override {
-    return VoiceState::isActive() || tail_.isDraining();
+    return EffectVoiceState::isActive() || tail_.isDraining();
   }
 
 protected:
@@ -200,8 +204,8 @@ private:
 }
 
 std::unique_ptr<TrackState>
-Chorus::createState(const ChannelConfiguration & channel_config, const SongStructure & structure) const {
-  return make_unique<ChorusTrackState>(channel_config, getPosition(), voices_, rate_, delay_, depth_, mix_);
+Chorus::createState(const ChannelConfiguration & channel_config, const SongStructure &) const {
+  return make_unique<LiveEffectState<Chorus, ChorusOnTrack>>(channel_config, *this);
 }
 
 std::unique_ptr<VoiceState>

@@ -1,10 +1,11 @@
 #include "Phaser.h"
 
-#include "EffectTrackState.h"
+#include "LiveEffectState.h"
 #include "EffectVoiceState.h"
 
 #include "../dsp/AllpassFilter.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <vector>
@@ -32,6 +33,17 @@ public:
   // reverb/delay bus should hear the same sweep the dry signal does.
   // Returns whether there was anything to process this block, for the
   // caller's own isEffectActive() bookkeeping.
+  void carryFrom(const PhaserDsp & old) {
+    auto take = [](auto & own, const auto & from) { std::copy_n(from.begin(), std::min(own.size(), from.size()), own.begin()); };
+    for (size_t c = 0; c < main_chains_.size() && c < old.main_chains_.size(); c++) take(main_chains_[c], old.main_chains_[c]);
+    for (size_t a = 0; a < aux_chains_.size(); a++) take(aux_chains_[a], old.aux_chains_[a]);
+    take(main_feedback_, old.main_feedback_);
+    aux_feedback_ = old.aux_feedback_;
+    main_ever_present_ = old.main_ever_present_;
+    aux_ever_present_ = old.aux_ever_present_;
+    phi_ = old.phi_;
+  }
+
   bool applyEffect(AudioBuffer & input) {
     if (input.numberOfChannels() == 0) return false;
 
@@ -102,19 +114,20 @@ private:
   std::array<bool, 2> aux_ever_present_ { false, false };
 };
 
-class PhaserTrackState : public EffectTrackState {
-public:
-  PhaserTrackState(const ChannelConfiguration & channel_config, int stages, float rate, float min_freq, float max_freq, float feedback, float mix)
-    : EffectTrackState(channel_config), dsp_(channel_config, stages, rate, min_freq, max_freq, feedback, mix) { }
-
-protected:
-  void applyEffect(AudioBuffer & input) override {
-    setEffectActive(dsp_.applyEffect(input));
-    setTrackInfo(TrackInfo( isEffectActive(), input.isClipping() ));
+// The DSP as a track's state runs it.
+struct PhaserOnTrack {
+  PhaserOnTrack(const ChannelConfiguration & config, const Phaser & model) : dsp(config, model.getStages(), model.getRate(), model.getMinFreq(), model.getMaxFreq(), model.getFeedback(), model.getMix()) {}
+  AudioBuffer run(AudioBuffer data) {
+    const bool active = dsp.applyEffect(data);
+    track_info = TrackInfo(active, data.isClipping());
+    return data;
   }
+  AudioBuffer bypass(AudioBuffer data) const { return data; }
+  const TrackInfo & info() const { return track_info; }
+  void carryFrom(const PhaserOnTrack & old) { dsp.carryFrom(old.dsp); }
 
-private:
-  PhaserDsp dsp_;
+  PhaserDsp dsp;
+  TrackInfo track_info;
 };
 
 class PhaserVoiceState : public EffectVoiceState {
@@ -134,8 +147,8 @@ private:
 }
 
 std::unique_ptr<TrackState>
-Phaser::createState(const ChannelConfiguration & config, const SongStructure & structure) const {
-  return make_unique<PhaserTrackState>(config, stages_, rate_, min_freq_, max_freq_, feedback_, mix_);
+Phaser::createState(const ChannelConfiguration & channel_config, const SongStructure &) const {
+  return make_unique<LiveEffectState<Phaser, PhaserOnTrack>>(channel_config, *this);
 }
 
 std::unique_ptr<VoiceState>

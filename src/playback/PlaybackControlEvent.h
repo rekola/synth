@@ -122,7 +122,6 @@ class PlaybackControlEvent {
               SET_POSITION,
               BUFFER_KILLED,
               BUFFER_RENAMED,
-              SET_BUS_EFFECT,
               QUEUE_LAUNCH,
               SILENCE_LIVE,
               PREVIEW_NOTE,

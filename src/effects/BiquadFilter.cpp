@@ -1,6 +1,6 @@
 #include "BiquadFilter.h"
 
-#include "EffectTrackState.h"
+#include "LiveEffectState.h"
 #include "EffectVoiceState.h"
 
 #include "../dsp/Biquad.h"
@@ -38,6 +38,8 @@ public:
   // reasoning as Amplifier/EnvelopeFilter/Compressor/Tremolo/Distortion.
   // Returns whether there was anything to filter this block, for the
   // caller's own isEffectActive() bookkeeping.
+  void carryFrom(const BiquadFilterDsp & old) { bank_.takeState(old.bank_); }
+
   bool applyEffect(AudioBuffer & input_data, float aftertouch_value) {
     bool has_content = input_data.numberOfChannels() > 0;
     if (!has_content) return false;
@@ -89,22 +91,20 @@ private:
   dsp::BiquadBank bank_;
 };
 
-class BiquadFilterTrackState : public EffectTrackState {
-public:
-  BiquadFilterTrackState(const ChannelConfiguration & channel_config, FilterType type, float fc, float Q, float peakGainDB, const Envelope & envelope, bool use_aftertouch)
-    : EffectTrackState(channel_config), dsp_(channel_config, type, fc, Q, peakGainDB, envelope) { (void) use_aftertouch; }
-
-protected:
-  // Aftertouch never reaches a persistent track-tree node (see
-  // BiquadFilterDsp's own doc comment) - always neutral here regardless of
-  // use_aftertouch_.
-  void applyEffect(AudioBuffer & input) override {
-    setEffectActive(dsp_.applyEffect(input, 1.0f));
-    setTrackInfo(TrackInfo( isEffectActive(), input.isClipping() ));
+// The DSP as a track's state runs it.
+struct BiquadFilterOnTrack {
+  BiquadFilterOnTrack(const ChannelConfiguration & config, const BiquadFilter & model) : dsp(config, model.getFilterType(), model.getFc() / static_cast<float>(config.getAudioOutSampleRate()), model.getQ(), model.getPeakGainDB(), model.getEnvelope()) {}
+  AudioBuffer run(AudioBuffer data) {
+    const bool active = dsp.applyEffect(data, 1.0f);
+    track_info = TrackInfo(active, data.isClipping());
+    return data;
   }
+  AudioBuffer bypass(AudioBuffer data) const { return data; }
+  const TrackInfo & info() const { return track_info; }
+  void carryFrom(const BiquadFilterOnTrack & old) { dsp.carryFrom(old.dsp); }
 
-private:
-  BiquadFilterDsp dsp_;
+  BiquadFilterDsp dsp;
+  TrackInfo track_info;
 };
 
 class BiquadFilterVoiceState : public EffectVoiceState {
@@ -126,8 +126,8 @@ private:
 }
 
 std::unique_ptr<TrackState>
-BiquadFilter::createState(const ChannelConfiguration & config, const SongStructure & structure) const {
-  return make_unique<BiquadFilterTrackState>(config, type_, fc_ / config.getAudioOutSampleRate(), Q_, peakGainDB_, envelope_, use_aftertouch_);
+BiquadFilter::createState(const ChannelConfiguration & channel_config, const SongStructure &) const {
+  return make_unique<LiveEffectState<BiquadFilter, BiquadFilterOnTrack>>(channel_config, *this);
 }
 
 std::unique_ptr<VoiceState>

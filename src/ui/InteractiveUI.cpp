@@ -1,6 +1,6 @@
 #include "SongSettings.h"
 #include "ContextMenu.h"
-#include "EqualizerDialog.h"
+#include "EffectsRack.h"
 #include "../effects/EffectRegistry.h"
 #include <cellui/PopupMenu.h>
 #include <cellui/FormModal.h>
@@ -274,7 +274,9 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
       {"View", 'v', {
                         {"Arrangement View", "arrangement-view"},
                         {"Live View", "live-view"},
-                        {"Toggle Arrangement/Live", "toggle-view"},
+                        {"Effects Rack", "rack-view"},
+                        {"Next View", "next-view"},
+                        {"Previous View", "previous-view"},
                         {nullptr, nullptr},
                         {"Outline", "outline-view"},
                         {"Toggle Outline", "toggle-outline"},
@@ -590,7 +592,8 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
 
   // Live View by default (the --view option); setView() lays out and
   // moves focus to the view's own widget itself.
-  if (initial_view_ == View::LIVE) setView(View::LIVE);
+  if (initial_view_ != View::ARRANGEMENT)
+    setView(initial_view_);
   else layout();
 
   render();
@@ -645,6 +648,7 @@ InteractiveUI::focusName() const {
   if (active == arrangement_grid_) return "arrangement-grid";
   if (active == clip_grid_) return "clip-grid";
   if (active == outline_view_) return "outline-view";
+  if (active == effects_rack_) return "effects-rack";
   if (active == status_line_) return "status-line";
   return "other";
 }
@@ -764,6 +768,8 @@ InteractiveUI::initializeWidgets() {
       pattern_editor_->focusLiveRow(track_id, slot, 0);
     }
   });
+  effects_rack_ = make_shared<EffectsRack>(getPlane(), charts_);
+  effects_rack_->setShown(false);
   outline_view_ = make_shared<OutlineView>(getPlane());
   outline_view_->setChooser([this](const std::string & title, std::vector<std::pair<std::string, int>> entries, int current, std::function<void(const int &)> on_choose) {
     choose<int>(title, std::move(entries), current, std::move(on_choose));
@@ -799,7 +805,7 @@ InteractiveUI::initializeWidgets() {
   // Children of this root, so the dispatcher's hit test finds them and
   // events posted to the root reach them.
   for (cellui::Widget * widget : std::initializer_list<cellui::Widget *>{pattern_editor_.get(), arrangement_grid_.get(), clip_grid_.get(),
-                                                                         outline_view_.get(), messages_view_.get(), info_line_.get(), status_line_.get(),
+                                                                         outline_view_.get(), effects_rack_.get(), messages_view_.get(), info_line_.get(), status_line_.get(),
                                                                          octave_control_.get()}) {
     widget->attach(*this);
   }
@@ -1099,7 +1105,8 @@ InteractiveUI::initializeWidgets() {
   keymap.bind(Shortcut{"SPC"}, Command{"toggle-playing"});
   keymap.bind(Shortcut{"["}, Command{"octave-down"});
   keymap.bind(Shortcut{"]"}, Command{"octave-up"});
-  keymap.bind(Shortcut{"TAB"}, Command{"toggle-view"});
+  keymap.bind(Shortcut{"TAB"}, Command{"next-view"});
+  keymap.bind(Shortcut{.terminal = "S-TAB", .desktop = "Shift+Tab"}, Command{"previous-view"});
   // Track creation works from every widget, the same as its Track menu
   // entries. The desktop shortcuts are the usual DAW ones (an audio track is a
   // sample track, a MIDI track an instrument track; Ctrl+Shift+D "Drum" has
@@ -1379,7 +1386,11 @@ InteractiveUI::layout() {
     pattern_editor_->moveToTop();
   }
   // The song's views stay where they are, hidden, under the messages.
-  pattern_editor_->setVisible(!messages);
+  const bool rack = getView() == View::RACK && !messages;
+  pattern_editor_->setVisible(!messages && !rack);
+  effects_rack_->setShown(rack);
+  effects_rack_->resize(workspace_rows, cols).move(workspace_row, 0);
+  if (rack) effects_rack_->moveToTop();
   messages_view_->setVisible(messages);
   if (messages) {
     clip_grid_->setShown(false);
@@ -1458,7 +1469,19 @@ InteractiveUI::renderComponents(bool refresh) {
     if (clip_grid_->render(styles_, refresh, active == clip_grid_)) { render = true; statCount("render:clip_grid_"); }
     if (isOutlineVisible()) if (outline_view_->render(styles_, refresh, active == outline_view_)) { render = true; statCount("render:outline_view_"); }
   }
-  if (!messages && pattern_editor_->render(styles_, refresh, active == pattern_editor_)) { render = true; statCount("render:pattern_editor_"); }
+  const bool rack = getView() == View::RACK;
+  if (!messages && rack) {
+    if (effects_rack_->render(styles_, refresh, active == effects_rack_)) {
+      render = true;
+      statCount("render:effects_rack_");
+    }
+    // A control shows that the keys are its before one is pressed.
+    if (active == effects_rack_ && !activeModal() && !status_line_->isReaderActive()) dispatcher_.setFocus(effects_rack_->focusTarget());
+  }
+  if (!messages && !rack && pattern_editor_->render(styles_, refresh, active == pattern_editor_)) {
+    render = true;
+    statCount("render:pattern_editor_");
+  }
   if (!messages && arrangement_grid_->render(styles_, refresh, active == arrangement_grid_, selected_track_id)) {
     render = true;
     statCount("render:arrangement_grid_");
@@ -1562,6 +1585,7 @@ InteractiveUI::syncLiveView() {
 std::vector<std::shared_ptr<cellui::Widget>>
 InteractiveUI::focusableElements() const {
   if (messagesShown()) return { messages_view_ };
+  if (getView() == View::RACK) return {effects_rack_};
   if (getView() == View::ARRANGEMENT) {
     if (!scopes_visible_) return { pattern_editor_ };
     return { pattern_editor_, arrangement_grid_ };
@@ -1586,19 +1610,22 @@ InteractiveUI::viewChanged() {
       auto playable = getController().getSong().getPlayableTrackIds();
       clip_grid_->setCursorTrackIndex(currentTrackIndex(getController().getSong(), playable));
       active_element_ = clip_grid_;
+    } else if (getView() == View::RACK) {
+      active_element_ = effects_rack_;
     } else {
       active_element_ = pattern_editor_;
     }
   }
   // An inline editor left open on a widget that's no longer shown would
   // keep swallowing keys.
-  if (getView() == View::ARRANGEMENT) clip_grid_->cancelReaderEdit();
+  if (getView() != View::LIVE) clip_grid_->cancelReaderEdit();
   if (getView() != View::LIVE || !isOutlineVisible()) outline_view_->closeInfoPopup();
   outline_view_->setShown(getView() == View::LIVE && isOutlineVisible());
   // Live View edits clips one scene at a time; Arrangement view edits
   // the arrangement and placed clips.
   pattern_editor_->cancelReaderEdit();
-  pattern_editor_->setLiveMode(getView() == View::LIVE);
+  // (The rack shows neither, and leaves the pattern editor as it was.)
+  if (getView() != View::RACK) pattern_editor_->setLiveMode(getView() == View::LIVE);
   // Entering Live View, the clip grid and the pattern editor start on
   // the same track (syncLiveView() keeps them together from here).
   synced_track_id_ = -1;
@@ -1641,7 +1668,7 @@ bool InteractiveUI::offerKeyLayers(const cellui::KeyDown & e) {
   if (e.mods.ctrl || e.mods.alt) pattern_editor_->commitPendingValue();
   // No open reader (a StatusLine prompt, any widget's inline editor) may let a
   // global keybinding steal a keystroke meant for it.
-  bool reader_active = status_line_->isReaderActive() || pattern_editor_->isReaderActive() || clip_grid_->isReaderActive();
+  bool reader_active = status_line_->isReaderActive() || pattern_editor_->isReaderActive() || clip_grid_->isReaderActive() || (active_element_.lock() == effects_rack_ && effects_rack_->isReaderActive());
   auto active = active_element_.lock();
   bool resize_shortcut = app_.uiContext()->keymapProfile() == cellui::KeymapProfile::DESKTOP &&
                          e.mods.ctrl && !e.mods.alt && !e.mods.shift && !e.mods.meta &&
@@ -1688,7 +1715,9 @@ void InteractiveUI::activateAt(int row, int col) {
   // pattern editor takes it, or every key would find no active element. A
   // click on the menu bar (the top row) leaves the focus where it was.
   bool on_menu = row == 0;
-  if (!activated) active_element_ = (on_menu && previous_active_element) ? previous_active_element : messagesShown() ? std::static_pointer_cast<cellui::Widget>(messages_view_) : std::static_pointer_cast<cellui::Widget>(pattern_editor_);
+  if (!activated) active_element_ = (on_menu && previous_active_element) ? previous_active_element : messagesShown()       ? std::static_pointer_cast<cellui::Widget>(messages_view_)
+                                                                                                 : getView() == View::RACK ? std::static_pointer_cast<cellui::Widget>(effects_rack_)
+                                                                                                                           : std::static_pointer_cast<cellui::Widget>(pattern_editor_);
 
   // Leaving the octave stepper mid-edit discards the half-typed value.
   if (octave_control_->isEditing() && active_element_.lock() != octave_control_) octave_control_->cancelEditing();
@@ -1740,7 +1769,8 @@ InteractiveUI::offerInput(const cellui::Input & input) {
   // A key goes to the dispatcher alone: the modal layers and the layers in
   // offerKeyLayers() are capture handlers on the root, ahead of the focused widget.
   if (!pointer && plain_key) {
-    dispatcher_.setFocus(active_element_.lock().get());
+    auto active = active_element_.lock();
+    dispatcher_.setFocus(active == effects_rack_ ? effects_rack_->focusTarget() : active.get());
     bool taken = dispatcher_.offer(input) == cellui::Handled::yes;
     return taken || modalLayerOpen(input.getId(), mods);
   }
@@ -1836,35 +1866,9 @@ void InteractiveUI::showEffectSettings(int effect_id) {
   auto & song = getController().getSong();
   auto effect = song.getMasterTrack().getChildByInternalId(effect_id);
   if (!effect) return;
-  if (!dynamic_cast<const Equalizer *>(effect)) {
-    setStatus(effectDisplayName(*effect) + ": no settings to show yet");
-    return;
-  }
-  // Named by the tracks it is on.
-  std::string title;
-  SongStructure structure(song);
-  std::function<void(const Track &)> name = [&](const Track & track) {
-    if (auto ordinal = structure.getBaselineInfo(track.getInternalId()).color_ordinal_; ordinal >= 0) {
-      title += (title.empty() ? "Equalizer: T" : ", T") + std::to_string(ordinal);
-      if (!track.getName().empty()) title += " " + track.getName();
-    }
-    for (auto & child : track.getChildren()) name(*child);
-  };
-  name(*effect);
-  {
-    redraw_requested_ = true;
-    backend_.requestFrame();
-    // The song's undo works on the open dialog, by its own keys.
-    auto history = [this](const cellui::KeyDown & e) {
-      auto stroke = cellui::KeyStroke::pack(e.key, e.mods);
-      auto command = app_.keymap().lookup(stroke, uiContext()->keymapProfile());
-      if (!command || (command->name != "undo" && command->name != "undo-redo")) return false;
-      executeCommand(command->name);
-      return true;
-    };
-    EqualizerDialog dialog(*this, getPlane(), eventLoop(), charts_, getController(), effect_id, title.empty() ? "Equalizer" : title, history);
-    dialog.showModal();
-  }
+  setView(View::RACK);
+  effects_rack_->showEffect(EffectPlace::track(effect_id));
+  active_element_ = effects_rack_;
   force_next_render_ = true;
 }
 

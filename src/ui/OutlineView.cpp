@@ -677,7 +677,6 @@ bool OutlineView::openContextMenu(int screen_y, int screen_x) {
       if (!parent) return false;
       if (row.type == TrackType::EFFECT) {
         items.push_back(Item::named("Settings...", "outline-effect-settings"));
-        items.back().enabled = getController().findEqualizer(row.ref_id) != nullptr; // the one kind with an editor
       }
       items.push_back(Item::named("Add Effect...", "outline-add-effect"));
       items.push_back(Item::line());

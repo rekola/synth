@@ -236,6 +236,8 @@ class InteractiveUI : public UI {
   // time; only which ones are on screen changes.
   std::shared_ptr<ClipGrid> clip_grid_;
   std::shared_ptr<OutlineView> outline_view_;
+  // All of the workspace in the rack view.
+  std::shared_ptr<class EffectsRack> effects_rack_;
   // Opens the application's command palette (M-x and its desktop shortcut)
   // over the commands of every registry (commandCompletions()).
   void showCommandPalette();

@@ -149,6 +149,8 @@ add_library(synth_engine STATIC
 	src/effects/Amplifier.cpp
 	src/effects/EnvelopeFilter.cpp
 	src/effects/Compressor.cpp
+	src/effects/EffectEdits.cpp
+	src/effects/EffectParameters.cpp
 	src/effects/TapeDegradation.cpp
 	src/effects/EffectRegistry.cpp
 	src/dsp/TapeTransport.cpp
@@ -278,7 +280,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG c6a9acbcaa23f2477813358e62bd38bfa7b93462)
+  GIT_TAG 582388fd80bdf8087cb4b421f0c5ecd5092193c9)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
@@ -368,7 +370,9 @@ if(SYNTH_BUILD_INTERACTIVE)
     endif()
     target_sources(synth_ui PRIVATE
       src/ui/ClipProperties.cpp
-      src/ui/EqualizerDialog.cpp
+      src/ui/EffectsRack.cpp
+      src/ui/RackPanel.cpp
+      src/ui/RackPanels.cpp
       src/ui/InteractiveUI.cpp
       src/ui/MeterSlotSink.cpp
       src/ui/SpectrumSlotSink.cpp

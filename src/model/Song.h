@@ -274,10 +274,14 @@ class Song : public SongObject {
   BusEffectKind getBusSlotKind(int slot) const { return tracks_->bus[slot == 0 ? 0 : 1].kind; }
 
   // Replaces a slot's occupant with a default-valued `kind`, or with
-  // `parameters` (a loaded effect of that kind) when given. Only the
-  // model's half: an already-running SongState's own live effect is changed
-  // by SongState::setBusEffectKind().
+  // `parameters` (a loaded effect of that kind) when given.
   void setBusSlotKind(int slot, BusEffectKind kind, const BusEffect * parameters = nullptr);
+
+  // Changes the settings of a slot's effect: `edit` is run on a scratch copy
+  // and what it changed is written to the slot's node.
+  void editBusEffect(int slot, const std::function<void(BusEffect &)> & edit);
+  // The two slots trade effects.
+  void swapBusEffects();
 
   void resetBusToDefaults() {
     setBusSlotKind(0, BusEffectKind::Reverb);
@@ -628,9 +632,15 @@ class Song : public SongObject {
   // the track's position. One undo step. Returns the wrapper's internal id, or
   // -1, doing nothing, if `track_id` names no track or the master.
   int wrapTrack(int track_id, std::unique_ptr<Track> wrapper);
+  // The same around everything in the song.
+  int wrapAll(std::unique_ptr<Track> wrapper);
   // Removes a group or an effect and leaves its sub-tracks in its place. One
   // undo step; false, doing nothing, for any other track.
   bool unwrapTrack(int track_id);
+  // An effect or a group and the only thing in it, an effect or a group too,
+  // trade places: what was inside is outside. One undo step; false, doing
+  // nothing, for any other track.
+  bool swapWithInner(int track_id);
 
   // Removes the track (root, or nested inside a <group>) whose internal id
   // is `id`. Returns false, doing nothing, if `id` doesn't resolve to any

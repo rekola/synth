@@ -378,14 +378,14 @@ TEST(terminal_ui_library_drum_kit_previews_the_percussion_rack) {
 TEST(terminal_ui_command_palette_click_chooses_a_row_and_outside_cancels) {
   UIFixture f;
   f.meta('x');
-  f.type("tgv");
+  f.type("nextv");
   auto row_of = [&](const std::string & word) {
     auto all = f.lines();
     for (size_t y = 0; y < all.size(); y++)
       if (all[y].find(word) != std::string::npos) return static_cast<int>(y);
     return -1;
   };
-  int y = row_of("toggle-view");
+  int y = row_of("next-view");
   CHECK(y >= 0);
   auto click = [&](int row, int col) {
     f.terminal.pushMouse(row, col, cellui::Key::Button1);
@@ -393,7 +393,7 @@ TEST(terminal_ui_command_palette_click_chooses_a_row_and_outside_cancels) {
     f.terminal.pushMouse(row, col, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
     f.ui->step();
   };
-  click(y, static_cast<int>(f.lines()[static_cast<size_t>(y)].find("toggle-view")) + 2);
+  click(y, static_cast<int>(f.lines()[static_cast<size_t>(y)].find("next-view")) + 2);
   CHECK(f.terminal.info().focus == "pattern-editor"); // Live View -> Arrangement view, as Enter does
 
   UIFixture g;
@@ -945,7 +945,8 @@ namespace {
 bool findOctaveGlyph(UIFixture & f, const char * glyph, int & row, int & col) {
   auto lines = f.lines();
   // The info bar is the row above the status line, which may be blank and so not listed.
-  for (size_t y = lines.size(); y-- > 0 && y + 3 >= lines.size();) {
+  for (size_t below = 0; below < std::min<size_t>(3, lines.size()); below++) {
+    const size_t y = lines.size() - 1 - below;
     auto at = lines[y].rfind(glyph);
     if (at == std::string::npos) continue;
     int cells = 0;
@@ -1369,9 +1370,9 @@ TEST(terminal_ui_command_palette_filters_and_runs_a_command) {
   CHECK(f.terminal.info().focus == "command-palette");
   CHECK(f.text().find("about") != std::string::npos); // the list starts alphabetically
   // A fuzzy query: the letters in order, not adjacent.
-  f.type("tgv");
-  CHECK(f.text().find("toggle-view") != std::string::npos);
-  CHECK(f.text().find("Switch between Live View and the arrangement") != std::string::npos);
+  f.type("nextv");
+  CHECK(f.text().find("next-view") != std::string::npos);
+  CHECK(f.text().find("Go to the next view") != std::string::npos);
   CHECK(f.text().find("toggle-mute") == std::string::npos);
   CHECK(f.text().find("TAB") != std::string::npos);
   f.press(cellui::Key::Enter);
@@ -1423,9 +1424,9 @@ TEST(every_command_has_a_description) {
 TEST(terminal_ui_command_palette_tab_completes_a_prefix) {
   UIFixture f;
   f.meta('x');
-  f.type("toggle-v");
+  f.type("next-v");
   f.press(cellui::Key::Tab);
-  CHECK(f.text().find("M-x toggle-view") != std::string::npos);
+  CHECK(f.text().find("M-x next-view") != std::string::npos);
   f.press(cellui::Key::Escape);
 }
 
@@ -1438,10 +1439,10 @@ TEST(terminal_ui_switching_views_hides_the_clip_grid_in_arrangement_view) {
     return !planes.empty() && planes[0].visible;
   };
   CHECK(clip_grid_visible());
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 6; i++) { // live, arrangement, rack and round again
     f.press(cellui::Key::Tab);
     f.ui->step();
-    CHECK(clip_grid_visible() == (i % 2 == 1));
+    CHECK(clip_grid_visible() == (i % 3 == 2));
   }
 }
 
@@ -3876,22 +3877,13 @@ TEST(outline_menu_opens_the_settings_of_that_equalizer) {
   f.addEffect("T1", kEqualizerChoice);
   // T1's, while the current track is T0.
   f.song().setCurrentTrackId(f.song().getPlayableTrackIds()[0]);
-  auto second = f.root(1).getInternalId();
-  auto band = [&](size_t index) { return f.controller->findEqualizer(f.root(index).getInternalId())->getBand(3); };
-  bool opened = false;
-  f.menuAt(f.rowOf("T1") - 1, [&] {
-    f.pick("Settings...", [&] {
-      f.ui->step();
-      opened = f.text().find("Equalizer: T1") != std::string::npos;
-      f.press('4');
-      f.press(Key::Up);
-      f.press(Key::Escape);
-    });
-  });
-  CHECK(opened);
-  CHECK(f.root(1).getInternalId() == second);
-  CHECK(band(1).gain_db > 0.0f);
-  CHECK(band(0).gain_db == 0.0f);
+  f.menuAt(f.rowOf("T1") - 1, [&] { f.pick("Settings..."); });
+  f.ui->step();
+  CHECK(f.ui->getView() == UI::View::RACK);
+  CHECK(f.terminal.info().focus == "effects-rack");
+  f.execute("toggle-effect");
+  CHECK(!effectedit::isEnabled(f.song(), EffectPlace::track(f.root(1).getInternalId())));
+  CHECK(effectedit::isEnabled(f.song(), EffectPlace::track(f.root(0).getInternalId())));
 }
 
 TEST(outline_menu_settings_only_on_effects_that_have_them) {

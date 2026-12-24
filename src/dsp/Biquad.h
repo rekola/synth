@@ -74,7 +74,13 @@ public:
     
     setup();
   }
-  
+
+  // Goes on from another filter's history.
+  void takeState(const Biquad & other) {
+    z1_ = other.z1_;
+    z2_ = other.z2_;
+  }
+
   struct Coefficients {
     T a0, a1, a2, b1, b2;
   };

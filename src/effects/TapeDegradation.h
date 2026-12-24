@@ -17,9 +17,6 @@
 // position is this instance's own authored MonoEffect::getPosition().
 // Voice-attached, the position is whatever playNote() was actually given,
 // captured via this class's own playNote() override below.
-//
-// Every parameter here, `preset` included, is XML-only - read once in
-// loadParameters(), never live-adjusted.
 class TapeDegradation : public MonoEffect {
  public:
   TapeDegradation() { }
@@ -41,6 +38,14 @@ class TapeDegradation : public MonoEffect {
   // VoiceState.
   std::unique_ptr<VoiceState> playNote(const ChannelConfiguration & config, const SphericalPosition & position, SpatialMode spatial_mode, Tuning tuning, float detune,
                                         float velocity, int note_value, const SendLevels & sends, const NoteCoordinate & note_coord) const override;
+
+  // What the DSP is made from.
+  struct Machine {
+    TapeTransportParams transport;
+    float saturation_drive_db, low_cut_hz, hf_rolloff_hz, head_bump_hz, head_bump_gain_db, mix;
+    float spin_up_ms, spin_up_depth_cents, spin_down_ms, droop_depth_cents;
+  };
+  Machine getMachine() const;
 
  private:
   TapeTransportParams buildTransportParams() const;

@@ -1,5 +1,6 @@
 #include "TestFramework.h"
 
+#include "../src/effects/EffectEdits.h"
 #include "../src/Controller.h"
 #include "../src/model/Song.h"
 #include "../src/model/SampleTrack.h"
@@ -2347,52 +2348,18 @@ TEST(playing_rows_do_not_make_later_snapshots_win_over_a_cursor_step) {
   CHECK(controller.getPlaybackInfo().getAbsolutePosition() == row + 1);
 }
 
-TEST(controller_edits_an_equalizer_band_and_undo_takes_it_back) {
+TEST(an_effect_drag_is_one_undo_step_however_many_edits_it_makes) {
   ChannelConfiguration config(44100, 1);
   Controller controller(config);
   CHECK(controller.openSong(std::string(TESTS_FIXTURES_DIR) + "/equalizer_flat.xml"));
-
-  auto & wrapper = controller.getSong().getMasterTrack().getChild(0);
-  const int id = wrapper.getInternalId(), leaf = wrapper.getChild(0).getInternalId();
-  CHECK(controller.findEqualizer(id) != nullptr);
-  CHECK(controller.findEqualizer(leaf) == nullptr);
-  CHECK(controller.findEqualizerFor(id) == id);
-  CHECK(controller.findEqualizerFor(leaf) == id);
-  CHECK(controller.findEqualizerFor(-1) == 0);
-
-  auto band = controller.findEqualizer(id)->getBand(4);
-  band.gain_db = 9.0f;
-  band.freq = 3000.0f;
-  controller.setEqualizerBand(id, 4, band);
-  CHECK(controller.findEqualizer(id)->getBand(4) == band);
-  // Other bands stay as they were.
-  CHECK(controller.findEqualizer(id)->getBand(3) == Equalizer().getBand(3));
-
-  // A drag is one undo step however many edits it makes.
-  controller.beginEqualizerGesture();
-  for (float db : {1.0f, 2.0f, 3.0f}) {
-    band.gain_db = db;
-    controller.setEqualizerBand(id, 4, band);
-  }
-  controller.endEqualizerGesture();
-  CHECK_NEAR(controller.findEqualizer(id)->getBand(4).gain_db, 3.0f, 1e-6f);
-  controller.sendCommand("undo");
-  CHECK_NEAR(controller.findEqualizer(id)->getBand(4).gain_db, 9.0f, 1e-6f);
-}
-
-// The innermost equalizer is a track's own, and a track with none is not given another's.
-TEST(controller_finds_the_equalizer_that_wraps_a_track) {
-  ChannelConfiguration config(44100, 1);
-  Controller controller(config);
-  controller.switchToBuffer(controller.freshBufferName());
   auto & song = controller.getSong();
-  const int plain = song.getCurrentTrackId();
-  auto outer = std::make_unique<Equalizer>();
-  auto inner = std::make_shared<Equalizer>();
-  inner->addChild(std::make_shared<InstrumentTrack>(0));
-  outer->addChild(inner);
-  song.addTrack(std::move(outer));
-  auto & last = song.getMasterTrack().getChildren().back();
-  CHECK(controller.findEqualizerFor(last->getChild(0).getChild(0).getInternalId()) == last->getChild(0).getInternalId());
-  CHECK(controller.findEqualizerFor(plain) == 0);
+  const auto place = EffectPlace::track(song.getMasterTrack().getChild(0).getInternalId());
+  auto gain = [&] { return effectNumber(effectedit::values(song, place), "b5Gain"); };
+  effectedit::setValues(song, place, {{"b5Gain", "9"}});
+  controller.beginEffectGesture("change effect");
+  for (auto db : {"1", "2", "3"}) effectedit::setValues(song, place, {{"b5Gain", db}});
+  controller.endEffectGesture();
+  CHECK_NEAR(gain(), 3.0f, 1e-6f);
+  controller.sendCommand("undo");
+  CHECK_NEAR(gain(), 9.0f, 1e-6f);
 }

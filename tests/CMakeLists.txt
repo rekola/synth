@@ -26,7 +26,6 @@ add_executable(synth_tests
 	FMTests.cpp
 	ControllerTests.cpp
 	DeviceSettingsTests.cpp
-	EqualizerEditorModelTests.cpp
 	DeviceLabelsTests.cpp
 	PatternBlockOpsTests.cpp
 	JustIntonationTests.cpp
@@ -102,6 +101,7 @@ add_executable(synth_tests
 	SendBusProcessorTests.cpp
 	StructuralSilenceTests.cpp
 	BusEffectLiveUpdateTests.cpp
+	TrackEffectLiveUpdateTests.cpp
 	HazeTests.cpp
 	FractionalDelayLineTests.cpp
 	TapeTransportTests.cpp

@@ -1,6 +1,7 @@
 #ifndef _FRACTIONALDELAYLINE_H_
 #define _FRACTIONALDELAYLINE_H_
 
+#include <algorithm>
 #include <vector>
 
 // A circular buffer with linearly-interpolated fractional-delay reads:
@@ -23,6 +24,18 @@ class FractionalDelayLine {
   void resize(int bufferLength) {
     buffer_.assign(static_cast<size_t>(bufferLength), 0.0f);
     write_pos_ = 0;
+  }
+
+  // The newest samples of another line, as many as this one holds.
+  void takeHistory(const FractionalDelayLine & other) {
+    if (buffer_.size() == other.buffer_.size()) {
+      *this = other;
+      return;
+    }
+    const int theirs = static_cast<int>(other.buffer_.size());
+    for (int back = std::min(theirs, static_cast<int>(buffer_.size())); back > 0; back--) {
+      write(other.buffer_[static_cast<size_t>((other.write_pos_ - back + theirs) % theirs)]);
+    }
   }
 
   void write(float sample) {

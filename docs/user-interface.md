@@ -144,7 +144,7 @@ italic) and the query are on the display's own background. The status line is
 still used for messages and for prompts that ask for a name.
 
 - Typing narrows the list by fuzzy matching: the letters in order, not
-  adjacent (`tgv` finds `toggle-view`); an exact name ranks first, then a
+  adjacent (`nxv` finds `next-view`); an exact name ranks first, then a
   prefix, then matches at the start of words, then scattered letters.
 - Tab completes what is typed as far as every command starting with it agrees,
   the way Emacs completes a command name; `[No match]` shows when none does. It never runs
@@ -290,7 +290,7 @@ everything in it, and each action is one undo step:
 | Menu | Command | Key | |
 |---|---|---|---|
 | Add Effect... | `outline-add-effect` | | asks for an effect and puts it around the row (around an effect too, so effects chain, the last one added outermost) |
-| Settings... | `outline-effect-settings` | | opens the editor of the effect ("Equalizer" below; the other effects have none yet, so it is dimmed) |
+| Settings... | `outline-effect-settings` | | shows the effect in the rack ("Effects rack" below) |
 | Move Up, Move Down | `outline-move-up`, `outline-move-down` | Alt+Up, Alt+Down (M-Up, M-Down) | trades places with its neighbour in the same parent; a pool instrument too |
 | Move Out of ... | `outline-promote` | | out of its effect or group, to the place after it |
 | Move Into ... | `outline-demote` | | into the effect or group just above it, last |
@@ -301,10 +301,10 @@ in it, onto another track takes that track's place, and onto the Tracks heading
 puts it last at the top level. A pool instrument is dropped on another one to
 take its place; every track keeps the instrument it had.
 
-A track that is put in or taken out of an effect while the song plays is cut
-off and sounds again from its next note. An effect starts with settings that
-are easily heard, but for the equalizer, which is flat (`docs/effects.md`); changing them is done
-in the song file, except the equalizer's.
+What a track is sounding goes on when it is put in or taken out of an effect
+while the song plays. An effect starts with settings that are easily heard, but
+for the equalizer, which is flat (`docs/effects.md`); they are changed in the
+rack ("Effects rack" below).
 
 ## Moving a paused playhead
 
@@ -892,34 +892,55 @@ C), and the status line says so. A drum note yanked onto a pitched track, or
 the other way round, is refused.
 `undo` takes any of these back. Not on the Launchpad.
 
-## Equalizer
+## Effects rack
 
-`edit-equalizer` (M-x) opens the editor of the equalizer on the current track:
-the innermost `<equalizer>` that wraps it. The title names every track it is
-on. A track with none says so: Add Effect... in the outline puts one on it, and
-Settings... on an equalizer's own row there opens that one. The box shows the combined response from 20 Hz to 20 kHz,
-+-24 dB, with a numbered marker for each of the eight bands, and each band's
-type, frequency, gain and Q under it. Edits are heard at once, also while the
-song plays.
+The third view (Tab goes round Live View, the arrangement and the rack,
+Shift+Tab the other way; `rack-view`, `--view rack`) shows the effects as a
+rack. On the left is a list of where effects are: the send bus
+(`docs/bus_effects.md`), each track, and the master, whose effects are around
+every track. On the right are the units of the chosen one, stacked in the order
+the sound goes through them. For a track that is its instrument, its effects
+(the innermost first) and its sends.
+
+Each unit has a title row and the panel of its effect. The title row has a
+button that folds the panel, the power button, the effect's name, its preset
+where it has presets (`*` when something differs from the preset), and what
+else the effect is on. A bus effect's return level stands beside its panel.
+
+Everything turned here is heard at once and is an ordinary edit of the song,
+so undo works as everywhere. A drag is one undo step, and so is a run of key
+steps on one control. A held note goes on sounding when an effect is changed,
+turned off, added, moved or taken away.
 
 | Key | Does |
 |---|---|
-| Left / Right, 1-8, Home / End | select a band |
-| Up / Down (Shift: 3 dB steps) | gain, 0.5 dB steps |
-| Shift + Left / Right | frequency, a twelfth of an octave |
-| `[` / `]` | Q |
-| `t` / `T` | next / previous filter type |
-| Space | band on / off |
-| `r` | reset the band |
-| `undo`, `undo-redo` by their single keys | as outside the dialog |
-| Enter, Escape, `q`, C-g | close |
+| Left / Right | the control before / after |
+| Page Up / Page Down | the unit before / after |
+| Up / Down | turn the control (Shift: fine steps); on a title, the unit before / after |
+| digits, `-`, `.` | type a value; Enter takes it, Escape does not |
+| Delete, Backspace | on a control its default; on a title, remove the effect |
+| Enter | on a name, choose another effect for this place; on a button, press it; on a graph, a form with its values |
+| Home / End | the ends of a control's range; on a curve, the point before / after |
+| Ctrl+Up / Ctrl+Down (C-Up / C-Down) | move the effect up / down |
+| Ctrl+X, Ctrl+C, Ctrl+V (C-w, M-w, C-y) | cut, copy, paste the effect with its settings |
 
-A click in the plot selects the nearest band and leaves it as it is; a drag
-moves it by as much as the pointer moves (frequency across, gain up and down)
-and is one undo step, which Escape during the drag takes back. The wheel
-changes the selected band's Q (Shift: gain). A click in the table selects a
-band; on the selected one, a click on its number switches it on or off and one
-on its type steps it. A click outside closes the editor.
+With the pointer: drag a control up or down (Shift: finer), wheel over it to
+step it, double-click it for its default, right-click for its menu. Drag the
+points of a curve. Drag a title onto another unit to move the effect there. A
+right-click on a title has all that can be done with the unit. The note keys
+play the current track, to hear what is being turned.
+
+`toggle-effect`, `switch-effect`, `add-effect`, `remove-effect`,
+`move-effect-up`, `move-effect-down`, `choose-effect-preset` and `fold-effect`
+are the same as commands (M-x). Switching to another effect starts from that
+effect's own settings.
+
+The equalizer's graph shows the combined response from 20 Hz to 20 kHz, +-24
+dB, with a numbered marker for each of the eight bands. A click chooses the
+nearest band and a drag moves it (frequency across, gain up and down); the
+wheel changes its Q and a double-click turns it on or off. The controls beside
+it are the chosen band's. `edit-equalizer` (M-x) goes to the equalizer on the
+current track, the innermost one around it.
 
 ## Humanize
 

@@ -645,6 +645,21 @@ int Song::wrapTrack(int track_id, std::unique_ptr<Track> wrapper) {
   return wrapper_id;
 }
 
+int Song::wrapAll(std::unique_ptr<Track> wrapper) {
+  std::vector<int> top;
+  for (auto & child : getMasterTrack().getChildren()) top.push_back(child->getInternalId());
+  if (top.empty()) return -1;
+  Edit edit(*this, "add effect");
+  const int id = wrapTrack(top.front(), std::move(wrapper));
+  for (size_t i = 1; id >= 0 && i < top.size(); i++) {
+    const auto node = trackNode(top[i]);
+    const auto place = nodePlace(*doc_, node);
+    doc_->removeChild(place.parent, place.slot, place.index);
+    doc_->insertChild(trackNode(id), tracknodes::kChildrenSlot, i, node);
+  }
+  return id;
+}
+
 bool Song::unwrapTrack(int track_id) {
   auto track = getMasterTrack().getChildByInternalId(track_id);
   if (!track || track == &getMasterTrack() || !holdsTracks(*track)) return false;
@@ -658,6 +673,23 @@ bool Song::unwrapTrack(int track_id) {
     doc_->insertChild(place.parent, place.slot, place.index + 1, child);
   }
   doc_->removeChild(place.parent, place.slot, place.index);
+  return true;
+}
+
+bool Song::swapWithInner(int track_id) {
+  auto outer = getMasterTrack().getChildByInternalId(track_id);
+  if (!outer || outer == &getMasterTrack() || !holdsTracks(*outer) || outer->getChildren().size() != 1 || !holdsTracks(*outer->getChildren()[0])) return false;
+  Edit edit(*this, "move effect");
+  const auto outer_node = trackNode(track_id), inner_node = trackNode(outer->getChildren()[0]->getInternalId());
+  const auto place = nodePlace(*doc_, outer_node);
+  // Each is taken out of something that is in the tree, or it would not be recorded.
+  doc_->removeChild(outer_node, tracknodes::kChildrenSlot, 0);
+  doc_->insertChild(place.parent, place.slot, place.index + 1, inner_node);
+  auto slot = doc_->get(inner_node)->children(tracknodes::kChildrenSlot);
+  for (size_t i = slot ? slot->size() : 0; i > 0; i--)
+    doc_->insertChild(outer_node, tracknodes::kChildrenSlot, 0, doc_->removeChild(inner_node, tracknodes::kChildrenSlot, i - 1));
+  doc_->removeChild(place.parent, place.slot, place.index);
+  doc_->insertChild(inner_node, tracknodes::kChildrenSlot, 0, outer_node);
   return true;
 }
 
@@ -685,6 +717,19 @@ Song::removeTrack(int id) {
   return true;
 }
 
+// Sample rate of the bus effects that only hold settings and never run.
+static constexpr int kPlaceholderBusSampleRate = 44100;
+
+static void writeChangedAttributes(doc::Document & document, doc::NodeId node, const tracknodes::ParamBag & before, const tracknodes::ParamBag & after) {
+  for (auto & [key, value] : after.values()) {
+    auto old = before.values().find(key);
+    if (old == before.values().end() || old->second != value) document.setProperty(node, key, doc::Value(value));
+  }
+  for (auto & [key, value] : before.values()) {
+    if (!after.values().count(key)) document.setProperty(node, key, doc::Value());
+  }
+}
+
 bool
 Song::editTrack(int track_id, const std::function<void(Track &)> & edit) {
   auto node = trackNode(track_id);
@@ -706,14 +751,29 @@ Song::editTrack(int track_id, const std::function<void(Track &)> & edit) {
   if (before.values() == after.values()) return true;
 
   Edit scope(*this, "edit track");
-  for (auto & [ key, value ] : after.values()) {
-    auto old = before.values().find(key);
-    if (old == before.values().end() || old->second != value) doc_->setProperty(node, key, doc::Value(value));
-  }
-  for (auto & [ key, value ] : before.values()) {
-    if (!after.values().count(key)) doc_->setProperty(node, key, doc::Value());
-  }
+  writeChangedAttributes(*doc_, node, before, after);
   return true;
+}
+
+void Song::editBusEffect(int slot, const std::function<void(BusEffect &)> & edit) {
+  auto node = busNode(slot);
+  auto descriptor = node == doc::kNoNode ? nullptr : findBusEffectDescriptor(doc_->get(node)->type);
+  if (!descriptor) return;
+  auto scratch = descriptor->factory(kPlaceholderBusSampleRate);
+  scratch->loadParameters(tracknodes::NodeParameterSource(*doc_, node));
+  tracknodes::ParamBag before, after;
+  scratch->storeParameters(before);
+  edit(*scratch);
+  scratch->storeParameters(after);
+  if (before.values() == after.values()) return;
+
+  Edit scope(*this, "edit bus effect");
+  writeChangedAttributes(*doc_, node, before, after);
+}
+
+void Song::swapBusEffects() {
+  Edit scope(*this, "swap bus effects");
+  doc_->moveChild(doc_->root(), "bus", 0, 1);
 }
 
 void
@@ -862,14 +922,6 @@ Song::publishedContentIsCurrent() const {
   auto fresh = compileContent();
   return contentDigest(content->scalars, content->arrangement, content->clips_by_track, content->scenes) == contentDigest(fresh->scalars, fresh->arrangement, fresh->clips_by_track, fresh->scenes);
 }
-
-// Sample rate used to construct Song's own bus-slot BusEffect instances
-// (Song::bus_slot_a_/bus_slot_b_) - these exist purely to own/(de)serialize
-// their own parameters (see Song.h's own doc comment on getBusSlot()) and
-// are never process()'d, so the exact value doesn't matter for correctness;
-// SongState::initialize() constructs the real, correctly-sample-rated
-// instances the audio thread actually uses.
-static constexpr int kPlaceholderBusSampleRate = 44100;
 
 // <bus> child elements are resolved to a slot by document order alone (no
 // disambiguating attribute - see Song.h's own doc comment and the

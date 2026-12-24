@@ -153,9 +153,16 @@ TrackCompiler::compile(const doc::Document & document, const Roots & roots, cons
     auto node = document.get(roots.bus[slot]);
     auto * descriptor = node ? findBusEffectDescriptor(node->type) : nullptr;
     if (!descriptor) descriptor = &findBusEffectDescriptor(slot == 0 ? BusEffectKind::Reverb : BusEffectKind::Delay);
+    const uint64_t revision = node ? document.subtreeRevision(roots.bus[slot]) : 0;
+    auto & cached = bus_[slot];
+    if (cached.effect && cached.node == roots.bus[slot] && cached.revision == revision) {
+      compiled->bus[slot] = cached;
+      continue;
+    }
     std::shared_ptr<BusEffect> effect = descriptor->factory(kPlaceholderBusSampleRate);
     if (node) effect->loadParameters(NodeParameterSource(document, roots.bus[slot]));
-    compiled->bus[slot] = { descriptor->kind, std::move(effect) };
+    cached = {descriptor->kind, roots.bus[slot], revision, std::move(effect)};
+    compiled->bus[slot] = cached;
   }
 
   // Nodes that are gone for good (history trimmed) have nothing to reuse.

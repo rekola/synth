@@ -1,6 +1,6 @@
 #include "Tremolo.h"
 
-#include "EffectTrackState.h"
+#include "LiveEffectState.h"
 #include "EffectVoiceState.h"
 #include "../dsp/Vec8.h"
 
@@ -23,6 +23,8 @@ public:
   // Modulates every channel - Main and AuxA/AuxB alike: the reverb/delay
   // bus should hear the same amplitude wobble the dry signal does, the
   // same reasoning as Amplifier/EnvelopeFilter/Compressor.
+  void carryFrom(const TremoloDsp & old) { phi_ = old.phi_; }
+
   void applyEffect(AudioBuffer & input, float aftertouch_value) {
     auto numChannels = input.numberOfChannels();
     if (numChannels > 0) {
@@ -61,24 +63,20 @@ private:
   std::vector<float> curve_;
 };
 
-class TremoloTrackState : public EffectTrackState {
-public:
-  TremoloTrackState(const ChannelConfiguration & channel_config, float frequency, float amplitude, bool use_aftertouch)
-    : EffectTrackState(channel_config), dsp_(channel_config, frequency, amplitude) { (void) use_aftertouch; }
-
-protected:
-  // "Active" tracks whether there was anything to modulate at all (Main,
-  // Aux, or both) - not Main specifically, since an Aux-only input (Send
-  // Main = 0) is still genuinely being processed above. Aftertouch never
-  // reaches a persistent track-tree node - always neutral here regardless
-  // of use_aftertouch_.
-  void applyEffect(AudioBuffer & input) override {
-    dsp_.applyEffect(input, 1.0f);
-    setTrackInfo(TrackInfo( input.numberOfChannels() > 0, input.isClipping() ));
+// The DSP as a track's state runs it.
+struct TremoloOnTrack {
+  TremoloOnTrack(const ChannelConfiguration & config, const Tremolo & model) : dsp(config, model.getFrequency(), model.getAmplitude()) {}
+  AudioBuffer run(AudioBuffer data) {
+    dsp.applyEffect(data, 1.0f);
+    track_info = TrackInfo(data.numberOfChannels() > 0, data.isClipping());
+    return data;
   }
+  AudioBuffer bypass(AudioBuffer data) const { return data; }
+  const TrackInfo & info() const { return track_info; }
+  void carryFrom(const TremoloOnTrack & old) { dsp.carryFrom(old.dsp); }
 
-private:
-  TremoloDsp dsp_;
+  TremoloDsp dsp;
+  TrackInfo track_info;
 };
 
 class TremoloVoiceState : public EffectVoiceState {
@@ -100,8 +98,8 @@ private:
 }
 
 std::unique_ptr<TrackState>
-Tremolo::createState(const ChannelConfiguration & channel_config, const SongStructure & structure) const {
-  return make_unique<TremoloTrackState>(channel_config, frequency_, amplitude_, use_aftertouch_);
+Tremolo::createState(const ChannelConfiguration & channel_config, const SongStructure &) const {
+  return make_unique<LiveEffectState<Tremolo, TremoloOnTrack>>(channel_config, *this);
 }
 
 std::unique_ptr<VoiceState>
