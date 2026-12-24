@@ -2,6 +2,9 @@
 #include <cellui/Utf8.h>
 #include "ui/Glyphs.h"
 #include "TestFramework.h"
+#include "../src/effects/Equalizer.h"
+#include "../src/util/FloatText.h"
+#include <cellui/Semantics.h>
 #include "../src/ui/PerformanceProfile.h"
 #include "../src/ui/ScopeRefresh.h"
 #include "../src/ui/LevelMeter.h"
@@ -184,9 +187,9 @@ TEST(clip_progress_of_a_loop_counts_its_passes_and_of_a_one_shot_the_time_left) 
   auto loop = clipProgress(head, 4, 0.125f);
   CHECK(loop && loop->looping && loop->fraction == 0.25f && loop->before == "2" && loop->after == "4");
   head.row = 15; // the last
-  CHECK(clipProgress(head, 4, 0.125f)->fraction == 1.0f);
+  CHECK(clipProgress(head, 4, 0.125f).value_or(ClipProgress{}).fraction == 1.0f);
   head.length = 6; // a beat and a half
-  CHECK(clipProgress(head, 4, 0.125f)->after == "1.5");
+  CHECK(clipProgress(head, 4, 0.125f).value_or(ClipProgress{}).after == "1.5");
 
   head.looping = false;
   head.length = 640;
@@ -495,7 +498,7 @@ TEST(terminal_ui_clip_grid_is_hidden_in_arrangement_view_and_back_in_live_view) 
   CHECK(sendsShown());
   f.press('\t');
   CHECK(!sendsShown());
-  f.press('\t');
+  f.press('\t', cellui::kModShift);
   CHECK(sendsShown());
 }
 
@@ -1158,6 +1161,7 @@ TEST(messages_buffer_draws_a_note_name_with_its_comma_arrow_in_the_arrow_hue) {
     auto & arrow = f.terminal.frame().at(static_cast<int>(y), col + 1);
     auto & rest = f.terminal.frame().at(static_cast<int>(y), col + 3);
     CHECK(letter.fg && arrow.fg && rest.fg);
+    if (!letter.fg || !arrow.fg || !rest.fg) return;
     // The name is plain like the rest; only the arrow has a hue of its own.
     CHECK(letter.fg->getRed() == rest.fg->getRed() && letter.fg->getGreen() == rest.fg->getGreen() && letter.fg->getBlue() == rest.fg->getBlue());
     CHECK(arrow.fg->getRed() != letter.fg->getRed() || arrow.fg->getGreen() != letter.fg->getGreen() || arrow.fg->getBlue() != letter.fg->getBlue());
@@ -1241,7 +1245,7 @@ TEST(terminal_ui_quit_asks_before_leaving_unsaved_changes) {
   UIFixture dirty;
   {
     Song::Edit edit(dirty.controller->getSong(), "set time signature");
-    dirty.controller->getSong().setTimeSignature(*TimeSignature::parse("3/4"));
+    dirty.controller->getSong().setTimeSignature(TimeSignature::parse("3/4").value_or(TimeSignature()));
   }
   CHECK(dirty.controller->hasAnyUnsavedChanges());
   dirty.app->execute("quit");
@@ -1250,151 +1254,167 @@ TEST(terminal_ui_quit_asks_before_leaving_unsaved_changes) {
 
 namespace {
 
-// The first equalizer of the fixture's song, wrapped round its one track.
-struct EqualizerFixture : UIFixture {
-  explicit EqualizerFixture(cellui::DisplayInfo display = {}) : UIFixture(fixture("equalizer_flat.xml"), UI::View::ARRANGEMENT, std::move(display)) {}
-  int id() const { return controller->getSong().getMasterTrack().getChild(0).getInternalId(); }
-  Equalizer::Band band(int i) const { return controller->findEqualizer(id())->getBand(i); }
-  // The cell of band `number`'s marker, found over the rows of the plot.
-  std::pair<int, int> marker(int number) const {
-    auto all = lines();
-    int zero = -1, axis = -1;
-    for (int y = 0; y < static_cast<int>(all.size()); y++) {
-      if (all[static_cast<size_t>(y)].find("+24") != std::string::npos) zero = y;
-      if (all[static_cast<size_t>(y)].find("-24") != std::string::npos) axis = y;
-    }
-    for (int y = zero; zero >= 0 && y <= axis; y++) {
-      for (int x = 18; x < 108; x++) {
-        if (terminal.frame().at(y, x).text == std::to_string(number)) return {y, x};
-      }
-    }
-    return {-1, -1};
+cellui::Widget * findControl(const cellui::Widget & root, const std::string & name, cellui::Role role) {
+  for (auto child : root.children()) {
+    if (child->shown() && child->semantics().role == role && child->semantics().name == name) return child;
+    if (auto found = findControl(*child, name, role)) return found;
   }
-  void mouse(int y, int x, cellui::Input::Kind kind = cellui::Input::Kind::PRESS) {
-    terminal.pushMouse(y, x, cellui::Key::Button1, 0, kind);
+  return nullptr;
+}
+
+// The rack, by the names of what is in it.
+struct RackFixture : UIFixture {
+  explicit RackFixture(const std::string & song = "", cellui::DisplayInfo display = {}) : UIFixture(song, UI::View::RACK, std::move(display)) {}
+  Song & song() const { return controller->getSong(); }
+  cellui::Widget * control(const std::string & name, cellui::Role role = cellui::Role::SpinButton) const { return findControl(*ui, name, role); }
+  bool set(const std::string & name, double value, cellui::Role role = cellui::Role::SpinButton) {
+    auto found = control(name, role);
+    if (!found) return false;
+    const auto result = found->perform({cellui::Action::SetValue, value});
     ui->step();
+    return result == cellui::ActionResult::Applied;
   }
-  void drag(int y, int x) {
-    terminal.pushMotion(y, x);
-    ui->step();
+  std::string value(const EffectPlace & place, const std::string & name) const {
+    auto values = effectedit::values(song(), place);
+    auto it = values.find(name);
+    return it == values.end() ? "" : it->second;
   }
+};
+
+// The equalizer of the fixture's song, round its one track.
+struct EqualizerFixture : RackFixture {
+  explicit EqualizerFixture(cellui::DisplayInfo display = {}) : RackFixture(fixture("equalizer_flat.xml"), std::move(display)) { execute("edit-equalizer"); }
+  Equalizer::Band band(int i) const { return dynamic_cast<const Equalizer &>(song().getMasterTrack().getChild(0)).getBand(i); }
+  cellui::Widget * curve() const { return control("Response", cellui::Role::Group); }
 };
 
 } // namespace
 
-TEST(terminal_ui_equalizer_keys_edit_the_song_and_undo_works_in_the_dialog) {
+TEST(terminal_ui_equalizer_opens_in_the_rack_with_the_focus_on_it) {
   EqualizerFixture f;
-  f.inModal([&] {
-    f.ui->step();
-    CHECK(f.text().find("Equalizer: T0") != std::string::npos);
-    f.press('4');
-    f.press(cellui::Key::Up);
-    CHECK_NEAR(f.band(3).gain_db, 0.5f, 1e-6f);
-    f.press(cellui::Key::Up, cellui::kModShift);
-    CHECK_NEAR(f.band(3).gain_db, 3.5f, 1e-6f);
-    CHECK(f.text().find("+3.5 dB") != std::string::npos);
-    f.press(' ');
-    CHECK(!f.band(3).on);
-    f.ctrl('/');
-    CHECK(f.band(3).on);
-    CHECK_NEAR(f.band(3).gain_db, 3.5f, 1e-6f);
-    f.press('g', cellui::kModCtrl);
-  });
-  f.execute("edit-equalizer");
-  CHECK(f.text().find("Equalizer: T0") == std::string::npos);
-  CHECK_NEAR(f.band(3).gain_db, 3.5f, 1e-6f);
+  CHECK(f.ui->getView() == UI::View::RACK);
+  CHECK(f.text().find("Equalizer") != std::string::npos);
+  CHECK(f.control("Equalizer", cellui::Role::Button) != nullptr);
+  CHECK(f.curve() != nullptr);
 }
 
-// A click selects a band and leaves it as it is; a drag moves it by as much as the pointer, as one undo step.
-TEST(terminal_ui_equalizer_click_selects_and_drag_moves_the_band) {
+TEST(rack_equalizer_curve_edits_a_band_and_undo_takes_it_back) {
   EqualizerFixture f;
-  f.inModal([&] {
-    f.ui->step();
-    const auto before = f.band(4);
-    auto [y, x] = f.marker(5);
-    CHECK(y >= 0);
-    if (y < 0) return;
-    f.mouse(y, x);
-    f.mouse(y, x, cellui::Input::Kind::RELEASE);
-    CHECK(f.band(4) == before);
-    // The keys now edit the band that was clicked.
-    f.press(cellui::Key::Up);
-    CHECK_NEAR(f.band(4).gain_db, 0.5f, 1e-6f);
-    f.press(cellui::Key::Down);
-
-    f.mouse(y, x);
-    f.drag(y - 1, x);
-    f.drag(y - 2, x);
-    CHECK(f.band(4).gain_db > 3.0f);
-    CHECK(f.band(4).freq == before.freq);
-    f.mouse(y - 2, x, cellui::Input::Kind::RELEASE);
-    const auto dragged = f.band(4);
-    f.drag(y - 4, x);
-    CHECK(f.band(4) == dragged);
-    f.ctrl('/');
-    CHECK(f.band(4) == before);
-
-    // A cancelled drag puts the band back and leaves no undo step.
-    f.press('1');
-    f.press(' ');
-    CHECK(f.band(0).on);
-    f.mouse(y, x);
-    f.drag(y, x + 5);
-    CHECK(f.band(4).freq > before.freq);
-    f.press('g', cellui::kModCtrl);
-    CHECK(f.band(4) == before);
-    CHECK(f.ui->activeModal() != nullptr);
-    f.ctrl('/');
-    CHECK(!f.band(0).on);
-  });
-  f.execute("edit-equalizer");
+  auto curve = f.curve();
+  CHECK(curve != nullptr);
+  if (!curve) return;
+  const auto before = f.band(3);
+  f.app->input().setFocus(curve);
+  f.ui->step();
+  f.press(cellui::Key::Up);
+  int changed = 0;
+  for (int i = 0; i < Equalizer::kBands; i++) changed += f.band(i).gain_db != 0.0f;
+  CHECK(changed == 1);
+  f.execute("undo");
+  CHECK(f.band(3) == before);
+  for (int i = 0; i < Equalizer::kBands; i++) CHECK(f.band(i).gain_db == 0.0f);
 }
 
-#ifndef _WIN32 // No pictures come out on Windows CI (see above).
-// Where the curve is a picture the markers are not under it.
-TEST(terminal_ui_equalizer_markers_show_over_a_picture) {
-  cellui::DisplayInfo display;
-  display.cell_px_height = 20;
-  display.cell_px_width = 10;
-  display.pictures = true;
-  EqualizerFixture f(display);
-  f.inModal([&] {
-    f.ui->step();
-    auto [y, x] = f.marker(5);
-    CHECK(y >= 0);
-    if (y < 0) return;
-    CHECK(f.terminal.frame().at(y, x + 1).image > 0);
-    CHECK(f.terminal.frame().at(y, x).image == 0);
-  });
-  f.execute("edit-equalizer");
+TEST(rack_edits_a_bus_effect_and_undo_shows_in_the_panel) {
+  RackFixture f;
+  const auto place = EffectPlace::bus(0);
+  CHECK(effectedit::element(f.song(), place) != "");
+  effectedit::replace(f.song(), place, {"reverb", {}});
+  f.ui->step();
+  const auto before = f.value(place, "damping");
+  CHECK(f.set("Damping", 0.9));
+  CHECK_NEAR(float_text::parse(f.value(place, "damping")), 0.9f, 1e-4f);
+  auto shown = [&] {
+    auto info = f.control("Damping")->semantics();
+    return std::get<cellui::RangeValue>(info.value).value;
+  };
+  CHECK_NEAR(shown(), 0.9, 1e-4);
+  f.execute("undo");
+  CHECK(f.value(place, "damping") == before);
+  CHECK(shown() < 0.89);
 }
-#endif
 
-TEST(terminal_ui_equalizer_parts_set_values_within_range) {
+TEST(rack_power_button_turns_an_effect_off_without_taking_it_away) {
   EqualizerFixture f;
-  f.inModal([&] {
-    auto * dialog = f.ui->activeModal();
-    CHECK(dialog != nullptr);
-    if (!dialog) return;
-    using cellui::Action;
-    using cellui::ActionResult;
-    CHECK(dialog->performPart("b3.gain", {Action::SetValue, 6.0}) == ActionResult::Applied);
-    CHECK_NEAR(f.band(2).gain_db, 6.0f, 1e-6f);
-    CHECK(dialog->performPart("b3.gain", {Action::SetValue, 60.0}) == ActionResult::InvalidArgument);
-    CHECK(dialog->performPart("b3.type", {Action::SetValue, std::string("Notch")}) == ActionResult::Applied);
-    CHECK(f.band(2).type == FilterType::notch);
-    CHECK(dialog->performPart("b3.gain", {Action::SetValue, 1.0}) == ActionResult::Unavailable);
-    CHECK(dialog->performPart("b9", {Action::Select}) == ActionResult::Unavailable);
-  });
-  f.execute("edit-equalizer");
+  auto power = f.control("Equalizer on", cellui::Role::CheckBox);
+  CHECK(power != nullptr);
+  if (!power) return;
+  const auto place = EffectPlace::track(f.song().getMasterTrack().getChild(0).getInternalId());
+  CHECK(effectedit::isEnabled(f.song(), place));
+  CHECK(power->perform({cellui::Action::Toggle}) == cellui::ActionResult::Applied);
+  f.ui->step();
+  CHECK(!effectedit::isEnabled(f.song(), place));
+  CHECK(effectedit::element(f.song(), place) == "equalizer");
+  f.execute("undo");
+  CHECK(effectedit::isEnabled(f.song(), place));
+}
+
+TEST(rack_kills_yanks_and_moves_effects) {
+  RackFixture f;
+  effectedit::replace(f.song(), EffectPlace::bus(0), {"reverb", {}});
+  effectedit::replace(f.song(), EffectPlace::bus(1), {"delay", {}});
+  f.ui->step();
+  auto reverb = f.control("A  Reverb", cellui::Role::Button);
+  CHECK(reverb != nullptr);
+  if (!reverb) return;
+  f.app->input().setFocus(reverb);
+  f.ui->step();
+  f.execute("kill-region");
+  CHECK(effectedit::element(f.song(), EffectPlace::bus(0)).empty());
+  CHECK(effectedit::element(f.song(), EffectPlace::bus(1)) == "delay");
+  f.execute("undo");
+  CHECK(effectedit::element(f.song(), EffectPlace::bus(0)) == "reverb");
+}
+
+// Dragging a unit by its title over another makes them trade places; Escape leaves them.
+TEST(rack_units_are_dragged_by_the_title) {
+  RackFixture f;
+  effectedit::replace(f.song(), EffectPlace::bus(0), {"reverb", {}});
+  effectedit::replace(f.song(), EffectPlace::bus(1), {"delay", {}});
+  f.ui->step();
+  auto drag = [&](bool escape) {
+    auto from = f.control("A  Reverb", cellui::Role::Button), to = f.control("B  Delay", cellui::Role::Button);
+    CHECK(from && to);
+    if (!from || !to) return;
+    const auto [row, col] = from->screenPosition();
+    const int target = to->screenPosition().first;
+    f.terminal.pushMouse(row, col + 6, cellui::Key::Button1);
+    f.ui->step();
+    f.terminal.pushMotion(row < target ? row + 1 : row - 1, col + 6);
+    f.terminal.pushMotion(target, col + 6);
+    f.ui->step();
+    if (escape) f.press(cellui::Key::Escape);
+    f.terminal.pushMouse(target, col + 6, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+    f.ui->step();
+  };
+  drag(true);
+  CHECK(effectedit::element(f.song(), EffectPlace::bus(0)) == "reverb");
+  drag(false);
+  CHECK(effectedit::element(f.song(), EffectPlace::bus(0)) == "delay");
+  CHECK(effectedit::element(f.song(), EffectPlace::bus(1)) == "reverb");
+  f.execute("undo");
+  CHECK(effectedit::element(f.song(), EffectPlace::bus(0)) == "reverb");
+}
+
+TEST(tab_goes_round_the_three_views) {
+  UIFixture f;
+  CHECK(f.ui->getView() == UI::View::LIVE);
+  f.press(cellui::Key::Tab);
+  CHECK(f.ui->getView() == UI::View::ARRANGEMENT);
+  f.press(cellui::Key::Tab);
+  CHECK(f.ui->getView() == UI::View::RACK);
+  CHECK(f.terminal.info().focus == "effects-rack");
+  f.press(cellui::Key::Tab, cellui::kModShift);
+  CHECK(f.ui->getView() == UI::View::ARRANGEMENT);
+  f.press(cellui::Key::Tab);
+  f.press(cellui::Key::Tab);
+  CHECK(f.ui->getView() == UI::View::LIVE);
 }
 
 TEST(terminal_ui_edit_equalizer_says_when_the_track_has_none) {
   UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
-  bool opened = false;
-  f.inModal([&] { opened = f.ui->activeModal() != nullptr; });
   f.execute("edit-equalizer");
-  CHECK(!opened);
+  CHECK(f.ui->getView() == UI::View::ARRANGEMENT);
   CHECK(f.text().find("no equalizer on the current track") != std::string::npos);
 }
 

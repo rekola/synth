@@ -35,6 +35,19 @@ ChorusEngine::ChorusEngine(int channels, int sampleRate, int voices, float rateH
   initChannel(aux_channels_[1], bufLen, voices_, 0.0f);
 }
 
+void ChorusEngine::takeState(const ChorusEngine & other) {
+  auto take = [](ChannelState & own, const ChannelState & from) {
+    own.delay_line.takeHistory(from.delay_line);
+    if (own.phase.empty() || from.phase.empty()) return;
+    const float shift = from.phase[0] - own.phase[0]; // the voices stay as far apart as this engine has them
+    for (auto & phase : own.phase) phase = fmodf(phase + shift + 2.0f * float(M_PI), 2.0f * float(M_PI));
+  };
+  for (size_t c = 0; c < channels_.size() && c < other.channels_.size(); c++) take(channels_[c], other.channels_[c]);
+  for (size_t a = 0; a < aux_channels_.size(); a++) take(aux_channels_[a], other.aux_channels_[a]);
+  main_ever_present_ = other.main_ever_present_;
+  aux_ever_present_ = other.aux_ever_present_;
+}
+
 void
 ChorusEngine::processChannel(ChannelState & ch, float * buf, int frames, float delaySamples, float depthSamples, float dphi) {
   for (int i = 0; i < frames; i++) {

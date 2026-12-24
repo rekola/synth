@@ -12,8 +12,17 @@ class Compressor : public Effect {
   const char * getElementName() const override { return "compressor"; }
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
-  
-private:
+
+  // The level, dB, a steady one comes out at.
+  static float outputDb(float input_db, float threshold, float ratio, float knee, float pregain, float postgain);
+
+  float getPreGain() const { return pregain_; }
+  float getThreshold() const { return threshold_; }
+  float getKnee() const { return knee_; }
+  float getRatio() const { return ratio_; }
+  float getPostGain() const { return postgain_; }
+
+ private:
   float pregain_;   // dB, amount to boost the signal before applying compression [0 to 100]
   float threshold_; // dB, level where compression kicks in [-100 to 0]
   float knee_;      // dB, width of the knee [0 to 40]

@@ -108,6 +108,8 @@ class PlaneTable {
   }
   float * const * group(int g) const { return &planes_[static_cast<size_t>(g * lanes_)]; }
 
+  void takeActive(const PlaneTable & other) { active_ = other.active_; }
+
   int lanes_;
   std::vector<float *> planes_;
   std::vector<unsigned char> active_; // not vector<bool>: plain bytes, no proxy references
@@ -124,7 +126,11 @@ class BiquadBank : public PlaneTable {
 
   // New coefficients from the next apply() on; the state is kept.
   void setCoefficients(const Coefficients & c) { c_ = c; }
-  void clearState() { std::fill(z_.begin(), z_.end(), State{}); }
+  // The history of a bank of the same size, so this one goes on where it was.
+  void takeState(const BiquadBank & other) {
+    takeActive(other);
+    z_ = other.z_;
+  }
 
   void apply(int frames) {
     const v4d a0 = {c_.a0, c_.a0, c_.a0, c_.a0}, a1 = {c_.a1, c_.a1, c_.a1, c_.a1}, a2 = {c_.a2, c_.a2, c_.a2, c_.a2};
@@ -153,6 +159,11 @@ class BiquadBank : public PlaneTable {
 class MoogBank : public PlaneTable {
  public:
   explicit MoogBank(int slots) : PlaneTable(slots, kLanes), s_(static_cast<size_t>(groups())) { }
+
+  void takeState(const MoogBank & other) {
+    takeActive(other);
+    s_ = other.s_;
+  }
 
   void apply(int frames, float fc, float res) {
     if (fc < 0) fc = 0;

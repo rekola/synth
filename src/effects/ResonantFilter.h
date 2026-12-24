@@ -18,7 +18,9 @@ class ResonantFilter : public Effect {
   float get_cut_max() const { return cut_max_; }
   float get_res() const { return res_; }
 
-private:
+  const Envelope & getEnvelope() const { return envelope_; }
+
+ private:
   float cut_min_ = 0.0f, cut_max_ = 0.0f, res_ = 0.0f;
   bool use_aftertouch_ = false;
   Envelope envelope_;

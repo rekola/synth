@@ -56,6 +56,7 @@ class StyleProvider : public cellui::StyleProvider {
     data_delay_color = p.data_delay;
     comma_up_color = p.comma_up;
     comma_down_color = p.comma_down;
+    panels = p.panels;
   }
 
   // The colour of a grid column's body: a panel surface over the gutters.
@@ -65,6 +66,10 @@ class StyleProvider : public cellui::StyleProvider {
   Color panel_border_color;
   // The panel's key chips, by what the key does.
   Color key_go_bg_color, key_play_bg_color, key_stop_bg_color, key_pick_bg_color, key_info_bg_color;
+
+  // The effects rack's panels.
+  std::array<PanelColors, kPanelLooks> panels;
+  const PanelColors & panel(PanelLook look) const { return panels[static_cast<size_t>(look)]; }
 
   // A track's identity colour, from the theme's palette.
   TrackPalette tracks;

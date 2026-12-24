@@ -3,6 +3,8 @@
 
 #include "../ambisonic/AmbisonicEncoding.h"
 #include "../ambisonic/SphericalPosition.h"
+#include "../dsp/GlidingDelay.h"
+#include "../dsp/ValueRamp.h"
 #include "../model/SongObject.h"
 
 #include <limits>
@@ -17,6 +19,9 @@
 // flowing through an idle effect forever, which is why SendBusProcessor
 // judges audibility against kBusAudibleFloor, far above it, rather than
 // against exact zero.
+// How long a changed setting of a running effect takes to arrive.
+inline constexpr float kParameterGlideSeconds = 0.02f;
+
 inline constexpr float kDenormalGuard = 1e-20f;
 
 // Common base for the shared send bus's effects (SendBusProcessor owns two
@@ -93,6 +98,17 @@ class BusEffect : public SongObject {
   // it is additionally chained forward, below.
   float getWetLevel() const { return wet_level_; }
   void setWetLevel(float w) { wet_level_ = w; }
+  // The level it is heard at, which glides to the one set. advanceWetLevel()
+  // moves it, once a block before the output is encoded.
+  float getPlayingWetLevel() const { return wet_playing_ ? wet_glide_.getCurrentValue() : wet_level_; }
+  void advanceWetLevel(int frames) {
+    if (!wet_playing_)
+      wet_glide_.snapTo(wet_level_);
+    else if (wet_glide_.getTargetValue() != wet_level_)
+      wet_glide_.glideTo(wet_level_, glideFrames());
+    wet_playing_ = true;
+    wet_glide_.advance(frames);
+  }
 
   // Chain-send ratio: 0.0 = none of getChainSendSum() reaches the next
   // effect in the chain, 1.0 = the full sum reaches it completely
@@ -113,6 +129,25 @@ class BusEffect : public SongObject {
   // to touch either. A concrete type's own loadParameters()/
   // storeParameters() override calls these first (SongObject's usual
   // chaining convention), then handles its own type-specific parameters.
+  // Off: gives silence and feeds nothing to the other slot. The slot's owner
+  // acts on it (SongState); process() does not look at it.
+  bool isEnabled() const { return enabled_; }
+  void setEnabled(bool b) { enabled_ = b; }
+
+  // Takes the settings of `from`, an effect of the same class, while running:
+  // no allocation, and nothing jumps in the sound. The rest of the state stays.
+  virtual void copyParameters(const BusEffect & from) {
+    wet_level_ = from.wet_level_;
+    chain_send_level_ = from.chain_send_level_;
+    enabled_ = from.enabled_;
+  }
+  // Whether the settings of `from` need an effect made anew, because no way
+  // leads to them from this one's state without a break in the sound.
+  virtual bool needsNewInstance(const BusEffect & from) const { return false; }
+  // Called once the settings are loaded and before the first process(), not on
+  // the audio thread: anything slow the first block would otherwise pay for.
+  virtual void prepare() {}
+
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
 
@@ -151,11 +186,15 @@ class BusEffect : public SongObject {
 
  protected:
   int getSampleRate() const { return sampleRate_; }
+  int glideFrames() const { return static_cast<int>(kParameterGlideSeconds * static_cast<float>(sampleRate_)) + 1; }
 
  private:
   int sampleRate_;
   float wet_level_;
+  dsp::ValueRamp wet_glide_;
+  bool wet_playing_ = false;
   float chain_send_level_;
+  bool enabled_ = true;
   float default_wet_level_;
   float default_chain_send_level_;
   std::vector<AmbisonicVoiceEncoder> tap_encoders_;

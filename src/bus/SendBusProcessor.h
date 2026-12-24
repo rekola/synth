@@ -13,16 +13,8 @@
 // Owned by SongState (one per playback session, persisting across every
 // block - see SongState.h): a generic 2-slot effect chain, fed by the
 // cross-track AuxA (slot A's input) and AuxB (slot B's input) sums.
-// Which concrete BusEffect occupies each slot is resolved once, at song
-// load, from the project file (or the compiled-in default: A = reverb,
-// B = delay) via bus/BusEffectRegistry.h - see setSlotEffect() and
-// SongState::initialize(). A slot's occupant can also be swapped later,
-// while the song is playing (SongState::setBusEffectKind(), reached from
-// Controller::setBusEffectKind() via Player.cpp's SET_BUS_EFFECT handling
-// - the "Set Bus Effect A/B..." menu items) - setSlotEffect() itself has
-// no crossfade/teardown machinery either way, so a swap is an abrupt cut
-// to the new effect's own silent starting state, not a smooth handoff;
-// whatever tail the old occupant was still ringing out is simply dropped.
+// Which concrete BusEffect occupies each slot is the song's (SongState::
+// updateBus()); another one is swapped in while playing with a short fade.
 //
 // This class's own output is *always* ambisonic-shaped (config.
 // numberOfChannels() - 4 at order 1, 9 at order 2 for every real top-level
@@ -57,6 +49,9 @@ inline constexpr float kBusAudibleFloor = 1e-5f;
 // reached kBusAudibleFloor, so a decaying tail is never cut mid-fade.
 inline constexpr float kBusAudibleHoldSeconds = 0.1f;
 
+// How long an effect takes to give way to the next one in its slot.
+inline constexpr float kBusSwapSeconds = 0.01f;
+
 class SendBusProcessor {
  public:
   explicit SendBusProcessor(const ChannelConfiguration & config);
@@ -64,15 +59,11 @@ class SendBusProcessor {
   static constexpr int kSlotA = 0;
   static constexpr int kSlotB = 1;
 
-  // Installs a fully-constructed effect into a slot, taking ownership -
-  // called once per slot at song load (SongState::initialize()), and again
-  // whenever that slot is later reconfigured while playing (SongState::
-  // setBusEffectKind()). The caller (SongState) is responsible for having
-  // already called the new effect's loadParameters()/setRowDuration() as
-  // needed before installing it here; this method just takes ownership and
-  // nothing else - no crossfade against whatever the outgoing effect was
-  // still doing (see the class comment above).
+  // Installs an effect that is ready to run, at once: before playing.
   void setSlotEffect(int slot, std::unique_ptr<BusEffect> effect);
+  // The same while sounding: the old effect fades out over kBusSwapSeconds, the
+  // new one's input fades in. What it replaces is destroyed on another thread.
+  void replaceSlotEffect(int slot, std::unique_ptr<BusEffect> effect);
 
   BusEffect & getSlotEffect(int slot) { return *slots_[static_cast<size_t>(slot)]; }
   const BusEffect & getSlotEffect(int slot) const { return *slots_[static_cast<size_t>(slot)]; }
@@ -102,6 +93,21 @@ class SendBusProcessor {
   // even before SongState::initialize() ever calls setSlotEffect() (e.g.
   // a test constructing this class directly) - never a raw nullptr.
   std::array<std::unique_ptr<BusEffect>, 2> slots_;
+  struct Leaving {
+    std::unique_ptr<BusEffect> effect;
+    int left = 0; // frames until it is silent
+  };
+  std::array<Leaving, 2> leaving_;
+  std::array<int, 2> entering_{};        // frames until a new effect gets its whole input
+  std::array<float, 2> returns_{-1, -1}; // the last block's, for the ramp of an encodeDirect() output
+  float chain_level_ = -1.0f;
+  int swap_frames_;
+  std::vector<float> faded_input_, leaving_chain_;
+
+  const float * fadedInput(int slot, const float * input, int frames);
+  void encodeTaps(BusEffect & effect, int frames, float gain);
+  void encodeDirect(BusEffect & effect, int frames, float from, float to);
+  float fadeAt(int left) const { return static_cast<float>(left) / static_cast<float>(swap_frames_); }
 
   // Scratch buffers reused across process() calls - resize() only grows
   // the underlying allocation the first time a given (or larger) block
@@ -125,7 +131,7 @@ class SendBusProcessor {
   bool idle_ = false;     // the effects were not run; bus_ambisonic_ holds zeros
 
   AudioBuffer bus_ambisonic_;    // always ambisonic_channels_ channels
-  AudioBuffer direct_scratch_;   // one slot's encodeDirect() output, when its return isn't unity
+  AudioBuffer direct_scratch_;   // one slot's encodeDirect() output, when it is scaled
 };
 
 #endif

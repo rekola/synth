@@ -2,6 +2,7 @@
 #define _TRACKSTATE_H_
 
 #include "../model/TreeNode.h"
+#include "Splice.h"
 #include "TrackInfo.h"
 #include "ActiveVoiceInfo.h"
 #include "TrackSummary.h"
@@ -35,7 +36,15 @@ class TrackState : public TreeNode<TrackState> {
     return renderChildren(frames, instruments, context, getChannelConfiguration());
   }
 
-protected:
+  // render(), joined without a click to the state this one took over from.
+  AudioBuffer renderJoined(int frames, const InstrumentPool & instruments, RenderContext & context) {
+    return splice_.apply(render(frames, instruments, context), getChannelConfiguration().numberOfChannels(), getChannelConfiguration().getAudioOutSampleRate());
+  }
+  Splice & splice() { return splice_; }
+  // It was put around tracks that are sounding: what it does to them is to come in without a click.
+  virtual void enterPlaying() {}
+
+ protected:
   AudioBuffer renderChildren(int frames, const InstrumentPool & instruments, RenderContext & context, const ChannelConfiguration & accumulator_config) {
     return renderChildren(frames, instruments, [&](int) -> RenderContext & { return context; }, accumulator_config);
   }
@@ -45,7 +54,7 @@ protected:
   AudioBuffer renderChildren(int frames, const InstrumentPool & instruments, ContextOf && context_of, const ChannelConfiguration & accumulator_config) {
     std::vector<AudioBuffer> rendered;
     for (auto & [ id, child ] : getChildren()) {
-      rendered.push_back(child->render(frames, instruments, context_of(id)));
+      rendered.push_back(child->renderJoined(frames, instruments, context_of(id)));
     }
 
     return sumChildren(rendered, frames, accumulator_config);
@@ -155,9 +164,10 @@ protected:
   }
 
 private:
-  TrackInfo track_info_;
-  mutable bool clipped_since_snapshot_ = false;
-  mutable AudioFlags flags_since_snapshot_;
+ Splice splice_;
+ TrackInfo track_info_;
+ mutable bool clipped_since_snapshot_ = false;
+ mutable AudioFlags flags_since_snapshot_;
 };
 
 #endif

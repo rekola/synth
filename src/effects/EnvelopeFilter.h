@@ -26,6 +26,8 @@ class EnvelopeFilter : public Effect {
     envelope_.storeParameters(output);
   }
 
+  const Envelope & getEnvelope() const { return envelope_; }
+
  private:
   Envelope envelope_;
 };

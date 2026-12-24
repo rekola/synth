@@ -255,16 +255,10 @@ class Song : public SongObject {
 
   // The shared 2-slot send bus (bus/SendBusProcessor.h) - slot 0 = A,
   // slot 1 = B, matching SendBusProcessor::kSlotA/kSlotB. Each slot's
-  // BusEffect instance here is real (never null - even an empty slot
-  // holds a NullBusEffect, bus/BusEffectRegistry.h) but exists purely to
-  // own/(de)serialize its own parameters via BusEffect::loadParameters()/
-  // storeParameters() - constructed at an arbitrary placeholder sample
-  // rate (Song::open() has no access to the real device sample rate) and
-  // never process()'d. SongState::initialize() constructs the *real*,
-  // correctly-sample-rated instances the audio thread actually uses,
-  // round-tripping a slot's parameters through a MemoryParameterSource
-  // into them - a Song-held BusEffect and a SongState-held BusEffect for
-  // the same slot are two different objects, never a shared/aliased one.
+  // BusEffect here is never null (an empty slot holds a NullBusEffect) but
+  // only holds the settings: it is never process()'d. SongState has its own
+  // instances, made at the device's sample rate, which follow the settings of
+  // these as the song is edited.
   // Defaults to slot 0 = reverb, slot 1 = delay (resetBusToDefaults(),
   // called from the constructor and from loadParameters() before parsing
   // any <bus> element) - the compiled-in default bus, per the
@@ -274,10 +268,14 @@ class Song : public SongObject {
   BusEffectKind getBusSlotKind(int slot) const { return tracks_->bus[slot == 0 ? 0 : 1].kind; }
 
   // Replaces a slot's occupant with a default-valued `kind`, or with
-  // `parameters` (a loaded effect of that kind) when given. Only the
-  // model's half: an already-running SongState's own live effect is changed
-  // by SongState::setBusEffectKind().
+  // `parameters` (a loaded effect of that kind) when given.
   void setBusSlotKind(int slot, BusEffectKind kind, const BusEffect * parameters = nullptr);
+
+  // Changes the settings of a slot's effect: `edit` is run on a scratch copy
+  // and what it changed is written to the slot's node.
+  void editBusEffect(int slot, const std::function<void(BusEffect &)> & edit);
+  // The two slots trade effects.
+  void swapBusEffects();
 
   void resetBusToDefaults() {
     setBusSlotKind(0, BusEffectKind::Reverb);
@@ -628,9 +626,15 @@ class Song : public SongObject {
   // the track's position. One undo step. Returns the wrapper's internal id, or
   // -1, doing nothing, if `track_id` names no track or the master.
   int wrapTrack(int track_id, std::unique_ptr<Track> wrapper);
+  // The same around everything in the song.
+  int wrapAll(std::unique_ptr<Track> wrapper);
   // Removes a group or an effect and leaves its sub-tracks in its place. One
   // undo step; false, doing nothing, for any other track.
   bool unwrapTrack(int track_id);
+  // An effect or a group and the only thing in it, an effect or a group too,
+  // trade places: what was inside is outside. One undo step; false, doing
+  // nothing, for any other track.
+  bool swapWithInner(int track_id);
 
   // Removes the track (root, or nested inside a <group>) whose internal id
   // is `id`. Returns false, doing nothing, if `id` doesn't resolve to any

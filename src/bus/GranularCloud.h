@@ -102,6 +102,8 @@ class GranularCloud : public BusEffect {
   // GranularCloud.cpp's presetValues()) implies - wet/chainSend are
   // handled generically by BusEffect::loadParameters()/storeParameters(),
   // called first.
+  // The grains sounding keep what they started with; new ones take the settings.
+  void copyParameters(const BusEffect & from) override;
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
 

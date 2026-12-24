@@ -238,8 +238,8 @@ can also be placed into the arrangement.
 
 **Live View**
 The view with the clip launcher, the outline panel and the pattern editor
-showing each track's own clip; Tab switches to and from the arrangement
-view. The Launchpad's Live mode shows the same clip grid on the pads.
+showing each track's own clip; Tab goes round it, the arrangement and the
+effects rack. The Launchpad's Live mode shows the same clip grid on the pads.
 
 **Locator**
 A named marker at an absolute row of the arrangement, shown in the pattern
@@ -387,6 +387,11 @@ is an underrun (xrun): the device ran dry and the listener hears a gap. See
 How far ahead of the playhead the buffered tracks are rendered (`--render-lead`):
 the song is heard that much later than it is scheduled, and a track that is
 slow to render has that long to catch up before the listener hears a gap.
+
+**Rack, unit, panel**
+The effects rack is the view that shows effects as devices stacked in the order
+the sound goes through them. Each is a unit: a title row and a panel with the
+effect's controls.
 
 **Realtime set** (realtime track)
 With `--render-threads`, the tracks rendered in the audio callback at the

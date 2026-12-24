@@ -34,7 +34,7 @@
 
 #include "Compressor.h"
 
-#include "EffectTrackState.h"
+#include "LiveEffectState.h"
 #include "EffectVoiceState.h"
 
 #include <cmath>
@@ -113,6 +113,37 @@ using namespace std;
 
 namespace {
 
+// What a level becomes, and the gain that makes up for it.
+struct KneeCurve {
+  float threshold, slope, knee, linearthreshold;
+  float k = 5.0f; // initial guess
+  float kneedboffset = 0.0f;
+  float linearthresholdknee = 0.0f;
+
+  KneeCurve(float threshold_db, float slope_, float knee_db)
+      : threshold(threshold_db), slope(slope_), knee(knee_db), linearthreshold(db2lin(threshold_db)) {
+    if (knee > 0.0f) { // if a knee exists, search for a good k value
+      float xknee = db2lin(threshold + knee);
+      float mink = 0.1f;
+      float maxk = 10000.0f;
+      // search by comparing the knee slope at the current k guess, to the ideal slope
+      for (int i = 0; i < 15; i++) {
+        if (kneeslope(xknee, k, linearthreshold) < slope) {
+          maxk = k;
+        } else {
+          mink = k;
+        }
+        k = sqrtf(mink * maxk);
+      }
+      kneedboffset = lin2db(kneecurve(xknee, k, linearthreshold));
+      linearthresholdknee = db2lin(threshold + knee);
+    }
+  }
+  float operator()(float x) const { return compcurve(x, k, slope, linearthreshold, linearthresholdknee, threshold, knee, kneedboffset); }
+  // a master gain based on what sounds good
+  float masterGain(float postgain) const { return db2lin(postgain) * powf(1.0f / (*this)(1.0f), 0.6f); }
+};
+
 // Actual DSP, shared by CompressorTrackState and CompressorVoiceState -
 // see EffectTrackState.h/EffectVoiceState.h.
 class CompressorDsp {
@@ -167,33 +198,11 @@ public:
     // metering values (not used in core algorithm, but used to output a meter if desired)
     float meterfalloff = 0.325f; // seconds
     float meterrelease = 1.0f - expf(-1.0f / ((float)rate * meterfalloff));
-    
-    // calculate knee curve parameters
-    float k = 5.0f; // initial guess
-    float kneedboffset = 0.0f;
-    float linearthresholdknee = 0.0f;
-    if (knee > 0.0f) { // if a knee exists, search for a good k value
-      float xknee = db2lin(threshold + knee);
-      float mink = 0.1f;
-      float maxk = 10000.0f;
-      // search by comparing the knee slope at the current k guess, to the ideal slope
-      for (int i = 0; i < 15; i++) {
-	if (kneeslope(xknee, k, linearthreshold) < slope) {
-	  maxk = k;
-	} else {
-	  mink = k;
-	}
-	k = sqrtf(mink * maxk);
-      }
-      kneedboffset = lin2db(kneecurve(xknee, k, linearthreshold));
-      linearthresholdknee = db2lin(threshold + knee);
-    }
-    
-    // calculate a master gain based on what sounds good
-    float fulllevel = compcurve(1.0f, k, slope, linearthreshold, linearthresholdknee,
-				threshold, knee, kneedboffset);
-    float mastergain = db2lin(postgain) * powf(1.0f / fulllevel, 0.6f);
-    
+
+    const KneeCurve curve(threshold, slope, knee);
+    const float k = curve.k, kneedboffset = curve.kneedboffset, linearthresholdknee = curve.linearthresholdknee;
+    const float mastergain = curve.masterGain(postgain);
+
     // calculate the adaptive release curve parameters
     // solve a,b,c,d in `y = a*x^3 + b*x^2 + c*x + d`
     // interescting points (0, y1), (1, y2), (2, y3), (3, y4)
@@ -371,6 +380,17 @@ public:
   // compressor would have liked to compress the sample; the meter values
   // aren't used to shape the sound in any way, only used for output (the
   // track-role TrackInfo) if desired.
+  void carryFrom(const CompressorDsp & old) {
+    metergain_ = old.metergain_;
+    detectoravg_ = old.detectoravg_;
+    compgain_ = old.compgain_;
+    maxcompdiffdb_ = old.maxcompdiffdb_;
+    if (delaybufsize_ != old.delaybufsize_) return;
+    delaywritepos_ = old.delaywritepos_;
+    delayreadpos_ = old.delayreadpos_;
+    delaybuf_ = old.delaybuf_;
+  }
+
   float getMeterGain() const { return metergain_; }
 
 private:
@@ -412,25 +432,20 @@ private:
 // even though its own detection step (the bool it returns) stays
 // Main-only.
 
-class CompressorTrackState : public EffectTrackState {
-public:
-  CompressorTrackState(const ChannelConfiguration & channel_config,
-		       float pregain, float threshold, float knee, float ratio, float attack, float release,
-		       float predelay, float releasezone1, float releasezone2, float releasezone3, float releasezone4,
-		       float postgain, float wet)
-    : EffectTrackState(channel_config),
-      dsp_(channel_config, pregain, threshold, knee, ratio, attack, release,
-	   predelay, releasezone1, releasezone2, releasezone3, releasezone4, postgain, wet) { }
-
-protected:
-  void applyEffect(AudioBuffer & input) override {
-    bool compressor_active = dsp_.applyEffect(input);
-    setEffectActive(input.numberOfChannels() > 0);
-    setTrackInfo(TrackInfo( compressor_active, input.isClipping(), dsp_.getMeterGain() ));
+// The DSP as a track's state runs it.
+struct CompressorOnTrack {
+  CompressorOnTrack(const ChannelConfiguration & config, const Compressor & model) : dsp(config, model.getPreGain(), model.getThreshold(), model.getKnee(), model.getRatio(), 0.003f, 0.250f, 0.006f, 0.090f, 0.160f, 0.420f, 0.980f, model.getPostGain(), 1.000f) {}
+  AudioBuffer run(AudioBuffer data) {
+    const bool active = dsp.applyEffect(data);
+    track_info = TrackInfo(active, data.isClipping(), dsp.getMeterGain());
+    return data;
   }
+  AudioBuffer bypass(AudioBuffer data) const { return data; }
+  const TrackInfo & info() const { return track_info; }
+  void carryFrom(const CompressorOnTrack & old) { dsp.carryFrom(old.dsp); }
 
-private:
-  CompressorDsp dsp_;
+  CompressorDsp dsp;
+  TrackInfo track_info;
 };
 
 class CompressorVoiceState : public EffectVoiceState {
@@ -456,22 +471,8 @@ private:
 }
 
 std::unique_ptr<TrackState>
-Compressor::createState(const ChannelConfiguration & channel_config, const SongStructure & structure) const {
-  return make_unique<CompressorTrackState>(channel_config,
-				      pregain_,
-				      threshold_,
-				      knee_,
-				      ratio_,
-				      0.003f, // attack
-				      0.250f, // release
-				      0.006f, // predelay
-				      0.090f, // releasezone1
-				      0.160f, // releasezone2
-				      0.420f, // releasezone3
-				      0.980f, // releasezone4
-				      postgain_,
-				      1.000f  // wet
-				      );
+Compressor::createState(const ChannelConfiguration & channel_config, const SongStructure &) const {
+  return make_unique<LiveEffectState<Compressor, CompressorOnTrack>>(channel_config, *this);
 }
 
 std::unique_ptr<VoiceState>
@@ -491,6 +492,11 @@ Compressor::createVoiceState(const ChannelConfiguration & channel_config) const 
 				      postgain_,
 				      1.000f  // wet
 				      );
+}
+
+float Compressor::outputDb(float input_db, float threshold, float ratio, float knee, float pregain, float postgain) {
+  const KneeCurve curve(threshold, 1.0f / ratio, knee);
+  return lin2db(max(curve(db2lin(input_db + pregain)) * curve.masterGain(postgain), 1e-6f));
 }
 
 void

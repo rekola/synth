@@ -187,6 +187,17 @@ class EnvelopeState : public State {
     }
   }
 
+  // Goes on where another envelope is, with these parameters from here on. One that has ended or
+  // is ending is held at this one's sustain level instead (for an envelope nothing releases).
+  void continueFrom(const EnvelopeState & other) {
+    segment = other.segment;
+    level = other.level;
+    slope = other.slope;
+    samplesUntilNextSegment = other.samplesUntilNextSegment;
+    segmentIsExponential = other.segmentIsExponential;
+    if (segment >= SUSTAIN) nextSegment(DECAY);
+  }
+
   bool isDone() const { return segment == DONE; }
   // Used by the silence-kill threshold (SoundFontVoice::render(),
   // EnvelopeFilterState::applyEffect()) to gate an early-DONE kill to

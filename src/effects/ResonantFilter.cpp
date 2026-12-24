@@ -1,6 +1,6 @@
 #include "ResonantFilter.h"
 
-#include "EffectTrackState.h"
+#include "LiveEffectState.h"
 #include "EffectVoiceState.h"
 
 #include "../dsp/ChannelBank.h"
@@ -46,6 +46,11 @@ public:
   // blocks, which would otherwise shift what a raw index means block to
   // block). Returns whether there was anything to filter this block, for
   // the caller's own isEffectActive() bookkeeping.
+  void carryFrom(const ResonantFilterDsp & old) {
+    bank_.takeState(old.bank_);
+    envelope_state_.continueFrom(old.envelope_state_);
+  }
+
   bool applyEffect(AudioBuffer & input_data, float aftertouch_value) {
     auto numSamples = input_data.size();
     int mainChannels = input_data.regularChannelCount();
@@ -98,22 +103,20 @@ private:
   dsp::MoogBank bank_;
 };
 
-class ResonantFilterTrackState : public EffectTrackState {
-public:
-  ResonantFilterTrackState(const ChannelConfiguration & channel_config, const ResonantFilter & filter, const Envelope & envelope, bool use_aftertouch)
-    : EffectTrackState(channel_config), dsp_(channel_config, filter, envelope) { (void) use_aftertouch; }
-
-protected:
-  // Aftertouch never reaches a persistent track-tree node (see
-  // ResonantFilterDsp's own doc comment) - always neutral here regardless
-  // of use_aftertouch_.
-  void applyEffect(AudioBuffer & input_data) override {
-    setEffectActive(dsp_.applyEffect(input_data, 1.0f));
-    setTrackInfo(TrackInfo( isEffectActive(), input_data.isClipping() ));
+// The DSP as a track's state runs it.
+struct ResonantFilterOnTrack {
+  ResonantFilterOnTrack(const ChannelConfiguration & config, const ResonantFilter & model) : dsp(config, model, model.getEnvelope()) {}
+  AudioBuffer run(AudioBuffer data) {
+    const bool active = dsp.applyEffect(data, 1.0f);
+    track_info = TrackInfo(active, data.isClipping());
+    return data;
   }
+  AudioBuffer bypass(AudioBuffer data) const { return data; }
+  const TrackInfo & info() const { return track_info; }
+  void carryFrom(const ResonantFilterOnTrack & old) { dsp.carryFrom(old.dsp); }
 
-private:
-  ResonantFilterDsp dsp_;
+  ResonantFilterDsp dsp;
+  TrackInfo track_info;
 };
 
 class ResonantFilterVoiceState : public EffectVoiceState {
@@ -135,8 +138,8 @@ private:
 }
 
 std::unique_ptr<TrackState>
-ResonantFilter::createState(const ChannelConfiguration & config, const SongStructure & structure) const {
-  return make_unique<ResonantFilterTrackState>(config, *this, envelope_, use_aftertouch_);
+ResonantFilter::createState(const ChannelConfiguration & channel_config, const SongStructure &) const {
+  return make_unique<LiveEffectState<ResonantFilter, ResonantFilterOnTrack>>(channel_config, *this);
 }
 
 std::unique_ptr<VoiceState>

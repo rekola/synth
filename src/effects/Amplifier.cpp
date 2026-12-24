@@ -1,6 +1,6 @@
 #include "Amplifier.h"
 
-#include "EffectTrackState.h"
+#include "LiveEffectState.h"
 #include "EffectVoiceState.h"
 
 using namespace std;
@@ -39,19 +39,20 @@ private:
   float gain_;
 };
 
-class AmplifierTrackState : public EffectTrackState {
-public:
-  AmplifierTrackState(const ChannelConfiguration & channel_config, float gain)
-    : EffectTrackState(channel_config), dsp_(gain) { }
-
-protected:
-  void applyEffect(AudioBuffer & input) override {
-    setEffectActive(dsp_.applyEffect(input));
-    setTrackInfo(TrackInfo( isEffectActive(), input.isClipping() ));
+// The DSP as a track's state runs it.
+struct AmplifierOnTrack {
+  AmplifierOnTrack(const ChannelConfiguration & config, const Amplifier & model) : dsp(model.getGain()) {}
+  AudioBuffer run(AudioBuffer data) {
+    const bool active = dsp.applyEffect(data);
+    track_info = TrackInfo(active, data.isClipping());
+    return data;
   }
+  AudioBuffer bypass(AudioBuffer data) const { return data; }
+  const TrackInfo & info() const { return track_info; }
+  void carryFrom(const AmplifierOnTrack &) {}
 
-private:
-  AmplifierDsp dsp_;
+  AmplifierDsp dsp;
+  TrackInfo track_info;
 };
 
 class AmplifierVoiceState : public EffectVoiceState {
@@ -71,8 +72,8 @@ private:
 }
 
 std::unique_ptr<TrackState>
-Amplifier::createState(const ChannelConfiguration & channel_config, const SongStructure & structure) const {
-  return make_unique<AmplifierTrackState>(channel_config, gain_);
+Amplifier::createState(const ChannelConfiguration & channel_config, const SongStructure &) const {
+  return make_unique<LiveEffectState<Amplifier, AmplifierOnTrack>>(channel_config, *this);
 }
 
 std::unique_ptr<VoiceState>

@@ -30,6 +30,9 @@ class ChorusEngine {
 
   void setMix(float mix) { mix_ = mix; }
 
+  // Goes on with the delay lines and LFO phases of an engine with other settings (and as many channels).
+  void takeState(const ChorusEngine & other);
+
   // The furthest back (in samples) content already written into any
   // channel's delay line could still be waiting to be read out - the LFO
   // swings the actual read delay between centerDelayMs-depthMs and

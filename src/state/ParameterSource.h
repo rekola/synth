@@ -24,13 +24,13 @@ class ParameterSource {
   // once here on top of the pure virtual 2-argument set() above, so no
   // subclass needs its own copy of the epsilon or the comparison.
   void set(const std::string & name, int value, int default_value) {
-    if (value != default_value) set(name, value);
+    if (value != default_value || wantsDefaults()) set(name, value);
   }
   void set(const std::string & name, float value, float default_value) {
-    if (fabsf(value - default_value) > 0.0001f) set(name, value);
+    if (fabsf(value - default_value) > 0.0001f || wantsDefaults()) set(name, value);
   }
   void set(const std::string & name, const std::string & value, const std::string & default_value) {
-    if (value != default_value) set(name, value);
+    if (value != default_value || wantsDefaults()) set(name, value);
   }
 
   // No dedicated virtual of its own, same reasoning as get<bool>() below:
@@ -38,8 +38,11 @@ class ParameterSource {
   // bool-specific implementation.
   void set(const std::string & name, bool value) { set(name, std::string(value ? "true" : "false")); }
   void set(const std::string & name, bool value, bool default_value) {
-    if (value != default_value) set(name, value);
+    if (value != default_value || wantsDefaults()) set(name, value);
   }
+
+  // Whether settings at their default are to be given too: for showing them, not for a file.
+  virtual bool wantsDefaults() const { return false; }
 
   virtual bool has(const std::string & name) const = 0;
 

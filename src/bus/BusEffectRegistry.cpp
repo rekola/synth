@@ -19,11 +19,11 @@ unique_ptr<BusEffect> makeHaze(int sampleRate) { return make_unique<Haze>(sample
 const std::array<BusEffectDescriptor, 5> &
 busEffectRegistry() {
   static const std::array<BusEffectDescriptor, 5> registry{{
-    { BusEffectKind::None,     "none",     &makeNone },
-    { BusEffectKind::Reverb,   "reverb",   &makeReverb },
-    { BusEffectKind::Delay,    "delay",    &makeDelay },
-    { BusEffectKind::Granular, "granular", &makeGranular },
-    { BusEffectKind::Haze,     "haze",     &makeHaze },
+      {BusEffectKind::None, "none", "None", &makeNone},
+      {BusEffectKind::Reverb, "reverb", "Reverb", &makeReverb},
+      {BusEffectKind::Delay, "delay", "Delay", &makeDelay},
+      {BusEffectKind::Granular, "granular", "Granular", &makeGranular},
+      {BusEffectKind::Haze, "haze", "Haze", &makeHaze},
   }};
   return registry;
 }
