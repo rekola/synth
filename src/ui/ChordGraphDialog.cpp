@@ -98,6 +98,7 @@ void ChordGraphDialog::layout(cellui::Plane & screen, int rows, int cols) {
     graph_->attach(root_);
     graph_->postDirect(cellui::FocusIn{});
     graph_->setAccessibleName("Chords");
+    graph_->setOverGlass(true);
     activated_ = graph_->activated.connect([this](uint32_t node) { sound(node); });
     moved_ = graph_->selection_changed.connect([this](std::optional<uint32_t>) { drawDetails(); });
   }
