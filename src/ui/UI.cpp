@@ -796,8 +796,8 @@ UI::initializeCommands() {
     getController().setBusEffectKind(slot, descriptor->kind);
     reply(std::string("Bus Effect ") + label + " set to " + descriptor->xmlName);
   };
-  for (auto [name, slot, label] : {std::tuple{"set-bus-effect-a", 0, "A"}, std::tuple{"set-bus-effect-b", 1, "B"}}) {
-    commands_.defineWithArgs(name, "", [this, setBusEffect, name = std::string(name), slot, label](const std::string & typed) {
+  for (auto [command_name, slot, label] : {std::tuple{"set-bus-effect-a", 0, "A"}, std::tuple{"set-bus-effect-b", 1, "B"}}) {
+    commands_.defineWithArgs(command_name, "", [this, setBusEffect, name = std::string(command_name), slot, label](const std::string & typed) {
       if (!typed.empty()) {
         setBusEffect(slot, label, typed);
         return;
