@@ -1272,7 +1272,7 @@ InteractiveUI::layout() {
   // A scope shows while what it shares its space with keeps a usable size:
   // the arrangement grid its width, or the outline its height. They are
   // tried in order of importance, and the first without room ends the row.
-  constexpr int kMinGridCols = 40, kMinOutlineRows = 14;
+  constexpr int kMinGridCols = 40, kMinOutlineRows = 20;
   int live_outline_cols = isOutlineVisible() ? std::min(kOutlineWidth, cols / 2) : 0;
   constexpr int kPanelRows = ScopePanel::kContentRow + kScopeHeight;
   spectrum_on_screen_ = heatmap_on_screen_ = waveform_on_screen_ = level_on_screen_ = false;

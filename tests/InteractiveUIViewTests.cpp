@@ -2484,9 +2484,9 @@ TEST(each_scope_shows_only_where_there_is_room_for_it) {
 
   UIFixture live(fixture("center_note.xml"), UI::View::LIVE);
   CHECK(shown(live, 50, 120) == "SDW");
-  CHECK(shown(live, 30, 120) == "SD");
-  CHECK(shown(live, 24, 120) == "S");
-  CHECK(shown(live, 20, 120) == "");
+  CHECK(shown(live, 40, 120) == "SD");
+  CHECK(shown(live, 30, 120) == "S");
+  CHECK(shown(live, 28, 120) == "");
 }
 
 TEST(the_waveform_is_drawn_while_it_sounds_and_silence_once) {

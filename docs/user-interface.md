@@ -31,8 +31,8 @@ arrangement grid in Arrangement view, under the outline in Live View.
 Each shows only where there is room for it. In Arrangement view the grid
 keeps at least 40 columns, and the scopes are added in the order Level,
 Spectrum, DirAC, Waveform (all four from 156 columns). In Live View the
-outline keeps at least 14 rows, and the order is Spectrum, DirAC, Waveform
-(all three from 35 rows).
+outline keeps at least 20 rows, and the order is Spectrum, DirAC, Waveform
+(all three from 41 rows).
 
 All of them show the current song before the limiter, so they show what it
 is given to limit.
