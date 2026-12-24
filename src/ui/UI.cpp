@@ -513,6 +513,7 @@ UI::initializeCommands() {
         if (effectedit::element(song, EffectPlace::track(id)) == "equalizer") return showEffectSettings(id);
     reply("There is no equalizer on the current track");
   });
+  commands_.define(cellui::Command{"chord-graph"}, [this]() { showChordGraph(); });
   commands_.define(cellui::Command{"about"}, [this]() { showInfoDialog(kAboutTitle, kAboutMarkdown); });
 
   // The device pickers list what is available right now (read fresh each

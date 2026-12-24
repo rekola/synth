@@ -1,5 +1,6 @@
 #include "SongSettings.h"
 #include "ContextMenu.h"
+#include "ChordGraphDialog.h"
 #include "EffectsRack.h"
 #include "../effects/EffectRegistry.h"
 #include <cellui/PopupMenu.h>
@@ -261,6 +262,7 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
       // Song-wide settings.
       {"Song", 's', {
                         {"Song Settings...", "song-settings"},
+                        {"Chord Graph...", "chord-graph"},
                         {"Toggle Binaural Mixer", "toggle-mixer-type"},
                         {"Toggle Limiter", "toggle-limiter"},
                         {nullptr, nullptr},
@@ -1890,6 +1892,20 @@ void InteractiveUI::showEffectSettings(int effect_id) {
   setView(View::RACK);
   effects_rack_->showEffect(EffectPlace::track(effect_id));
   active_element_ = effects_rack_;
+  force_next_render_ = true;
+}
+
+void InteractiveUI::showChordGraph() {
+  {
+    ChordGraphDialog dialog(*this, getPlane(), eventLoop(), charts_, getController());
+    if (dialog.empty()) {
+      reply(chords::hasChords(getController().getSong().getScale()) ? "The tuning holds none of the scale's chords" : "The scale has no chords: otonal, utonal and diamond have");
+      return;
+    }
+    redraw_requested_ = true;
+    backend_.requestFrame();
+    dialog.showModal();
+  }
   force_next_render_ = true;
 }
 

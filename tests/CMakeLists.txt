@@ -29,6 +29,7 @@ add_executable(synth_tests
 	DeviceLabelsTests.cpp
 	PatternBlockOpsTests.cpp
 	JustIntonationTests.cpp
+	ChordMovementTests.cpp
 	ChordsTests.cpp
 	ChordLevelsTests.cpp
 	HammerTests.cpp

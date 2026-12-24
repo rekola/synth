@@ -181,6 +181,7 @@ add_library(synth_engine STATIC
 	src/audio/TimeStretcher.cpp
 	src/model/PatternBlockOps.cpp
 	src/model/JustIntonation.cpp
+	src/model/ChordMovement.cpp
 	src/model/Chords.cpp
 	src/model/ChordStack.cpp
 	src/model/PatternGrid.cpp
@@ -379,6 +380,7 @@ if(SYNTH_BUILD_INTERACTIVE)
       target_sources(synth_ui PRIVATE src/util/StderrCapture.cpp)
     endif()
     target_sources(synth_ui PRIVATE
+      src/ui/ChordGraphDialog.cpp
       src/ui/ClipProperties.cpp
       src/ui/EffectsRack.cpp
       src/ui/RackPanel.cpp

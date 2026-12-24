@@ -1298,6 +1298,68 @@ TEST(terminal_ui_equalizer_opens_in_the_rack_with_the_focus_on_it) {
   CHECK(f.curve() != nullptr);
 }
 
+// The chord graph shows the scale's chords, moves among them and sounds them on the current track.
+TEST(terminal_ui_chord_graph_shows_and_sounds_the_scales_chords) {
+  UIFixture f;
+  f.controller->getSong().setScale(Scale::OTONAL);
+  std::chrono::steady_clock::time_point now{};
+  f.controller->setClock([&now] { return now; });
+  auto struck = [&] {
+    std::vector<int> out;
+    auto & queue = f.controller->getPlaybackEventQueue();
+    while (queue.hasEvents()) {
+      auto event = queue.pop();
+      auto note = dynamic_cast<const PlaybackControlEvent *>(event.get());
+      if (note && note->getType() == PlaybackControlEvent::PLAY_NOTE) out.push_back(note->getParameter3());
+    }
+    return out;
+  };
+  bool shown = false;
+  f.inModal([&] {
+    shown = true;
+    f.ui->step();
+    struck();
+    CHECK(f.text().find("Chords of the Otonal scale") != std::string::npos);
+    CHECK(f.text().find("C harmonic seventh") != std::string::npos);
+    auto * dialog = f.ui->activeModal();
+    CHECK(dialog != nullptr);
+    if (!dialog) return;
+    // Its chords have found their places, named with the degrees that play them.
+    for (int frame = 0; frame < 300; frame++) f.ui->step();
+    CHECK(f.text().find("C harmonic seventh (C E G A♯↑)") != std::string::npos);
+    CHECK(f.text().find("F harmonic seventh (") != std::string::npos);
+    const auto first = dialog->semanticParts().front().name;
+    f.press(cellui::Key::End); // looking at another chord sounds nothing
+    CHECK(dialog->semanticParts().front().name != first);
+    CHECK(struck().empty());
+    f.press(cellui::Key::Enter);
+    now += std::chrono::seconds(1);
+    f.controller->chordPlayer().tick();
+    CHECK(struck().size() == 4);
+    // Following an edge sounds the chord at its other end, whichever way that lies.
+    const auto heard = dialog->semanticParts().front().name;
+    for (int key : {cellui::Key::Left, cellui::Key::Right, cellui::Key::Up, cellui::Key::Down}) {
+      if (dialog->semanticParts().front().name == heard) f.press(key, cellui::kModShift);
+    }
+    CHECK(dialog->semanticParts().front().name != heard);
+    now += std::chrono::seconds(1);
+    f.controller->chordPlayer().tick();
+    CHECK(struck().size() == 4);
+  });
+  f.execute("chord-graph");
+  CHECK(shown);
+}
+
+TEST(terminal_ui_chord_graph_of_a_scale_without_chords_says_so) {
+  UIFixture f;
+  f.controller->getSong().setScale(Scale::MAJOR);
+  bool shown = false;
+  f.inModal([&] { shown = true; });
+  f.execute("chord-graph");
+  CHECK(!shown);
+  CHECK(f.text().find("The scale has no chords") != std::string::npos);
+}
+
 TEST(rack_equalizer_curve_edits_a_band_and_undo_takes_it_back) {
   EqualizerFixture f;
   auto curve = f.curve();

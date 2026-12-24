@@ -831,6 +831,37 @@ window in Japanese text input: each move writes the chord it lands on.
   a note column). It then shows the check box and an empty list, and accepting writes
   nothing: this is where the palette's settings are.
 
+## Chord graph
+
+`chord-graph` (M-x, or Chord Graph... in the Song menu) shows the chords of an
+otonal, utonal or diamond song's scale as a graph, to find where a chord may go
+next. Another scale has no chords, and the status line says so.
+
+- **A node is a chord**, the first one that chord entry offers for a degree. A
+  chord that several degrees play is one node, named with those degrees:
+  "C harmonic seventh (C E G A♯↑)". Harmonic and subharmonic chords have
+  different colours.
+- **An edge is a movement** that is likely to sound good, and the stronger it is
+  drawn the better it is likely to be. Each chord is joined at least to the two
+  it goes to best. Three things count: the notes the two chords share, how far
+  the voices move, and how simple the interval between the roots is (a fifth is
+  the simplest). It is the same both ways: nothing in it says which chord wants
+  to resolve to which, and the balance of the three is a first guess.
+- **Under the graph** are the notes of the chord at the cursor and the three
+  chords it goes to best, also those not joined to it, in numbers.
+- **A chord is sounded** on the current track for a moment, each voice going the
+  shortest way from the chord heard before it. Nothing is written in the pattern, nor
+  recorded in a running take.
+  A percussion track, or one in a tuning of its own, sounds nothing.
+
+| Key | Does |
+|---|---|
+| Arrows | the nearest chord that way |
+| Shift + arrows | follow an edge that way, and sound the chord |
+| Enter, or a click | sound the chord |
+| `+` / `-` / `0` | zoom in / out / show the whole graph |
+| Escape, C-g, `q` | close |
+
 ## Just intonation
 
 `apply-just-intonation-region` (M-x or the Edit menu, no key binding) gives
