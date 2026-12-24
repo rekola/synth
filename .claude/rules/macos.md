@@ -15,15 +15,19 @@ cmake ninja pkg-config fmt libsndfile sound-touch utf8proc`. Not GCC:
 canvas' Quartz 2D backend includes Apple's framework headers (blocks syntax),
 and Homebrew's `fmt`/`sound-touch` are built against libc++, which GCC's
 libstdc++ cannot link. Clang does not search `/opt/homebrew`, so set
-`CPATH=/opt/homebrew/include` and `LIBRARY_PATH=/opt/homebrew/lib`. There is
-no audio or MIDI backend yet: `SYNTH_ENABLE_ALSA` is off there (it can be
-turned off on Linux to try the same build), `AudioDevicesNone.cpp` and
-`NoMidi.cpp` stand in for the device lists and MIDI, and `main.cpp` needs
-`--null-audio`. `.github/workflows/ci-macos-arm64.yml` builds the full
+`CPATH=/opt/homebrew/include` and `LIBRARY_PATH=/opt/homebrew/lib`. Sound is
+Core Audio output only (`CoreAudioAudio`, on `SYNTH_ENABLE_COREAUDIO`): the
+default device, no capture, and no MIDI yet. Core Audio's own `AudioBuffer`
+clashes with ours, so Apple's headers are only in `CoreAudioOutput.cpp`, which
+includes none of ours. `SYNTH_ENABLE_ALSA` is off there (it can be turned off
+on Linux to try the build with no sound system), `AudioDevicesNone.cpp` and
+`NoMidi.cpp` stand in for the device lists and MIDI, and `--null-audio` plays
+nothing. `.github/workflows/ci-macos-arm64.yml` builds the full
 program on a native Apple Silicon runner, runs ctest (`synth_tests`, which
 includes the terminal UI tests on the test display, and the two source scans;
-cellui's tests are not built in synth), a headless smoke test and the song
-renders, checking only the WAVs' sizes. Not run there: real audio, MIDI, the
+cellui's tests are not built in synth), a headless smoke test, a Core Audio start (logged, not checked: the runner has no
+sound device) and the song renders, checking only the WAVs' sizes. Not run
+there: anything audible, MIDI, the
 Launchpad, the e2e scripts and the dumb prompt. Clang optimizes on `-ffinite-math-only` harder than GCC, so
 `CMakeLists.txt` keeps `-fno-finite-math-only` with `-ffast-math` there. The
 pixel scopes draw through canvas' Quartz 2D backend (no Cairo or fontconfig);

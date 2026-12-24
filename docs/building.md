@@ -43,12 +43,14 @@ CI builds this on every push and uploads the binary and some rendered songs.
 
 ## macOS
 
-The macOS build has no sound output or MIDI yet: ALSA is Linux only, so
-`SYNTH_ENABLE_ALSA` is off there. The interactive program (terminal UI and
-headless mode) builds and runs on `--null-audio`, which paces blocks by the
-clock and plays nothing, and `synth --render out.wav song.xml` renders songs
-offline. Without `--null-audio` it says so and stops. The toolchain is Apple
-clang (Xcode command line tools) with Homebrew's libraries, not GCC:
+The macOS build plays through Core Audio (`SYNTH_ENABLE_COREAUDIO`, on by
+default there): the default output device at the device's own rate. Choosing
+another device, recording and MIDI (so the Launchpad) are not there yet:
+ALSA is Linux only, so `SYNTH_ENABLE_ALSA` is off, and the device lists offer
+only the system default. `--null-audio` plays nothing and paces blocks by the
+clock, and `synth --render out.wav song.xml` renders songs offline. The
+toolchain is Apple clang (Xcode command line tools) with Homebrew's
+libraries, not GCC:
 
 ```sh
 brew install cmake ninja pkg-config fmt libsndfile sound-touch utf8proc
@@ -56,17 +58,19 @@ export CPATH=/opt/homebrew/include LIBRARY_PATH=/opt/homebrew/lib
 cmake -G Ninja -B build
 cmake --build build
 ctest --test-dir build --output-on-failure
-./build/synth --null-audio songs/demo3.xml
+./build/synth songs/demo3.xml
 ```
 
-`-DSYNTH_ENABLE_ALSA=OFF` builds the same configuration on Linux.
+`-DSYNTH_ENABLE_ALSA=OFF` builds the configuration without a sound system on
+Linux.
 
 CI builds this natively on Apple Silicon and runs `synth_tests` (the engine,
 song model and offline renders, and the terminal UI driven on cellui's test
 display; canvas' Quartz 2D draws the scopes, so Cairo is not needed) and the
-two source-scan tests, a headless smoke test on `--null-audio`, then renders
-`demo3` and `trance_test` and checks the WAVs' sizes. Not run on macOS: a
-real sound output, MIDI and the Launchpad (no backend), the e2e scripts, the
+two source-scan tests, a headless smoke test on `--null-audio`, a start on Core
+Audio whose log is shown and not checked (the runner has no sound device), then renders
+`demo3` and `trance_test` and checks the WAVs' sizes. Not run on macOS: audible
+playback (nothing hears it), MIDI and the Launchpad (no backend), the e2e scripts, the
 dumb prompt, and cellui's own tests (they run in cellui's macOS job, where
 its unit suite, pacing and dumb-platform tests run natively).
 

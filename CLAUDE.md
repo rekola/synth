@@ -73,7 +73,8 @@ Optional, auto-detected, and cmake says when each isn't used:
   without it the cardioid stereo decoder is used.
 
 `SYNTH_ENABLE_ALSA` (default ON on Linux, off on macOS and Windows) is the ALSA audio and MIDI; off, the
-program has no sound output and runs on `--null-audio`.
+program has no ALSA output and runs on `--null-audio`, or on Core Audio on macOS
+(`SYNTH_ENABLE_COREAUDIO`: default device, no capture or MIDI yet).
 
 `SYNTH_BUILD_INTERACTIVE` (default ON) selects the full `synth` over the
 render-only one (`src/main_render.cpp`); `SYNTH_BUILD_TERMINAL_UI` (default
