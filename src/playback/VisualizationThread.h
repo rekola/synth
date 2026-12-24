@@ -53,9 +53,9 @@ class VisualizationThread {
   // construction, not a separate setSize()-style call).
   void configure(int sample_rate, int frame_count) {
     sample_rate_ = sample_rate;
-    int size = 0;
-    for (; size + frame_count <= sample_rate / 10; size += frame_count) { }
-    spectrum_.setSize(size, sample_rate);
+    // With no audio device there are no blocks, and the spectrum stays inert.
+    const int blocks = frame_count > 0 ? sample_rate / 10 / frame_count : 0;
+    spectrum_.setSize(blocks * frame_count, sample_rate);
     dirac_ = std::make_unique<DiracAnalyzer>(sample_rate);
   }
 
