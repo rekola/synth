@@ -84,6 +84,7 @@ class PatternEditor : public UIElement {
   // Whether notes are written (toggle-edit-arm): from the computer keyboard, a MIDI keyboard and the pads. Off at the
   // start, as in a tracker where entry is a mode: notes then only play. The cursor and the playhead are red while it is on.
   bool isEditArmed() const;
+  bool writesNotes() const;
   // A note from a pad controller, entered like a typed note key: at the cursor, then the cursor steps by the
   // edit step. `pad_id` tells the pad's release apart. Returns whether it was taken (not while edit is
   // disarmed or something has the keys; a release only for a press that was taken).
@@ -142,6 +143,8 @@ class PatternEditor : public UIElement {
   // The stack of the selected group track: its tracks (empty where none is selected), and whether one is among them.
   std::vector<int> selectedStack() const;
   bool holdsInGroup(int track_id) const;
+  // Puts the cursor on a group with a chord stack; false for one without.
+  bool showGroup(int group_id);
   // Says why a command that needs a track of its own does nothing on a selected group.
   bool refusedOnGroup(const char * why);
   // The edit step is the cursor's height in rows: one value, 1 to a bar.
@@ -510,12 +513,12 @@ private:
   // The note a cursor's chords start at: column 0 where it is wide, else the one under the sub-cursor.
   int anchorNote(const VisibleTrackInfo & info, int column) const;
   int wideCursorEnd(const VisibleTrackInfo & info) const;
-  void changeCursorWidth(int delta);
   // The track the cursor is in: its empty note columns at the right end go
   // when the cursor leaves it.
   int columns_track_id_ = -1;
   // A group track has no column: the cursor's track is then its first child's, and this names the group.
   int group_id_ = -1;
+  int seen_current_ = -1; // the current track as last drawn
   int shown_group_ = -1;
   // The stack groups whose first track is `index`, outermost first: the cursor stops on each just before it.
   std::vector<int> groupsBefore(const Song & song, const std::vector<int> & track_ids, int index) const;
@@ -872,6 +875,8 @@ private:
     int locator_x = -1; // -1 where the row has no locator slot
   };
   std::vector<RowSpans> row_spans_;
+  // Where the heading puts each track: what a click goes by where a row draws nothing of one.
+  std::vector<ColumnSpan> heading_spans_;
   // A left-button press picks a cell, dragging from it selects a region;
   // `drag`: the pointer moving with the button held, not a fresh press.
   bool handleMouse(int screen_y, int screen_x, bool release, bool drag);

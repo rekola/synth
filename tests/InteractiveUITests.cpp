@@ -1,4 +1,5 @@
 #include <cellui/TestBackend.h>
+#include <cellui/Utf8.h>
 #include "ui/Glyphs.h"
 #include "TestFramework.h"
 #include "../src/ui/PerformanceProfile.h"
@@ -10,6 +11,7 @@
 
 #include "../src/instruments/Oscillator.h"
 #include "../src/model/Clip.h"
+#include "../src/model/DefaultSong.h"
 #include "../src/model/Group.h"
 #include "../src/model/InstrumentTrack.h"
 #include "../src/playback/ClipPlayer.h"
@@ -1456,4 +1458,90 @@ TEST(terminal_ui_edit_equalizer_says_when_the_track_has_none) {
   f.execute("edit-equalizer");
   CHECK(!opened);
   CHECK(f.text().find("no equalizer on the current track") != std::string::npos);
+}
+
+// A group has a Live View column of its own, before its tracks': its slots launch theirs together, and what needs one
+// track's clips is refused.
+TEST(terminal_ui_clip_grid_group_column_stands_for_its_tracks) {
+  UIFixture f;
+  auto & song = f.controller->getSong();
+  song.setScale(Scale::OTONAL);
+  auto group = std::make_unique<Group>();
+  group->setName("Stack");
+  std::vector<int> parts;
+  for (int i = 0; i < 2; i++) parts.push_back(group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId());
+  const int stack = song.addTrack(std::move(group)).getInternalId();
+  for (auto id : parts) {
+    Clip clip(id);
+    clip.setLength(16);
+    clip.getLeafPattern().setNote(0, 0, Note(5 * 53, 100, 0));
+    song.addClip(std::move(clip));
+  }
+  const auto columns = song.getClipColumnIds();
+  CHECK(columns.size() == 5);
+  CHECK(columns[2] == stack && columns[3] == parts[0] && columns[4] == parts[1]);
+
+  f.ui->step();
+  for (int i = 0; i < 4 && f.terminal.info().focus != "clip-grid"; i++) f.otherWindow();
+  for (int i = 0; i < 4; i++) f.press(cellui::Key::Left);
+  for (int i = 0; i < 2; i++) f.press(cellui::Key::Right);
+  CHECK(song.getCurrentTrackId() == stack);
+
+  auto & player = f.controller->getClipPlayer();
+  f.press(cellui::Key::Enter);
+  for (auto id : parts) CHECK(player.clipHighlight(id, 0) != ClipHighlight::NONE);
+  CHECK(song.getCurrentTrackId() == stack);
+
+  f.execute("toggle-mute");
+  for (auto id : parts) CHECK(dynamic_cast<const LeafTrack &>(*song.getMasterTrack().getChildByInternalId(id)).isMuted());
+
+  f.execute("kill-region");
+  for (auto id : parts) CHECK(!song.getClips(id)[0].isEmpty());
+  CHECK(song.getClips(stack).size() == 0);
+
+  f.execute("toggle-track-collapse");
+  CHECK(song.getClipColumnIds().size() == 3 && song.getClipColumnIds()[2] == stack);
+  CHECK(song.getPlayableTrackIds().size() == 4);
+  f.execute("toggle-track-collapse");
+  CHECK(song.getClipColumnIds() == columns);
+}
+
+// With no clips the editor's rows draw nothing, and the headings alone say where each track and group is.
+TEST(terminal_ui_live_view_pattern_editor_selects_a_group_with_no_clips) {
+  auto plain = Controller::new_song_content;
+  Controller::new_song_content = fillDefaultSong;
+  UIFixture f;
+  Controller::new_song_content = plain;
+  auto & song = f.controller->getSong();
+  for (int i = 0; i < 3; i++) f.ui->step();
+  int stack = -1;
+  for (auto id : song.getClipColumnIds()) {
+    if (song.isGroupTrack(id)) stack = id;
+  }
+  const auto parts = song.getPlayableTrackIdsUnder(stack);
+  CHECK(parts.size() == 2);
+
+  auto click = [&](const std::string & label) {
+    for (int y = 0; y < f.terminal.rows(); y++) {
+      auto line = f.line(static_cast<size_t>(y));
+      auto at = line.find(label);
+      if (at == std::string::npos) continue;
+      const int x = cellui::utf8::displayWidth(line.substr(0, at));
+      f.terminal.pushMouse(y, x, cellui::Key::Button1);
+      f.terminal.pushMouse(y, x, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+      f.ui->step();
+      return true;
+    }
+    return false;
+  };
+  CHECK(click("T A S 1"));
+  CHECK(parts.size() == 2 && song.getCurrentTrackId() == parts[1]);
+  CHECK(click("group"));
+  CHECK(song.getCurrentTrackId() == stack);
+
+  f.controller->sendCommand("toggle-edit-arm");
+  f.ui->step();
+  f.press('z');
+  f.press('q');
+  for (auto id : parts) CHECK(song.getClips(id).size() == 1 && !song.getClips(id)[0].isEmpty());
 }

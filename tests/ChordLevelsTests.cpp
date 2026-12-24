@@ -104,33 +104,6 @@ struct Keys {
 
 } // namespace
 
-TEST(the_cursor_has_five_widths_and_steps_through_them) {
-  CHECK(kSopranoWidth == 11 && kMaxCursorWidth == 8);
-  // The Soprano's width is off for now: widening stops at the Alto, though the width still exists.
-  const std::vector<int> widths = {1, 4, 7, 8, 11};
-  for (std::size_t i = 0; i + 1 < widths.size(); i++) {
-    CHECK(widerCursorWidth(widths[i]) == (widths[i + 1] <= kMaxCursorWidth ? widths[i + 1] : widths[i]));
-    CHECK(narrowerCursorWidth(widths[i + 1]) == widths[i]);
-  }
-  CHECK(widerCursorWidth(8) == 8);
-  CHECK(narrowerCursorWidth(1) == 1);
-  // A width that is none of them is the next one down.
-  const std::vector<std::pair<int, int>> snapped = {{0, 1}, {1, 1}, {2, 1}, {3, 1}, {4, 4}, {5, 4}, {6, 4}, {7, 7}, {8, 8}, {9, 8}, {10, 8}, {11, 11}, {20, 11}};
-  for (auto [asked, got] : snapped) {
-    CHECK(cursorWidthOrBelow(asked) == got);
-    CHECK(cursorColumns(asked).lower == cursorColumns(got).lower && cursorColumns(asked).upper == cursorColumns(got).upper);
-  }
-  // The columns a chord key writes: after the bass key's, the last of them (but at the widest) a closing note.
-  CHECK(cursorColumns(1).lower == 0 && cursorColumns(1).upper == 1);
-  CHECK(cursorColumns(4).lower == 1 && cursorColumns(4).upper == 3);
-  CHECK(cursorColumns(7).lower == 3 && cursorColumns(7).upper == 4);
-  CHECK(cursorColumns(8).lower == 3 && cursorColumns(8).upper == 5);
-  CHECK(cursorColumns(11).lower == 3 && cursorColumns(11).upper == 8); // the Alto, the Soprano's three columns and its closing note
-  for (int width : widths) {
-    if (width > 1) CHECK(cursorColumns(width).lower + cursorColumns(width).upper == width);
-  }
-}
-
 // The acceptance rows: keyboard octave 4, borrowed chords on; "–" is an empty column.
 TEST(the_columns_of_the_acceptance_rows) {
   Keys o(Scale::OTONAL);
@@ -766,4 +739,12 @@ TEST(no_tenor_holds_a_note_outside_its_chord) {
       }
     }
   }
+}
+
+TEST(the_columns_of_a_chord_are_the_bass_keys_and_then_the_chord_keys) {
+  // The last of a chord key's columns (but at the widest) is a closing note.
+  CHECK(cursorColumns(1).lower == 0 && cursorColumns(1).upper == 1);
+  CHECK(cursorColumns(4).lower == 1 && cursorColumns(4).upper == 3);
+  CHECK(cursorColumns(8).lower == 3 && cursorColumns(8).upper == 5);
+  CHECK(cursorColumns(11).lower == 3 && cursorColumns(11).upper == 8); // the Alto, the Soprano's three and its closing note
 }
