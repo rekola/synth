@@ -28,9 +28,18 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-26.04
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
 
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-x86_64-${{ github.sha }}
+          restore-keys: ccache-linux-x86_64-
 
       # synth_engine (everything ctest exercises) is a headless static
       # library, deliberately decoupled from the terminal UI/ALSA-device
@@ -41,6 +50,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            ccache \
             cmake \
             libfmt-dev \
             libsndfile1-dev \
@@ -71,6 +81,9 @@ jobs:
       # This job is the canonical golden-render configuration
       # (tests/RenderTests.cpp): the variable fails the test if the build
       # stops being it, instead of the exact hashes going unchecked.
+      - name: ccache statistics
+        run: ccache -s
+
       - name: Test
         run: ctest --test-dir build --output-on-failure
         env:
