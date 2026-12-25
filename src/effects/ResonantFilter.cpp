@@ -34,30 +34,31 @@ constexpr float kMaxModulatedResonance = 3.5f;
 // keeping this helper itself independent of which role it's plugged into.
 class ResonantFilterDsp {
 public:
- ResonantFilterDsp(const ChannelConfiguration & channel_config, const ResonantFilter & filter, const Envelope & envelope)
-     : cut_min_(filter.get_cut_min()),
-       cut_max_(filter.get_cut_max()),
-       res_(filter.get_res()),
-       sample_rate_(static_cast<float>(channel_config.getAudioOutSampleRate())),
-       envelope_state_(channel_config.getAudioOutSampleRate(), envelope, 0, 0, true),
-       release_(envelope.getRelease()),
-       main_slots_(channel_config.numberOfChannels()),
-       bank_(main_slots_ + 2) {}
+  ResonantFilterDsp(const ChannelConfiguration & channel_config, const ResonantFilter & filter, const Envelope & envelope)
+    : cut_min_(filter.get_cut_min()),
+      cut_max_(filter.get_cut_max()),
+      res_(filter.get_res()),
+      sample_rate_(static_cast<float>(channel_config.getAudioOutSampleRate())),
+      envelope_state_(channel_config.getAudioOutSampleRate(), envelope, 0, 0, true),
+      release_(envelope.getRelease()),
+      main_slots_(channel_config.numberOfChannels()),
+      bank_(main_slots_ + 2)
+  { }
 
- // Filters every channel - Main and AuxA/AuxB alike: the reverb/delay bus
- // should hear the same tonal shaping the dry signal does, the same
- // reasoning as Amplifier/EnvelopeFilter/Compressor/Tremolo/Distortion/
- // BiquadFilter. AuxA/AuxB get their own persistent filter state
- // (aux_filters_), kept separate from filters_ (Main-only, indexed
- // 0..regularChannelCount()-1) - see BiquadFilter.cpp's own comment on
- // this for why (Main's regular-channel count can itself be 0 some
- // blocks, which would otherwise shift what a raw index means block to
- // block). Returns whether there was anything to filter this block, for
- // the caller's own isEffectActive() bookkeeping.
- void carryFrom(const ResonantFilterDsp & old) {
-   bank_.takeState(old.bank_);
-   envelope_state_.continueFrom(old.envelope_state_);
-   modulated_cut_ = old.modulated_cut_;
+  // Filters every channel - Main and AuxA/AuxB alike: the reverb/delay bus
+  // should hear the same tonal shaping the dry signal does, the same
+  // reasoning as Amplifier/EnvelopeFilter/Compressor/Tremolo/Distortion/
+  // BiquadFilter. AuxA/AuxB get their own persistent filter state
+  // (aux_filters_), kept separate from filters_ (Main-only, indexed
+  // 0..regularChannelCount()-1) - see BiquadFilter.cpp's own comment on
+  // this for why (Main's regular-channel count can itself be 0 some
+  // blocks, which would otherwise shift what a raw index means block to
+  // block). Returns whether there was anything to filter this block, for
+  // the caller's own isEffectActive() bookkeeping.
+  void carryFrom(const ResonantFilterDsp & old) {
+    bank_.takeState(old.bank_);
+    envelope_state_.continueFrom(old.envelope_state_);
+    modulated_cut_ = old.modulated_cut_;
   }
 
   // The note ended: the cutoff falls to `cutmin` over the release, scaled by the
