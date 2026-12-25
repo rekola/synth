@@ -265,7 +265,6 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
                         {"Song Settings...", "song-settings"},
                         {"Chord Graph...", "chord-graph"},
                         {"Toggle Binaural Mixer", "toggle-mixer-type"},
-                        {"Toggle Limiter", "toggle-limiter"},
                         {nullptr, nullptr},
                         {"Set Signature Change...", "set-signature-change"},
                         {"Set Tempo Change...", "set-tempo-change"},
