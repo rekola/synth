@@ -226,6 +226,7 @@ TEST(an_lfo_with_no_depth_or_no_parameter_leaves_the_sound_as_it_was) {
   }
 }
 
+#ifdef SYNTH_TESTS_HAVE_UI // modulationsettings is in synth_ui
 TEST(the_lfo_form_gives_the_track_what_it_says) {
   using namespace modulationsettings;
   auto song = makeSong(kFilteredSaw, track(""));
@@ -245,6 +246,7 @@ TEST(the_lfo_form_gives_the_track_what_it_says) {
   CHECK(!check(values).empty());
   CHECK(fieldsFor(makeSong(kSaw, track("")), id).empty());
 }
+#endif
 
 namespace {
 
