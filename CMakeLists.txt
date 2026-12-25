@@ -276,6 +276,10 @@ option(SYNTH_ENABLE_COREAUDIO "Build the Core Audio output (macOS)" ${SYNTH_ENAB
 if(SYNTH_ENABLE_COREAUDIO AND NOT APPLE)
   message(FATAL_ERROR "SYNTH_ENABLE_COREAUDIO: Core Audio is macOS only")
 endif()
+option(SYNTH_ENABLE_COREMIDI "Build the Core MIDI input (macOS)" ${SYNTH_ENABLE_COREAUDIO_DEFAULT})
+if(SYNTH_ENABLE_COREMIDI AND NOT APPLE)
+  message(FATAL_ERROR "SYNTH_ENABLE_COREMIDI: Core MIDI is macOS only")
+endif()
 option(SYNTH_ENABLE_GTK "Build the GTK 4 window UI (--ui window)" ${SYNTH_ENABLE_GTK_DEFAULT})
 if(SYNTH_ENABLE_GTK AND NOT SYNTH_GTK4_FOUND)
   message(FATAL_ERROR "SYNTH_ENABLE_GTK requested but GTK 4.10 or later was not found (install libgtk-4-dev)")
@@ -440,6 +444,12 @@ if(SYNTH_BUILD_INTERACTIVE)
     else()
       # No sound output or MIDI: the program runs with --null-audio.
       target_sources(synth_ui PRIVATE src/audio/AudioDevicesNone.cpp src/midi/NoMidi.cpp)
+      if(SYNTH_ENABLE_COREMIDI)
+        # Input only: there is no Launchpad port backend yet.
+        target_compile_definitions(synth_engine PUBLIC SYNTH_HAVE_COREMIDI)
+        target_sources(synth_ui PRIVATE src/midi/CoreMidiInput.cpp)
+        target_link_libraries(synth_ui PUBLIC "-framework CoreMIDI" "-framework CoreFoundation")
+      endif()
       if(SYNTH_ENABLE_COREAUDIO)
         # Output on the default device only: no capture, device lists or MIDI yet.
         target_compile_definitions(synth_engine PUBLIC SYNTH_HAVE_COREAUDIO)
