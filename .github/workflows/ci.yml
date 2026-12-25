@@ -1,0 +1,32 @@
+name: CI
+
+# Pull requests: one "changes" job decides for every platform whether there is anything to build. A push to main runs
+# each platform's workflow directly, which also keeps its own status badge.
+on:
+  pull_request:
+
+jobs:
+  changes:
+    permissions:
+      pull-requests: read
+    uses: ./.github/workflows/changes.yml
+
+  linux-x86_64:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/ci-linux-x86_64.yml
+
+  linux-arm64:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/ci-linux-arm64.yml
+
+  windows-x86_64:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/ci-windows-x86_64.yml
+
+  macos-arm64:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/ci-macos-arm64.yml
