@@ -25,7 +25,6 @@
 #include "../src/midi/MidiInput.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -656,10 +655,17 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_rows_under_their_header) {
   f.ui->setQualityPin(cellui::QualityLevel::FULL);
   f.ui->setReducedMotion(false);
   {
-    // More clip rows than the grid is tall, so there is something to scroll to.
+    // A clip on every row, more than the grid is tall: the shadows (only a real clip casts one) are there whatever part is in view.
     auto & song = f.controller->getSong();
     Song::Edit edit(song, "many clips");
-    song.ensureClipAt(song.getPlayableTrackIds()[0], 80);
+    const int track = song.getPlayableTrackIds()[0];
+    for (int row = 0; row < 80; row++) {
+      Clip clip(track);
+      clip.setLength(4);
+      clip.getLeafPattern().setNote(0, 0, Note(5 * 53, 100, 0));
+      song.ensureClipAt(track, row);
+      placeClipCopy(song, track, row, std::move(clip));
+    }
   }
   f.ui->step();
   auto shift = [&]() -> std::optional<double> {
@@ -671,25 +677,19 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_rows_under_their_header) {
   auto header = f.line(1);
   CHECK(!shift());
   f.wheel(10, kOutlineCols + 3);
-  bool between = false, shadows_shift = false;
-  std::string seen;
+  bool between = false;
   for (int i = 0; i < 100; i++) {
     f.pass(std::chrono::milliseconds(16));
     if (auto s = shift()) {
       between = true;
-      const auto & areas = f.terminal.info().elevations;
-      double largest = 0;
-      for (const auto & area : areas) largest = std::max(largest, area.shift_row);
-      seen += " (" + std::to_string(*s) + ": " + std::to_string(areas.size()) + ", " +
-              std::to_string(std::count_if(areas.begin(), areas.end(), [](const auto & a) { return a.shift_row > 0.0; })) + ", " + std::to_string(largest) + ")";
       CHECK(*s > 0.0 && *s < 1.0);
-      // The clips' shadows move with them.
+      // The clips' shadows move with them, in every frame of the scroll.
+      bool shadows_shift = false;
       for (const auto & area : f.terminal.info().elevations) shadows_shift = shadows_shift || area.shift_row > 0.0;
+      CHECK(shadows_shift);
     }
   }
   CHECK(between);
-  if (!shadows_shift) std::printf("frames with the layer shifted (shift: raised areas, shifted ones, largest shift):%s\n", seen.c_str());
-  CHECK(shadows_shift);
   CHECK(!shift());
   CHECK(f.line(1) == header); // the header stayed
 }
