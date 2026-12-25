@@ -6,11 +6,11 @@ on:
   workflow_call:
 
 jobs:
-  # The interactive program builds without sound or MIDI: there is no macOS
-  # audio or MIDI backend yet (ALSA is Linux only, WASAPI/WinMM Windows only),
-  # so it runs on --null-audio (SYNTH_ENABLE_ALSA is off here), and the
-  # terminal UI, its tests and the headless mode are built and run like on
-  # Linux. A real sound output and MIDI are not.
+  # The interactive program builds with a Core Audio output (default device
+  # only, no capture) and no MIDI yet (ALSA is Linux only, WASAPI/WinMM Windows
+  # only; SYNTH_ENABLE_ALSA is off here). The terminal UI, its tests and the
+  # headless mode run on --null-audio like on Linux; the runner has no sound
+  # device, so what Core Audio does there is only logged, never asserted.
   # Apple clang with Homebrew's libraries: the same toolchain as the system
   # frameworks (canvas' Quartz 2D backend, which draws the pixel scopes, cannot
   # be built by GCC) and the same C++ library as Homebrew's fmt and SoundTouch. -march is pinned to a fixed
@@ -60,6 +60,18 @@ jobs:
       - name: Headless smoke test
         if: ${{ !cancelled() }}
         run: python3 tools/smoke_headless.py ./build/synth songs/demo3.xml 8
+
+      # Informational: shows whether the Core Audio output opens on a runner.
+      - name: Core Audio start
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          ./build/synth --ui headless --autoplay songs/demo3.xml > coreaudio.log 2>&1 &
+          pid=$!
+          sleep 6
+          kill $pid || true
+          wait $pid || true
+          cat coreaudio.log
 
       - name: Render songs
         if: ${{ !cancelled() }}
