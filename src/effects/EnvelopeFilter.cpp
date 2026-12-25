@@ -164,7 +164,10 @@ public:
    dsp_.setReleaseVelocity(lift);
    VoiceState::setReleaseVelocity(lift); // an envelope nested under this one scales its own
  }
- void stopNote() override { dsp_.stopNote(); }
+ void stopNote() override {
+   dsp_.stopNote();
+   releaseModulationEnvelopes();
+ }
  void fastRelease() override { dsp_.fastRelease(); }
 
  void killNote() override {
