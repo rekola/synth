@@ -3,14 +3,9 @@ name: macOS ARM64
 on:
   push:
     branches: [ main ]
-  pull_request:
+  workflow_call:
 
 jobs:
-  changes:
-    permissions:
-      pull-requests: read
-    uses: ./.github/workflows/changes.yml
-
   # The interactive program builds without sound or MIDI: there is no macOS
   # audio or MIDI backend yet (ALSA is Linux only, WASAPI/WinMM Windows only),
   # so it runs on --null-audio (SYNTH_ENABLE_ALSA is off here), and the
@@ -21,8 +16,6 @@ jobs:
   # be built by GCC) and the same C++ library as Homebrew's fmt and SoundTouch. -march is pinned to a fixed
   # baseline; no ARM golden-render hash is captured (see the Linux ARM64 job).
   build-and-test:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
     runs-on: macos-26
 
     # Clang does not search /opt/homebrew on its own.

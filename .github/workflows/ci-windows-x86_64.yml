@@ -3,22 +3,15 @@ name: Windows x86-64
 on:
   push:
     branches: [ main ]
-  pull_request:
+  workflow_call:
 
 jobs:
-  changes:
-    permissions:
-      pull-requests: read
-    uses: ./.github/workflows/changes.yml
-
   # MSYS2 UCRT64 (MinGW-w64 GCC), not MSVC: the DSP code uses GCC vector
   # extensions and the whole warning set in CMakeLists.txt is GCC syntax. The full `synth` is built here, UI included
   # (it runs in cellui's Win32 window); --ui headless is what the smoke test runs. x86-64-v2 and a pinned image for the same reason as the Linux
   # x86-64 job: every run must compile to the same instructions for the
   # golden-render hash to be meaningful.
   build-and-test:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
     runs-on: windows-2022
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache

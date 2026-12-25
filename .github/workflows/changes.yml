@@ -1,8 +1,7 @@
 name: Changed files
 
-# Says whether a change touches anything but documentation, so the CI workflows
-# can skip their builds for a pull request that edits only docs. Used by every
-# ci-*.yml; a push to main is always code. THIRD_PARTY_LICENSES.md is not
+# Says whether a change touches anything but documentation, so that ci.yml can skip
+# the builds for a pull request that edits only docs. THIRD_PARTY_LICENSES.md is not
 # documentation here: CMake reads it.
 on:
   workflow_call:
