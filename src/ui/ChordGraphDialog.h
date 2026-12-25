@@ -52,12 +52,11 @@ class ChordGraphDialog : public cellui::ModalDialog {
 
   std::unique_ptr<cellui::Plane> plane_;
   std::unique_ptr<cellui::Graph> graph_;
-  cellui::Connection activated_, moved_;
+  cellui::Connection activated_, clicked_, moved_;
   int top_ = 0, left_ = 0, rows_ = 0, cols_ = 0;
 
   // The chord heard last, and its notes.
   std::optional<uint32_t> heard_;
   std::vector<int> heard_notes_;
   bool silent_ = false; // the current track could not sound it
-  std::optional<std::pair<int, int>> pressed_; // the cell the button went down in
 };

@@ -18,10 +18,13 @@
 #include "../src/model/Clip.h"
 #include "../src/model/Hammer.h"
 #include "../src/model/LeafTrack.h"
+#include "../src/model/SampleTrack.h"
 
 #include "../src/playback/KeyboardNotes.h"
 #include "../src/playback/NoteRoute.h"
 #include "../src/model/InstrumentTrack.h"
+
+#include <cellui/Graph.h>
 
 #include <chrono>
 #include <cstring>
@@ -3120,6 +3123,26 @@ TEST(a_chord_sounded_to_be_heard_stays_out_of_a_group_take) {
   for (auto id : f.parts) CHECK(f.controller->getSong().getClips(id).empty());
 }
 
+// Where nothing would play it, a chord to be heard is refused and nothing is sent.
+TEST(a_chord_to_be_heard_is_refused_where_nothing_plays_it) {
+  StackFixture f(2, true);
+  auto & song = f.controller->getSong();
+  int sample = -1, drums_only = -1;
+  {
+    Song::Edit edit(song, "test track", Song::Edit::Kind::CONTENT);
+    auto group = std::make_unique<Group>();
+    group->addChild(std::make_unique<PercussionTrack>());
+    drums_only = song.addTrack(std::move(group)).getInternalId();
+    sample = song.addTrack(std::make_unique<SampleTrack>()).getInternalId();
+  }
+  auto & queue = f.controller->getPlaybackEventQueue();
+  while (queue.hasEvents()) queue.pop();
+  for (int id : {drums_only, f.drum, sample, song.getMasterTrack().getInternalId()}) {
+    CHECK(!f.controller->chordPlayer().soundChord(id, {kC, kC + 17, kC + 31}));
+  }
+  while (queue.hasEvents()) CHECK(queue.pop()->getType() != PlaybackControlEvent::PLAY_NOTE);
+}
+
 // Outside a group every note key writes its one note, with and without Shift.
 TEST(a_note_key_on_an_ordinary_track_writes_one_note) {
   for (auto scale : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
@@ -3157,4 +3180,42 @@ TEST(group_track_has_a_shortcut_on_both_keymaps) {
     }
     CHECK(f.controller->getSong().getCurrentTrackId() != f.track_id);
   }
+}
+
+// The chord graph: an entry for a chord by its id, a click and an edge followed each sound one on the current track.
+TEST(chord_graph_sounds_chords_by_id_and_by_click) {
+  StackFixture f(3);
+  auto & queue = f.controller->getPlaybackEventQueue();
+  const auto struck = [&] {
+    int count = 0;
+    for (int i = 0; i < 20; i++) f.controller->chordPlayer().tick();
+    while (queue.hasEvents()) count += queue.pop()->getType() == PlaybackControlEvent::PLAY_NOTE;
+    return count;
+  };
+  bool shown = false;
+  f.inModal([&] {
+    f.ui->step();
+    cellui::Graph * graph = nullptr;
+    for (auto child : f.ui->children()) {
+      if (auto found = dynamic_cast<cellui::Graph *>(child)) graph = found;
+    }
+    CHECK(graph != nullptr);
+    if (!graph) return;
+    shown = true;
+    struck();
+    CHECK(graph->performPart("n1", {cellui::Action::Select, {}}) == cellui::ActionResult::Applied);
+    CHECK(graph->cursor() == 1u && struck() == 0);
+    CHECK(graph->performPart("n2", {cellui::Action::Press, {}}) == cellui::ActionResult::Applied);
+    CHECK(graph->cursor() == 2u && struck() > 0);
+    f.ui->step();
+    const auto cell = graph->cellOf(0);
+    CHECK(cell.has_value());
+    if (!cell) return;
+    f.terminal.pushMouse(cell->first, cell->second, cellui::Key::Button1);
+    f.terminal.pushMouse(cell->first, cell->second, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+    f.ui->step();
+    CHECK(graph->cursor() == 0u && struck() > 0);
+  });
+  f.execute("chord-graph");
+  CHECK(shown);
 }

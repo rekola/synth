@@ -138,6 +138,7 @@ target_link_libraries(synth_tests synth_engine)
 # terminal UI tests below need a terminal; this one does not).
 if(SYNTH_BUILD_INTERACTIVE)
   target_sources(synth_tests PRIVATE LaunchpadStepViewTests.cpp LaunchpadEditorEntryTests.cpp)
+  target_compile_definitions(synth_tests PRIVATE SYNTH_TESTS_HAVE_UI)
   target_link_libraries(synth_tests synth_ui)
 endif()
 # The terminal UI, driven on Cell UI's test terminal (no tty or window, so it runs on every platform).
