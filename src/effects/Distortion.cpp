@@ -213,6 +213,7 @@ Distortion::createVoiceState(const ChannelConfiguration & channel_config) const 
 std::unique_ptr<VoiceState>
 Distortion::playNote(const ChannelConfiguration & config, const SphericalPosition & position, SpatialMode spatial_mode, Tuning tuning, float detune,
                       float velocity, int note_value, const SendLevels & sends, const NoteCoordinate & note_coord) const {
+  if (!isEnabled()) return Effect::playNote(config, position, spatial_mode, tuning, detune, velocity, note_value, sends, note_coord);
   // Mirrors Track::playNote()'s own default body (Track.h) exactly, except
   // the group node it builds is a real DistortionVoiceState (carrying the
   // note's real position) rather than the generic createVoiceState()-built

@@ -96,14 +96,15 @@ class GranularCloud : public BusEffect {
   float getAmplitudeJitter() const { return engine_.getAmplitudeJitter(); }
   GranularPreset getPreset() const { return preset_; }
 
+  // The grains sounding keep what they started with; new ones take the settings.
+  void copyParameters(const BusEffect & from) override;
+
   // <granular> element attributes: "preset" plus the 9 setParameters()
   // values and freeze, each deviation-only against whatever the resolved
   // preset (or, absent one, this constructor's own tuned defaults - see
   // GranularCloud.cpp's presetValues()) implies - wet/chainSend are
   // handled generically by BusEffect::loadParameters()/storeParameters(),
   // called first.
-  // The grains sounding keep what they started with; new ones take the settings.
-  void copyParameters(const BusEffect & from) override;
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
 

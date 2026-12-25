@@ -84,7 +84,8 @@ std::optional<Modulator> read(const Song & song, int track_id, const std::vector
 std::string obstacle(const ModulationChoice & choice) {
   for (auto node : choice.nodes) {
     if (auto filter = dynamic_cast<const ResonantFilter *>(node)) {
-      if (filter->get_cut_min() <= 0.0f) return "The filter's cutoff is 0 Hz: the LFO cannot open it";
+      if (filter->get_cut_max() <= 0.0f) return "The filter's cutoff is 0 Hz: the LFO cannot open it";
+      if (filter->get_cut_min() <= 0.0f) return "The cutoff is 0 Hz while the filter's envelope is at rest: the LFO cannot open it then";
       if (filter->get_res() > 3.5f) return "While modulated the filter's resonance is held at 3.5";
     } else if (auto fm = dynamic_cast<const FM *>(node)) {
       if (fm->getIndex() <= 0.0f) return "The modulation index is 0: there is nothing to multiply";

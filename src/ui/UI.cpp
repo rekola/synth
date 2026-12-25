@@ -542,8 +542,10 @@ UI::initializeCommands() {
   auto deviceDialogTitle = [](const std::string & what) {
 #ifdef _WIN32
     return what + " (Windows audio)";
-#else
+#elif defined(SYNTH_HAVE_ALSA)
     return what + (pipeWireAvailable() ? " (PipeWire)" : " (ALSA sound cards)");
+#else
+    return what + " (no sound output in this build)";
 #endif
   };
   commands_.defineWithArgs(cellui::Command{"select-capture-device"}, "", [this, chooseDevice, deviceDialogTitle](const std::string & typed) {
@@ -799,8 +801,8 @@ UI::initializeCommands() {
     getController().setBusEffectKind(slot, descriptor->kind);
     reply(std::string("Bus Effect ") + label + " set to " + descriptor->xmlName);
   };
-  for (auto [name, slot, label] : {std::tuple{"set-bus-effect-a", 0, "A"}, std::tuple{"set-bus-effect-b", 1, "B"}}) {
-    commands_.defineWithArgs(name, "", [this, setBusEffect, name = std::string(name), slot, label](const std::string & typed) {
+  for (auto [command_name, slot, label] : {std::tuple{"set-bus-effect-a", 0, "A"}, std::tuple{"set-bus-effect-b", 1, "B"}}) {
+    commands_.defineWithArgs(command_name, "", [this, setBusEffect, name = std::string(command_name), slot, label](const std::string & typed) {
       if (!typed.empty()) {
         setBusEffect(slot, label, typed);
         return;
