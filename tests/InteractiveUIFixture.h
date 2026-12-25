@@ -43,6 +43,18 @@ struct UIFixture {
   std::unique_ptr<InteractiveUI> ui;
   std::function<void()> modal_body;
   cellui::Connection modal_turns;
+  std::shared_ptr<cellui::ManualClock> manual_clock;
+
+  // One turn of the loop `time` later by the UI's own clock, without waiting: frames ease by the clock they are given.
+  void pass(std::chrono::milliseconds time) {
+    if (!manual_clock) {
+      manual_clock = std::make_shared<cellui::ManualClock>();
+      manual_clock->set(app->now());  // continues the time the frames have been drawn at
+      app->setClock(manual_clock);
+    }
+    manual_clock->advance(time);
+    ui->step();
+  }
 
   static std::unique_ptr<cellui::Application> makeApp(cellui::DisplayInfo display) {
     cellui::ApplicationOptions options;
