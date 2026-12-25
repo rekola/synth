@@ -22,6 +22,9 @@ namespace tracknodes {
 constexpr const char * kChildrenSlot = "children";
 constexpr const char * kIidKey = "#iid";   // the object's SongObject internal id
 constexpr const char * kGeneratorType = "generator";
+// An instrument track's <lfo>, a node in a slot of its own: it is no sub-track.
+constexpr const char * kModulatorType = "lfo";
+constexpr const char * kModulatorSlot = "modulators";
 
 // A new Track for an element name ("track", "oscillator", ...), or null if
 // the name is not a track kind. "master" is accepted too.

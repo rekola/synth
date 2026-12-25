@@ -327,6 +327,34 @@ everything in it, and each action is one undo step:
 | Move Out of ... | `outline-promote` | | out of its effect or group, to the place after it |
 | Move Into ... | `outline-demote` | | into the effect or group just above it, last |
 | Remove Effect, Delete ... | `outline-delete-row` | Delete | takes an effect away and leaves its tracks; deletes a track, a group with its tracks, or a pool instrument |
+| LFO... | `outline-lfo` | | on an instrument track: the form of its LFO ("LFO" below) |
+
+#### LFO
+
+An instrument track can have one LFO. It shows as a row under the track, such as
+"LFO: Resonant filter cutoff, 16 rows, -2 octaves". Enter on the row, the
+context menu, or `edit-lfo` for the current track opens its form; Delete on the
+row or `remove-lfo` takes it away. A change applies on OK, is one undo step and
+is heard in notes already sounding.
+
+| Field | |
+|---|---|
+| Parameter | what it moves: the cutoff of a SoundFont instrument's filter, the cutoff of a resonant filter (in each voice, or around the track) or an FM instrument's modulation index. Only what the track has is offered |
+| Shape | sine, triangle, saw up, saw down, square; a jump of the last three takes 5 ms |
+| Cycle (rows) | the length of one cycle, fractions allowed (`3/2`); no cycle is faster than 30 Hz |
+| Depth (octaves) | signed: negative moves down from the base |
+| Sides | from the base to the depth, or as far to the other side too |
+| Phase (degrees) | where row 0 is in the cycle |
+
+The value follows the position in the song, so playing from any row gives what
+playing from the start does there. A launched clip counts from its launch. With
+the transport stopped the LFO runs on at the song's tempo.
+
+A resonant filter around the track is offered when that track is the only one
+inside it. While modulated, the filter's resonance is at most 3.5. A filter with
+a cutoff of 0 Hz cannot be opened by an LFO, and an index of 0 cannot be raised;
+the form says so. A track with nothing to move needs a resonant filter around
+it first.
 
 Where the display drags, the rows can be dragged as well: onto an effect or a group puts the track
 in it, onto another track takes that track's place, and onto the Tracks heading

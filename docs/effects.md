@@ -86,6 +86,24 @@ here commonly wraps (`<padsynth>`, `<additive>`, `<fm>`) are `Instrument`
 leaves, not effects, so they're out of this page's scope - see
 `docs/padsynth.md`/`docs/additive.md`/`docs/fm.md`.
 
+A track's LFO can move a `<resonantFilter>`'s cutoff, the one inside its
+instrument or the one around it (`docs/user-interface.md`, LFO). In the song
+file it is an element of the track:
+
+```xml
+<resonantFilter cut="4000" res="1">
+  <track id="0" instrument="i1">
+    <lfo target="resonantFilter.cutoff" on="track" shape="sine" rows="16" depth="-2"/>
+  </track>
+</resonantFilter>
+```
+
+`target` is `resonantFilter.cutoff`, `soundfont.cutoff` or `fm.index`. `on="track"`
+means the filter around the track, not the one in each voice. `shape` is `sine`
+(default), `triangle`, `sawUp`, `sawDown` or `square`; `rows` the cycle (16);
+`depth` the octaves, signed (0: nothing happens); `sides` `one` (default) or
+`two`; `phase` in degrees (0).
+
 ## Position, sends, and other track-only attributes
 
 `azimuth`/`elevation`/`distance`/`extent`, `sendA`/`sendB`/`sendMain`,

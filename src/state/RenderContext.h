@@ -1,6 +1,7 @@
 #ifndef _RENDERCONTEXT_H_
 #define _RENDERCONTEXT_H_
 
+#include "RowTimeline.h"
 #include "../ambisonic/ChannelConfiguration.h"
 #include "../model/Command.h"
 #include "../model/JustIntonation.h"
@@ -373,6 +374,26 @@ class RenderContext {
     return pending_sample_events_[track_id];
   }
 
+  // The row the sequencer is in from `from` on: it began at `row_frame`.
+  void addRowStart(int from, int row_frame, int row, int live_clock, int row_samples) {
+    rows_.add({from + schedule_lead_, row_frame + schedule_lead_, row, live_clock, row_samples});
+  }
+  const RowTimeline & getRows() const { return rows_; }
+  // From `from` the track's rows count from the clip launched at `launch_clock`, or -1: from the song's start.
+  void setPhaseOrigin(int track_id, int from, int launch_clock) {
+    auto it = origins_.find(track_id);
+    if (it == origins_.end()) {
+      if (launch_clock < 0) return;
+      it = origins_.emplace(track_id, OriginTimeline()).first;
+      it->second.add({0, -1});
+    }
+    it->second.add({from + schedule_lead_, launch_clock});
+  }
+  const OriginTimeline * findOrigins(int track_id) const {
+    auto it = origins_.find(track_id);
+    return it == origins_.end() ? nullptr : &it->second;
+  }
+
   bool empty() const {
     for (auto & td : pending_events_) {
       if (!td.second.empty()) return false;
@@ -399,6 +420,8 @@ class RenderContext {
   }
 
   void updateFrameOffset(int offset) {
+    rows_.shift(offset);
+    for (auto & [track_id, origins] : origins_) origins.shift(offset);
     for (auto & slide : global_slides_) slide.start += offset;
     for (auto & slide : global_slides_)
       if (slide.start + slide.length <= 0) global_completed_units_ += slide.units;
@@ -485,6 +508,8 @@ class RenderContext {
     for (auto & [track_id, ticks] : from.pending_azimuth_ticks_)
       for (auto & [frame, delta] : ticks) pending_azimuth_ticks_[track_id][frame] += delta;
     from.pending_azimuth_ticks_.clear();
+    rows_.take(from.rows_);
+    for (auto & [track_id, origins] : from.origins_) origins_[track_id].take(origins);
     for (auto & [frame, bpm] : from.pending_bpm_) pending_bpm_[frame] = bpm;
     from.pending_bpm_.clear();
     global_slides_.insert(global_slides_.end(), from.global_slides_.begin(), from.global_slides_.end());
@@ -498,10 +523,13 @@ class RenderContext {
     RenderContext entries(from);
     entries.pending_bpm_.clear();
     entries.global_slides_.clear();
+    entries.rows_ = {};
     takeQueuedFrom(entries);
   }
 
   void dropQueuedFrom(int frame) {
+    rows_.dropFrom(frame);
+    for (auto & [track_id, origins] : origins_) origins.dropFrom(frame);
     auto drop = [frame](auto & timelines) {
       for (auto & [track_id, timeline] : timelines) timeline.erase(timeline.lower_bound(frame), timeline.end());
     };
@@ -574,6 +602,8 @@ class RenderContext {
     copy.pending_sample_events_.clear();
     copy.pending_bpm_.clear();
     copy.global_slides_.clear();
+    copy.rows_.dropQueued();
+    for (auto & [track_id, origins] : copy.origins_) origins.dropQueued();
     return copy;
   }
 
@@ -611,6 +641,8 @@ class RenderContext {
   std::unordered_map<int, std::map<int, std::vector<PitchGlide> > > pending_overtone_glides_;
   std::unordered_map<int, std::map<int, std::vector<TrackControl> > > pending_controls_;
   int schedule_lead_ = 0;
+  RowTimeline rows_;
+  std::unordered_map<int, OriginTimeline> origins_;
   just_intonation::ScaleCorrections scale_corrections_;
   std::unordered_map<int, std::map<int, std::vector<SampleTrackEvent> > > pending_sample_events_;
   float bpm_ = 0.0f;

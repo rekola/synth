@@ -118,6 +118,9 @@ class UI : public UIElement {
   // The chords of the song's scale and which lead well to which.
   virtual void showChordGraph() { reply("The chord graph needs a screen"); }
 
+  // The form of the LFO of the instrument track with this internal id (modulationsettings::).
+  virtual void showModulationSettings(int /*track_id*/) { reply("The LFO settings need a screen"); }
+
   // Shows a modal list to pick one entry from. `current` is the entry in
   // use, marked and where the selection starts (-1 for none). Calls
   // `on_choose` with the chosen index once, or never if the dialog is

@@ -6,6 +6,7 @@
 #include "../Controller.h"
 #include "../model/Song.h"
 #include "../model/SongStructure.h"
+#include "../model/InstrumentTrack.h"
 #include "../model/PercussionTrack.h"
 #include "../model/RhythmPatternLibrary.h"
 #include "../effects/EffectRegistry.h"
@@ -18,6 +19,7 @@
 #include "../util/Utf8.h"
 #include <cellui/Markdown.h>
 #include "ContextMenu.h"
+#include "ModulationSettings.h"
 #include "StyleProvider.h"
 
 #include <algorithm>
@@ -153,6 +155,7 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
 
 // The tracks in `parent`, each followed by those in it.
 void OutlineView::appendTrackRows(const Track & parent, const SongStructure & structure, int level) {
+  auto & song = getController().getSong();
   // "T<N>" (N = color_ordinal_, the same 0-based, color-eligible-leaf-only
   // count PatternEditor/ClipGrid/ArrangementGrid already show next to
   // this exact track elsewhere - see PatternEditor.cpp's own header-row
@@ -181,6 +184,15 @@ void OutlineView::appendTrackRows(const Track & parent, const SongStructure & st
     row.label = label;
     row.ref_id = track->getInternalId();
     all_.push_back(std::move(row));
+    if (auto text = modulationsettings::describe(song, track->getInternalId()); !text.empty()) {
+      outline_row_s modulator;
+      modulator.level = level + 1;
+      modulator.type = track->getType();
+      modulator.kind = OutlineRowKind::MODULATOR;
+      modulator.label = text;
+      modulator.ref_id = track->getInternalId();
+      all_.push_back(std::move(modulator));
+    }
     appendTrackRows(*track, structure, level + 1);
   }
 }
@@ -304,6 +316,7 @@ OutlineView::infoMarkdown(const outline_row_s & row) const {
     }
     break;
   case OutlineRowKind::TRACK:
+  case OutlineRowKind::MODULATOR:
   case OutlineRowKind::SECTION:
     return "";
   }
@@ -396,6 +409,7 @@ OutlineView::renderButtonBar(const StyleProvider & styles) {
         break;
       case DetailsAction::TOGGLE_INFO:
       case DetailsAction::ADD_EFFECT:
+      case DetailsAction::LFO_SETTINGS:
       case DetailsAction::EFFECT_SETTINGS:
       case DetailsAction::MOVE_UP:
       case DetailsAction::MOVE_DOWN:
@@ -447,29 +461,33 @@ vector<DetailsLine>
 OutlineView::buildDetailsLines(const outline_row_s & row) const {
   vector<DetailsLine> lines;
   switch (row.kind) {
-  case OutlineRowKind::TRACK:
-    lines.push_back({keyChip("outline-delete-row", "Del") + (row.type == TrackType::EFFECT ? " Remove" : " Delete"), DetailsAction::DELETE});
-    break;
-  case OutlineRowKind::POOL_INSTRUMENT:
-    lines.push_back({ keyChip("outline-delete-row", "Del") + " Delete", DetailsAction::DELETE });
-    lines.push_back({ keyChip("outline-stop-preview", "a") + " Stop", DetailsAction::STOP });
-    break;
-  case OutlineRowKind::LIBRARY_INSTRUMENT:
-    lines.push_back({ keyChip("tree-toggle-or-activate", "Enter") + " Add to Song", DetailsAction::ADD_TO_SONG });
-    lines.push_back({ keyChip("outline-stop-preview", "a") + " Stop", DetailsAction::STOP });
-    break;
-  case OutlineRowKind::LIBRARY_RHYTHM:
-    lines.push_back({ keyChip("tree-toggle-or-activate", "Enter") + " Add to Song", DetailsAction::ADD_TO_SONG });
-    // Shows Add to Song's own current destination - 't' or a click opens
-    // a real floating picker plane over this one to change it
-    // (openTargetPicker()), always this row's own fixed screen position
-    // (that method relies on it staying exactly the second line here).
-    lines.push_back({ keyChip("outline-choose-target-track", "t") + " Target: " + targetTrackLabel(resolveTargetTrackId()), DetailsAction::TOGGLE_TARGET_PICKER });
-    lines.push_back({ keyChip("outline-preview-rhythm", "p") + " Preview", DetailsAction::PREVIEW });
-    lines.push_back({ keyChip("outline-stop-preview", "a") + " Stop", DetailsAction::STOP });
-    break;
-  case OutlineRowKind::SECTION:
-    break;
+    case OutlineRowKind::MODULATOR:
+      lines.push_back({keyChip("outline-lfo", "Enter") + " Settings", DetailsAction::LFO_SETTINGS});
+      lines.push_back({keyChip("outline-delete-row", "Del") + " Remove", DetailsAction::DELETE});
+      break;
+    case OutlineRowKind::TRACK:
+      lines.push_back({keyChip("outline-delete-row", "Del") + (row.type == TrackType::EFFECT ? " Remove" : " Delete"), DetailsAction::DELETE});
+      break;
+    case OutlineRowKind::POOL_INSTRUMENT:
+      lines.push_back({keyChip("outline-delete-row", "Del") + " Delete", DetailsAction::DELETE});
+      lines.push_back({keyChip("outline-stop-preview", "a") + " Stop", DetailsAction::STOP});
+      break;
+    case OutlineRowKind::LIBRARY_INSTRUMENT:
+      lines.push_back({keyChip("tree-toggle-or-activate", "Enter") + " Add to Song", DetailsAction::ADD_TO_SONG});
+      lines.push_back({keyChip("outline-stop-preview", "a") + " Stop", DetailsAction::STOP});
+      break;
+    case OutlineRowKind::LIBRARY_RHYTHM:
+      lines.push_back({keyChip("tree-toggle-or-activate", "Enter") + " Add to Song", DetailsAction::ADD_TO_SONG});
+      // Shows Add to Song's own current destination - 't' or a click opens
+      // a real floating picker plane over this one to change it
+      // (openTargetPicker()), always this row's own fixed screen position
+      // (that method relies on it staying exactly the second line here).
+      lines.push_back({keyChip("outline-choose-target-track", "t") + " Target: " + targetTrackLabel(resolveTargetTrackId()), DetailsAction::TOGGLE_TARGET_PICKER});
+      lines.push_back({keyChip("outline-preview-rhythm", "p") + " Preview", DetailsAction::PREVIEW});
+      lines.push_back({keyChip("outline-stop-preview", "a") + " Stop", DetailsAction::STOP});
+      break;
+    case OutlineRowKind::SECTION:
+      break;
   }
   return lines;
 }
@@ -608,6 +626,8 @@ OutlineView::deleteSelectedRow() {
     const bool removed = row.type == TrackType::EFFECT ? song.unwrapTrack(row.ref_id) : song.removeTrack(row.ref_id);
     auto recording = getController().getRecordingTrackId();
     if (removed && recording > 0 && !song.getMasterTrack().getChildByInternalId(recording)) getController().setRecordingTrackId(0);
+  } else if (row.kind == OutlineRowKind::MODULATOR) {
+    song.setTrackModulator(row.ref_id, std::nullopt);
   } else if (row.kind == OutlineRowKind::POOL_INSTRUMENT) {
     song.removeInstrument(row.ref_id);
   }
@@ -679,6 +699,8 @@ bool OutlineView::openContextMenu(int screen_y, int screen_x) {
         items.push_back(Item::named("Settings...", "outline-effect-settings"));
       }
       items.push_back(Item::named("Add Effect...", "outline-add-effect"));
+      if (dynamic_cast<const InstrumentTrack *>(master.getChildByInternalId(row.ref_id)))
+        items.push_back(Item::named("LFO...", "outline-lfo"));
       items.push_back(Item::line());
       add_moves(index, static_cast<int>(parent->getChildren().size()));
       if (auto container = containerOf(master, row.ref_id)) items.push_back(Item::named("Move Out of " + rowLabel(container->getInternalId()), "outline-promote"));
@@ -687,6 +709,10 @@ bool OutlineView::openContextMenu(int screen_y, int screen_x) {
       items.push_back(Item::named(row.type == TrackType::EFFECT ? "Remove Effect" : row.type == TrackType::GROUP ? "Delete Group" : "Delete Track", "outline-delete-row"));
       break;
     }
+    case OutlineRowKind::MODULATOR:
+      items.push_back(Item::named("LFO...", "outline-lfo"));
+      items.push_back(Item::named("Remove LFO", "outline-delete-row"));
+      break;
     case OutlineRowKind::POOL_INSTRUMENT:
       add_moves(row.ref_id, static_cast<int>(song.getInstrumentPool().getInstruments().size()));
       items.push_back(Item::line());
@@ -895,6 +921,9 @@ OutlineView::runDetailsAction(DetailsAction action) {
     case DetailsAction::EFFECT_SETTINGS:
       if (auto row = cursorRow(); row && row->kind == OutlineRowKind::TRACK && row->type == TrackType::EFFECT && open_settings_) open_settings_(int{row->ref_id});
       break;
+    case DetailsAction::LFO_SETTINGS:
+      if (auto row = cursorRow(); row && (row->kind == OutlineRowKind::MODULATOR || row->kind == OutlineRowKind::TRACK) && open_modulation_) open_modulation_(int{row->ref_id});
+      break;
     case DetailsAction::MOVE_UP:
       moveSelectedRow(-1);
       break;
@@ -1031,6 +1060,7 @@ void OutlineView::defineCommands() {
   };
   define("outline-info", "Show or hide the details of the outline row", DetailsAction::TOGGLE_INFO);
   define("outline-delete-row", "Delete the outline row's track or pool instrument, or take its effect away", DetailsAction::DELETE);
+  define("outline-lfo", "Set the LFO of the outline row's track", DetailsAction::LFO_SETTINGS);
   define("outline-add-effect", "Put an effect around the outline row's track", DetailsAction::ADD_EFFECT);
   define("outline-effect-settings", "Open the settings of the outline row's effect", DetailsAction::EFFECT_SETTINGS);
   define("outline-move-up", "Move the outline row's track or pool instrument up", DetailsAction::MOVE_UP);

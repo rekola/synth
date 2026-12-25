@@ -1128,8 +1128,10 @@ class SongState : public TrackState {
             if (from_clip) applyRowCommands(*active_pattern, effective_row, track_id, i, false, edoStepsFor(content.scalars.tuning));
           }
 	}
-	
-	auto remaining = samplesUntilNextRow();
+
+        queueRowStart(i);
+
+        auto remaining = samplesUntilNextRow();
 	if (remaining <= 0) break; // a degenerate tempo - no rows to advance through
 	if (i + remaining <= frames) {
 	  i += remaining;
@@ -1154,6 +1156,19 @@ class SongState : public TrackState {
 	  break;
 	}
       }
+    }
+  }
+
+  // Tells the renderers which row is under way from frame `frame`, and what each
+  // track counts its rows from: what follows the song's position (the tracks'
+  // modulators) reads it from there.
+  void queueRowStart(int frame) {
+    const int row_samples = getChannelConfiguration().getSampleInterval(tempo_);
+    forEachContext([&](RenderContext & c) { c.addRowStart(frame, frame - sample_pos_, absolute_pos_, live_clock_, row_samples); });
+    for (int track_id : song_structure_.getOrderedTrackIds()) {
+      auto live = live_tracks_.find(track_id);
+      const bool launched = live != live_tracks_.end() && live->second.isTakenOver() && live->second.clip_index >= 0;
+      contextFor(track_id).setPhaseOrigin(track_id, frame, launched ? live->second.launch_clock : -1);
     }
   }
 
