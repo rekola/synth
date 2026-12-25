@@ -232,6 +232,7 @@ TEST(an_lfo_with_no_depth_or_no_parameter_leaves_the_sound_as_it_was) {
   }
 }
 
+#ifdef SYNTH_TESTS_HAVE_UI // modulationsettings is in synth_ui
 TEST(the_lfo_form_gives_the_track_what_it_says) {
   using namespace modulationsettings;
   auto song = makeSong(kFilteredSaw, track(""));
@@ -251,6 +252,7 @@ TEST(the_lfo_form_gives_the_track_what_it_says) {
   CHECK(!check(values).empty());
   CHECK(fieldsFor(makeSong(kSaw, track("")), id).empty());
 }
+#endif
 
 namespace {
 
@@ -567,6 +569,7 @@ TEST(a_modulated_soundfont_filter_steps_quietly) {
   CHECK(worst < -34.0);
 }
 
+#ifdef SYNTH_TESTS_HAVE_UI // modulationsettings is in synth_ui
 TEST(the_lfo_says_what_keeps_it_from_being_heard) {
   using namespace modulationsettings;
   auto told = [](const string & instrument, const string & modulator) {
@@ -587,6 +590,7 @@ TEST(the_lfo_says_what_keeps_it_from_being_heard) {
   CHECK(says(told("<fm id=\"i1\" index=\"0\"/>", "<lfo target=\"fm.index\" depth=\"-2\"/>").first, "index is 0"));
   CHECK(says(told("<resonantFilter id=\"i1\" cut=\"2000\" res=\"4\"><oscillator type=\"saw\"/></resonantFilter>", filter).first, "held at 3.5"));
 }
+#endif
 
 // A filter set past 3.5 is modulated as one at 3.5.
 TEST(a_modulated_filter_is_held_below_ringing) {
