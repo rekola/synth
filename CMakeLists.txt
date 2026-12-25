@@ -257,6 +257,17 @@ if(NOT WIN32 AND NOT APPLE)
     set(SYNTH_ENABLE_GTK_DEFAULT ON)
   endif()
 endif()
+# The ALSA audio and MIDI backends: Linux. macOS has none yet, so the
+# interactive program there runs on --null-audio, with no MIDI (also
+# selectable on Linux, to build that configuration).
+set(SYNTH_ENABLE_ALSA_DEFAULT ON)
+if(WIN32 OR APPLE)
+  set(SYNTH_ENABLE_ALSA_DEFAULT OFF)
+endif()
+option(SYNTH_ENABLE_ALSA "Build the ALSA audio and MIDI backends" ${SYNTH_ENABLE_ALSA_DEFAULT})
+if(SYNTH_ENABLE_ALSA AND (WIN32 OR APPLE))
+  message(FATAL_ERROR "SYNTH_ENABLE_ALSA: ALSA is Linux only")
+endif()
 option(SYNTH_ENABLE_GTK "Build the GTK 4 window UI (--ui window)" ${SYNTH_ENABLE_GTK_DEFAULT})
 if(SYNTH_ENABLE_GTK AND NOT SYNTH_GTK4_FOUND)
   message(FATAL_ERROR "SYNTH_ENABLE_GTK requested but GTK 4.10 or later was not found (install libgtk-4-dev)")
@@ -408,14 +419,20 @@ if(SYNTH_BUILD_INTERACTIVE)
   target_sources(synth PRIVATE src/util/RtHeapNew.cpp)
 
   if(NOT WIN32)
-    # AudioDevices lists the choices UI's device pickers show.
-    target_sources(synth_ui PRIVATE src/audio/AudioDevices.cpp)
-    target_sources(synth PRIVATE
-      src/audio/AlsaAudio.cpp
-      src/midi/AlsaMidiPorts.cpp)
-    target_sources(synth_ui PRIVATE src/midi/AlsaMidiInput.cpp)
-    target_link_libraries(synth_ui PUBLIC asound)
-    target_link_libraries(synth asound)
+    if(SYNTH_ENABLE_ALSA)
+      target_compile_definitions(synth_engine PUBLIC SYNTH_HAVE_ALSA)
+      # AudioDevices lists the choices UI's device pickers show.
+      target_sources(synth_ui PRIVATE src/audio/AudioDevices.cpp)
+      target_sources(synth PRIVATE
+        src/audio/AlsaAudio.cpp
+        src/midi/AlsaMidiPorts.cpp)
+      target_sources(synth_ui PRIVATE src/midi/AlsaMidiInput.cpp)
+      target_link_libraries(synth_ui PUBLIC asound)
+      target_link_libraries(synth asound)
+    else()
+      # No sound output or MIDI: the program runs with --null-audio.
+      target_sources(synth_ui PRIVATE src/audio/AudioDevicesNone.cpp src/midi/NoMidi.cpp)
+    endif()
   endif()
 
   if(SYNTH_BUILD_TERMINAL_UI)
@@ -425,7 +442,7 @@ if(SYNTH_BUILD_INTERACTIVE)
     endif()
   endif()
 
-  if(NOT WIN32)
+  if(NOT WIN32 AND SYNTH_ENABLE_ALSA)
   # Optional PipeWire: lets the device pickers and --list-devices list the
   # audio server's own inputs and outputs (AudioDevices.cpp). Selection itself
   # goes through ALSA's pipewire plugin, so nothing else changes; without

@@ -11,9 +11,11 @@ jobs:
       pull-requests: read
     uses: ./.github/workflows/changes.yml
 
-  # Build, test and render only: there is no macOS audio or MIDI backend yet
-  # (ALSA is Linux only, WASAPI/WinMM Windows only), so the interactive
-  # program is off (SYNTH_BUILD_INTERACTIVE=OFF, the render-only `synth`).
+  # The interactive program builds without sound or MIDI: there is no macOS
+  # audio or MIDI backend yet (ALSA is Linux only, WASAPI/WinMM Windows only),
+  # so it runs on --null-audio (SYNTH_ENABLE_ALSA is off here), and the
+  # terminal UI, its tests and the headless mode are built and run like on
+  # Linux. A real sound output and MIDI are not.
   # Apple clang with Homebrew's libraries: the same toolchain as the system
   # frameworks (canvas' Quartz 2D backend, which draws the pixel scopes, cannot
   # be built by GCC) and the same C++ library as Homebrew's fmt and SoundTouch. -march is pinned to a fixed
@@ -45,8 +47,7 @@ jobs:
       - name: Configure
         run: |
           cmake -G Ninja -B build \
-            -DSYNTH_MARCH=armv8-a \
-            -DSYNTH_BUILD_INTERACTIVE=OFF
+            -DSYNTH_MARCH=armv8-a
 
       # -k 0: report every compile error in one run, not just the first.
       - name: Build
@@ -63,7 +64,12 @@ jobs:
           grep -vE '^\[PASS\]|^--- .* ---$' ctest.log || true
           exit $status
 
+      - name: Headless smoke test
+        if: ${{ !cancelled() }}
+        run: python3 tools/smoke_headless.py ./build/synth songs/demo3.xml 8
+
       - name: Render songs
+        if: ${{ !cancelled() }}
         run: |
           mkdir -p rendered
           for song in demo3 trance_test; do
