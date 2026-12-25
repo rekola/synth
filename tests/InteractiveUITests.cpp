@@ -1429,6 +1429,80 @@ TEST(rack_kills_yanks_and_moves_effects) {
   CHECK(effectedit::element(f.song(), EffectPlace::bus(0)) == "reverb");
 }
 
+// A control that goes while it is being dragged ends the drag's undo step with it, and the cut is a step of its own.
+TEST(rack_effect_cut_during_a_drag_leaves_undo_working) {
+  RackFixture f;
+  const auto place = EffectPlace::bus(0);
+  effectedit::replace(f.song(), place, {"reverb", {}});
+  f.ui->step();
+  const auto before = f.value(place, "damping");
+  auto knob = f.control("Damping");
+  CHECK(knob != nullptr);
+  if (!knob) return;
+  const auto [top, left] = knob->screenPosition();
+  const int row = top + knob->getDim().first / 2, col = left + knob->getDim().second / 2;
+  f.terminal.pushMouse(row, col, cellui::Key::Button1);
+  f.ui->step();
+  f.terminal.pushMotion(row - 2, col);
+  f.ui->step();
+  const auto turned = f.value(place, "damping");
+  CHECK(turned != before);
+  f.ctrl('w');
+  CHECK(effectedit::element(f.song(), place).empty());
+  f.terminal.pushMouse(row - 2, col, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+  f.ui->step();
+  CHECK(!f.song().document().inGroup());
+  f.execute("undo");
+  CHECK(f.value(place, "damping") == turned);
+  f.execute("undo");
+  CHECK(f.value(place, "damping") == before);
+}
+
+TEST(rack_choose_effect_preset_offers_the_presets) {
+  RackFixture f;
+  const auto place = EffectPlace::bus(0);
+  effectedit::replace(f.song(), place, {"reverb", {}});
+  f.ui->step();
+  auto title = f.control("A  Reverb", cellui::Role::Button);
+  CHECK(title != nullptr);
+  if (!title) return;
+  f.app->input().setFocus(title);
+  f.ui->step();
+  f.inModal([&] {
+    f.ui->step();
+    CHECK(f.text().find("Cathedral") != std::string::npos);
+    f.press(cellui::Key::Down);
+    f.press(cellui::Key::Enter);
+  });
+  f.execute("choose-effect-preset");
+  CHECK(f.value(place, "preset") == "room");
+}
+
+// The mark says that choosing the preset again would change something, and is on the preset that is chosen.
+TEST(rack_marks_a_changed_preset) {
+  RackFixture f;
+  const auto place = EffectPlace::bus(1);
+  effectedit::replace(f.song(), place, {"delay", {}});
+  auto shown = [&] {
+    f.ui->step();
+    for (auto & line : f.lines())
+      if (auto at = line.find("B  Delay"); at != std::string::npos) return line.substr(at);
+    return std::string();
+  };
+  CHECK(shown().find("Default") != std::string::npos);
+  CHECK(shown().find('*') == std::string::npos);
+  effectedit::setEnabled(f.song(), place, false);
+  effectedit::setValues(f.song(), place, {{"chainSend", "0.7"}}, false);
+  CHECK(shown().find('*') == std::string::npos);
+  effectedit::setValues(f.song(), place, {{"feedback", "0.11"}}, false);
+  CHECK(shown().find("Default *") != std::string::npos);
+  effectedit::setValues(f.song(), place, {{"preset", "slapback"}, {"feedback", "0.12"}}, false);
+  CHECK(shown().find("Slapback *") != std::string::npos);
+  effectedit::choosePreset(f.song(), place, "slapback");
+  CHECK(shown().find("Slapback") != std::string::npos);
+  CHECK(shown().find('*') == std::string::npos);
+}
+
 // Dragging a unit by its title over another makes them trade places; Escape leaves them.
 TEST(rack_units_are_dragged_by_the_title) {
   RackFixture f;

@@ -7,9 +7,11 @@
 #include "../src/instruments/Oscillator.h"
 #include "../src/model/InstrumentTrack.h"
 #include "../src/model/Song.h"
+#include "../src/model/TrackNodes.h"
 #include "../src/state/SongState.h"
 #include "../src/util/Retire.h"
 
+#include <atomic>
 #include <format>
 #include <iostream>
 #include <chrono>
@@ -162,6 +164,85 @@ TEST(a_held_note_goes_on_when_everything_is_put_in_one_effect_and_taken_out) {
 }
 
 // Every effect there is: added, turned off and on, and given other settings under a held note.
+// The live track is rendered at the playhead and the other a lead ahead of it, on either side of it in the tree.
+TEST(a_held_note_goes_on_when_a_live_track_and_another_are_put_in_one_effect) {
+  for (auto rendering : {Rendering::BUFFERED, Rendering::WORKERS}) {
+    for (bool first : {true, false}) {
+      Held held(rendering, true);
+      held.state.setRealtimeTrack(first ? held.track : held.other);
+      int all = 0;
+      checkHeld(held, "live, all in one", [&] { all = effectedit::add(held.song, held.song.getMasterTrack().getInternalId(), {"amplifier", {{"gain", "0"}}}).track_id; });
+      checkHeld(held, "live, out of one", [&] { CHECK(effectedit::remove(held.song, EffectPlace::track(all))); });
+    }
+  }
+}
+
+// The callback has one block for all the tracks whose workers are late, not a part of one for each.
+TEST(late_workers_are_waited_for_together) {
+  constexpr int kTracks = 16, kFrames = 512;
+  Held held(Rendering::WORKERS, true);
+  held.state.setWorkersLockstep(false);
+  vector<int> ids{held.track, held.other};
+  while (ids.size() < kTracks) ids.push_back(held.song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId());
+  auto block = [&] { held.state.renderBlock(kFrames, held.song, *held.mixer); };
+  for (int i = 0; i < 4; i++) {
+    block();
+    held.state.quiesceWorkers();
+  }
+  atomic<bool> go{false};
+  for (int id : ids) held.state.postToWorkerForTest(id, [&go] { while (!go) this_thread::sleep_for(chrono::milliseconds(1)); });
+  block();
+  effectedit::add(held.song, held.song.getMasterTrack().getInternalId(), {"amplifier", {}});
+  const auto began = chrono::steady_clock::now();
+  block();
+  const auto took = chrono::steady_clock::now() - began;
+  go = true;
+  held.state.quiesceWorkers();
+  // One wait is 4 ms; one for each track would be 64.
+  CHECK(took < chrono::milliseconds(40));
+}
+
+// In an instrument an effect that is off sounds as if it were not there.
+TEST(an_effect_in_an_instrument_that_is_off_leaves_the_note_alone) {
+  auto render = [](const string & element) {
+    Song song;
+    unique_ptr<Track> instrument = make_unique<Oscillator>(WaveformType::SINE);
+    if (!element.empty()) {
+      auto effect = tracknodes::makeTrack(element);
+      setEffectValue(*effect, "enabled", "false");
+      if (element == "amplifier") setEffectValue(*effect, "gain", "-60");
+      effect->addChild(move(instrument));
+      instrument = move(effect);
+    }
+    song.addInstrument(move(instrument));
+    auto place = make_unique<InstrumentTrack>(0);
+    place->setAzimuth(60.0f);
+    const int track = song.addTrack(move(place)).getInternalId();
+    song.getArrangement().setNote(0, track, 0, Note(160, 100));
+    ChannelConfiguration config{kRate, 1};
+    SongState state{config};
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    state.initialize(song);
+    state.setIsPlaying(true);
+    vector<float> out;
+    for (int i = 0; i < 60; i++) {
+      state.renderBlock(kBlock, song, *mixer);
+      auto data = mixer->encode();
+      for (int c = 0; c < 2; c++) out.insert(out.end(), data.getChannelData(c), data.getChannelData(c) + kBlock);
+    }
+    return out;
+  };
+  const auto bare = render("");
+  CHECK(peak(bare) > 0.01f);
+  for (auto & entry : effectRegistry()) {
+    const auto off = render(entry.element);
+    float worst = 0.0f;
+    for (size_t i = 0; i < bare.size(); i++) worst = max(worst, fabsf(bare[i] - off[i]));
+    if (worst >= 1e-5f) std::cerr << std::format("    {}: {}\n", entry.element, worst);
+    CHECK(worst < 1e-5f);
+  }
+}
+
 TEST(every_track_effect_changes_under_a_held_note) {
   for (auto & [name, effect] : effectedit::available(false)) {
     Held held(Rendering::DIRECT);

@@ -132,12 +132,6 @@ public:
     envelope_release_coeff_ = envelopeCoeff(params.breathingReleaseMs, static_cast<float>(sampleRate_));
   }
 
-  // Note-lifecycle - see dsp/TapeTransport.h's own TapeTransportLifecycle
-  // doc comment. Only ever called by TapeDegradationVoiceState (below) -
-  // TapeDegradationTrackState never calls any of these, which is exactly
-  // what keeps a track-attached instance running forever with no special
-  // casing anywhere else (TapeTransportLifecycle defaults to, and stays
-  // in, Running unless told otherwise).
   TapeDegradationDsp(int sampleRate, uint32_t seed, const TapeDegradation::Machine & m)
       : TapeDegradationDsp(sampleRate, seed, m.transport, m.saturation_drive_db, m.low_cut_hz, m.hf_rolloff_hz, m.head_bump_hz, m.head_bump_gain_db, m.mix,
                            m.spin_up_ms, m.spin_up_depth_cents, m.spin_down_ms, m.droop_depth_cents) {}
@@ -162,6 +156,12 @@ public:
     encoder_ = old.encoder_;
   }
 
+  // Note-lifecycle - see dsp/TapeTransport.h's own TapeTransportLifecycle
+  // doc comment. Only ever called by TapeDegradationVoiceState (below) -
+  // TapeDegradationTrackState never calls any of these, which is exactly
+  // what keeps a track-attached instance running forever with no special
+  // casing anywhere else (TapeTransportLifecycle defaults to, and stays
+  // in, Running unless told otherwise).
   void noteOn() { lifecycle_.noteOn(spin_up_seconds_); }
   void noteOff() { lifecycle_.noteOff(spin_down_seconds_); }
   void noteOffFast() { lifecycle_.noteOff(kFastSpinDownSeconds); }
@@ -583,6 +583,7 @@ TapeDegradation::createVoiceState(const ChannelConfiguration & channel_config) c
 std::unique_ptr<VoiceState>
 TapeDegradation::playNote(const ChannelConfiguration & config, const SphericalPosition & position, SpatialMode spatial_mode, Tuning tuning, float detune,
                            float velocity, int note_value, const SendLevels & sends, const NoteCoordinate & note_coord) const {
+  if (!isEnabled()) return Effect::playNote(config, position, spatial_mode, tuning, detune, velocity, note_value, sends, note_coord);
   // Mirrors Track::playNote()'s own default body (Track.h) exactly,
   // except the group node it builds is a real TapeDegradationVoiceState
   // (carrying the note's real position) rather than the generic

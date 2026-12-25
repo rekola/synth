@@ -375,11 +375,6 @@ public:
     return compressor_active;
   }
 
-  // See applyEffect()'s own doc comment - user can read the metergain
-  // state variable after processing a chunk to see how much dB the
-  // compressor would have liked to compress the sample; the meter values
-  // aren't used to shape the sound in any way, only used for output (the
-  // track-role TrackInfo) if desired.
   void carryFrom(const CompressorDsp & old) {
     metergain_ = old.metergain_;
     detectoravg_ = old.detectoravg_;
@@ -391,6 +386,11 @@ public:
     delaybuf_ = old.delaybuf_;
   }
 
+  // See applyEffect()'s own doc comment - user can read the metergain
+  // state variable after processing a chunk to see how much dB the
+  // compressor would have liked to compress the sample; the meter values
+  // aren't used to shape the sound in any way, only used for output (the
+  // track-role TrackInfo) if desired.
   float getMeterGain() const { return metergain_; }
 
 private:

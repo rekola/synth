@@ -225,8 +225,10 @@ paths:
   `SongState::restructureTracks()` makes the state of every top-level track
   whose nesting or pool instrument no longer matches the model anew, and
   `TrackGraft` puts the old states that still have a place into it, so sounding
-  voices go on; `Splice` joins the sound across the change. Only a track whose
-  worker is still rendering it after part of a block is given up (voices cut).
+  voices go on; `Splice` joins the sound across the change. Tracks going into one
+  are first rendered as far ahead as the furthest of them (`alignSources()`), which
+  the callback does for a realtime one. Only the tracks whose workers are still
+  rendering after part of a block, one wait for all, are given up (voices cut).
 
 ## Instruments and voices
 

@@ -28,11 +28,6 @@ public:
     for (auto & chain : aux_chains_) chain.resize(static_cast<size_t>(stages_));
   }
 
-  // Filters every channel - Main and AuxA/AuxB alike, same reasoning as
-  // BiquadFilter/Amplifier/EnvelopeFilter/Compressor/Tremolo: the
-  // reverb/delay bus should hear the same sweep the dry signal does.
-  // Returns whether there was anything to process this block, for the
-  // caller's own isEffectActive() bookkeeping.
   void carryFrom(const PhaserDsp & old) {
     auto take = [](auto & own, const auto & from) { std::copy_n(from.begin(), std::min(own.size(), from.size()), own.begin()); };
     for (size_t c = 0; c < main_chains_.size() && c < old.main_chains_.size(); c++) take(main_chains_[c], old.main_chains_[c]);
@@ -44,6 +39,11 @@ public:
     phi_ = old.phi_;
   }
 
+  // Filters every channel - Main and AuxA/AuxB alike, same reasoning as
+  // BiquadFilter/Amplifier/EnvelopeFilter/Compressor/Tremolo: the
+  // reverb/delay bus should hear the same sweep the dry signal does.
+  // Returns whether there was anything to process this block, for the
+  // caller's own isEffectActive() bookkeeping.
   bool applyEffect(AudioBuffer & input) {
     if (input.numberOfChannels() == 0) return false;
 

@@ -102,7 +102,7 @@ class SendBusProcessor {
   std::array<float, 2> returns_{-1, -1}; // the last block's, for the ramp of an encodeDirect() output
   float chain_level_ = -1.0f;
   int swap_frames_;
-  std::vector<float> faded_input_, leaving_chain_;
+  std::vector<float> faded_input_;
 
   const float * fadedInput(int slot, const float * input, int frames);
   void encodeTaps(BusEffect & effect, int frames, float gain);
