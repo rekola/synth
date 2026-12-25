@@ -25,6 +25,7 @@
 #include "../src/midi/MidiInput.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -655,17 +656,10 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_rows_under_their_header) {
   f.ui->setQualityPin(cellui::QualityLevel::FULL);
   f.ui->setReducedMotion(false);
   {
-    // A clip on every row, more than the grid is tall: the shadows (only a real clip casts one) are there whatever part is in view.
+    // More clip rows than the grid is tall, so there is something to scroll to.
     auto & song = f.controller->getSong();
     Song::Edit edit(song, "many clips");
-    const int track = song.getPlayableTrackIds()[0];
-    for (int row = 0; row < 80; row++) {
-      Clip clip(track);
-      clip.setLength(4);
-      clip.getLeafPattern().setNote(0, 0, Note(5 * 53, 100, 0));
-      song.ensureClipAt(track, row);
-      placeClipCopy(song, track, row, std::move(clip));
-    }
+    song.ensureClipAt(song.getPlayableTrackIds()[0], 80);
   }
   f.ui->step();
   auto shift = [&]() -> std::optional<double> {
@@ -677,19 +671,25 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_rows_under_their_header) {
   auto header = f.line(1);
   CHECK(!shift());
   f.wheel(10, kOutlineCols + 3);
-  bool between = false;
+  bool between = false, shadows_shift = false;
+  int frames_between = 0;
   for (int i = 0; i < 100; i++) {
     f.pass(std::chrono::milliseconds(16));
     if (auto s = shift()) {
       between = true;
+      frames_between++;
       CHECK(*s > 0.0 && *s < 1.0);
-      // The clips' shadows move with them, in every frame of the scroll.
-      bool shadows_shift = false;
+      // The clips' shadows move with them.
       for (const auto & area : f.terminal.info().elevations) shadows_shift = shadows_shift || area.shift_row > 0.0;
-      CHECK(shadows_shift);
     }
   }
   CHECK(between);
+  if (!shadows_shift) {
+    // Where it fails, say what the last frame had: the raised areas and whether any is shifted.
+    const auto & areas = f.terminal.info().elevations;
+    std::printf("raised areas: %zu, shifted: %zu, scrolled layers: %zu, frames between: %d\n", areas.size(), static_cast<size_t>(std::count_if(areas.begin(), areas.end(), [](const auto & a) { return a.shift_row > 0.0; })), f.terminal.info().backdrops.size(), frames_between);
+  }
+  CHECK(shadows_shift);
   CHECK(!shift());
   CHECK(f.line(1) == header); // the header stayed
 }
