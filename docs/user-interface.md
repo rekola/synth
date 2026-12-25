@@ -852,11 +852,12 @@ next. Another scale has no chords, and the status line says so.
 - **A chord is sounded** on the current track for a moment, each voice going the
   shortest way from the chord heard before it. Nothing is written in the pattern, nor
   recorded in a running take.
-  A percussion track, or one in a tuning of its own, sounds nothing.
+  A percussion or sample track, a group with no instrument, or a track in a tuning of
+  its own sounds nothing, and the dialog says so.
 
 | Key | Does |
 |---|---|
-| Arrows | the nearest chord that way |
+| Arrows (C-b C-f C-p C-n) | the nearest chord that way |
 | Shift + arrows | follow an edge that way, and sound the chord |
 | Enter, or a click | sound the chord |
 | `+` / `-` / `0` | zoom in / out / show the whole graph |
