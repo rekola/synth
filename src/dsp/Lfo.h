@@ -16,10 +16,8 @@ struct LfoSettings {
                      SQUARE };
 
   Shape shape = Shape::SINE;
-  float rows = 16.0f;     // the length of a cycle
-  float depth = 0.0f;     // signed, in the target's offset unit
-  bool two_sided = false; // swings -1..1 around the base, else 0..1 from it
-  float phase = 0.0f;     // where row 0 is in the cycle, in degrees
+  float rows = 16.0f; // the length of a cycle
+  float phase = 0.0f; // where row 0 is in the cycle, in degrees
 
   bool operator==(const LfoSettings &) const = default;
 };
@@ -57,14 +55,12 @@ inline double lfoWave(LfoSettings::Shape shape, double at, double jump) {
   return 0.0;
 }
 
-// The offset from the base, `rows` rows from where the phase counts from.
+// The value in -1..1, `rows` rows from where the phase counts from.
 inline float lfoValue(const LfoSettings & settings, double rows, double rows_per_second) {
   const double per_row = lfoCyclesPerRow(settings, rows_per_second);
   double at = static_cast<double>(settings.phase) / 360.0 + rows * per_row;
   at -= std::floor(at);
-  double value = lfoWave(settings.shape, at, kLfoJumpSeconds * per_row * rows_per_second);
-  if (!settings.two_sided) value = 0.5 * (value + 1.0);
-  return static_cast<float>(value * static_cast<double>(settings.depth));
+  return static_cast<float>(lfoWave(settings.shape, at, kLfoJumpSeconds * per_row * rows_per_second));
 }
 
 } // namespace dsp

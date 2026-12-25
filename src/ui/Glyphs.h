@@ -22,6 +22,8 @@ namespace glyph {
 
   // The Caps Lock key, where the display reports it.
   inline constexpr const char * kCapsLock = "⇪";
+  // From a source to what it moves.
+  inline constexpr const char * kRoutedTo = "→";
 
   inline constexpr const char * kLoop = "↻";
   inline constexpr const char * kEdited = "✎";

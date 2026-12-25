@@ -1,7 +1,7 @@
 # Plan: low-frequency oscillators
 
-Status: phase 1 is built. Phase 2 starts with shared sources and routings (section 10), which replace phase 1's one LFO per
-track. Sections 1 to 9 describe what phase 1 rests on; where they disagree with section 10, section 10 holds. It comes from
+Status: phase 1 is built, and so are phase 2's shared sources and routings (section 10), which replaced phase 1's one LFO
+per track. Sections 1 to 9 describe what phase 1 rests on; where they disagree with section 10, section 10 holds. It comes from
 reading the code of `main`. One thing was measured: how the resonant filter and the SoundFont voice's filter take a moving
 cutoff (section 5). Other statements about sound are expectations.
 

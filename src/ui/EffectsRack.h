@@ -2,9 +2,11 @@
 #define _EFFECTSRACK_H_
 
 #include "RackPanel.h"
+#include "RouteRow.h"
 #include "UIElement.h"
 
 #include "../effects/EffectEdits.h"
+#include "../model/RoutingTargets.h"
 
 #include <cellui/Fader.h>
 #include <cellui/InputEvents.h>
@@ -78,6 +80,8 @@ class EffectsRack : public UIElement {
 
   // Shows where an effect is and puts the focus on it.
   void showEffect(const EffectPlace & place);
+  // Shows a track, or with a negative id the sources, and puts the focus where its routings are.
+  void showRoutings(int track_id);
 
  protected:
   void onResize() override { arrange_ = changed_ = true; }
@@ -86,14 +90,26 @@ class EffectsRack : public UIElement {
   enum class Kind { EFFECT,
                     EMPTY_SLOT,
                     ADD,
+                    INSTRUMENT,
+                    SENDS,
                     SOURCE,
-                    SENDS };
+                    ADD_SOURCE };
+  // In the list beside the units: the song's sources.
+  static constexpr int kSources = -2;
   // What one unit stands for; a unit is made again only when this changes.
   struct Model {
     Kind kind;
     EffectPlace place;
     std::string element;
+    std::string source = {}; // the id of the source a unit is of
     bool operator==(const Model &) const = default;
+  };
+  // A routing a unit shows.
+  struct Route {
+    int owner; // the track or the pool instrument that holds it
+    size_t index;
+    Routing routing;
+    bool shared; // it is the instrument's
   };
   struct Unit : public cellui::Widget {
     Unit(cellui::ChildOf parent, Model m) : Widget(parent), model(std::move(m)), title(cellui::ChildOf{*this}) {}
@@ -108,7 +124,12 @@ class EffectsRack : public UIElement {
     std::string preset_mark; // which preset has the mark of a changed one, as its label shows it
     EffectValues defaults;
     std::optional<std::string> defaults_of; // the preset they are of
-    int row = 0, rows = 1;                  // in the stack
+    std::vector<Route> routes;
+    std::vector<std::unique_ptr<RouteRow>> route_rows;
+    std::unique_ptr<cellui::Button> add_route;
+    std::vector<std::string> route_sources; // the ids the rows were made to offer
+    std::vector<cellui::Connection> route_connections;
+    int row = 0, rows = 1; // in the stack
     std::vector<cellui::Connection> connections;
     cellui::ControlSkin skin;
     void paint();
@@ -125,6 +146,16 @@ class EffectsRack : public UIElement {
   void syncUnits();
   std::unique_ptr<Unit> make(Model model);
   void feed(Unit & unit);
+  void feedRoutes(Unit & unit);
+  // What a unit of the shown track could be routed to.
+  std::vector<RoutingTarget> targetsOf(const Unit & unit) const;
+  std::vector<Route> routesOf(const Unit & unit) const;
+  void makeRouteRow(Unit & unit, size_t at);
+  void changeRoute(Unit & unit, size_t at, const std::function<void(Routing &)> & change);
+  void removeRoute(Unit & unit, size_t at);
+  void offerRoutes(Unit & unit, int row, int col);
+  void addSource();
+  int tracksUsingInstrumentOf(int track_id) const;
   void arrange();
   void reveal(const Unit & unit);
   void placeUnits();
@@ -164,6 +195,7 @@ class EffectsRack : public UIElement {
   int shown_ = 0, list_cursor_ = -1, seen_track_ = -1;
   std::vector<std::unique_ptr<Unit>> units_;
   std::vector<std::unique_ptr<Unit>> gone_; // taken down outside their own handlers
+  std::vector<std::unique_ptr<cellui::Widget>> gone_widgets_;
   cellui::Widget * focus_ = nullptr;
   int top_ = 0, content_rows_ = 0;
   std::optional<uint64_t> seen_version_;
@@ -171,6 +203,7 @@ class EffectsRack : public UIElement {
   bool changed_ = true, arrange_ = true, shown_on_screen_ = true;
   const Unit * turning_ = nullptr; // the unit a control of is being dragged
   std::optional<EffectPlace> wanted_; // to focus once its unit is there
+  std::optional<std::string> wanted_source_;
   std::optional<EffectCopy> killed_;
   std::vector<cellui::Connection> connections_;
 };

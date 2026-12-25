@@ -231,10 +231,10 @@ class VoiceState : public TreeNode<VoiceState> {
     }
   }
 
-  // The track's modulator over the coming chunk: what it adds to `target` at
+  // The track's routings over the coming chunk: what they add to `target` at
   // each frame, in octaves, or null for nothing. A voice that has the
-  // parameter keeps the pointer for that chunk's render(); every other voice,
-  // and every one with another target, drops what it had.
+  // parameter keeps the pointer for that chunk's render(); every other voice
+  // ignores it.
   virtual void setModulation(ModulationTarget target, const float * offsets) {
     for (auto & [id, child] : getChildren()) {
       child->setModulation(target, offsets);

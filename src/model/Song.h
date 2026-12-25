@@ -26,7 +26,7 @@
 #include "../bus/BusEffectRegistry.h"
 #include "../util/constants.h"
 
-#include "Modulator.h"
+#include "SongSource.h"
 #include <algorithm>
 #include <chrono>
 #include <functional>
@@ -651,9 +651,24 @@ class Song : public SongObject {
   // to the track's node. Sub-tracks are not touched. False if `track_id`
   // names no track.
   bool editTrack(int track_id, const std::function<void(Track &)> & edit);
-  // Gives an instrument track an LFO, changes it, or takes it away (nullopt),
-  // as one edit. False if there is no such track or nothing to take away.
-  bool setTrackModulator(int track_id, const std::optional<Modulator> & modulator);
+  // The sources the song's routings take from, in the order they were added.
+  const std::vector<SongSource> & getSources() const { return tracks_->sources; }
+  // Adds a source of a kind ("lfo") under the lowest number that no source or
+  // routing uses, and returns its id; empty for no such kind.
+  std::string addSource(std::string_view element);
+  // Adds one as it is, as reading a file does.
+  void addSource(const SongSource & source);
+  // Changes a source's settings. False if there is no such source.
+  bool editSource(std::string_view id, const std::function<void(SongSource &)> & edit);
+  // Takes a source away, with every routing that names it, as one edit. Returns
+  // how many routings went, or -1 for no such source.
+  int removeSource(std::string_view id);
+  // The routings of an instrument track or of a pool instrument, by its internal id.
+  std::vector<Routing> getRoutings(int owner_id) const;
+  // False if the id names neither.
+  bool setRoutings(int owner_id, const std::vector<Routing> & routings);
+  // How many routings, in tracks and pool instruments, name this source.
+  int countRoutings(std::string_view source_id) const;
 
   // Compiles the document's track nodes into new objects now, preparing
   // instruments that need it with `provider`. An edit does this by itself
@@ -764,6 +779,12 @@ class Song : public SongObject {
   // can put a different node in a slot).
   doc::NodeId masterNode() const;
   doc::NodeId poolNode() const;
+  doc::NodeId sourcesNode() const;
+  doc::NodeId sourceNode(std::string_view id) const;
+  // The node of an instrument track or a pool instrument.
+  doc::NodeId routingOwner(int owner_id) const;
+  // Every node that can hold routings, with the routing's position in it.
+  std::vector<doc::NodeId> routingOwners() const;
   doc::NodeId busNode(int slot) const;
   std::shared_ptr<TrackCompiler> compiler_;
   std::shared_ptr<const CompiledTracks> tracks_;

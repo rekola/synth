@@ -95,23 +95,29 @@ sustain level as if the note were still down. This differs from `<envelope>`,
 where 0 is a short fade of 10 ms. A filter around a track hears no note ends, so
 its `release` does nothing.
 
-A track's LFO can move a `<resonantFilter>`'s cutoff, the one inside its
-instrument or the one around it (`docs/user-interface.md`, LFO). In the song
-file it is an element of the track:
+A routing can move a `<resonantFilter>`'s cutoff, the one inside an instrument
+or the one around a track (`docs/user-interface.md`, Sources and routings). In
+the song file the sources are a list, and a routing is an element of a track or
+of an instrument:
 
 ```xml
+<sources>
+  <lfo id="lfo1" shape="sine" rows="16" phase="0"/>
+</sources>
+...
 <resonantFilter cut="4000" res="1">
   <track id="0" instrument="i1">
-    <lfo target="resonantFilter.cutoff" on="track" shape="sine" rows="16" depth="-2"/>
+    <routing source="lfo1" target="resonantFilter.cutoff" on="track" depth="-2"/>
   </track>
 </resonantFilter>
 ```
 
-`target` is `resonantFilter.cutoff`, `soundfont.cutoff` or `fm.index`. `on="track"`
-means the filter around the track, not the one in each voice. `shape` is `sine`
-(default), `triangle`, `sawUp`, `sawDown` or `square`; `rows` the cycle (16);
-`depth` the octaves, signed (0: nothing happens); `sides` `one` (default) or
-`two`; `phase` in degrees (0).
+`shape` is `sine` (default), `triangle`, `sawUp`, `sawDown` or `square`; `rows`
+the cycle (16); `phase` in degrees (0). `target` is `resonantFilter.cutoff`,
+`soundfont.cutoff` or `fm.index`. `on="track"` means the filter around the track,
+not the one in each voice, and is only for a routing on a track. `depth` is in
+octaves, signed (0: nothing happens); `sides` `one` (default) or `two`. A routing
+whose source is not in the list is kept and does nothing.
 
 ## Position, sends, and other track-only attributes
 

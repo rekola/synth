@@ -1,11 +1,14 @@
 #ifndef _COMPILEDTRACKS_H_
 #define _COMPILEDTRACKS_H_
 
+#include "CurveSpec.h"
 #include "InstrumentPool.h"
 #include "Track.h"
 #include "../bus/BusEffectRegistry.h"
 
 #include <memory>
+#include <unordered_map>
+#include <vector>
 
 // The track tree, instrument pool and send bus as playback and the UI read
 // them: immutable objects built from the document's nodes (TrackCompiler).
@@ -27,6 +30,11 @@ struct CompiledTracks {
     std::shared_ptr<const BusEffect> effect;
   };
   BusSlot bus[2];
+  // The song's list of sources, and what the routings make of them: by the
+  // internal id of a track, and of an effect around one.
+  std::vector<SongSource> sources;
+  std::unordered_map<int, TrackCurves> curves;
+  std::unordered_map<int, AroundCurve> around;
 };
 
 #endif

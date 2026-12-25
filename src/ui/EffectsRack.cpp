@@ -8,6 +8,10 @@
 #include "../bus/BusEffectRegistry.h"
 #include "../instruments/InstrumentProvider.h"
 #include "../model/InstrumentTrack.h"
+#include "../model/SongSource.h"
+#include "../state/ParameterSource.h"
+#include "../model/TrackNodes.h"
+#include "RoutingText.h"
 #include "../model/LeafTrack.h"
 #include "../model/SendLevels.h"
 #include "../model/SongStructure.h"
@@ -54,6 +58,20 @@ std::string trackLabel(const Song & song, int track_id) {
 }
 
 const char * slotName(int slot) { return slot == 0 ? "A" : "B"; }
+
+EffectValues sourceValues(const SongSource & source) {
+  tracknodes::ParamBag bag;
+  source.storeParameters(bag);
+  return {bag.values().begin(), bag.values().end()};
+}
+
+const SongSource * findSource(const Song & song, const std::string & id) {
+  for (auto & source : song.getSources())
+    if (source.id() == id) return &source;
+  return nullptr;
+}
+
+std::string counted(int count, const char * what) { return std::to_string(count) + " " + what + (count == 1 ? "" : "s"); }
 
 } // namespace
 
@@ -270,7 +288,7 @@ void EffectsRack::defineCommands() {
   });
   define("yank", [this](Unit & unit) {
     if (!killed_) return getController().log("No effect has been cut or copied");
-    if (effectParameters(killed_->element).empty()) return;
+    if (effectParameters(killed_->element).empty() || shown_ == kSources) return;
     // A bus effect goes in a slot of the bus, a track effect around a track.
     if ((findBusEffectDescriptor(killed_->element) != nullptr) != (shown_ == 0)) return getController().log(shown_ == 0 ? "A track effect cannot go on the send bus" : "A bus effect cannot go on a track");
     if (shown_ == 0) return put(unit, *killed_);
@@ -291,6 +309,7 @@ void EffectsRack::defineCommands() {
   });
   define("fold-effect", [this](Unit & unit) { unit.title.fold_toggled.emit(); });
   commands_.define(Command{"add-effect"}, [this] {
+    if (shown_ == kSources) return addSource();
     for (auto & unit : units_) {
       if (unit->model.kind != Kind::EMPTY_SLOT && unit->model.kind != Kind::ADD) continue;
       auto [row, col] = unit->title.screenPosition();
@@ -309,7 +328,10 @@ void EffectsRack::defineCommands() {
 }
 
 bool EffectsRack::render(const StyleProvider & styles, bool refresh, bool focused) {
-  if (!activeModal()) gone_.clear();
+  if (!activeModal()) {
+    gone_.clear();
+    gone_widgets_.clear();
+  }
   auto & song = getController().getSong();
   const auto version = song.getVersion();
   const uint64_t packed = (static_cast<uint64_t>(static_cast<uint32_t>(version.getMajor())) << 32) | static_cast<uint32_t>(version.getMinor());
@@ -352,6 +374,7 @@ bool EffectsRack::render(const StyleProvider & styles, bool refresh, bool focuse
       unit->skin = skinOf(styles.panel(PanelLook::PLAIN));
       if (unit->preset) unit->preset->setSkin(unit->skin);
       for (auto & knob : unit->sends) knob->setSkin(unit->skin);
+      for (auto & row : unit->route_rows) row->restyle(unit->skin, styles.panel(PanelLook::PLAIN).quiet);
       if (unit->panel) {
         unit->panel->restyle(styles);
         unit->skin.background = unit->panel->plate();
@@ -395,6 +418,8 @@ void EffectsRack::syncList() {
   }
   rows.push_back({0, "Master", true});
   list_ids_.push_back(song.getMasterTrack().getInternalId());
+  rows.push_back({0, "Sources", true});
+  list_ids_.push_back(kSources);
   list_.setRows(std::move(rows));
   if (std::find(list_ids_.begin(), list_ids_.end(), shown_) == list_ids_.end()) shown_ = 0;
   show(shown_);
@@ -411,6 +436,11 @@ void EffectsRack::show(int which) {
 std::vector<EffectsRack::Model> EffectsRack::models() const {
   auto & song = getController().getSong();
   std::vector<Model> out;
+  if (shown_ == kSources) {
+    for (auto & source : song.getSources()) out.push_back({Kind::SOURCE, EffectPlace::track(0), source.element(), source.id()});
+    out.push_back({Kind::ADD_SOURCE, EffectPlace::track(0), ""});
+    return out;
+  }
   if (shown_ == 0) {
     for (int slot : {0, 1}) {
       auto element = effectedit::element(song, EffectPlace::bus(slot));
@@ -420,7 +450,7 @@ std::vector<EffectsRack::Model> EffectsRack::models() const {
   }
   const bool master = shown_ == song.getMasterTrack().getInternalId();
   // As the sound goes: what makes it, the effects from the innermost out, where it is sent.
-  if (!master) out.push_back({Kind::SOURCE, EffectPlace::track(shown_), ""});
+  if (!master) out.push_back({Kind::INSTRUMENT, EffectPlace::track(shown_), ""});
   for (int id : effectedit::chainOf(song, shown_)) out.push_back({Kind::EFFECT, EffectPlace::track(id), effectedit::element(song, EffectPlace::track(id))});
   out.push_back({Kind::ADD, EffectPlace::track(shown_), ""});
   if (!master) out.push_back({Kind::SENDS, EffectPlace::track(shown_), ""});
@@ -460,6 +490,14 @@ void EffectsRack::syncUnits() {
         lost = false;
       }
     wanted_.reset();
+  }
+  if (wanted_source_) {
+    for (auto & unit : units_)
+      if (unit->model.kind == Kind::SOURCE && unit->model.source == *wanted_source_) {
+        focus(&unit->title);
+        lost = false;
+      }
+    wanted_source_.reset();
   }
   if (in_units && lost) focus(units_.empty() ? static_cast<cellui::Widget *>(&list_) : &units_[std::min(at, units_.size() - 1)]->title);
   // A control that has gone from its panel, or was turned off, gives the focus to its unit.
@@ -539,6 +577,26 @@ std::unique_ptr<EffectsRack::Unit> EffectsRack::make(Model model) {
     watchFocus(unit, *unit.power);
     if (unit.preset) watchFocus(unit, *unit.preset);
   }
+  if (unit.model.kind == Kind::SOURCE) {
+    const auto id = unit.model.source;
+    unit.panel = RackPanel::make(cellui::ChildOf(unit), unit.model.element, charts_, static_cast<float>(getController().getSampleRate()));
+    unit.panel->restyle(styles);
+    unit.skin.background = unit.panel->plate();
+    keep.push_back(unit.panel->edited.connect([this, id](const RackPanel::Change & change) {
+      auto & edited = getController().getSong();
+      Song::Edit scope(edited, "edit source", Song::Edit::Kind::STRUCTURE, Song::Edit::Origin::USER, !turning_);
+      edited.editSource(id, [&](SongSource & source) {
+        tracknodes::ParamBag bag;
+        source.storeParameters(bag);
+        for (auto & [name, text] : change) bag.set(name, text);
+        source.loadParameters(bag);
+      });
+    }));
+    keep.push_back(unit.panel->turn_began.connect([this, &unit] { beginTurn(unit, "edit " + unit.title.name()); }));
+    keep.push_back(unit.panel->turn_ended.connect([this] { endTurn(); }));
+    keep.push_back(unit.panel->menu_requested.connect([this](cellui::Widget * control, int row, int col) { controlMenu(control, row, col); }));
+    for (auto child : unit.panel->children()) watchFocus(unit, *child);
+  }
   if (unit.model.kind == Kind::SENDS) {
     const int track = place.track_id;
     for (int send : {0, 1, 2}) {
@@ -571,7 +629,8 @@ void EffectsRack::feed(Unit & unit) {
   auto & song = getController().getSong();
   auto & place = unit.model.place;
   RackTitle::Look look;
-  look.folds = unit.panel || !unit.sends.empty();
+  if (unit.model.kind == Kind::INSTRUMENT || unit.model.kind == Kind::EFFECT) feedRoutes(unit);
+  look.folds = unit.panel || !unit.sends.empty() || !unit.route_rows.empty() || unit.add_route;
   look.folded = unit.folded;
   switch (unit.model.kind) {
     case Kind::EMPTY_SLOT:
@@ -592,7 +651,19 @@ void EffectsRack::feed(Unit & unit) {
         if (!unit.sends[i]->turning()) unit.sends[i]->setValue(levels[i]);
       break;
     }
+    case Kind::ADD_SOURCE:
+      look.name = "Add LFO";
+      look.offers = true;
+      break;
     case Kind::SOURCE: {
+      const auto source = findSource(song, unit.model.source);
+      if (!source) break;
+      look.name = source->name();
+      look.note = counted(song.countRoutings(source->id()), "routing");
+      if (auto fresh = makeSource(source->element()); fresh && unit.panel) unit.panel->show(sourceValues(*source), sourceValues(*fresh));
+      break;
+    }
+    case Kind::INSTRUMENT: {
       auto track = song.getMasterTrack().getChildByInternalId(place.track_id);
       auto played = dynamic_cast<const InstrumentTrack *>(track);
       const auto & pool = song.getInstrumentPool().getInstruments();
@@ -693,6 +764,20 @@ void EffectsRack::arrange() {
       }
       if (open) high += knob_rows + 2;
     }
+    for (auto & route : unit->route_rows) {
+      route->setVisible(open);
+      if (!open) continue;
+      route->arrange(width);
+      route->place(high, 0);
+      high += RouteRow::kRows + 1;
+    }
+    if (unit->add_route) {
+      unit->add_route->setVisible(open);
+      if (open) {
+        unit->add_route->place(high, 2);
+        high += 2;
+      }
+    }
     unit->rows = high;
     unit->resize(high, width);
     unit->title.resize(1, width);
@@ -737,6 +822,9 @@ std::vector<cellui::Widget *> EffectsRack::stops(const Unit & unit) const {
     for (auto control : u.panel->controls()) out.push_back(control);
   for (auto & knob : u.sends) out.push_back(knob.get());
   if (u.level) out.push_back(u.level.get());
+  for (auto & route : u.route_rows)
+    for (auto control : route->controls()) out.push_back(control);
+  if (u.add_route) out.push_back(u.add_route.get());
   return out;
 }
 
@@ -876,7 +964,8 @@ void EffectsRack::afterPut(const EffectPlace & place) {
 }
 
 void EffectsRack::offerEffects(Unit & unit, int row, int col) {
-  if (unit.model.kind == Kind::SOURCE || unit.model.kind == Kind::SENDS) return;
+  if (unit.model.kind == Kind::ADD_SOURCE) return addSource();
+  if (unit.model.kind == Kind::INSTRUMENT || unit.model.kind == Kind::SENDS || unit.model.kind == Kind::SOURCE) return;
   auto alive = unit.life();
   const auto offered = effectedit::available(shown_ == 0);
   std::vector<std::string> names;
@@ -911,6 +1000,226 @@ void EffectsRack::endTurn() {
 
 void EffectsRack::removeUnit(Unit & unit) {
   if (unit.model.kind == Kind::EFFECT) effectedit::remove(getController().getSong(), unit.model.place);
+  if (unit.model.kind == Kind::SOURCE) {
+    const auto name = sourceName(unit.model.source);
+    const int gone = getController().getSong().removeSource(unit.model.source);
+    if (gone >= 0) getController().log("Removed " + name + (gone ? " and its " + counted(gone, "routing") : ""));
+  }
+}
+
+void EffectsRack::addSource() {
+  wanted_source_ = getController().getSong().addSource("lfo");
+  seen_version_.reset();
+  invalidate();
+}
+
+// --- Routings
+
+void EffectsRack::showRoutings(int track_id) {
+  auto & song = getController().getSong();
+  seen_track_ = song.getCurrentTrackId();
+  shown_ = kSources;
+  auto playable = song.getPlayableTrackIds();
+  if (track_id >= 0 && !playable.empty()) shown_ = std::find(playable.begin(), playable.end(), track_id) != playable.end() ? track_id : playable.front();
+  syncList();
+  list_cursor_ = list_.cursor();
+  arrange_ = true;
+  syncUnits();
+  if (units_.empty()) return;
+  Unit * found = units_.front().get();
+  for (auto & unit : units_)
+    if (!unit->route_rows.empty()) {
+      found = unit.get();
+      break;
+    }
+  focus(&found->title);
+}
+
+int EffectsRack::tracksUsingInstrumentOf(int track_id) const {
+  auto & song = getController().getSong();
+  auto track = dynamic_cast<const InstrumentTrack *>(song.getMasterTrack().getChildByInternalId(track_id));
+  if (!track) return 0;
+  int count = 0;
+  for (int id : song.getPlayableTrackIds()) {
+    auto other = dynamic_cast<const InstrumentTrack *>(song.getMasterTrack().getChildByInternalId(id));
+    if (other && other->getInstrumentId() == track->getInstrumentId()) count++;
+  }
+  return count;
+}
+
+std::vector<RoutingTarget> EffectsRack::targetsOf(const Unit & unit) const {
+  auto & song = getController().getSong();
+  std::vector<RoutingTarget> out;
+  if (shown_ <= 0) return out;
+  const bool instrument = unit.model.kind == Kind::INSTRUMENT;
+  const auto effect = instrument ? nullptr : song.getMasterTrack().getChildByInternalId(unit.model.place.track_id);
+  for (auto & target : routingTargets(song.getMasterTrack(), shown_, song.getInstrumentPool()))
+    if (instrument ? !target.around_track : target.around_track && target.nodes.front() == effect) out.push_back(target);
+  return out;
+}
+
+// The instrument's unit holds what is in the instrument, and what has lost its
+// target; an effect's holds what moves that effect around the track.
+std::vector<EffectsRack::Route> EffectsRack::routesOf(const Unit & unit) const {
+  auto & song = getController().getSong();
+  std::vector<Route> out;
+  if (shown_ <= 0 || unit.model.place.isBus()) return out;
+  auto track = dynamic_cast<const InstrumentTrack *>(song.getMasterTrack().getChildByInternalId(shown_));
+  if (!track) return out;
+  const auto targets = routingTargets(song.getMasterTrack(), shown_, song.getInstrumentPool());
+  const bool instrument = unit.model.kind == Kind::INSTRUMENT;
+  const auto effect = instrument ? nullptr : song.getMasterTrack().getChildByInternalId(unit.model.place.track_id);
+  auto take = [&](int owner, const std::vector<Routing> & routings, bool shared) {
+    for (size_t i = 0; i < routings.size(); i++) {
+      const auto target = findTarget(targets, routings[i]);
+      const bool around = !shared && target && target->around_track;
+      if (instrument ? !around : around && target->nodes.front() == effect) out.push_back({owner, i, routings[i], shared});
+    }
+  };
+  if (auto pooled = song.getInstrumentPool().getByIndex(track->getInstrumentId())) take(pooled->getInternalId(), song.getRoutings(pooled->getInternalId()), true);
+  take(shown_, song.getRoutings(shown_), false);
+  return out;
+}
+
+void EffectsRack::feedRoutes(Unit & unit) {
+  auto & song = getController().getSong();
+  auto routes = routesOf(unit);
+  const bool offers = !targetsOf(unit).empty();
+  std::vector<std::string> sources, names;
+  for (auto & source : song.getSources()) {
+    sources.push_back(source.id());
+    names.push_back(source.name());
+  }
+  // A source that is not in the list is still shown by its name.
+  for (auto & route : routes)
+    if (std::find(sources.begin(), sources.end(), route.routing.source) == sources.end()) {
+      sources.push_back(route.routing.source);
+      names.push_back(sourceName(route.routing.source) + " (missing)");
+    }
+  auto same = [](const Route & a, const Route & b) { return a.owner == b.owner && a.index == b.index; };
+  const bool keep = sources == unit.route_sources && routes.size() == unit.routes.size() && std::equal(routes.begin(), routes.end(), unit.routes.begin(), same) && offers == static_cast<bool>(unit.add_route);
+  unit.routes = std::move(routes);
+  if (!keep) {
+    unit.route_connections.clear();
+    auto drop = [this](std::unique_ptr<cellui::Widget> widget) {
+      widget->setVisible(false);
+      widget->detach();
+      gone_widgets_.push_back(std::move(widget));
+    };
+    for (auto & row : unit.route_rows) drop(std::move(row));
+    unit.route_rows.clear();
+    if (unit.add_route) drop(std::move(unit.add_route));
+    unit.route_sources = sources;
+    for (size_t at = 0; at < unit.routes.size(); at++) {
+      unit.route_rows.push_back(std::make_unique<RouteRow>(cellui::ChildOf(unit), names));
+      makeRouteRow(unit, at);
+    }
+    if (offers) {
+      unit.add_route = std::make_unique<cellui::Button>(cellui::ChildOf(unit), "Add routing");
+      auto & button = *unit.add_route;
+      unit.route_connections.push_back(button.clicked.connect([this, &unit, &button] {
+        const auto [row, col] = button.screenPosition();
+        offerRoutes(unit, row, col);
+      }));
+      unit.route_connections.push_back(button.on<cellui::FocusIn>([this, &button](const cellui::FocusIn &, EventContext &) {
+        if (focus_ != &button) focus(&button);
+        return Handled::no;
+      }));
+    }
+    arrange_ = changed_ = true;
+  }
+  for (size_t at = 0; at < unit.routes.size(); at++) {
+    auto & route = unit.routes[at];
+    auto & row = *unit.route_rows[at];
+    std::string note = route.shared ? "instrument, on " + counted(tracksUsingInstrumentOf(shown_), "track") : "this track";
+    if (auto obstacle = routingtext::obstacle(song, shown_, route.routing); !obstacle.empty()) note += "; " + obstacle;
+    row.restyle(unit.skin, synthStyles().panel(PanelLook::PLAIN).quiet);
+    row.setText(routingtext::targetName(route.routing), note);
+    const auto chosen = std::find(unit.route_sources.begin(), unit.route_sources.end(), route.routing.source);
+    row.show(static_cast<int>(chosen - unit.route_sources.begin()), route.routing);
+  }
+}
+
+void EffectsRack::makeRouteRow(Unit & unit, size_t at) {
+  auto & row = *unit.route_rows[at];
+  auto & keep = unit.route_connections;
+  keep.push_back(row.source.changed.connect([this, &unit, &row, at] {
+    const auto chosen = static_cast<size_t>(row.source.selected());
+    if (chosen < unit.route_sources.size()) changeRoute(unit, at, [&](Routing & routing) { routing.source = unit.route_sources[chosen]; });
+  }));
+  keep.push_back(row.depth.changed.connect([this, &unit, at](float value) { changeRoute(unit, at, [value](Routing & routing) { routing.depth = value; }); }));
+  keep.push_back(row.depth.turn_began.connect([this, &unit] { beginTurn(unit, "edit routing"); }));
+  keep.push_back(row.depth.turn_ended.connect([this] { endTurn(); }));
+  keep.push_back(row.depth.menu_requested.connect([this, &row](int screen_row, int col) { controlMenu(&row.depth, screen_row, col); }));
+  keep.push_back(row.sides.changed.connect([this, &unit, at](int chosen) { changeRoute(unit, at, [chosen](Routing & routing) { routing.two_sided = chosen == 1; }); }));
+  keep.push_back(row.remove.clicked.connect([this, &unit, at] { removeRoute(unit, at); }));
+  for (auto control : row.controls())
+    keep.push_back(control->on<cellui::FocusIn>([this, control](const cellui::FocusIn &, EventContext &) {
+      if (focus_ != control) focus(control);
+      return Handled::no;
+    }));
+}
+
+void EffectsRack::changeRoute(Unit & unit, size_t at, const std::function<void(Routing &)> & change) {
+  if (at >= unit.routes.size()) return;
+  auto & song = getController().getSong();
+  auto & route = unit.routes[at];
+  auto routings = song.getRoutings(route.owner);
+  if (route.index >= routings.size()) return;
+  change(routings[route.index]);
+  Song::Edit scope(song, "edit routing", Song::Edit::Kind::STRUCTURE, Song::Edit::Origin::USER, !turning_);
+  song.setRoutings(route.owner, routings);
+}
+
+void EffectsRack::removeRoute(Unit & unit, size_t at) {
+  if (at >= unit.routes.size()) return;
+  auto & song = getController().getSong();
+  auto & route = unit.routes[at];
+  auto routings = song.getRoutings(route.owner);
+  if (route.index >= routings.size()) return;
+  routings.erase(routings.begin() + static_cast<std::ptrdiff_t>(route.index));
+  song.setRoutings(route.owner, routings);
+}
+
+// Each source to each parameter of the unit: on this track first, then, for what
+// is in the instrument, in the instrument.
+void EffectsRack::offerRoutes(Unit & unit, int row, int col) {
+  auto & song = getController().getSong();
+  auto track = dynamic_cast<const InstrumentTrack *>(song.getMasterTrack().getChildByInternalId(shown_));
+  if (!track) return;
+  const auto pooled = song.getInstrumentPool().getByIndex(track->getInstrumentId());
+  struct Offer {
+    int owner;
+    std::string source; // empty for a new one
+    std::string target;
+    bool around_track;
+  };
+  std::vector<Offer> offers;
+  std::vector<std::string> names;
+  const auto targets = targetsOf(unit);
+  for (const bool shared : {false, true}) {
+    if (shared && (!pooled || unit.model.kind != Kind::INSTRUMENT)) break;
+    const int owner = shared ? pooled->getInternalId() : shown_;
+    const std::string where = shared ? " (in the instrument, on " + counted(tracksUsingInstrumentOf(shown_), "track") + ")" : "";
+    for (auto & target : targets) {
+      std::vector<std::pair<std::string, std::string>> sources;
+      for (auto & source : song.getSources()) sources.emplace_back(source.id(), source.name());
+      sources.emplace_back("", "New LFO");
+      for (auto & [id, name] : sources) {
+        offers.push_back({owner, id, target.parameter->name, target.around_track});
+        names.push_back(name + " " + glyph::kRoutedTo + " " + target.parameter->label + where);
+      }
+    }
+  }
+  auto alive = unit.life();
+  const int chosen = uiContext()->chooseFromMenu(names, -1, row, col);
+  if (chosen < 0 || alive.expired()) return;
+  auto offer = offers[static_cast<size_t>(chosen)];
+  Song::Edit scope(song, "add routing");
+  if (offer.source.empty()) offer.source = song.addSource("lfo");
+  auto routings = song.getRoutings(offer.owner);
+  routings.push_back({offer.source, offer.target, offer.around_track, -2.0f, false});
+  song.setRoutings(offer.owner, routings);
 }
 
 void EffectsRack::moveUnit(bool outward) {
@@ -968,6 +1277,8 @@ void EffectsRack::unitMenu(Unit & unit, int row, int col) {
     items[5].enabled = killed_.has_value();
     items[7].enabled = effectedit::canMove(song, unit.model.place, false);
     items[8].enabled = effectedit::canMove(song, unit.model.place, true);
+  } else if (unit.model.kind == Kind::SOURCE) {
+    items = {Item::named("Remove", "remove-effect")};
   } else if (unit.model.kind == Kind::ADD || unit.model.kind == Kind::EMPTY_SLOT) {
     items = {Item::named("Add Effect...", "add-effect"), Item::named("Paste", "yank")};
     items[1].enabled = killed_.has_value();

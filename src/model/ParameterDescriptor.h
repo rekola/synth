@@ -4,7 +4,7 @@
 #include <utility>
 #include <vector>
 
-// The parameters a modulator can move. The audio side knows a parameter by
+// The parameters a routing can move. The audio side knows a parameter by
 // this, never by its name.
 enum class ModulationTarget { NONE,
                               SOUNDFONT_CUTOFF,
@@ -13,7 +13,7 @@ enum class ModulationTarget { NONE,
 
 // What a parameter is called, what it means and between which values it lies.
 // An effect's settings are these (effects/EffectParameters.h), known by the
-// attribute they are stored under. So are the parameters a modulator can move,
+// attribute they are stored under. So are the parameters a routing can move,
 // which need no attribute of their own and are known by a name of their own.
 struct ParameterDescriptor {
   enum class Kind { VALUE,
@@ -36,7 +36,7 @@ struct ParameterDescriptor {
                      LOG,
                      SQUARE };
 
-  const char * name; // the attribute, or the name a modulator's target has in a song file
+  const char * name; // the attribute, or the name a routing's target has in a song file
   const char * label;
   Kind kind = Kind::VALUE;
   Unit unit = Unit::NONE;
@@ -45,7 +45,7 @@ struct ParameterDescriptor {
   std::vector<std::pair<const char *, const char *> > choices; // the stored text, and what to call it
   bool more = false;                                           // seldom turned: an editor may put it behind the others
 
-  // A modulator's offset to this is in octaves: the value is multiplied by 2^offset.
+  // A routing's offset to this is in octaves: the value is multiplied by 2^offset.
   ModulationTarget target = ModulationTarget::NONE;
   bool around_track = false; // the node that has it can be modulated around a track, not only inside each voice
 
@@ -57,7 +57,7 @@ inline const ParameterDescriptor kSoundFontCutoff = {
     "soundfont.cutoff", "Filter cutoff", ParameterDescriptor::Kind::VALUE, ParameterDescriptor::Unit::HERTZ, 20.0f, 20000.0f, ParameterDescriptor::Taper::LOG, {}, false, ModulationTarget::SOUNDFONT_CUTOFF, false};
 inline const ParameterDescriptor kResonantFilterCutoff = {
     "resonantFilter.cutoff", "Resonant filter cutoff", ParameterDescriptor::Kind::VALUE, ParameterDescriptor::Unit::HERTZ, 20.0f, 20000.0f, ParameterDescriptor::Taper::LOG, {}, false, ModulationTarget::RESONANT_FILTER_CUTOFF, true};
-// How far a modulator can drive an FM voice's index, in radians: beyond this
+// How far routings can drive an FM voice's index, in radians: beyond this
 // the sidebands fold back from half the sample rate.
 constexpr float kMaxModulatedFmIndex = 16.0f;
 inline const ParameterDescriptor kFmIndex = {

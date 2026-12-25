@@ -514,11 +514,8 @@ UI::initializeCommands() {
     reply("There is no equalizer on the current track");
   });
   commands_.define(cellui::Command{"chord-graph"}, [this]() { showChordGraph(); });
-  commands_.define(cellui::Command{"edit-lfo"}, [this]() { showModulationSettings(getController().getSong().getCurrentTrackId()); });
-  commands_.define(cellui::Command{"remove-lfo"}, [this]() {
-    auto & song = getController().getSong();
-    reply(song.setTrackModulator(song.getCurrentTrackId(), std::nullopt) ? "Removed the LFO" : "The current track has no LFO");
-  });
+  commands_.define(cellui::Command{"edit-routings"}, [this]() { showRoutings(std::max(0, getController().getSong().getCurrentTrackId())); });
+  commands_.define(cellui::Command{"show-sources"}, [this]() { showRoutings(-1); });
   commands_.define(cellui::Command{"about"}, [this]() { showInfoDialog(kAboutTitle, kAboutMarkdown); });
 
   // The device pickers list what is available right now (read fresh each
