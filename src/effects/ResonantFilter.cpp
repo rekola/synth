@@ -10,6 +10,7 @@
 #include "../state/EnvelopeState.h"
 #include "../state/ModulationCurve.h"
 #include "../util/constants.h"
+#include "../util/Velocity.h"
 
 #include <algorithm>
 #include <array>
@@ -39,6 +40,7 @@ public:
       res_(filter.get_res()),
       sample_rate_(static_cast<float>(channel_config.getAudioOutSampleRate())),
       envelope_state_(channel_config.getAudioOutSampleRate(), envelope, 0, 0, true),
+      release_(envelope.getRelease()),
       main_slots_(channel_config.numberOfChannels()),
       bank_(main_slots_ + 2)
   { }
@@ -59,6 +61,12 @@ public:
   // blocks, which would otherwise shift what a raw index means block to
   // block). Returns whether there was anything to filter this block, for
   // the caller's own isEffectActive() bookkeeping.
+  // The note ended: the cutoff falls to `cutmin` over the release, scaled by the
+  // release velocity. A release of 0 holds it where its envelope takes it.
+  void release(int lift) {
+    if (release_ > 0.0f) envelope_state_.beginRelease(release_ * velocity::releaseTimeFactor(lift));
+  }
+
   // `offsets`: a modulator's octaves on the cutoff at each frame of this
   // block, or null. A base of nothing stays nothing.
   bool applyEffect(AudioBuffer & input_data, float aftertouch_value, const float * offsets = nullptr) {
@@ -125,6 +133,7 @@ private:
  float sample_rate_;
 
  EnvelopeState envelope_state_;
+ float release_;
 
  int main_slots_;
  dsp::MoogBank bank_;
@@ -186,6 +195,19 @@ public:
     VoiceState::setModulation(target, offsets);
   }
 
+  void setReleaseVelocity(int lift) override {
+    lift_ = lift;
+    VoiceState::setReleaseVelocity(lift);
+  }
+  void stopNote() override {
+    dsp_.release(lift_);
+    VoiceState::stopNote();
+  }
+  void releaseModulationEnvelopes() override {
+    dsp_.release(lift_);
+    VoiceState::releaseModulationEnvelopes();
+  }
+
 protected:
   void applyEffect(AudioBuffer & input_data) override {
     auto aftertouch_value = use_aftertouch_ ? getAftertouch() : 1.0f;
@@ -196,6 +218,7 @@ private:
   ResonantFilterDsp dsp_;
   bool use_aftertouch_;
   const float * offsets_ = nullptr;
+  int lift_ = 64;
 };
 
 }

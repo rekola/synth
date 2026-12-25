@@ -118,6 +118,13 @@ class VoiceState : public TreeNode<VoiceState> {
 
   virtual void killNote() { killChildren(); }
 
+  // The note ended, for envelopes that shape something other than whether it sounds.
+  // An amplitude envelope keeps stopNote() from its children, so they play through
+  // its release; this it passes on.
+  virtual void releaseModulationEnvelopes() {
+    for (auto & [id, child] : getChildren()) child->releaseModulationEnvelopes();
+  }
+
   // The release velocity ("lift") of the OFF about to stop this voice,
   // fixed when the OFF arrives: it scales the release time of every envelope
   // the voice has (velocity::releaseTimeFactor()). Set before stopNote(); a

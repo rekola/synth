@@ -86,6 +86,15 @@ here commonly wraps (`<padsynth>`, `<additive>`, `<fm>`) are `Instrument`
 leaves, not effects, so they're out of this page's scope - see
 `docs/padsynth.md`/`docs/additive.md`/`docs/fm.md`.
 
+A `<resonantFilter>` inside an instrument also takes `<envelope>`'s attributes:
+its envelope moves the cutoff from `cutmin` towards `cutmax`. With `release`
+above 0 the cutoff falls back to `cutmin` when the note ends, over that time (the
+time to fall 80 dB, scaled by the release velocity as other releases are). A
+`release` of 0, the default, means **hold**: the envelope goes on towards its
+sustain level as if the note were still down. This differs from `<envelope>`,
+where 0 is a short fade of 10 ms. A filter around a track hears no note ends, so
+its `release` does nothing.
+
 A track's LFO can move a `<resonantFilter>`'s cutoff, the one inside its
 instrument or the one around it (`docs/user-interface.md`, LFO). In the song
 file it is an element of the track:
