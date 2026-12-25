@@ -13,10 +13,10 @@
 
 class Controller;
 
-// The chords of the song's scale as a graph: each chord a node named with the degrees that play it, joined to those it
+// The chords that chord entry offers in the song's scale as a graph: each a node named with the notes whose keys enter it, joined to those it
 // leads to best, the stronger and nearer the better (chords::movement()). Under it the chord at the cursor and its best
-// movements in numbers. Enter, following an edge and a click sound the chord on the current track, voiced
-// after the one heard before it.
+// movements in numbers. Enter and following an edge sound the chord on the current track for a moment, the
+// mouse button for as long as it is down on one, voiced after the one heard before it.
 class ChordGraphDialog : public cellui::ModalDialog {
  public:
   ChordGraphDialog(cellui::Widget & root, cellui::Plane & screen, cellui::EventLoop & loop, const cellui::Charts & charts, Controller & controller);
@@ -40,7 +40,7 @@ class ChordGraphDialog : public cellui::ModalDialog {
   void close() override;
 
  private:
-  void sound(uint32_t node);
+  void sound(uint32_t node, bool held = false);
   void drawDetails();
 
   cellui::Widget & root_;
@@ -52,7 +52,7 @@ class ChordGraphDialog : public cellui::ModalDialog {
 
   std::unique_ptr<cellui::Plane> plane_;
   std::unique_ptr<cellui::Graph> graph_;
-  cellui::Connection activated_, clicked_, moved_;
+  cellui::Connection activated_, pressed_, released_, moved_;
   int top_ = 0, left_ = 0, rows_ = 0, cols_ = 0;
 
   // The chord heard last, and its notes.

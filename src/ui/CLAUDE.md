@@ -137,7 +137,7 @@ page (`InteractiveUI::showSongSettings()`, a cellui `FormModal` with drop-down f
 the check of them together and `apply()`, which does what differs in one edit, tuning first, then scale, then key); the
 commands above still set each alone (`set-song-key` through the same check and apply). `UI::showEffectSettings(effect id)` shows an effect in the
 rack by its internal id, from wherever the effect was picked (`edit-equalizer` finds the current track's, the outline's `outline-effect-settings` its row's). `chord-graph` (`UI::showChordGraph()`, `ChordGraphDialog`) shows the
-scale's chords in a cellui `Graph`: the nodes, the edges and the voicing come from `model/ChordMovement.h`, and `ChordPlayer::soundChord()` plays one.
+scale's chords in a cellui `Graph`: the nodes, the edges and the voicing come from `model/ChordMovement.h`, and `ChordPlayer::soundChord()` plays one, all its notes in one turn. The nodes are `chordsOffered()`: what `complete()` gives for every note of the scale, `ChordNode::degrees` the notes whose key enters the chord. The mouse button sounds a chord on `Graph::pressed` and lets it go on `released`.
 The dialog hands its keys and pointer to the graph (`postDirect()`), which is attached to the UI only for its frames. What needs a cursor
 (`set-tempo-change`, `set-signature-change`) or the display (`set-quality`, `set-cadence-divisor`) is not here.
 The transport commands (`toggle-playing`, `play`, `pause`) change it and say nothing: `UI::noteTransport()`,
