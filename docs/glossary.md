@@ -223,6 +223,11 @@ change applies on the next multiple of that many rows counted from the origin
 of the bars in force, so 24 gives 24-row sections in any signature. Song-wide;
 there is no per-clip value yet.
 
+**LFO**
+A low-frequency oscillator on an instrument track that moves one parameter
+around its base value, as a function of the position in the song, or of the
+rows since its clip was launched (user-interface.md, LFO).
+
 **Lift**
 An OFF's velocity: how fast the key is let go. It scales the release time of
 every envelope the note has, fixed when the OFF arrives:
@@ -332,6 +337,16 @@ A third scale holds both: the **diamond**, the 13 notes of the 7-limit
 tonality diamond (the two 7-note cores and the two tritones). A harmonic
 seventh is named by its lowest note, a subharmonic seventh by its top note, its
 *root* (extended-diamond.md, The diamond scale).
+
+**Modulation**
+Moving a parameter by something other than an edit of it: what is stored stays
+the *base* value, and the source adds an *offset* to it, in octaves for the
+parameters an LFO can move.
+
+**Parameter**
+A setting of an instrument or effect with a name, a unit and a range. An LFO
+can move those its track's instrument, or a resonant filter around the track,
+offers.
 
 **Overtone profile and shared overtones**
 A sounding note's overtone profile is how loud each of its overtones

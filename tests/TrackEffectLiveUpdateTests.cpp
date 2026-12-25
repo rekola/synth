@@ -257,9 +257,9 @@ TEST(every_track_effect_changes_under_a_held_note) {
     checkHeld(held, name + " on", [&] { effectedit::setEnabled(held.song, place, true); }, 4.0f);
     const auto before = effectedit::values(held.song, place);
     for (auto & parameter : effectParameters(effect.element)) {
-      if (parameter.kind == EffectParameter::Kind::CHOICE) continue;
+      if (parameter.kind == ParameterDescriptor::Kind::CHOICE) continue;
       const string setting = parameter.name;
-      const string text = parameter.kind == EffectParameter::Kind::SWITCH ? "true" : effectNumberText((effectNumber(before, setting.c_str()) + parameter.max) / 2.0f);
+      const string text = parameter.kind == ParameterDescriptor::Kind::SWITCH ? "true" : effectNumberText((effectNumber(before, setting.c_str()) + parameter.max) / 2.0f);
       effectedit::setValues(held.song, place, {{setting, text}});
       const auto changed = held.run(40);
       peak(changed); // finite
@@ -354,10 +354,10 @@ TEST(effect_parameters_go_round_through_every_effect) {
       for (auto & parameter : effectParameters(effect.element)) {
         if (string(parameter.name) == "preset") continue;
         if (effect.element == "biquadFilter") effectedit::setValues(song, place, {{"type", "peak"}}); // the one type with every setting
-        const bool number = parameter.kind != EffectParameter::Kind::CHOICE && parameter.kind != EffectParameter::Kind::SWITCH;
-        const float wanted = parameter.kind == EffectParameter::Kind::WHOLE ? parameter.max : parameter.min + (string(parameter.name).ends_with('Q') ? 0.1f : 0.5f) * (parameter.max - parameter.min);
-        const string text = number ? effectNumberText(wanted) : parameter.kind == EffectParameter::Kind::SWITCH ? "true"
-                                                                                                                : parameter.choices.back().first;
+        const bool number = parameter.kind != ParameterDescriptor::Kind::CHOICE && parameter.kind != ParameterDescriptor::Kind::SWITCH;
+        const float wanted = parameter.kind == ParameterDescriptor::Kind::WHOLE ? parameter.max : parameter.min + (string(parameter.name).ends_with('Q') ? 0.1f : 0.5f) * (parameter.max - parameter.min);
+        const string text = number ? effectNumberText(wanted) : parameter.kind == ParameterDescriptor::Kind::SWITCH ? "true"
+                                                                                                                    : parameter.choices.back().first;
         effectedit::setValues(song, place, {{parameter.name, text}});
         const auto values = effectedit::values(song, place);
         const bool kept = values.count(parameter.name) && (number ? fabsf(effectNumber(values, parameter.name) - wanted) < 1e-3f * max(1.0f, fabsf(wanted)) : values.at(parameter.name) == text || (text == "true" && values.at(parameter.name) == "1"));

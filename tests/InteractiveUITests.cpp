@@ -16,6 +16,7 @@
 #include "../src/model/Clip.h"
 #include "../src/model/DefaultSong.h"
 #include "../src/model/Group.h"
+#include "../src/instruments/FM.h"
 #include "../src/model/InstrumentTrack.h"
 #include "../src/playback/ClipPlayer.h"
 #include "../src/ui/SongSettings.h"
@@ -1638,4 +1639,31 @@ TEST(terminal_ui_live_view_pattern_editor_selects_a_group_with_no_clips) {
   f.press('z');
   f.press('q');
   for (auto id : parts) CHECK(song.getClips(id).size() == 1 && !song.getClips(id)[0].isEmpty());
+}
+
+TEST(terminal_ui_an_lfo_shows_under_its_track_and_is_edited_in_a_form) {
+  UIFixture f(fixture("fm_reference_sine.xml"), UI::View::LIVE);
+  auto & song = f.controller->getSong();
+  const int id = song.getMasterTrack().getChildren()[0]->getInternalId();
+  song.setCurrentTrackId(id);
+  f.ui->step();
+  // The pool's instrument has no filter and no FM, so there is nothing to move.
+  f.execute("edit-lfo");
+  CHECK(f.text().find("nothing an LFO can move") != std::string::npos);
+
+  song.addInstrument(std::make_unique<FM>());
+  song.editTrack(id, [](Track & track) { dynamic_cast<InstrumentTrack &>(track).setInstrumentId(1); });
+  f.inModal([&] {
+    f.ui->step();
+    CHECK(f.text().find("Modulation index") != std::string::npos);
+    f.press(cellui::Key::Enter);
+  });
+  f.execute("edit-lfo");
+  auto modulator = [&] { return dynamic_cast<const InstrumentTrack &>(*song.getMasterTrack().getChildByInternalId(id)).getModulator(); };
+  CHECK(modulator() && modulator()->target == "fm.index");
+  f.ui->step();
+  CHECK(f.text().find("LFO: Modula") != std::string::npos);
+
+  f.execute("remove-lfo");
+  CHECK(!modulator());
 }

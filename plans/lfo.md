@@ -1,6 +1,6 @@
 # Plan: low-frequency oscillators
 
-Status: a plan. All decisions for phase 1 are made (section 12). The work starts after the effects rack is merged, except
+Status: phase 1 is built; the rest is a plan. All decisions for phase 1 are made (section 12). The work starts after the effects rack is merged, except
 step 1, the resonant filter's sweep, which is a pull request of its own. It comes from reading the code of `main`
 and of the rack's branch. One thing was measured: how the resonant filter and the SoundFont voice's filter take a
 moving cutoff (section 5). Other statements about sound are expectations.

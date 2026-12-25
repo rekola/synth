@@ -26,6 +26,7 @@
 #include "../bus/BusEffectRegistry.h"
 #include "../util/constants.h"
 
+#include "Modulator.h"
 #include <algorithm>
 #include <chrono>
 #include <functional>
@@ -650,6 +651,9 @@ class Song : public SongObject {
   // to the track's node. Sub-tracks are not touched. False if `track_id`
   // names no track.
   bool editTrack(int track_id, const std::function<void(Track &)> & edit);
+  // Gives an instrument track an LFO, changes it, or takes it away (nullopt),
+  // as one edit. False if there is no such track or nothing to take away.
+  bool setTrackModulator(int track_id, const std::optional<Modulator> & modulator);
 
   // Compiles the document's track nodes into new objects now, preparing
   // instruments that need it with `provider`. An edit does this by itself

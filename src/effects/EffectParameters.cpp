@@ -11,19 +11,19 @@
 
 namespace {
 
-using Kind = EffectParameter::Kind;
-using Unit = EffectParameter::Unit;
-using Taper = EffectParameter::Taper;
+using Kind = ParameterDescriptor::Kind;
+using Unit = ParameterDescriptor::Unit;
+using Taper = ParameterDescriptor::Taper;
 using Choices = std::vector<std::pair<const char *, const char *>>;
-using Parameters = std::vector<EffectParameter>;
+using Parameters = std::vector<ParameterDescriptor>;
 
-EffectParameter value(const char * name, const char * label, Unit unit, float min, float max, Taper taper = Taper::LINEAR) {
+ParameterDescriptor value(const char * name, const char * label, Unit unit, float min, float max, Taper taper = Taper::LINEAR) {
   return {name, label, Kind::VALUE, unit, min, max, taper, {}, false};
 }
-EffectParameter whole(const char * name, const char * label, float min, float max) { return {name, label, Kind::WHOLE, Unit::NONE, min, max, Taper::LINEAR, {}, false}; }
-EffectParameter choice(const char * name, const char * label, Choices choices) { return {name, label, Kind::CHOICE, Unit::NONE, 0, 1, Taper::LINEAR, std::move(choices), false}; }
-EffectParameter flag(const char * name, const char * label) { return {name, label, Kind::SWITCH, Unit::NONE, 0, 1, Taper::LINEAR, {}, false}; }
-EffectParameter more(EffectParameter parameter) {
+ParameterDescriptor whole(const char * name, const char * label, float min, float max) { return {name, label, Kind::WHOLE, Unit::NONE, min, max, Taper::LINEAR, {}, false}; }
+ParameterDescriptor choice(const char * name, const char * label, Choices choices) { return {name, label, Kind::CHOICE, Unit::NONE, 0, 1, Taper::LINEAR, std::move(choices), false}; }
+ParameterDescriptor flag(const char * name, const char * label) { return {name, label, Kind::SWITCH, Unit::NONE, 0, 1, Taper::LINEAR, {}, false}; }
+ParameterDescriptor more(ParameterDescriptor parameter) {
   parameter.more = true;
   return parameter;
 }
@@ -241,13 +241,13 @@ EffectValues stored(const SongObject & effect) {
 
 } // namespace
 
-const std::vector<EffectParameter> & effectParameters(std::string_view element) {
+const std::vector<ParameterDescriptor> & effectParameters(std::string_view element) {
   static const Parameters none;
   auto found = tables().find(element);
   return found == tables().end() ? none : found->second;
 }
 
-const EffectParameter * findEffectParameter(std::string_view element, std::string_view name) {
+const ParameterDescriptor * findEffectParameter(std::string_view element, std::string_view name) {
   for (auto & parameter : effectParameters(element))
     if (parameter.name == name) return &parameter;
   return nullptr;
