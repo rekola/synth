@@ -111,7 +111,7 @@ commandDescription(std::string_view name) {
       {"show-sources", "Show the song's sources in the effects rack"},
       {"edit-equalizer", "Edit the equalizer on the current track"},
       {"chord-graph", "Show the chords of the scale as a graph of which lead well to which, and play them"},
-      {"song-settings", "Show the song's key, scale, tuning, time signature, launch quantization and tempo on one page"},
+      {"song-settings", "Show the song's key, scale, tuning, time signature, launch quantization, tempo and limiter on one page"},
       {"set-song-key", "Set the song's key"},
       {"set-song-scale", "Set the song's scale"},
       {"set-song-tuning", "Convert the song to another tuning (12, 19, 31 or 53 notes per octave), each note to its nearest step"},

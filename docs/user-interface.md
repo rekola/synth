@@ -975,7 +975,7 @@ and the notes are retuned against it. Changing the song's scale
 the same undo step, and removes the corrections of tuned notes when the new
 scale has no gamut; untuned notes stay untuned. A correction in a song file counts in the
 current units (sixteenths of a cent for `+hh`/`-hh`); files are not migrated.
-Changing the tuning (`set-song-tuning`, Song menu) converts the song by
+Changing the tuning (`set-song-tuning`, or Song Settings) converts the song by
 pitch: the key moves to the new tuning's nearest step, every other pitched
 note to the step nearest its interval to the key (a tuning correction
 counted; a tie takes the lower step), and a tuned note keeps what is left
