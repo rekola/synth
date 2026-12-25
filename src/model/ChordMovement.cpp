@@ -123,7 +123,8 @@ Movement movement(const ChordNode & from, const ChordNode & to) {
   out.root = bits <= fifth ? 1.0 : fifth / bits;
   const double kept = static_cast<double>(out.kept) / static_cast<double>(std::max(from.notes.size(), to.notes.size()));
   const double smooth = std::max(0.0, 1.0 - out.cents / kFarthestCents);
-  out.score = kKeptWeight * kept + kSmoothWeight * smooth + kRootWeight * out.root;
+  // Many movements score the same: rounded, or the last bit, which differs from build to build, would rank them.
+  out.score = std::round((kKeptWeight * kept + kSmoothWeight * smooth + kRootWeight * out.root) * 1e6) / 1e6;
   return out;
 }
 

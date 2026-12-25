@@ -144,6 +144,25 @@ TEST(chord_movement_a_chord_has_one_direction_with_and_without_borrowed_chords) 
   }
 }
 
+// Many movements score the same: rounding, which is not the same in every build, does not choose among them.
+TEST(chord_movement_equal_scores_are_in_the_order_of_the_chords) {
+  for (auto kind : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
+    for (bool borrowed : {false, true}) {
+      const auto nodes = chordsOffered(ScaleChords(kind, Tuning::EDO53, 0, borrowed));
+      const auto edges = bestMovements(nodes, nodes.size()); // all of them
+      int ties = 0;
+      for (std::size_t i = 1; i < edges.size(); i++) {
+        const auto & x = edges[i - 1];
+        const auto & y = edges[i];
+        if (std::fabs(x.movement.score - y.movement.score) > 1e-9) continue;
+        ties++;
+        CHECK(std::pair(x.a, x.b) < std::pair(y.a, y.b));
+      }
+      CHECK(ties > 0);
+    }
+  }
+}
+
 TEST(chord_movement_every_chord_can_be_reached) {
   for (auto kind : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
     for (bool borrowed : {false, true}) {
