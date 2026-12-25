@@ -18,6 +18,12 @@ std::optional<Tuning> ChordPlayer::tuningOf(int track_id) const {
   return song.getTuningForTrack(*track);
 }
 
+bool ChordPlayer::playsNotes(int track_id) const {
+  if (track_id == kPreviewTrack || isStack(track_id)) return true;
+  auto track = controller_.getSong().getMasterTrack().getChildByInternalId(track_id);
+  return track && (track->getType() == TrackType::INSTRUMENT_CONTROL || track->getType() == TrackType::PERCUSSION_CONTROL);
+}
+
 bool ChordPlayer::isStack(int track_id) const {
   return track_id != kPreviewTrack && controller_.getCurrentSong() && ChordStack::of(controller_.getSong(), track_id).has_value();
 }
@@ -430,7 +436,7 @@ void ChordPlayer::tick() {
 
 bool ChordPlayer::soundChord(int track_id, std::vector<int> notes) {
   auto tuning = tuningOf(track_id);
-  if (!tuning || *tuning == Tuning::PERCUSSION || *tuning != controller_.getSong().getTuning()) return false;
+  if (!tuning || *tuning == Tuning::PERCUSSION || *tuning != controller_.getSong().getTuning() || !playsNotes(track_id)) return false;
   endAudition();
   std::sort(notes.begin(), notes.end());
   if (arpeggio_.with_key) stopBody();

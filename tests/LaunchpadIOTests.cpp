@@ -263,7 +263,7 @@ TEST(launchpad_io_without_a_midi_system_has_no_devices) {
   CHECK(refused.readySessionIds().empty());
 }
 
-#ifdef SYNTH_TESTS_INTERACTIVE
+#ifdef SYNTH_TESTS_HAVE_UI // LaunchpadManager is in synth_ui
 // The performance grid plays the song's tracks, so its lit columns are those: a group has a column in Live View and none here.
 TEST(launchpad_performance_grid_lights_the_columns_that_have_a_track) {
   Rig rig;
