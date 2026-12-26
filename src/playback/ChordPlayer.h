@@ -71,6 +71,8 @@ class ChordPlayer {
   // False where the track is not one that plays notes of the song's tuning (percussion, an effect, a group with no instrument).
   bool soundChord(int track_id, std::vector<int> notes, bool held = false);
   void releaseChord();
+  // Ends it at once, held or not.
+  void stopChord();
   static constexpr std::chrono::milliseconds kChordTime{1500};
   // Ends everything it sounds.
   void stopAll();

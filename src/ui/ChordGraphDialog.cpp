@@ -2,6 +2,7 @@
 
 #include "../Controller.h"
 #include "../playback/ChordPlayer.h"
+#include "../playback/KeyboardNotes.h"
 #include "Glyphs.h"
 
 #include <cellui/DialogPanel.h>
@@ -23,6 +24,7 @@ constexpr int kMovementRows = 3;
 constexpr int kOtherRows = 8 + kMovementRows;
 constexpr std::size_t kBestOfEach = 2; // how many movements of each chord are always shown
 constexpr int kOctave = 4;             // the octave a chord is first sounded in
+constexpr double kZoomStep = 1.25;
 
 constexpr int kLegendCols = 16, kLegendMinCols = 90;
 // The colours of the chords that are built up from their root and of those that hang down from it.
@@ -85,7 +87,8 @@ void ChordGraphDialog::close() {
   activated_.disconnect();
   pressed_.disconnect();
   released_.disconnect();
-  controller_.chordPlayer().releaseChord();
+  controller_.chordPlayer().stopChord();
+  holder_.reset();
   moved_.disconnect();
   graph_.reset();
   plane_.reset();
@@ -114,10 +117,10 @@ void ChordGraphDialog::layout(cellui::Plane & screen, int rows, int cols) {
     activated_ = graph_->activated.connect([this](uint32_t node) { sound(node); });
     // Like a key of an instrument: it sounds from the press to the release.
     pressed_ = graph_->pressed.connect([this](uint32_t node) {
-      sound(node, true);
+      sound(node, kMouse);
       graph_->setCursor(node);
     });
-    released_ = graph_->released.connect([this] { controller_.chordPlayer().releaseChord(); });
+    released_ = graph_->released.connect([this] { release(kMouse); });
     moved_ = graph_->selection_changed.connect([this](std::optional<uint32_t>) { drawDetails(); });
   }
   graph_->resize(std::max(1, rows_ - kOtherRows), std::max(1, cols_ - 2 * kMarginCols));
@@ -167,29 +170,64 @@ void ChordGraphDialog::drawDetails() {
     }
   }
   cellui::dialog::ink(*plane_, quiet);
-  plane_->putText(rows_ - 2, kMarginCols, inner, "Arrows chord  Shift+arrows follow an edge  Enter sound it  + - 0 zoom  Esc close", kText);
+  plane_->putText(rows_ - 2, kMarginCols, inner, "Keys/arrows chord  Shift+arrows follow  Enter sound  Ctrl +-0 zoom  Esc close", kText);
   graph_->invalidate();
 }
 
-void ChordGraphDialog::sound(uint32_t node, bool held) {
+void ChordGraphDialog::sound(uint32_t node, std::optional<int> holder) {
   const auto & song = controller_.getSong();
   const int edo = scale_.edo(), key = std::max<int>(song.getKey(), 0);
   auto notes = chords::voicedAfter(scale_, heard_ ? &nodes_[*heard_] : nullptr, heard_notes_, nodes_[node], (kOctave + 1) * edo, key);
-  silent_ = !controller_.chordPlayer().soundChord(song.getCurrentTrackId(), notes, held);
+  silent_ = !controller_.chordPlayer().soundChord(song.getCurrentTrackId(), notes, holder.has_value());
   if (!silent_) {
+    holder_ = holder;
     heard_ = node;
     heard_notes_ = std::move(notes);
   }
   drawDetails();
 }
 
+void ChordGraphDialog::release(int holder) {
+  if (holder_ != holder) return; // a later input's chord sounds on
+  controller_.chordPlayer().releaseChord();
+  holder_.reset();
+}
+
+bool ChordGraphDialog::playKey(const cellui::KeyDown & e) {
+  if (e.mods.ctrl || e.mods.alt || e.mods.meta) return false;
+  const auto & song = controller_.getSong();
+  const int key = e.mods.shift && e.base_key > 0 ? e.base_key : e.key;
+  // Root keys too: they go to the chord of the note they name. The octave does not change which chord that is.
+  const auto note = keyToNote(key, song.getTuning(), scale_.lists(), song.getKey(), kOctave);
+  if (!note) return false;
+  if (e.repeat) return true;
+  for (std::size_t i = 0; i < nodes_.size(); i++) {
+    const auto & degrees = nodes_[i].degrees;
+    if (std::find(degrees.begin(), degrees.end(), note->gamut_index) == degrees.end()) continue;
+    const auto node = static_cast<uint32_t>(i);
+    sound(node, e.release_reported ? std::optional<int>(key) : std::nullopt);
+    graph_->setCursor(node);
+    break;
+  }
+  return true;
+}
+
 void ChordGraphDialog::keyDown(const cellui::KeyDown & e) {
-  if (e.key == Key::Escape || (e.mods.ctrl && e.key == 'g') || (e.key == 'q' && !e.mods.ctrl && !e.mods.alt && !e.mods.meta)) return done(0);
+  if (e.key == Key::Escape || (e.mods.ctrl && e.key == 'g')) return done(0);
+  if (e.mods.ctrl && !e.mods.alt && !e.mods.meta) {
+    if (e.key == '+' || e.key == '=') return graph_->zoomBy(kZoomStep);
+    if (e.key == '-' || e.key == '_') return graph_->zoomBy(1.0 / kZoomStep); // a plain terminal sends Ctrl+- as Ctrl+_
+    if (e.key == '0') return graph_->fitView();
+  }
+  if (playKey(e)) return;
+  if (e.key == 'q' && !e.mods.ctrl && !e.mods.alt && !e.mods.meta) return done(0);
   const auto before = graph_->cursor();
   graph_->postDirect(e);
   const bool arrow = e.key == Key::Left || e.key == Key::Right || e.key == Key::Up || e.key == Key::Down;
   if (arrow && e.mods.shift && graph_->cursor() && graph_->cursor() != before) sound(*graph_->cursor());
 }
+
+void ChordGraphDialog::keyUp(const cellui::KeyUp & e) { release(e.base_key > 0 ? e.base_key : e.key); }
 
 void ChordGraphDialog::mouseDown(const cellui::MouseDown & e) {
   const int row = e.row - top_, col = e.col - left_;

@@ -879,21 +879,28 @@ next. Another scale has no chords, and the status line says so.
   to resolve to which, and the balance of the three is a first guess.
 - **Under the graph** are the notes of the chord at the cursor and the three
   chords it goes to best, also those not joined to it, in numbers.
-- **A chord is sounded** on the current track, for a moment by a key and for as long as
-  the button is held by the mouse, all its notes together, each voice going the
-  shortest way from the chord heard before it. Nothing is written in the pattern, nor
-  recorded in a running take.
+- **A note's key** (the scale's keyboard layout) moves to the chord that chord entry
+  would give that note, and sounds it. The bottom and home rows of otonal and utonal,
+  which play a root alone in the pattern, go to the chord of the note they name too.
+  A key with no note, or whose note has no chord in the tuning, does nothing.
+- **A chord is sounded** on the current track, all its notes together, each voice going
+  the shortest way from the chord heard before it. It lasts as long as the mouse button
+  or a note's key is held, or for a moment by any other key, and by a note's key where
+  the display reports no key releases. With several keys down the last pressed sounds.
+  Nothing is written in the pattern, nor recorded in a running take.
   A percussion or sample track, a group with no instrument, or a track in a tuning of
   its own sounds nothing, and the dialog says so.
 
 | Key | Does |
 |---|---|
+| A note's key | go to its chord and sound it |
 | Arrows (C-b C-f C-p C-n) | the nearest chord that way |
 | Shift + arrows | follow an edge that way, and sound the chord |
 | Enter | sound the chord |
 | Press on a chord | sound it until the button comes up |
-| `+` / `-` / `0` | zoom in / out / show the whole graph |
-| Escape, C-g, `q` | close |
+| Ctrl with `+` / `-` / `0` | zoom in / out / show the whole graph |
+| `+` / `-` / `0`, `q` | zoom, or close with `q`, where the key has no note |
+| Escape, C-g | close |
 
 ## Just intonation
 
