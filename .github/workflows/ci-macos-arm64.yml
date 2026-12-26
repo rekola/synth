@@ -7,7 +7,7 @@ on:
 
 jobs:
   # The interactive program builds with a Core Audio output (default device
-  # only, no capture) and Core MIDI input (no Launchpad); ALSA is Linux only and
+  # only, no capture) and Core MIDI (input and the Launchpad's ports); ALSA is Linux only and
   # SYNTH_ENABLE_ALSA is off here. The terminal UI, its tests and the headless
   # mode run on --null-audio like on Linux; the runner has no sound device, so
   # what Core Audio does there is only logged, never asserted.
