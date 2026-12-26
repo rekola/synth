@@ -133,6 +133,7 @@ add_library(synth_engine STATIC
 	src/model/InstrumentTrack.cpp
 	src/model/PercussionTrack.cpp
 	src/model/InstrumentPool.cpp
+	src/model/Modulator.cpp
 	src/model/TrackNodes.cpp
 	src/model/TrackCompiler.cpp
 	src/model/SongStructure.cpp
@@ -256,6 +257,25 @@ if(NOT WIN32 AND NOT APPLE)
     set(SYNTH_ENABLE_GTK_DEFAULT ON)
   endif()
 endif()
+# The ALSA audio and MIDI backends: Linux. macOS has none yet, so the
+# interactive program there runs on --null-audio, with no MIDI (also
+# selectable on Linux, to build that configuration).
+set(SYNTH_ENABLE_ALSA_DEFAULT ON)
+if(WIN32 OR APPLE)
+  set(SYNTH_ENABLE_ALSA_DEFAULT OFF)
+endif()
+option(SYNTH_ENABLE_ALSA "Build the ALSA audio and MIDI backends" ${SYNTH_ENABLE_ALSA_DEFAULT})
+if(SYNTH_ENABLE_ALSA AND (WIN32 OR APPLE))
+  message(FATAL_ERROR "SYNTH_ENABLE_ALSA: ALSA is Linux only")
+endif()
+set(SYNTH_ENABLE_COREAUDIO_DEFAULT OFF)
+if(APPLE)
+  set(SYNTH_ENABLE_COREAUDIO_DEFAULT ON)
+endif()
+option(SYNTH_ENABLE_COREAUDIO "Build the Core Audio output (macOS)" ${SYNTH_ENABLE_COREAUDIO_DEFAULT})
+if(SYNTH_ENABLE_COREAUDIO AND NOT APPLE)
+  message(FATAL_ERROR "SYNTH_ENABLE_COREAUDIO: Core Audio is macOS only")
+endif()
 option(SYNTH_ENABLE_GTK "Build the GTK 4 window UI (--ui window)" ${SYNTH_ENABLE_GTK_DEFAULT})
 if(SYNTH_ENABLE_GTK AND NOT SYNTH_GTK4_FOUND)
   message(FATAL_ERROR "SYNTH_ENABLE_GTK requested but GTK 4.10 or later was not found (install libgtk-4-dev)")
@@ -291,7 +311,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG 3c0e1c8ed030cef60846c1b7de3afd1a6b27c378)
+  GIT_TAG c271eda97558ba897d0ab17cc269a99436370519)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
@@ -370,6 +390,7 @@ if(SYNTH_BUILD_INTERACTIVE)
   add_library(synth_ui STATIC
   	src/ui/CommandDescriptions.cpp
   	src/ui/UI.cpp
+  	src/ui/ModulationSettings.cpp
   	src/ui/SongSettings.cpp
   	src/launchpad/LaunchpadManager.cpp
   	src/ui/HeadlessUI.cpp
@@ -406,14 +427,26 @@ if(SYNTH_BUILD_INTERACTIVE)
   target_sources(synth PRIVATE src/util/RtHeapNew.cpp)
 
   if(NOT WIN32)
-    # AudioDevices lists the choices UI's device pickers show.
-    target_sources(synth_ui PRIVATE src/audio/AudioDevices.cpp)
-    target_sources(synth PRIVATE
-      src/audio/AlsaAudio.cpp
-      src/midi/AlsaMidiPorts.cpp)
-    target_sources(synth_ui PRIVATE src/midi/AlsaMidiInput.cpp)
-    target_link_libraries(synth_ui PUBLIC asound)
-    target_link_libraries(synth asound)
+    if(SYNTH_ENABLE_ALSA)
+      target_compile_definitions(synth_engine PUBLIC SYNTH_HAVE_ALSA)
+      # AudioDevices lists the choices UI's device pickers show.
+      target_sources(synth_ui PRIVATE src/audio/AudioDevices.cpp)
+      target_sources(synth PRIVATE
+        src/audio/AlsaAudio.cpp
+        src/midi/AlsaMidiPorts.cpp)
+      target_sources(synth_ui PRIVATE src/midi/AlsaMidiInput.cpp)
+      target_link_libraries(synth_ui PUBLIC asound)
+      target_link_libraries(synth asound)
+    else()
+      # No sound output or MIDI: the program runs with --null-audio.
+      target_sources(synth_ui PRIVATE src/audio/AudioDevicesNone.cpp src/midi/NoMidi.cpp)
+      if(SYNTH_ENABLE_COREAUDIO)
+        # Output on the default device only: no capture, device lists or MIDI yet.
+        target_compile_definitions(synth_engine PUBLIC SYNTH_HAVE_COREAUDIO)
+        target_sources(synth_ui PRIVATE src/audio/CoreAudioAudio.cpp src/audio/CoreAudioOutput.cpp)
+        target_link_libraries(synth_ui PUBLIC "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation")
+      endif()
+    endif()
   endif()
 
   if(SYNTH_BUILD_TERMINAL_UI)
@@ -423,7 +456,7 @@ if(SYNTH_BUILD_INTERACTIVE)
     endif()
   endif()
 
-  if(NOT WIN32)
+  if(NOT WIN32 AND SYNTH_ENABLE_ALSA)
   # Optional PipeWire: lets the device pickers and --list-devices list the
   # audio server's own inputs and outputs (AudioDevices.cpp). Selection itself
   # goes through ALSA's pipewire plugin, so nothing else changes; without

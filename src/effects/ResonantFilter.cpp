@@ -5,16 +5,24 @@
 
 #include "../dsp/ChannelBank.h"
 #include "../dsp/MoogVCF.h"
+#include "../model/InstrumentTrack.h"
+#include "../model/Modulator.h"
 #include "../state/EnvelopeState.h"
+#include "../state/ModulationCurve.h"
 #include "../util/constants.h"
+#include "../util/Velocity.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cassert>
 #include <vector>
 
 using namespace std;
 
 namespace {
+
+constexpr float kMaxModulatedResonance = 3.5f;
 
 // Actual DSP, shared by ResonantFilterTrackState and
 // ResonantFilterVoiceState - see EffectTrackState.h/EffectVoiceState.h. `aftertouch_value` is passed in
@@ -32,9 +40,16 @@ public:
       res_(filter.get_res()),
       sample_rate_(static_cast<float>(channel_config.getAudioOutSampleRate())),
       envelope_state_(channel_config.getAudioOutSampleRate(), envelope, 0, 0, true),
+      release_(envelope.getRelease()),
       main_slots_(channel_config.numberOfChannels()),
       bank_(main_slots_ + 2)
   { }
+
+  void carryFrom(const ResonantFilterDsp & old) {
+    bank_.takeState(old.bank_);
+    envelope_state_.continueFrom(old.envelope_state_);
+    modulated_cut_ = old.modulated_cut_;
+  }
 
   // Filters every channel - Main and AuxA/AuxB alike: the reverb/delay bus
   // should hear the same tonal shaping the dry signal does, the same
@@ -46,12 +61,15 @@ public:
   // blocks, which would otherwise shift what a raw index means block to
   // block). Returns whether there was anything to filter this block, for
   // the caller's own isEffectActive() bookkeeping.
-  void carryFrom(const ResonantFilterDsp & old) {
-    bank_.takeState(old.bank_);
-    envelope_state_.continueFrom(old.envelope_state_);
+  // The note ended: the cutoff falls to `cutmin` over the release, scaled by the
+  // release velocity. A release of 0 holds it where its envelope takes it.
+  void release(int lift) {
+    if (release_ > 0.0f) envelope_state_.beginRelease(release_ * velocity::releaseTimeFactor(lift));
   }
 
-  bool applyEffect(AudioBuffer & input_data, float aftertouch_value) {
+  // `offsets`: a modulator's octaves on the cutoff at each frame of this
+  // block, or null. A base of nothing stays nothing.
+  bool applyEffect(AudioBuffer & input_data, float aftertouch_value, const float * offsets = nullptr) {
     auto numSamples = input_data.size();
     int mainChannels = input_data.regularChannelCount();
 
@@ -82,7 +100,15 @@ public:
       if (has_content) {
 	for (int c = 0; c < main_slots_; c++) bank_.plane(c) = main_planes[c] ? main_planes[c] + offset : nullptr;
 	for (int a = 0; a < 2; a++) bank_.plane(main_slots_ + a) = aux_planes[a] ? aux_planes[a] + offset : nullptr;
-	bank_.apply(static_cast<int>(blockSamples), current_cut, res_);
+        if (!offsets) bank_.apply(static_cast<int>(blockSamples), current_cut, res_);
+      }
+      if (offsets) {
+        const float from = modulated_cut_ >= 0.0f ? modulated_cut_ : moved(current_cut, offsets[offset]);
+        modulated_cut_ = moved(current_cut, offsets[offset + blockSamples - 1]);
+        // Sweeping at full resonance rings without end.
+        if (has_content) bank_.applySweep(static_cast<int>(blockSamples), from, modulated_cut_, std::min(res_, kMaxModulatedResonance));
+      } else {
+        modulated_cut_ = -1.0f;
       }
 
       offset += blockSamples;
@@ -94,20 +120,31 @@ public:
   }
 
 private:
-  float cut_min_, cut_max_, res_;
-  float sample_rate_;
+ // `cut` (of half the sample rate) moved by `octaves`, between the parameter's
+ // limits; a base outside them is not pulled in by them.
+ float moved(float cut, float octaves) const {
+   const float low = kResonantFilterCutoff.min / (sample_rate_ * 0.5f);
+   constexpr float kHigh = 0.98f;
+   return std::clamp(cut * std::exp2(octaves), std::min(cut, low), std::max(cut, kHigh));
+ }
 
-  EnvelopeState envelope_state_;
+ float modulated_cut_ = -1.0f;
+ float cut_min_, cut_max_, res_;
+ float sample_rate_;
 
-  int main_slots_;
-  dsp::MoogBank bank_;
+ EnvelopeState envelope_state_;
+ float release_;
+
+ int main_slots_;
+ dsp::MoogBank bank_;
 };
 
 // The DSP as a track's state runs it.
 struct ResonantFilterOnTrack {
   ResonantFilterOnTrack(const ChannelConfiguration & config, const ResonantFilter & model) : dsp(config, model, model.getEnvelope()) {}
+  void setModulation(const float * offsets) { modulation = offsets; }
   AudioBuffer run(AudioBuffer data) {
-    const bool active = dsp.applyEffect(data, 1.0f);
+    const bool active = dsp.applyEffect(data, 1.0f, modulation);
     track_info = TrackInfo(active, data.isClipping());
     return data;
   }
@@ -116,7 +153,36 @@ struct ResonantFilterOnTrack {
   void carryFrom(const ResonantFilterOnTrack & old) { dsp.carryFrom(old.dsp); }
 
   ResonantFilterDsp dsp;
+  const float * modulation = nullptr;
   TrackInfo track_info;
+};
+
+// The filter around a track, which follows that track's modulator if it is
+// aimed here and nothing but that track is inside.
+class ResonantFilterTrackState : public LiveEffectState<ResonantFilter, ResonantFilterOnTrack> {
+ public:
+  ResonantFilterTrackState(const ChannelConfiguration & config, const ResonantFilter & model)
+      : LiveEffectState(config, model), curve_(config.getAudioOutSampleRate()) {}
+
+ protected:
+  void settingsChanged(const Track & effect) override {
+    LiveEffectState::settingsChanged(effect);
+    auto track = dynamic_cast<const InstrumentTrack *>(soleTrackUnder(effect));
+    auto modulator = track ? track->getModulator() : nullptr;
+    const bool aimed = modulator && modulator->around_track && modulator->target == kResonantFilterCutoff.name;
+    if (track && track->getInternalId() != track_id_) {
+      track_id_ = track->getInternalId();
+      curve_.restart();
+    }
+    curve_.set(aimed ? &modulator->lfo : nullptr);
+  }
+  const float * modulation(int frames, const RenderContext & context) override {
+    return curve_.render(frames, context, track_id_);
+  }
+
+ private:
+  ModulationCurve curve_;
+  int track_id_ = -1;
 };
 
 class ResonantFilterVoiceState : public EffectVoiceState {
@@ -124,22 +190,42 @@ public:
   ResonantFilterVoiceState(const ChannelConfiguration & channel_config, const ResonantFilter & filter, const Envelope & envelope, bool use_aftertouch)
     : EffectVoiceState(channel_config), dsp_(channel_config, filter, envelope), use_aftertouch_(use_aftertouch) { }
 
+  void setModulation(ModulationTarget target, const float * offsets) override {
+    offsets_ = target == ModulationTarget::RESONANT_FILTER_CUTOFF ? offsets : nullptr;
+    VoiceState::setModulation(target, offsets);
+  }
+
+  void setReleaseVelocity(int lift) override {
+    lift_ = lift;
+    VoiceState::setReleaseVelocity(lift);
+  }
+  void stopNote() override {
+    dsp_.release(lift_);
+    VoiceState::stopNote();
+  }
+  void releaseModulationEnvelopes() override {
+    dsp_.release(lift_);
+    VoiceState::releaseModulationEnvelopes();
+  }
+
 protected:
   void applyEffect(AudioBuffer & input_data) override {
     auto aftertouch_value = use_aftertouch_ ? getAftertouch() : 1.0f;
-    setEffectActive(dsp_.applyEffect(input_data, aftertouch_value));
+    setEffectActive(dsp_.applyEffect(input_data, aftertouch_value, offsets_));
   }
 
 private:
   ResonantFilterDsp dsp_;
   bool use_aftertouch_;
+  const float * offsets_ = nullptr;
+  int lift_ = 64;
 };
 
 }
 
 std::unique_ptr<TrackState>
 ResonantFilter::createState(const ChannelConfiguration & channel_config, const SongStructure &) const {
-  return make_unique<LiveEffectState<ResonantFilter, ResonantFilterOnTrack>>(channel_config, *this);
+  return make_unique<ResonantFilterTrackState>(channel_config, *this);
 }
 
 std::unique_ptr<VoiceState>

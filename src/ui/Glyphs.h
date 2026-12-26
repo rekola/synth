@@ -10,6 +10,7 @@ namespace glyph {
   // A clip slot's record states.
   inline constexpr const char * kRecordArmed = "○";
   inline constexpr const char * kRecording = "●";
+  inline constexpr const char * kLegendMark = "●"; // before what a colour stands for
   // The transport button's two states.
   inline constexpr const char * kTransportPlaying = "▸";
   inline constexpr const char * kTransportStopped = "▪";

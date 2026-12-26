@@ -157,6 +157,13 @@ class Haze : public BusEffect {
   // instead of the ordinary point-source tap loop.
   void encodeDirect(AudioBuffer & busAmbisonic, int frames) override;
 
+  void copyParameters(const BusEffect & from) override;
+  // Another curve runs at another oversampling: it comes in as an effect of its own.
+  bool needsNewInstance(const BusEffect & from) const override { return static_cast<const Haze &>(from).shape_ != shape_; }
+  void prepare() override;
+  // The curve of the shaper, for drawing it.
+  static float transfer(float x, SaturatorShape shape, float bias);
+
   // <haze> element's own attributes: "preset" plus drive/shape/bias/hpf/
   // lpf/tilt/trim/predelay/diffusion, each deviation-only against
   // whatever the resolved preset (or, absent one, this constructor's own
@@ -165,12 +172,6 @@ class Haze : public BusEffect {
   // storeParameters(), called first. Same idiom as MultiTapDelay's own
   // loadParameters()/storeParameters() - see that class for the exact
   // shape being mirrored here.
-  void copyParameters(const BusEffect & from) override;
-  // Another curve runs at another oversampling: it comes in as an effect of its own.
-  bool needsNewInstance(const BusEffect & from) const override { return static_cast<const Haze &>(from).shape_ != shape_; }
-  void prepare() override;
-  // The curve of the shaper, for drawing it.
-  static float transfer(float x, SaturatorShape shape, float bias);
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
 

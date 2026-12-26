@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
+#include <map>
 #include <numeric>
 #include <set>
 
@@ -73,32 +75,42 @@ double complexity(std::size_t from, std::size_t to) {
 
 } // namespace
 
-std::vector<ChordNode> firstChords(const ScaleChords & scale) {
+std::vector<ChordNode> chordsOffered(const ScaleChords & scale) {
   std::vector<ChordNode> out;
   if (!scale.hasChords()) return out;
-  std::vector<std::set<std::size_t>> seen;
+  std::map<std::set<std::size_t>, std::size_t> at; // by its notes
+  auto nodeOf = [&](const Completion & chord) {
+    const auto & notes = chord.whole.empty() ? chord.ratios : chord.whole;
+    const auto [found, added] = at.try_emplace(std::set<std::size_t>(notes.begin(), notes.end()), out.size());
+    if (!added) return found->second;
+    ChordNode node;
+    node.notes.assign(found->first.begin(), found->first.end());
+    // A triad read down from its top note is named after its lowest, and is the chord the lists have upward from there.
+    const bool hung_triad = chord.whole.empty() && chord.triad && chord.downward;
+    const std::size_t root = hung_triad ? chord.ratios.back() : chord.root;
+    std::sort(node.notes.begin(), node.notes.end(), [&](std::size_t a, std::size_t b) {
+      auto above = [&](std::size_t note) {
+        const double cents = ratioOf(note).cents() - ratioOf(root).cents();
+        return cents < -1e-9 ? cents + 1200.0 : cents;
+      };
+      return above(a) < above(b);
+    });
+    // Named from its own root, not from the note it was found at. A run has no kind, and its name is its own.
+    node.name = chord.whole.empty() ? chord.name : scale.chordName(Entry{node.notes, chord.kind, chord.root}) + (chord.borrowed ? " (borrowed)" : "");
+    node.direction = chord.downward && !hung_triad ? Direction::DOWNWARD : Direction::UPWARD;
+    out.push_back(std::move(node));
+    return out.size() - 1;
+  };
+  std::vector<Completion> others;
   for (auto degree : scaleGamutIndices(scale.lists())) {
-    if (!scale.holds(degree)) continue;
-    const auto chords = scale.chordsOf(degree);
-    if (chords.empty()) continue;
-    const Entry & entry = *chords.front();
-    std::set<std::size_t> notes(entry.notes.begin(), entry.notes.end());
-    std::size_t at = 0;
-    while (at < out.size() && (seen[at] != notes || out[at].notes.front() != entry.root)) at++;
-    if (at == out.size()) {
-      Entry named = entry;
-      std::sort(named.notes.begin(), named.notes.end(), [&](std::size_t a, std::size_t b) {
-        auto above = [&](std::size_t note) {
-          const double cents = ratioOf(note).cents() - ratioOf(entry.root).cents();
-          return cents < -1e-9 ? cents + 1200.0 : cents;
-        };
-        return above(a) < above(b);
-      });
-      seen.push_back(std::move(notes));
-      out.push_back({named.notes, {}, scale.chordName(named), directionOf(entry.kind)});
-    }
-    out[at].degrees.push_back(degree);
+    // An octave high enough for a chord to hang from the note.
+    const int value = 5 * scale.edo() + scale.stepOf(degree);
+    auto result = complete(scale, {value}, kAltoColumns, {{value, degree}});
+    if (result.status != Status::OK) continue;
+    out[nodeOf(result.chords.front())].degrees.push_back(degree);
+    others.insert(others.end(), std::next(result.chords.begin()), result.chords.end());
   }
+  for (auto & chord : others) nodeOf(chord);
   return out;
 }
 
@@ -111,7 +123,8 @@ Movement movement(const ChordNode & from, const ChordNode & to) {
   out.root = bits <= fifth ? 1.0 : fifth / bits;
   const double kept = static_cast<double>(out.kept) / static_cast<double>(std::max(from.notes.size(), to.notes.size()));
   const double smooth = std::max(0.0, 1.0 - out.cents / kFarthestCents);
-  out.score = kKeptWeight * kept + kSmoothWeight * smooth + kRootWeight * out.root;
+  // Many movements score the same: rounded, or the last bit, which differs from build to build, would rank them.
+  out.score = std::round((kKeptWeight * kept + kSmoothWeight * smooth + kRootWeight * out.root) * 1e6) / 1e6;
   return out;
 }
 
@@ -121,11 +134,17 @@ std::vector<ChordEdge> bestMovements(const std::vector<ChordNode> & nodes, std::
     for (std::size_t b = a + 1; b < nodes.size(); b++) all.push_back({a, b, movement(nodes[a], nodes[b])});
   }
   std::stable_sort(all.begin(), all.end(), [](const ChordEdge & x, const ChordEdge & y) { return x.movement.score > y.movement.score; });
-  // An edge stays while either of its chords has fewer than `most` better ones.
+  // An edge stays while either of its chords has fewer than `most` better ones, or where nothing better joins the two at all.
+  std::vector<std::size_t> part(nodes.size());
+  std::iota(part.begin(), part.end(), std::size_t{0});
   std::vector<std::size_t> better(nodes.size(), 0);
   std::vector<ChordEdge> out;
   for (auto & edge : all) {
-    if (better[edge.a] < most || better[edge.b] < most) out.push_back(edge);
+    const std::size_t a = part[edge.a], b = part[edge.b];
+    if (better[edge.a] < most || better[edge.b] < most || a != b) {
+      out.push_back(edge);
+      std::replace(part.begin(), part.end(), b, a);
+    }
     better[edge.a]++;
     better[edge.b]++;
   }

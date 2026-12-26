@@ -1,0 +1,603 @@
+#include "TestFramework.h"
+#include "Sf2LayersFixture.h"
+
+#include "../src/ambisonic/ChannelConfiguration.h"
+#include "../src/ambisonic/MixerFactory.h"
+#include "../src/audio/OfflineRenderer.h"
+#include "../src/instruments/InstrumentProvider.h"
+#include "../src/model/Clip.h"
+#include "../src/model/ArrangementOps.h"
+#include "../src/model/InstrumentTrack.h"
+#include "../src/model/Modulator.h"
+#include "../src/model/Song.h"
+#include "../src/state/ModulationCurve.h"
+#include "../src/state/SongState.h"
+#include "../src/ui/ModulationSettings.h"
+#include "../src/dsp/Biquad.h"
+#include "../src/util/RtHeap.h"
+#include "Sf2Fixture.h"
+
+#include <cmath>
+#include <thread>
+#include <fstream>
+#include <string>
+#include <vector>
+
+using namespace std;
+using Shape = dsp::LfoSettings::Shape;
+
+namespace {
+
+constexpr int kRate = 44100;
+// At 120 BPM a row is an eighth of a second.
+constexpr double kRowsPerSecond = 8.0;
+
+dsp::LfoSettings lfo(Shape shape, float depth, bool two_sided = false, float rows = 16.0f, float phase = 0.0f) {
+  return {shape, rows, depth, two_sided, phase};
+}
+
+string scratch(const string & name) { return string(TESTS_SCRATCH_DIR) + "/" + name; }
+
+Song loadFrom(const string & path) {
+  InstrumentProvider provider;
+  Song song;
+  CHECK(song.open(path, provider));
+  return song;
+}
+
+// One note held through 32 rows. `tracks` is what <tracks> holds, with the
+// track of id 0 somewhere in it.
+Song makeSong(const string & instrument, const string & tracks) {
+  static int counter = 0;
+  const string path = scratch("modulation" + to_string(counter++) + ".xml");
+  ofstream(path) << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                 << "<song temperament=\"12edo\" tempo=\"120\">\n"
+                 << "  <instruments>" << instrument << "</instruments>\n"
+                 << "  <tracks>" << tracks << "</tracks>\n"
+                 << "  <arrangement><pattern track=\"0\"><note row=\"0\" velocity=\"161\" value=\"C-3\"/>"
+                 << "<note row=\"31\" value=\"OFF\"/></pattern></arrangement>\n"
+                 << "</song>\n";
+  return loadFrom(path);
+}
+
+const string kSaw = "<oscillator id=\"i1\" type=\"saw\"/>";
+const string kFilteredSaw = "<resonantFilter id=\"i1\" cut=\"4000\" res=\"1\"><oscillator type=\"saw\"/></resonantFilter>";
+
+string track(const string & modulator) { return "<track id=\"0\" instrument=\"i1\">" + modulator + "</track>"; }
+
+vector<float> render(const Song & song, int block = 1024) {
+  const auto result = renderSongOffline(song, ChannelConfiguration(kRate, 1), MixerType::AMBISONIC_STEREO, block);
+  vector<float> left;
+  for (size_t i = 0; i < result.numberOfFrames(); i++) left.push_back(result.interleaved[i * static_cast<size_t>(result.channels)]);
+  return left;
+}
+
+// How much of the signal is in its high frequencies, between two times.
+double brightness(const vector<float> & x, double from, double to) {
+  double difference = 0.0, energy = 1e-20;
+  for (auto i = static_cast<size_t>(from * kRate) + 1; i < static_cast<size_t>(to * kRate) && i < x.size(); i++) {
+    CHECK(isfinite(x[i]));
+    difference += static_cast<double>(x[i] - x[i - 1]) * static_cast<double>(x[i] - x[i - 1]);
+    energy += static_cast<double>(x[i]) * static_cast<double>(x[i]);
+  }
+  return difference / energy;
+}
+
+// A square wave on one side holds the depth for the first second of a cycle of
+// 16 rows and the base for the second.
+void checkDarkThenBright(const Song & song) {
+  const auto x = render(song);
+  CHECK(brightness(x, 0.2, 0.8) < 0.5 * brightness(x, 1.2, 1.8));
+  CHECK(brightness(x, 2.2, 2.8) < 0.5 * brightness(x, 3.2, 3.8));
+}
+
+const string kSquare = "<lfo target=\"resonantFilter.cutoff\" shape=\"square\" rows=\"16\" depth=\"-4\"/>";
+
+} // namespace
+
+TEST(lfo_shapes_sides_and_phase) {
+  auto at = [](const dsp::LfoSettings & s, double rows) { return dsp::lfoValue(s, rows, kRowsPerSecond); };
+  CHECK_NEAR(at(lfo(Shape::SINE, 2, true), 4), 2.0f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::SINE, 2, true), 12), -2.0f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::SINE, -2), 4), -2.0f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::SINE, -2), 0), -1.0f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::TRIANGLE, 1, true), 2), 0.5f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::TRIANGLE, 1, true), 12), -1.0f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::SAW_UP, 1, true), 4), -0.5f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::SAW_DOWN, 1, true), 4), 0.5f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::SQUARE, 1, true), 4), 1.0f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::SQUARE, 1, true), 12), -1.0f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::SINE, 1, true, 16, 90), 0), 1.0f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::SINE, 1, true, 16, 90), 16), 1.0f, 1e-5f);
+  // A jump takes a while, and no cycle is faster than the limit.
+  for (auto shape : {Shape::SQUARE, Shape::SAW_UP, Shape::SAW_DOWN}) {
+    double previous = at(lfo(shape, 1, true), 15.9);
+    for (double rows = 15.9; rows < 16.2; rows += 0.001 * kRowsPerSecond) {
+      const double value = at(lfo(shape, 1, true), rows);
+      CHECK(fabs(value - previous) < 0.5);
+      previous = value;
+    }
+  }
+  CHECK_NEAR(dsp::lfoCyclesPerRow(lfo(Shape::SINE, 1, true, 0.001f), kRowsPerSecond) * kRowsPerSecond, dsp::kMaxLfoHertz, 1e-9);
+}
+
+TEST(an_lfo_curve_follows_the_rows_not_the_blocks) {
+  // A rate at which a row is a whole number of samples.
+  const ChannelConfiguration config(48000, 1);
+  const int row_samples = config.getSampleInterval(120);
+  const auto settings = lfo(Shape::SINE, 2, true, 8);
+  // The curve from row `first` on, over `rows` rows, rendered in blocks of `block`.
+  auto run = [&](int first, int rows, int block) {
+    RenderContext context(config);
+    context.setBpm(120);
+    for (int r = 0; r < rows; r++) context.addRowStart(r * row_samples, r * row_samples, first + r, first + r, row_samples);
+    ModulationCurve curve(kRate);
+    curve.set(&settings);
+    vector<float> out;
+    for (int done = 0; done < rows * row_samples; done += block) {
+      const int frames = min(block, rows * row_samples - done);
+      const float * values = curve.render(frames, context, 1);
+      CHECK(values != nullptr);
+      out.insert(out.end(), values, values + frames);
+      context.updateFrameOffset(-frames);
+    }
+    return out;
+  };
+  const auto whole = run(0, 24, 1024), pieces = run(0, 24, 333), later = run(16, 8, 1024);
+  CHECK(whole.size() == pieces.size());
+  for (size_t i = 0; i < whole.size(); i += 17) CHECK_NEAR(whole[i], pieces[i], 1e-5f);
+  for (size_t i = 0; i < later.size(); i += 17) CHECK_NEAR(later[i], whole[i + static_cast<size_t>(16 * row_samples)], 1e-5f);
+}
+
+TEST(an_lfo_is_saved_loaded_and_undone) {
+  auto song = makeSong(kFilteredSaw, track(""));
+  const int id = song.getMasterTrack().getChildren()[0]->getInternalId();
+  auto modulator = [&] { return dynamic_cast<const InstrumentTrack &>(*song.getMasterTrack().getChildByInternalId(id)).getModulator(); };
+  CHECK(!modulator());
+  CHECK(!song.setTrackModulator(id, nullopt));
+
+  Modulator set;
+  set.target = kResonantFilterCutoff.name;
+  set.lfo = lfo(Shape::TRIANGLE, -1.5f, true, 1.5f, 90);
+  CHECK(song.setTrackModulator(id, set));
+  CHECK(modulator() && *modulator() == set);
+
+  const string path = scratch("modulation_saved.xml");
+  CHECK(song.save(path));
+  auto loaded = loadFrom(path);
+  auto loaded_modulator = dynamic_cast<const InstrumentTrack &>(*loaded.getMasterTrack().getChildren()[0]).getModulator();
+  CHECK(loaded_modulator && *loaded_modulator == set);
+
+  CHECK(song.undo());
+  CHECK(!modulator());
+  CHECK(song.redo());
+  CHECK(modulator() && *modulator() == set);
+  CHECK(song.setTrackModulator(id, nullopt));
+  CHECK(!modulator());
+}
+
+TEST(what_an_lfo_can_move_is_what_the_instrument_has) {
+  auto names = [](const Song & song) {
+    vector<string> out;
+    const int id = song.getMasterTrack().getChildren()[0]->getInternalId();
+    int leaf = id;
+    if (song.getMasterTrack().getChildren()[0]->getChildren().size()) leaf = song.getMasterTrack().getChildren()[0]->getChildren()[0]->getInternalId();
+    for (auto & choice : modulationChoices(song.getMasterTrack(), leaf, song.getInstrumentPool()))
+      out.push_back(string(choice.parameter->name) + (choice.around_track ? " around" : ""));
+    return out;
+  };
+  CHECK(names(makeSong(kSaw, track(""))).empty());
+  CHECK(names(makeSong(kFilteredSaw, track(""))) == vector<string>{"resonantFilter.cutoff"});
+  CHECK(names(makeSong("<envelope id=\"i1\"><fm index=\"2\"/></envelope>", track(""))) == vector<string>{"fm.index"});
+  CHECK(names(makeSong(kSaw, "<resonantFilter cut=\"500\">" + track("") + "</resonantFilter>")) == vector<string>{"resonantFilter.cutoff around"});
+}
+
+TEST(an_lfo_moves_the_filter_in_each_voice) { checkDarkThenBright(makeSong(kFilteredSaw, track(kSquare))); }
+
+TEST(an_lfo_moves_the_filter_around_its_track) {
+  const string modulator = "<lfo target=\"resonantFilter.cutoff\" on=\"track\" shape=\"square\" rows=\"16\" depth=\"-4\"/>";
+  checkDarkThenBright(makeSong(kSaw, "<resonantFilter cut=\"4000\" res=\"1\">" + track(modulator) + "</resonantFilter>"));
+}
+
+TEST(an_lfo_moves_the_modulation_index_the_same_at_any_block_size) {
+  const auto song = makeSong("<fm id=\"i1\" index=\"4\"/>", track("<lfo target=\"fm.index\" shape=\"square\" rows=\"16\" depth=\"-4\"/>"));
+  checkDarkThenBright(song);
+  const auto a = render(song, 1024), b = render(song, 171);
+  float worst = 0.0f;
+  for (size_t i = 0; i < min(a.size(), b.size()); i++) worst = max(worst, fabsf(a[i] - b[i]));
+  CHECK(worst < 1e-3f);
+}
+
+TEST(an_lfo_moves_the_soundfont_cutoff) {
+  const string font = scratch("modulation_layers.sf2");
+  sf2fixture::writeLayersSf2(font);
+  InstrumentProvider provider;
+  provider.loadSoundFont(font);
+  const string path = scratch("modulation_sf2.xml");
+  ofstream(path) << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song temperament=\"12edo\" tempo=\"120\">"
+                 << "<instruments><instrument id=\"i1\" from=\"native:SynthTest Layers\"/></instruments>"
+                 << "<tracks>" << track("<lfo target=\"soundfont.cutoff\" shape=\"square\" rows=\"16\" depth=\"-7\"/>") << "</tracks>"
+                 << "<arrangement><pattern track=\"0\"><note row=\"0\" velocity=\"161\" value=\"C-4\"/><note row=\"31\" value=\"OFF\"/></pattern></arrangement></song>\n";
+  Song song;
+  CHECK(song.open(path, provider));
+  const auto x = render(song);
+  CHECK(brightness(x, 0.2, 0.8) < 0.7 * brightness(x, 1.2, 1.8));
+}
+
+TEST(an_lfo_with_no_depth_or_no_parameter_leaves_the_sound_as_it_was) {
+  const auto plain = render(makeSong(kFilteredSaw, track("")));
+  for (auto modulator : {"<lfo target=\"resonantFilter.cutoff\"/>", "<lfo target=\"fm.index\" depth=\"-4\"/>", "<lfo target=\"nothing\" depth=\"-4\"/>"}) {
+    const auto with = render(makeSong(kFilteredSaw, track(modulator)));
+    CHECK(with == plain);
+  }
+}
+
+#ifdef SYNTH_TESTS_HAVE_UI // modulationsettings is in synth_ui
+TEST(the_lfo_form_gives_the_track_what_it_says) {
+  using namespace modulationsettings;
+  auto song = makeSong(kFilteredSaw, track(""));
+  const int id = song.getMasterTrack().getChildren()[0]->getInternalId();
+  auto fields = fieldsFor(song, id);
+  CHECK(fields.size() == kFieldCount);
+  vector<string> values;
+  for (auto & field : fields) values.push_back(field.initial);
+  values[RATE] = "3/2";
+  values[DEPTH] = "-1,5";
+  CHECK(check(values).empty());
+  apply(song, id, values);
+  auto modulator = dynamic_cast<const InstrumentTrack &>(*song.getMasterTrack().getChildByInternalId(id)).getModulator();
+  CHECK(modulator && modulator->lfo.rows == 1.5f && modulator->lfo.depth == -1.5f && modulator->target == "resonantFilter.cutoff");
+  CHECK(describe(song, id).find("Resonant filter cutoff") != string::npos);
+  values[RATE] = "0";
+  CHECK(!check(values).empty());
+  CHECK(fieldsFor(makeSong(kSaw, track("")), id).empty());
+}
+#endif
+
+namespace {
+
+// The W channel of `blocks` blocks of the song as it is played, with `change` made half way.
+vector<float> play(Song & song, int buffered_ahead, int workers, const function<void(Song &)> & change = {}) {
+  const ChannelConfiguration config(kRate, 1);
+  SongState state(config);
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  state.initialize(song);
+  if (buffered_ahead) {
+    state.setBuffered(true);
+    state.setRenderAhead(buffered_ahead);
+  }
+  if (workers) {
+    state.setRenderWorkers(workers);
+    state.setWorkersLockstep(true);
+  }
+  state.setIsPlaying(true);
+  vector<float> out;
+  constexpr int kBlock = 128, kBlocks = 1200;
+  for (int i = 0; i < kBlocks; i++) {
+    if (change && i == kBlocks / 4) change(song);
+    state.renderBlock(kBlock, song, *mixer);
+    auto data = mixer->encode();
+    out.insert(out.end(), data.getChannelData(0), data.getChannelData(0) + kBlock);
+  }
+  state.quiesceWorkers();
+  return out;
+}
+
+} // namespace
+
+TEST(an_lfo_is_the_same_rendered_ahead_and_on_workers) {
+  const auto modulator = track("<lfo target=\"fm.index\" rows=\"6\" depth=\"-4\" sides=\"two\"/>");
+  auto song = makeSong("<fm id=\"i1\" index=\"4\"/>", modulator);
+  const auto direct = play(song, 0, 0);
+  for (int workers : {0, 2}) {
+    const auto other = play(song, 1024, workers);
+    // Rendering ahead only delays it, by the lead.
+    float worst = 0.0f;
+    for (size_t i = 0; i + 1024 < direct.size(); i++) worst = max(worst, fabsf(direct[i] - other[i + 1024]));
+    CHECK(worst < 1e-3f);
+  }
+}
+
+TEST(an_lfo_set_while_a_note_is_held_is_heard_at_once) {
+  const auto set = [](Song & song) {
+    Modulator modulator;
+    modulator.target = kResonantFilterCutoff.name;
+    modulator.lfo = lfo(Shape::SINE, -5, false, 4);
+    modulator.lfo.phase = 90;
+    CHECK(song.setTrackModulator(song.getMasterTrack().getChildren()[0]->getInternalId(), modulator));
+  };
+  for (int ahead : {0, 1024}) {
+    auto plain = makeSong(kFilteredSaw, track("")), changed = makeSong(kFilteredSaw, track(""));
+    const auto a = play(plain, ahead, 0), b = play(changed, ahead, 0, set);
+    // The same until the edit, then darker; the note goes on.
+    CHECK(brightness(b, 0.1, 0.6) > 0.9 * brightness(a, 0.1, 0.6));
+    CHECK(brightness(b, 1.0, 3.0) < 0.7 * brightness(a, 1.0, 3.0));
+    float loudest = 0.0f;
+    for (size_t i = static_cast<size_t>(1.0 * kRate); i < static_cast<size_t>(1.1 * kRate); i++) loudest = max(loudest, fabsf(b[i]));
+    CHECK(loudest > 0.001f);
+  }
+}
+
+TEST(a_launched_clip_counts_its_lfo_from_the_launch) {
+  for (int ahead : {0, 1024}) {
+    auto song = makeSong("<fm id=\"i1\" index=\"4\"/>", track("<lfo target=\"fm.index\" shape=\"square\" rows=\"16\" depth=\"-4\"/>"));
+    const int id = song.getMasterTrack().getChildren()[0]->getInternalId();
+    Clip clip(id);
+    clip.setLength(32);
+    clip.getLeafPattern().setNote(0, 0, Note(48, 100));
+    song.addClip(std::move(clip));
+
+    const ChannelConfiguration config(kRate, 1);
+    SongState state(config);
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    song.setTimeSignature(TimeSignature{2, 4});
+    state.initialize(song);
+    if (ahead) {
+      state.setBuffered(true);
+      state.setRenderAhead(ahead);
+    }
+    state.setIsPlaying(true);
+    vector<float> out;
+    auto play = [&](int rows) {
+      for (int i = 0; i < rows * 16; i++) {
+        state.renderBlock(config.getSampleInterval(120) / 16, song, *mixer);
+        auto data = mixer->encode();
+        out.insert(out.end(), data.getChannelData(0), data.getChannelData(0) + data.numberOfFrames());
+      }
+    };
+    // Launched on the bar at row 8, half a cycle in: counted from the song the
+    // LFO would be at its base there.
+    play(7);
+    state.queueLaunch(id, 0, 1);
+    play(32);
+    const double launch = 8.0 / kRowsPerSecond;
+    CHECK(brightness(out, launch + 0.2, launch + 0.8) < 0.5 * brightness(out, launch + 1.2, launch + 1.8));
+  }
+}
+
+namespace {
+
+enum class Jump { NONE,
+                  SEEK,
+                  PATTERN_BREAK,
+                  CLIP_LOOP,
+                  SELECTION,
+                  SELECTION_AND_SEEK };
+
+constexpr int kRows = 48;
+// Blocks to a row, each shorter than the render-ahead lead.
+constexpr int kParts = 50;
+
+// A note on every row, so what a row sounds like depends on the LFO there and
+// on nothing before it.
+struct Rows {
+  Song song = makeSong("<fm id=\"i1\" index=\"4\"/>", track("<lfo target=\"fm.index\" rows=\"12\" depth=\"-3\"/>"));
+  int id = song.getMasterTrack().getChildren()[0]->getInternalId();
+
+  explicit Rows(Jump jump) {
+    auto arrangement = song.getArrangement();
+    for (int row = 0; row < kRows; row++) arrangement.setNote(row, id, 0, Note(48, 161));
+    if (jump == Jump::PATTERN_BREAK) arrangement.setCommand(5, id, Command("ZB00"));
+    if (jump == Jump::CLIP_LOOP) {
+      // Rows 8 on come from a clip of four rows going round, which is no
+      // multiple of the LFO's cycle.
+      Clip clip(id);
+      clip.setLength(4);
+      clip.setLooping(true);
+      for (int row = 0; row < 4; row++) clip.getLeafPattern().setNote(row, 0, Note(48, 161));
+      song.addClip(std::move(clip));
+      placeClipInstance(song, id, 8, 0);
+    }
+  }
+};
+
+// What was heard of each row the sequencer went through: the song row and the
+// samples of the W channel.
+struct Heard {
+  int row;
+  vector<float> samples;
+};
+
+vector<Heard> listen(Jump jump, int ahead, int workers, int steps) {
+  Rows rows(jump);
+  // A rate at which a row is a whole number of samples.
+  const ChannelConfiguration config(48000, 1);
+  const int row_samples = config.getSampleInterval(120);
+  SongState state(config);
+  auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+  state.initialize(rows.song);
+  if (ahead) {
+    state.setBuffered(true);
+    state.setRenderAhead(ahead);
+  }
+  if (workers) {
+    state.setRenderWorkers(workers);
+    state.setWorkersLockstep(true);
+  }
+  state.setIsPlaying(true);
+  vector<float> out;
+  vector<int> order;
+  auto block = [&] {
+    state.renderBlock(row_samples / kParts, rows.song, *mixer);
+    auto data = mixer->encode();
+    out.insert(out.end(), data.getChannelData(0), data.getChannelData(0) + data.numberOfFrames());
+  };
+  for (int step = 0; step < steps; step++) {
+    if (step == 7 && jump == Jump::SEEK) state.setPosition(29);
+    if (step == 15 && jump == Jump::SEEK) state.setPosition(3); // and back
+    if (step == 6 && (jump == Jump::SELECTION || jump == Jump::SELECTION_AND_SEEK)) state.setRealtimeTrack(rows.id);
+    if (step == 12 && jump == Jump::SELECTION_AND_SEEK) state.setPosition(33);
+    if (step == 18 && (jump == Jump::SELECTION || jump == Jump::SELECTION_AND_SEEK)) state.setRealtimeTrack(nullopt);
+    order.push_back(state.getAbsolutePosition());
+    for (int part = 0; part < kParts; part++) block();
+  }
+  for (int i = 0; i < kParts; i++) block(); // the lead
+  state.quiesceWorkers();
+  vector<Heard> heard;
+  for (size_t i = 0; i < order.size(); i++) {
+    const size_t from = i * static_cast<size_t>(row_samples) + static_cast<size_t>(ahead);
+    heard.push_back({order[i], vector<float>(out.begin() + static_cast<ptrdiff_t>(from), out.begin() + static_cast<ptrdiff_t>(from + static_cast<size_t>(row_samples)))});
+  }
+  return heard;
+}
+
+// The largest difference between two rows, past the change of notes.
+float apart(const vector<float> & a, const vector<float> & b) {
+  float worst = 0.0f;
+  for (size_t i = kRate / 40; i < min(a.size(), b.size()); i++) worst = max(worst, fabsf(a[i] - b[i]));
+  return worst;
+}
+
+} // namespace
+
+TEST(an_lfo_after_a_jump_is_where_playing_from_the_start_would_have_it) {
+  const auto from_start = listen(Jump::NONE, 0, 0, kRows);
+  for (int i = 0; i < kRows; i++) CHECK(from_start[static_cast<size_t>(i)].row == i);
+  // The comparison would see a phase that was off by a row.
+  for (int i = 1; i + 1 < 12; i++) CHECK(apart(from_start[static_cast<size_t>(i)].samples, from_start[static_cast<size_t>(i + 1)].samples) > 0.01f);
+
+  for (auto jump : {Jump::SEEK, Jump::PATTERN_BREAK, Jump::CLIP_LOOP, Jump::SELECTION, Jump::SELECTION_AND_SEEK}) {
+    for (auto [ahead, workers] : {pair{0, 0}, pair{1024, 0}, pair{1024, 2}}) {
+      const auto heard = listen(jump, ahead, workers, 24);
+      int compared = 0, wrong = 0;
+      for (size_t i = 0; i < heard.size(); i++) {
+        // A row next to where the position was moved, or the track changed
+        // renderer, is heard through a crossfade.
+        const bool moved = (i > 0 && heard[i].row != heard[i - 1].row + 1) || (i + 1 < heard.size() && heard[i + 1].row != heard[i].row + 1);
+        const bool switched = (jump == Jump::SELECTION || jump == Jump::SELECTION_AND_SEEK) && ((i >= 5 && i <= 8) || (i >= 17 && i <= 20));
+        if (ahead && (moved || switched)) continue;
+        compared++;
+        if (apart(heard[i].samples, from_start[static_cast<size_t>(heard[i].row)].samples) > 2e-3f) {
+          wrong++;
+        }
+      }
+      CHECK(compared >= 14);
+      CHECK(wrong == 0);
+    }
+  }
+}
+
+// Evaluating the LFOs takes nothing from the heap: a song with them asks for
+// no more than the same song without.
+TEST(an_active_lfo_allocates_nothing_on_the_audio_thread) {
+  rt_heap::initialize();
+  auto counted = [](bool with_lfo) {
+    const string fm = with_lfo ? "<lfo target=\"fm.index\" rows=\"3\" depth=\"-3\"/>" : "";
+    const string around = with_lfo ? "<lfo target=\"resonantFilter.cutoff\" on=\"track\" rows=\"3\" depth=\"-3\"/>" : "";
+    const string voice = with_lfo ? "<lfo target=\"resonantFilter.cutoff\" rows=\"3\" depth=\"-3\"/>" : "";
+    auto song = makeSong(kFilteredSaw + "<fm id=\"i2\" index=\"4\"/><oscillator id=\"i3\" type=\"saw\"/>",
+                         "<track id=\"0\" instrument=\"i1\">" + voice + "</track><track id=\"1\" instrument=\"i2\">" + fm + "</track>" +
+                             "<resonantFilter cut=\"3000\"><track id=\"2\" instrument=\"i3\">" + around + "</track></resonantFilter>");
+    auto arrangement = song.getArrangement();
+    vector<int> ids = {song.getMasterTrack().getChildren()[0]->getInternalId(), song.getMasterTrack().getChildren()[1]->getInternalId(),
+                       song.getMasterTrack().getChildren()[2]->getChildren()[0]->getInternalId()};
+    for (int id : ids)
+      for (int row = 0; row < 64; row += 2) arrangement.setNote(row, id, 0, Note(48 + row % 5, 100));
+    const ChannelConfiguration config(48000, 1);
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setIsPlaying(true);
+    rt_heap::Stats stats;
+    thread([&] {
+      rt_heap::enter();
+      for (int block = 0; block < 600; block++) state.renderBlock(128, song, *mixer);
+      rt_heap::resetStats();
+      for (int block = 0; block < 1500; block++) {
+        state.renderBlock(128, song, *mixer);
+        mixer->encode();
+      }
+      stats = rt_heap::stats();
+      rt_heap::leave();
+    }).join();
+    return stats;
+  };
+  const auto without = counted(false), with = counted(true);
+  CHECK(with.misses == 0);
+  CHECK(with.foreign_frees == 0);
+  CHECK(with.pool_allocations == without.pool_allocations);
+}
+
+// The widest square on the SoundFont filter: a 110 Hz sine, two octaves either
+// side of the base, what is above 3 kHz against the sine itself.
+TEST(a_modulated_soundfont_filter_steps_quietly) {
+  const string path = scratch("modulation_sine.sf2");
+  constexpr int kPeriod = 400; // 110.25 Hz
+  vector<int16_t> pcm;
+  for (int i = 0; i < kPeriod * 200; i++) pcm.push_back(static_cast<int16_t>(lround(16000.0 * sin(2.0 * M_PI * (i % kPeriod) / kPeriod))));
+  pcm.insert(pcm.end(), 46, 0);
+  const uint32_t length = kPeriod * 200;
+  double worst = -200.0;
+  for (float base : {1100.0f, 2200.0f, 5000.0f}) {
+    for (int centibels : {0, 120}) { // a Q of 1 and of 4
+      const auto cents = static_cast<int16_t>(lround(1200.0 * log2(static_cast<double>(base) / 8.176)));
+      sf2fixture::PresetSpec preset{"Sine", 0, {sf2fixture::GenSpec{8, cents}, sf2fixture::GenSpec{9, static_cast<int16_t>(centibels)}, sf2fixture::GenSpec{54, 1}}, {}};
+      sf2fixture::writeMinimalSf2(path, {preset}, pcm, {{0, length, kPeriod, length - kPeriod}});
+      InstrumentProvider provider;
+      provider.loadSoundFont(path);
+      auto instrument = provider.tryGetByLiteralName("native:Sine");
+      CHECK(instrument != nullptr);
+      const ChannelConfiguration config(kRate, 1);
+      auto voice = instrument->playNote(config, {}, SpatialMode{}, Tuning::EDO12, 1.0f, 0.8f, 60, SendLevels{}, NoteCoordinate{});
+      CHECK(voice != nullptr);
+      RenderContext context(config);
+      context.setBpm(120);
+      ModulationCurve curve(kRate);
+      const auto settings = lfo(Shape::SQUARE, 2, true, 2);
+      curve.set(&settings);
+      vector<float> x;
+      for (int i = 0; i < 100; i++) {
+        voice->setModulation(ModulationTarget::SOUNDFONT_CUTOFF, curve.render(1024, context, 0));
+        auto data = voice->render(1024);
+        const float * w = data.getChannelData(0);
+        x.insert(x.end(), w, w + 1024);
+      }
+      Biquad<double> first(FilterType::highpass), second(FilterType::highpass);
+      first.set(3000.0 / kRate, 0.541);
+      second.set(3000.0 / kRate, 1.307);
+      double above = 1e-12, peak = 1e-12;
+      for (size_t i = 0; i < x.size(); i++) {
+        const double v = second.process(first.process(x[i]));
+        if (i < kRate / 2) continue;
+        above = max(above, fabs(v));
+        peak = max(peak, static_cast<double>(fabsf(x[i])));
+      }
+      const double db = 20.0 * log10(above / peak);
+      worst = max(worst, db);
+    }
+  }
+  CHECK(worst < -34.0);
+}
+
+#ifdef SYNTH_TESTS_HAVE_UI // modulationsettings is in synth_ui
+TEST(the_lfo_says_what_keeps_it_from_being_heard) {
+  using namespace modulationsettings;
+  auto told = [](const string & instrument, const string & modulator) {
+    auto song = makeSong(instrument, track(modulator));
+    const int id = song.getMasterTrack().getChildren()[0]->getInternalId();
+    vector<string> values;
+    for (auto & field : fieldsFor(song, id)) values.push_back(field.initial);
+    return pair{summary(song, id, values), describe(song, id)};
+  };
+  auto says = [](const string & text, const char * part) { return text.find(part) != string::npos; };
+  const string filter = "<lfo target=\"resonantFilter.cutoff\" depth=\"-2\"/>";
+
+  auto [missing, row] = told(kSaw, filter);
+  CHECK(says(missing, "the LFO does nothing"));
+  CHECK(says(row, "(not on this track)"));
+  CHECK(says(told("<resonantFilter id=\"i1\"><oscillator type=\"saw\"/></resonantFilter>", filter).first, "cannot open it"));
+  CHECK(says(told("<resonantFilter id=\"i1\" cutmin=\"0\" cutmax=\"3000\"><oscillator type=\"saw\"/></resonantFilter>", filter).first, "at rest"));
+  CHECK(says(told("<fm id=\"i1\" index=\"0\"/>", "<lfo target=\"fm.index\" depth=\"-2\"/>").first, "index is 0"));
+  CHECK(says(told("<resonantFilter id=\"i1\" cut=\"2000\" res=\"4\"><oscillator type=\"saw\"/></resonantFilter>", filter).first, "held at 3.5"));
+}
+#endif
+
+// A filter set past 3.5 is modulated as one at 3.5.
+TEST(a_modulated_filter_is_held_below_ringing) {
+  auto sound = [](const string & res, const string & depth) {
+    return render(makeSong("<resonantFilter id=\"i1\" cut=\"2000\" res=\"" + res + "\"><oscillator type=\"saw\"/></resonantFilter>",
+                           track("<lfo target=\"resonantFilter.cutoff\" depth=\"" + depth + "\"/>")));
+  };
+  CHECK(sound("4", "-2") == sound("3.5", "-2"));
+  CHECK(sound("4", "0") != sound("3.5", "0"));
+}

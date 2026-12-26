@@ -292,6 +292,14 @@ static std::unique_ptr<Track> parseChildTrack(XMLElement & element, const Instru
 
   for (auto it = element.FirstChildElement(); it ; it = it->NextSiblingElement() ) {
     if (string_view(it->Name()) == "generator") continue; // data, not a nested track - handled above
+    if (string_view(it->Name()) == tracknodes::kModulatorType) {
+      if (auto * instrument_track = dynamic_cast<InstrumentTrack *>(track.get())) {
+        Modulator modulator;
+        modulator.loadParameters(XMLParameterSource(it));
+        instrument_track->setModulator(modulator);
+      }
+      continue;
+    }
     auto child = parseChildTrack(*it, provider, pool);
     if (!child) return std::unique_ptr<Track>(nullptr);
     track->addChild(std::move(child));
@@ -380,6 +388,15 @@ static void storeChildTrack(const Track & track, XMLDocument & doc, XMLElement *
     auto & instruments = pool.getInstruments();
     if (index >= 0 && index < static_cast<int>(instruments.size()) && !instruments[static_cast<size_t>(index)]->getId().empty()) {
       track_element->SetAttribute("instrument", instruments[static_cast<size_t>(index)]->getId().c_str());
+    }
+  }
+
+  if (auto * instrument_track = dynamic_cast<const InstrumentTrack *>(&track)) {
+    if (auto * modulator = instrument_track->getModulator()) {
+      auto element = doc.NewElement(tracknodes::kModulatorType);
+      XMLParameterSource values(element);
+      modulator->storeParameters(values);
+      track_element->InsertEndChild(element);
     }
   }
 
@@ -752,6 +769,33 @@ Song::editTrack(int track_id, const std::function<void(Track &)> & edit) {
 
   Edit scope(*this, "edit track");
   writeChangedAttributes(*doc_, node, before, after);
+  return true;
+}
+
+bool Song::setTrackModulator(int track_id, const std::optional<Modulator> & modulator) {
+  auto node = trackNode(track_id);
+  if (node == doc::kNoNode || !dynamic_cast<const InstrumentTrack *>(getMasterTrack().getChildByInternalId(track_id))) return false;
+  auto slot = doc_->get(node)->children(tracknodes::kModulatorSlot);
+  auto current = slot && !slot->empty() ? slot->front() : doc::kNoNode;
+  if (!modulator) {
+    if (current == doc::kNoNode) return false;
+    Edit scope(*this, "remove LFO");
+    doc_->removeChild(node, tracknodes::kModulatorSlot, 0);
+    return true;
+  }
+  tracknodes::ParamBag after;
+  modulator->storeParameters(after);
+  if (current == doc::kNoNode) {
+    Edit scope(*this, "add LFO");
+    auto added = doc_->create(tracknodes::kModulatorType);
+    for (auto & [key, value] : after.values()) doc_->setProperty(added, key, doc::Value(value));
+    doc_->insertChild(node, tracknodes::kModulatorSlot, 0, added);
+    return true;
+  }
+  auto before = tracknodes::nodeAttributes(*doc_, current);
+  if (before.values() == after.values()) return true;
+  Edit scope(*this, "edit LFO");
+  writeChangedAttributes(*doc_, current, before, after);
   return true;
 }
 

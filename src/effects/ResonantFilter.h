@@ -11,6 +11,7 @@ class ResonantFilter : public Effect {
   std::unique_ptr<TrackState> createState(const ChannelConfiguration & config, const SongStructure & structure) const override;
   std::unique_ptr<VoiceState> createVoiceState(const ChannelConfiguration & config) const override;
   const char * getElementName() const override { return "resonantFilter"; }
+  std::span<const ParameterDescriptor> getModulatableParameters() const override { return {&kResonantFilterCutoff, 1}; }
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
 

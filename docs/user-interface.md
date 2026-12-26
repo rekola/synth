@@ -327,6 +327,34 @@ everything in it, and each action is one undo step:
 | Move Out of ... | `outline-promote` | | out of its effect or group, to the place after it |
 | Move Into ... | `outline-demote` | | into the effect or group just above it, last |
 | Remove Effect, Delete ... | `outline-delete-row` | Delete | takes an effect away and leaves its tracks; deletes a track, a group with its tracks, or a pool instrument |
+| LFO... | `outline-lfo` | | on an instrument track: the form of its LFO ("LFO" below) |
+
+#### LFO
+
+An instrument track can have one LFO. It shows as a row under the track, such as
+"LFO: Resonant filter cutoff, 16 rows, -2 octaves". Enter on the row, the
+context menu, or `edit-lfo` for the current track opens its form; Delete on the
+row or `remove-lfo` takes it away. A change applies on OK, is one undo step and
+is heard in notes already sounding.
+
+| Field | |
+|---|---|
+| Parameter | what it moves: the cutoff of a SoundFont instrument's filter, the cutoff of a resonant filter (in each voice, or around the track) or an FM instrument's modulation index. Only what the track has is offered |
+| Shape | sine, triangle, saw up, saw down, square; a jump of the last three takes 5 ms |
+| Cycle (rows) | the length of one cycle, fractions allowed (`3/2`); no cycle is faster than 30 Hz |
+| Depth (octaves) | signed: negative moves down from the base |
+| Sides | from the base to the depth, or as far to the other side too |
+| Phase (degrees) | where row 0 is in the cycle |
+
+The value follows the position in the song, so playing from any row gives what
+playing from the start does there. A launched clip counts from its launch. With
+the transport stopped the LFO runs on at the song's tempo.
+
+A resonant filter around the track is offered when that track is the only one
+inside it. While modulated, the filter's resonance is at most 3.5. A filter with
+a cutoff of 0 Hz cannot be opened by an LFO, and an index of 0 cannot be raised;
+the form says so. A track with nothing to move needs a resonant filter around
+it first.
 
 Where the display drags, the rows can be dragged as well: onto an effect or a group puts the track
 in it, onto another track takes that track's place, and onto the Tracks heading
@@ -837,19 +865,22 @@ window in Japanese text input: each move writes the chord it lands on.
 otonal, utonal or diamond song's scale as a graph, to find where a chord may go
 next. Another scale has no chords, and the status line says so.
 
-- **A node is a chord**, the first one that chord entry offers for a degree. A
-  chord that several degrees play is one node, named with those degrees:
-  "C harmonic seventh (C E G A♯↑)". Harmonic and subharmonic chords have
-  different colours.
+- **A node is a chord** of up to four notes that chord entry offers for a note of the
+  scale. In brackets are the notes whose keys enter it (with no bass held):
+  "F♯↑ 7♯9 (F♯↑)". A chord with none is one that a key only offers as an
+  alternative. With borrowed chords on, those are there too. Harmonic chords,
+  built up from their root, and subharmonic ones, which hang down from it, have
+  different colours, named at the top right.
 - **An edge is a movement** that is likely to sound good, and the stronger it is
   drawn the better it is likely to be. Each chord is joined at least to the two
-  it goes to best. Three things count: the notes the two chords share, how far
+  it goes to best, and every chord can be reached from every other. Three things count: the notes the two chords share, how far
   the voices move, and how simple the interval between the roots is (a fifth is
   the simplest). It is the same both ways: nothing in it says which chord wants
   to resolve to which, and the balance of the three is a first guess.
 - **Under the graph** are the notes of the chord at the cursor and the three
   chords it goes to best, also those not joined to it, in numbers.
-- **A chord is sounded** on the current track for a moment, each voice going the
+- **A chord is sounded** on the current track, for a moment by a key and for as long as
+  the button is held by the mouse, all its notes together, each voice going the
   shortest way from the chord heard before it. Nothing is written in the pattern, nor
   recorded in a running take.
   A percussion or sample track, a group with no instrument, or a track in a tuning of
@@ -859,7 +890,8 @@ next. Another scale has no chords, and the status line says so.
 |---|---|
 | Arrows (C-b C-f C-p C-n) | the nearest chord that way |
 | Shift + arrows | follow an edge that way, and sound the chord |
-| Enter, or a click | sound the chord |
+| Enter | sound the chord |
+| Press on a chord | sound it until the button comes up |
 | `+` / `-` / `0` | zoom in / out / show the whole graph |
 | Escape, C-g, `q` | close |
 
@@ -920,7 +952,7 @@ and the notes are retuned against it. Changing the song's scale
 the same undo step, and removes the corrections of tuned notes when the new
 scale has no gamut; untuned notes stay untuned. A correction in a song file counts in the
 current units (sixteenths of a cent for `+hh`/`-hh`); files are not migrated.
-Changing the tuning (`set-song-tuning`, Song menu) converts the song by
+Changing the tuning (`set-song-tuning`, or Song Settings) converts the song by
 pitch: the key moves to the new tuning's nearest step, every other pitched
 note to the step nearest its interval to the key (a tuning correction
 counted; a tie takes the lower step), and a tuned note keeps what is left

@@ -1460,8 +1460,9 @@ Controller::glideTrackAzimuth(int track_id, float target_degrees, float duration
 }
 
 void Controller::beginEffectGesture(const std::string & label) {
+  endEffectGesture(); // one that was never ended does not take this one's edits
   auto song = getCurrentSong();
-  if (!song || effect_gesture_song_ || song->inEdit() || song->document().inGroup()) return;
+  if (!song || song->inEdit() || song->document().inGroup()) return;
   song->document().beginGroup(label);
   effect_gesture_song_ = song;
 }

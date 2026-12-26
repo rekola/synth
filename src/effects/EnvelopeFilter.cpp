@@ -164,7 +164,10 @@ public:
    dsp_.setReleaseVelocity(lift);
    VoiceState::setReleaseVelocity(lift); // an envelope nested under this one scales its own
  }
- void stopNote() override { dsp_.stopNote(); }
+ void stopNote() override {
+   dsp_.stopNote();
+   releaseModulationEnvelopes();
+ }
  void fastRelease() override { dsp_.fastRelease(); }
 
  void killNote() override {
@@ -194,6 +197,7 @@ EnvelopeFilter::createVoiceState(const ChannelConfiguration & channel_config) co
 std::unique_ptr<VoiceState>
 EnvelopeFilter::playNote(const ChannelConfiguration & config, const SphericalPosition & position, SpatialMode spatial_mode, Tuning tuning, float detune,
                          float velocity, int note_value, const SendLevels & sends, const NoteCoordinate & note_coord) const {
+  if (!isEnabled()) return Effect::playNote(config, position, spatial_mode, tuning, detune, velocity, note_value, sends, note_coord);
   // The key number comes from the pitch, so it means the same in every
   // tuning: one key per 12-EDO semitone, 69 at 440 Hz.
   float frequency = getFrequencyFor(tuning, note_value) * detune;

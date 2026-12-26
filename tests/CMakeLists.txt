@@ -103,6 +103,8 @@ add_executable(synth_tests
 	StructuralSilenceTests.cpp
 	BusEffectLiveUpdateTests.cpp
 	TrackEffectLiveUpdateTests.cpp
+	ModulationTests.cpp
+	ResonantFilterReleaseTests.cpp
 	HazeTests.cpp
 	FractionalDelayLineTests.cpp
 	TapeTransportTests.cpp

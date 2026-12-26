@@ -1,3 +1,4 @@
+#include "ModulationSettings.h"
 #include "SongSettings.h"
 #include "ContextMenu.h"
 #include "ChordGraphDialog.h"
@@ -264,7 +265,6 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
                         {"Song Settings...", "song-settings"},
                         {"Chord Graph...", "chord-graph"},
                         {"Toggle Binaural Mixer", "toggle-mixer-type"},
-                        {"Toggle Limiter", "toggle-limiter"},
                         {nullptr, nullptr},
                         {"Set Signature Change...", "set-signature-change"},
                         {"Set Tempo Change...", "set-tempo-change"},
@@ -802,6 +802,7 @@ InteractiveUI::initializeWidgets() {
     choose<int>(title, std::move(entries), current, std::move(on_choose));
   });
   outline_view_->setSettingsOpener([this](int effect_id) { showEffectSettings(effect_id); });
+  outline_view_->setModulationOpener([this](int track_id) { showModulationSettings(track_id); });
   // Enter commits the cell under this grid's own (local, passive) cursor
   // to shared state - see ArrangementGrid.h's own comment on why this is a
   // callback rather than the grid reaching for PatternEditor/
@@ -1890,6 +1891,33 @@ void InteractiveUI::showSongSettings() {
   force_next_render_ = true;
   // Applied once the dialog is gone: it reports on the status line.
   if (accepted) reply(songsettings::apply(song, values));
+}
+
+void InteractiveUI::showModulationSettings(int track_id) {
+  auto & song = getController().getSong();
+  std::vector<cellui::FormField> fields;
+  for (auto & spec : modulationsettings::fieldsFor(song, track_id)) {
+    cellui::FormField field{spec.label, spec.options.empty() ? cellui::FieldKind::TEXT : cellui::FieldKind::CHOICE, spec.initial, spec.hint};
+    field.options = spec.options;
+    fields.push_back(std::move(field));
+  }
+  if (fields.empty()) {
+    reply("This track has nothing an LFO can move: put a resonant filter around it");
+    return;
+  }
+  bool accepted;
+  std::vector<std::string> values;
+  {
+    redraw_requested_ = true;
+    backend_.requestFrame();
+    cellui::FormModal form(*this, getPlane(), eventLoop(), "LFO", std::move(fields));
+    form.setCheck(modulationsettings::check);
+    form.setSummary([&song, track_id](const std::vector<std::string> & now) { return modulationsettings::summary(song, track_id, now); });
+    accepted = form.showModal() == 0;
+    values = form.texts();
+  }
+  force_next_render_ = true;
+  if (accepted) reply(modulationsettings::apply(song, track_id, values));
 }
 
 void InteractiveUI::showEffectSettings(int effect_id) {

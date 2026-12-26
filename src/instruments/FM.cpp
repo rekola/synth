@@ -4,6 +4,7 @@
 #include "FMIndexDecay.h"
 #include "InstrumentVoice.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -15,6 +16,10 @@ class FMVoice : public InstrumentVoice {
 public:
  FMVoice(ChannelConfiguration config, const SphericalPosition & position, float detune, float level, float ratio, float index, float index_decay, float feedback, const SendLevels & sends, const NoteCoordinate & note_coord)
      : InstrumentVoice(config, position, detune, sends, note_coord), level_(level), ratio_(ratio), feedback_(feedback), index_(index, index_decay, static_cast<float>(getChannelConfiguration().getAudioOutSampleRate())) {}
+
+ void setModulation(ModulationTarget target, const float * offsets) override {
+   index_offsets_ = target == ModulationTarget::FM_INDEX ? offsets : nullptr;
+ }
 
  AudioBuffer render(int frames) override {
    float gain = decibelsToGain(getGainDB()) * level_;
@@ -36,7 +41,13 @@ public:
      double modulation = sin(two_pi * modulator + feedback_ * 0.5 * (previous_[0] + previous_[1]));
      previous_[1] = previous_[0];
      previous_[0] = modulation;
-     dry_[static_cast<size_t>(k)] = gain * static_cast<float>(sin(two_pi * carrier + static_cast<double>(index_.value()) * modulation));
+     float index = index_.value();
+     if (index_offsets_) {
+       // The decay and the velocity go on acting on the base; the ceiling is
+       // only for what the modulator adds.
+       index = std::min(index * std::exp2(index_offsets_[k]), std::max(index, kMaxModulatedFmIndex));
+     }
+     dry_[static_cast<size_t>(k)] = gain * static_cast<float>(sin(two_pi * carrier + static_cast<double>(index) * modulation));
 
      index_.advance();
      pos += rate;
@@ -63,6 +74,7 @@ private:
   // The modulator's last two outputs, for feedback.
   double previous_[2] = {0.0, 0.0};
   FMIndexDecay index_;
+  const float * index_offsets_ = nullptr;
   std::vector<float> dry_;
 };
 

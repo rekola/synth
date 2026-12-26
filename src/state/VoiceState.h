@@ -1,6 +1,7 @@
 #ifndef _VOICESTATE_H_
 #define _VOICESTATE_H_
 
+#include "../model/ParameterDescriptor.h"
 #include "../model/TreeNode.h"
 #include "../audio/AudioBuffer.h"
 #include "../ambisonic/ChannelConfiguration.h"
@@ -117,6 +118,13 @@ class VoiceState : public TreeNode<VoiceState> {
 
   virtual void killNote() { killChildren(); }
 
+  // The note ended, for envelopes that shape something other than whether it sounds.
+  // An amplitude envelope keeps stopNote() from its children, so they play through
+  // its release; this it passes on.
+  virtual void releaseModulationEnvelopes() {
+    for (auto & [id, child] : getChildren()) child->releaseModulationEnvelopes();
+  }
+
   // The release velocity ("lift") of the OFF about to stop this voice,
   // fixed when the OFF arrives: it scales the release time of every envelope
   // the voice has (velocity::releaseTimeFactor()). Set before stopNote(); a
@@ -220,6 +228,16 @@ class VoiceState : public TreeNode<VoiceState> {
   virtual void adjustAzimuth(float delta) {
     for (auto & [ id, child ] : getChildren()) {
       child->adjustAzimuth(delta);
+    }
+  }
+
+  // The track's modulator over the coming chunk: what it adds to `target` at
+  // each frame, in octaves, or null for nothing. A voice that has the
+  // parameter keeps the pointer for that chunk's render(); every other voice,
+  // and every one with another target, drops what it had.
+  virtual void setModulation(ModulationTarget target, const float * offsets) {
+    for (auto & [id, child] : getChildren()) {
+      child->setModulation(target, offsets);
     }
   }
 

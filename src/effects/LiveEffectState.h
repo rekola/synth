@@ -72,6 +72,11 @@ class LiveEffectState : public EffectTrackState {
     auto input = renderChildren(frames, instruments, context, child_config_);
     render_profile::Scope timed(true);
     beginFade();
+    if constexpr (requires(Dsp & d) { d.setModulation(nullptr); }) {
+      const float * offsets = modulation(frames, context);
+      current_.dsp.setModulation(offsets);
+      if (outgoing_) outgoing_->dsp.setModulation(offsets);
+    }
     const int regular = getChannelConfiguration().numberOfChannels();
     if (!outgoing_) return process(current_, std::move(input), true);
 
@@ -115,6 +120,9 @@ class LiveEffectState : public EffectTrackState {
   }
 
  protected:
+  // For a DSP that takes a modulator (setModulation()): its offsets for this block, or null.
+  virtual const float * modulation(int, const RenderContext &) { return nullptr; }
+
   void settingsChanged(const Track & effect) override {
     auto model = dynamic_cast<const Model *>(&effect);
     if (!model) return;

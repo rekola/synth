@@ -25,6 +25,7 @@
 #include "../src/midi/MidiInput.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -596,8 +597,7 @@ TEST(terminal_ui_smooth_scroll_moves_the_arrangement_grid_between_bars) {
   double seen = 0;
   bool between = false;
   for (int i = 0; i < 100; i++) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(16));
-    f.ui->step();
+    f.pass(std::chrono::milliseconds(16));
     if (auto s = shift()) {
       between = true;
       seen = *s;
@@ -634,8 +634,7 @@ TEST(terminal_ui_smooth_scroll_moves_the_outline_tree_under_its_heading) {
   f.wheel(heading + 5, 5);
   bool between = false;
   for (int i = 0; i < 100; i++) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(16));
-    f.ui->step();
+    f.pass(std::chrono::milliseconds(16));
     if (auto s = shift()) {
       between = true;
       CHECK(*s > 0.0 && *s < 1.0);
@@ -673,17 +672,23 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_rows_under_their_header) {
   CHECK(!shift());
   f.wheel(10, kOutlineCols + 3);
   bool between = false, shadows_shift = false;
+  int frames_between = 0;
   for (int i = 0; i < 100; i++) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(16));
-    f.ui->step();
+    f.pass(std::chrono::milliseconds(16));
     if (auto s = shift()) {
       between = true;
+      frames_between++;
       CHECK(*s > 0.0 && *s < 1.0);
       // The clips' shadows move with them.
       for (const auto & area : f.terminal.info().elevations) shadows_shift = shadows_shift || area.shift_row > 0.0;
     }
   }
   CHECK(between);
+  if (!shadows_shift) {
+    // Where it fails, say what the last frame had: the raised areas and whether any is shifted.
+    const auto & areas = f.terminal.info().elevations;
+    std::printf("raised areas: %zu, shifted: %zu, scrolled layers: %zu, frames between: %d\n", areas.size(), static_cast<size_t>(std::count_if(areas.begin(), areas.end(), [](const auto & a) { return a.shift_row > 0.0; })), f.terminal.info().backdrops.size(), frames_between);
+  }
   CHECK(shadows_shift);
   CHECK(!shift());
   CHECK(f.line(1) == header); // the header stayed
@@ -708,8 +713,7 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_columns_sideways) {
   f.wheelSideways(10, kOutlineCols + 3);
   bool between = false;
   for (int i = 0; i < 100; i++) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(16));
-    f.ui->step();
+    f.pass(std::chrono::milliseconds(16));
     if (auto s = shift()) {
       between = true;
       CHECK(*s > 0.0 && *s < 1.0);
@@ -762,8 +766,7 @@ TEST(clip_grid_scroll_obeys_motion_preference_and_quality_not_cadence) {
   f.wheelSideways(10, kOutlineCols + 3);
   bool animated = false;
   for (int i = 0; i < 20; i++) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(8));
-    f.ui->step();
+    f.pass(std::chrono::milliseconds(8));
     animated = animated || shifted();
   }
   CHECK(animated);
@@ -791,8 +794,7 @@ TEST(terminal_ui_clip_grid_keeps_the_dials_of_a_column_cut_at_the_left) {
   CHECK(f.terminal.frame().at(caption + 1, kOutlineCols + 1).image > 0);
   f.wheelSideways(10, kOutlineCols + 3);
   for (int i = 0; i < 100; i++) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(16));
-    f.ui->step();
+    f.pass(std::chrono::milliseconds(16));
   }
   // The first column is cut by a few cells, its A dial partly: still drawn.
   CHECK(f.terminal.frame().at(sendsRow() + 1, kOutlineCols).image > 0);
@@ -822,8 +824,7 @@ TEST(terminal_ui_smooth_scroll_keeps_the_outline_cursor_in_place_at_the_edge) {
   };
   auto settle = [&]() {
     for (int i = 0; i < 100; i++) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(16));
-      f.ui->step();
+      f.pass(std::chrono::milliseconds(16));
     }
   };
   for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();
@@ -838,8 +839,7 @@ TEST(terminal_ui_smooth_scroll_keeps_the_outline_cursor_in_place_at_the_edge) {
   for (int i = 0; i < 3; i++) {
     f.press(cellui::Key::Down);
     for (int j = 0; j < 40; j++) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(8));
-      f.ui->step();
+      f.pass(std::chrono::milliseconds(8));
       CHECK(cursor_row() == edge);
     }
     if (f.line(static_cast<size_t>(edge)) != before) moved = true;
@@ -864,8 +864,7 @@ TEST(terminal_ui_smooth_scroll_cursor_appears_on_the_clicked_row) {
   for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();
   f.press(cellui::Key::Down);
   for (int i = 0; i < 100; i++) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(8));
-    f.ui->step();
+    f.pass(std::chrono::milliseconds(8));
   }
   double before = band_row();
   CHECK(before >= 0);
@@ -1489,8 +1488,7 @@ TEST(terminal_ui_smooth_scroll_moves_the_pattern_editor_rows_under_their_heading
   bool between = false;
   for (int i = 0; i < 100; i++) {
     f.press(cellui::Key::Down);
-    std::this_thread::sleep_for(std::chrono::milliseconds(8));
-    f.ui->step();
+    f.pass(std::chrono::milliseconds(8));
     if (auto s = shift()) {
       between = true;
       CHECK(*s > 0.0 && *s < 1.0);
@@ -1511,8 +1509,7 @@ TEST(terminal_ui_smooth_scroll_moves_the_pattern_editor_rows_under_their_heading
   }
   CHECK(between);
   for (int i = 0; i < 100; i++) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(8));
-    f.ui->step();
+    f.pass(std::chrono::milliseconds(8));
   }
   CHECK(!shift());  // settled on a whole row
 }
@@ -1552,15 +1549,13 @@ TEST(terminal_ui_smooth_scroll_moves_live_view_pattern_columns_each_by_itself) {
   size_t most = 0;
   for (int i = 0; i < 150; i++) {
     f.press(cellui::Key::Down);
-    std::this_thread::sleep_for(std::chrono::milliseconds(8));
-    f.ui->step();
+    f.pass(std::chrono::milliseconds(8));
     most = std::max(most, shifted());
     CHECK(heading_line() == heading);
   }
   CHECK(most > 1); // a plane per column
   for (int i = 0; i < 100; i++) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(8));
-    f.ui->step();
+    f.pass(std::chrono::milliseconds(8));
   }
   CHECK(shifted() == 0); // settled on whole rows
 }
@@ -1637,8 +1632,7 @@ TEST(terminal_ui_smooth_scroll_live_view_line_band_holds_still_while_the_rows_sc
     f.ui->step();
   }
   for (int i = 0; i < 100; i++) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(8));
-    f.ui->step();
+    f.pass(std::chrono::milliseconds(8));
   }
   auto settled = first_band_row();
   CHECK(settled.has_value());
@@ -1646,8 +1640,7 @@ TEST(terminal_ui_smooth_scroll_live_view_line_band_holds_still_while_the_rows_sc
   for (int i = 0; i < 20; i++) {
     f.press(cellui::Key::Down);
     for (int k = 0; k < 6; k++) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(8));
-      f.ui->step();
+      f.pass(std::chrono::milliseconds(8));
       if (auto band = first_band_row()) CHECK(*band == *settled);
       for (const auto & layer : f.terminal.info().backdrops) {
         if (layer.scroll && layer.scroll->cols > 60 && layer.scroll->shift_rows > 0) moved = true;
@@ -1696,8 +1689,7 @@ TEST(terminal_ui_cursors_are_hidden_while_the_window_is_not_focused) {
   };
   auto settle = [&]() {
     for (int i = 0; i < 12; i++) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(8));
-      f.ui->step();
+      f.pass(std::chrono::milliseconds(8));
     }
   };
   settle();
@@ -1733,8 +1725,7 @@ TEST(terminal_ui_arrangement_grid_cursor_is_hidden_while_the_window_is_not_focus
   };
   auto settle = [&]() {
     for (int i = 0; i < 12; i++) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(8));
-      f.ui->step();
+      f.pass(std::chrono::milliseconds(8));
     }
   };
   settle();

@@ -79,12 +79,13 @@ class FDNReverb : public BusEffect {
   float getPreDelay() const { return rawPreDelay_; }
   FDNReverbPreset getPreset() const { return preset_; }
 
+  void copyParameters(const BusEffect & from) override;
+
   // <reverb> element's own attributes: "preset" plus size/decay/damping/
   // preDelay, each deviation-only against whatever the resolved preset (or,
   // absent one, this constructor's own tuned defaults - see FDNReverb.cpp's
   // presetValues()) implies - wet/chainSend are handled generically by
   // BusEffect::loadParameters()/storeParameters(), called first.
-  void copyParameters(const BusEffect & from) override;
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
 

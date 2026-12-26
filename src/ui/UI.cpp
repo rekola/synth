@@ -514,6 +514,11 @@ UI::initializeCommands() {
     reply("There is no equalizer on the current track");
   });
   commands_.define(cellui::Command{"chord-graph"}, [this]() { showChordGraph(); });
+  commands_.define(cellui::Command{"edit-lfo"}, [this]() { showModulationSettings(getController().getSong().getCurrentTrackId()); });
+  commands_.define(cellui::Command{"remove-lfo"}, [this]() {
+    auto & song = getController().getSong();
+    reply(song.setTrackModulator(song.getCurrentTrackId(), std::nullopt) ? "Removed the LFO" : "The current track has no LFO");
+  });
   commands_.define(cellui::Command{"about"}, [this]() { showInfoDialog(kAboutTitle, kAboutMarkdown); });
 
   // The device pickers list what is available right now (read fresh each
@@ -537,8 +542,12 @@ UI::initializeCommands() {
   auto deviceDialogTitle = [](const std::string & what) {
 #ifdef _WIN32
     return what + " (Windows audio)";
-#else
+#elif defined(SYNTH_HAVE_ALSA)
     return what + (pipeWireAvailable() ? " (PipeWire)" : " (ALSA sound cards)");
+#elif defined(SYNTH_HAVE_COREAUDIO)
+    return what + " (Core Audio: default device only)";
+#else
+    return what + " (no sound output in this build)";
 #endif
   };
   commands_.defineWithArgs(cellui::Command{"select-capture-device"}, "", [this, chooseDevice, deviceDialogTitle](const std::string & typed) {
@@ -794,8 +803,8 @@ UI::initializeCommands() {
     getController().setBusEffectKind(slot, descriptor->kind);
     reply(std::string("Bus Effect ") + label + " set to " + descriptor->xmlName);
   };
-  for (auto [name, slot, label] : {std::tuple{"set-bus-effect-a", 0, "A"}, std::tuple{"set-bus-effect-b", 1, "B"}}) {
-    commands_.defineWithArgs(name, "", [this, setBusEffect, name = std::string(name), slot, label](const std::string & typed) {
+  for (auto [command_name, slot, label] : {std::tuple{"set-bus-effect-a", 0, "A"}, std::tuple{"set-bus-effect-b", 1, "B"}}) {
+    commands_.defineWithArgs(command_name, "", [this, setBusEffect, name = std::string(command_name), slot, label](const std::string & typed) {
       if (!typed.empty()) {
         setBusEffect(slot, label, typed);
         return;

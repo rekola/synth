@@ -26,13 +26,19 @@ class Track;
 // What a row's own default action(s) - Key::Enter/Key::Delete, and what
 // renderButtonBar() shows for it - target. SECTION covers every plain
 // heading row (Song, Library, Tracks, a group name, ...), which has none.
-enum class OutlineRowKind { SECTION, TRACK, POOL_INSTRUMENT, LIBRARY_INSTRUMENT, LIBRARY_RHYTHM };
+enum class OutlineRowKind { SECTION,
+                            TRACK,
+                            POOL_INSTRUMENT,
+                            LIBRARY_INSTRUMENT,
+                            LIBRARY_RHYTHM,
+                            MODULATOR };
 
 struct outline_row_s {
   int level = 0;
   TrackType type = TrackType::UNKNOWN;
   OutlineRowKind kind = OutlineRowKind::SECTION;
   std::string label;
+  // MODULATOR: the internal id of the track whose LFO it is.
   // TRACK: the track's own internal id (Song::removeTrack()'s own
   // argument). POOL_INSTRUMENT: its index into the instrument pool
   // (Song::removeInstrument()'s own argument). -1 for every other kind.
@@ -61,7 +67,8 @@ enum class DetailsAction { DELETE,
                            PREVIEW,
                            STOP,
                            TOGGLE_TARGET_PICKER,
-                           TOGGLE_INFO };
+                           TOGGLE_INFO,
+                           LFO_SETTINGS };
 
 struct DetailsLine {
   std::string text;
@@ -128,13 +135,18 @@ class OutlineView : public UIElement {
   // Opens the settings of the effect with the internal id it is given (UI::showEffectSettings()).
   using SettingsOpener = std::function<void(int)>;
   void setSettingsOpener(SettingsOpener open) { open_settings_ = std::move(open); }
+  // Opens the form of the LFO of the track with the internal id it is given (UI::showModulationSettings()).
+  void setModulationOpener(SettingsOpener open) { open_modulation_ = std::move(open); }
 
   OutlineView(cellui::Plane & parent) : UIElement(parent), tree_(cellui::ChildOf{*this}) {
     tree_.setFocusable(false); // this element holds the focus and passes the keys on
     setCapsLockKey(true); // note-off in the preview
     defineCommands();
     tree_.setClosedByDefault({kCollapsedByDefault});
-    connections_.push_back(tree_.activated.connect([this](int) { runDetailsAction(DetailsAction::ADD_TO_SONG); }));
+    connections_.push_back(tree_.activated.connect([this](int) {
+      auto row = cursorRow();
+      runDetailsAction(row && row->kind == OutlineRowKind::MODULATOR ? DetailsAction::LFO_SETTINGS : DetailsAction::ADD_TO_SONG);
+    }));
     connections_.push_back(on<cellui::KeyDown>([this](const cellui::KeyDown & e, cellui::EventContext &) { return keyDown(e) ? cellui::Handled::yes : cellui::Handled::no; }));
     connections_.push_back(on<cellui::KeyUp>([this](const cellui::KeyUp & e, cellui::EventContext &) { return keyUp(e) ? cellui::Handled::yes : cellui::Handled::no; }));
     connections_.push_back(on<cellui::MouseDown>([this](const cellui::MouseDown & e, cellui::EventContext &) { return e.button == 1 && mouseDown(e.row, e.col) ? cellui::Handled::yes : cellui::Handled::no; }));
@@ -379,6 +391,7 @@ class OutlineView : public UIElement {
   std::vector<cellui::Connection> connections_;
   Chooser choose_;
   SettingsOpener open_settings_;
+  SettingsOpener open_modulation_;
   bool info_open_ = false;
 };
 

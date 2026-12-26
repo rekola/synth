@@ -1,5 +1,6 @@
 #include "TrackCompiler.h"
 
+#include "InstrumentTrack.h"
 #include "TrackNodes.h"
 #include "../bus/BusEffectRegistry.h"
 #include "../instruments/GenericInstrument.h"
@@ -83,6 +84,11 @@ TrackCompiler::compileNode(const doc::Document & document, doc::NodeId id, const
       if (compiled) children.push_back(std::move(compiled));
     }
   }
+  doc::NodeId modulator = doc::kNoNode;
+  if (auto slot = node->children(tracknodes::kModulatorSlot); slot && !slot->empty()) {
+    modulator = slot->front();
+    if (auto child = document.get(modulator)) newest = std::max(newest, child->revision);
+  }
   if (revision) *revision = newest;
 
   auto cached = entries_.find(id);
@@ -94,6 +100,11 @@ TrackCompiler::compileNode(const doc::Document & document, doc::NodeId id, const
     if (auto value = std::get_if<int64_t>(iid)) track->setInternalId(static_cast<int>(*value));
   }
   track->loadParameters(NodeParameterSource(document, id));
+  if (auto * instrument_track = dynamic_cast<InstrumentTrack *>(track.get()); instrument_track && modulator != doc::kNoNode) {
+    Modulator settings;
+    settings.loadParameters(NodeParameterSource(document, modulator));
+    instrument_track->setModulator(settings);
+  }
   if (node->type == "master") track->setId("master");
 
   if (auto * generic = dynamic_cast<GenericInstrument *>(track.get())) {

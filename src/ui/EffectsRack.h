@@ -104,7 +104,8 @@ class EffectsRack : public UIElement {
     std::unique_ptr<cellui::Fader> level; // a bus effect's return
     std::unique_ptr<RackPanel> panel;
     std::vector<std::unique_ptr<cellui::Knob>> sends;
-    bool folded = false, preset_changed = false;
+    bool folded = false;
+    std::string preset_mark; // which preset has the mark of a changed one, as its label shows it
     EffectValues defaults;
     std::optional<std::string> defaults_of; // the preset they are of
     int row = 0, rows = 1;                  // in the stack
@@ -143,6 +144,10 @@ class EffectsRack : public UIElement {
   void offerEffects(Unit & unit, int row, int col);
   void unitMenu(Unit & unit, int row, int col);
   void controlMenu(cellui::Widget * control, int row, int col);
+  void choosePreset(Unit & unit, int row, int col);
+  // A drag of a control of a unit, one undo step. It ends with the button, or when its unit goes or a command runs.
+  void beginTurn(const Unit & unit, const std::string & label);
+  void endTurn();
   void edit(Unit & unit, const RackPanel::Change & change);
   void put(Unit & unit, const EffectCopy & effect);
   void afterPut(const EffectPlace & place);
@@ -163,7 +168,8 @@ class EffectsRack : public UIElement {
   int top_ = 0, content_rows_ = 0;
   std::optional<uint64_t> seen_version_;
   const void * seen_song_ = nullptr;
-  bool changed_ = true, arrange_ = true, turning_ = false, shown_on_screen_ = true;
+  bool changed_ = true, arrange_ = true, shown_on_screen_ = true;
+  const Unit * turning_ = nullptr; // the unit a control of is being dragged
   std::optional<EffectPlace> wanted_; // to focus once its unit is there
   std::optional<EffectCopy> killed_;
   std::vector<cellui::Connection> connections_;

@@ -14,13 +14,14 @@ namespace chords {
 // A chord, whichever of its notes it is played from.
 struct ChordNode {
   std::vector<std::size_t> notes;   // gamut indices, rising from the note it is named after
-  std::vector<std::size_t> degrees; // the scale's notes whose first chord this is, in the scale's order
+  std::vector<std::size_t> degrees; // the scale's notes whose key enters this chord (with no bass), in the scale's order; none for a chord only offered as another one
   std::string name;                 // "C harmonic seventh"
   Direction direction = Direction::UPWARD;
 };
 
-// The first chord of each degree of the scale, every chord once, in the order of the degrees. Empty for a scale with no chords.
-std::vector<ChordNode> firstChords(const ScaleChords & scale);
+// Every chord of up to four notes that chord entry offers for a note of the scale (complete()), each once: those a key enters
+// first, in the order of the degrees, then the others. Empty for a scale with no chords.
+std::vector<ChordNode> chordsOffered(const ScaleChords & scale);
 
 // How a chord goes over into another. The same both ways: tension and resolution are not in it.
 struct Movement {
@@ -37,7 +38,8 @@ constexpr double kFarthestCents = 200.0;
 
 Movement movement(const ChordNode & from, const ChordNode & to);
 
-// The movements worth showing: each chord's `most` best, by the indices of the two chords (the lower first).
+// The movements worth showing: each chord's `most` best, and the best that join chords these leave apart, so that every chord
+// can be reached. By the indices of the two chords (the lower first).
 struct ChordEdge {
   std::size_t a = 0, b = 0;
   Movement movement;

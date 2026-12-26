@@ -1070,6 +1070,10 @@ class SoundFontVoice : public InstrumentVoice {
 
   AudioBuffer render(int numSamples) override;
 
+  void setModulation(ModulationTarget target, const float * offsets) override {
+    cutoff_offsets_ = target == ModulationTarget::SOUNDFONT_CUTOFF ? offsets : nullptr;
+  }
+
   // This voice plays a region whose key or velocity range does not hold its
   // note (the nearest one is used): its audio carries AudioFlag::OutOfRange.
   void setOutOfRange() { out_of_range_ = true; }
@@ -1252,6 +1256,24 @@ protected:
   bool hasChannelPressureCutoffMod_ = false, hasChannelPressurePitchMod_ = false;
   float sf2_channel_pressure_ = 0.0f;
   Biquad<double> lowpass_ { FilterType::lowpass };
+  // The track's modulator on the cutoff for this chunk, and whether the filter
+  // is on the coefficients it was last given.
+  const float * cutoff_offsets_ = nullptr;
+  bool modulated_ = false;
+  Biquad<double>::Coefficients modulated_coefficients_{};
+  // The frames between two settings of a modulated filter.
+  static constexpr int kModulationStep = 16;
+
+  // The coefficients for the patch's cutoff `fres` (absolute cents) moved by `octaves`.
+  Biquad<double>::Coefficients movedCoefficients(float fres, float octaves, float sample_rate) const {
+    const float base = tsf_cents2Hertz(std::min(fres, 13500.0f));
+    // The limits hold back the modulator, not a patch already outside them.
+    const float top = std::min(kSoundFontCutoff.max, 0.49f * sample_rate);
+    const float hz = std::clamp(base * std::exp2(octaves), std::min(base, kSoundFontCutoff.min), std::max(std::min(base, 0.49f * sample_rate), top));
+    Biquad<double> moved = lowpass_;
+    moved.setFc(hz / sample_rate);
+    return moved.coefficients();
+  }
   LFOState modlfo_, viblfo_;
   
 private:
@@ -1375,6 +1397,15 @@ SoundFontVoice::render(int numSamples) {
   bool dynamicGain = (voiceRegion_->modLfoToVolume != 0);
   float sampleRate = getChannelConfiguration().getAudioOutSampleRate();
   bool dynamicLowpass = (voiceRegion_->modLfoToFilterFc || voiceRegion_->modEnvToFilterFc || hasChannelPressureCutoffMod_);
+  // The patch's cutoff, which a modulator of the track moves from.
+  float patch_fres = static_cast<float>(effectiveInitialFilterFc());
+  if (modulated_ && !cutoff_offsets_) {
+    // The modulator is gone: back to the patch's own filter.
+    modulated_ = false;
+    const float fc = patch_fres <= 13500 ? tsf_cents2Hertz(patch_fres) / sampleRate : 1.0f;
+    lowpass_.active_ = fc < 0.499f;
+    if (lowpass_.active_) lowpass_.setFc(fc);
+  }
   bool dynamicPitchRatio = (voiceRegion_->modLfoToPitch || voiceRegion_->modEnvToPitch || voiceRegion_->vibLfoToPitch || hasChannelPressurePitchMod_);
   
   auto tmpInitialFilterFc = 0, tmpModLfoToFilterFc = 0, tmpModEnvToFilterFc = 0;
@@ -1438,9 +1469,12 @@ SoundFontVoice::render(int numSamples) {
       float fres = (tmpInitialFilterFc + cpInitialFilterFc)
                  + modlfo_.getLevel() * (tmpModLfoToFilterFc + cpModLfoToFilterFc)
                  + modenv_.getLevel() * (tmpModEnvToFilterFc + cpModEnvToFilterFc);
-      float lowpassFc = (fres <= 13500 ? tsf_cents2Hertz(fres) / sampleRate : 1.0f);
-      lowpass_.active_ = (lowpassFc < 0.499f);
-      if (lowpass_.active_) lowpass_.setFc(lowpassFc);
+      patch_fres = fres;
+      if (!cutoff_offsets_) {
+        float lowpassFc = (fres <= 13500 ? tsf_cents2Hertz(fres) / sampleRate : 1.0f);
+        lowpass_.active_ = (lowpassFc < 0.499f);
+        if (lowpass_.active_) lowpass_.setFc(lowpassFc);
+      }
     }
 
     if (dynamicPitchRatio) {
@@ -1516,7 +1550,39 @@ SoundFontVoice::render(int numSamples) {
     float dryGainEnd = noteGain * ampenv_.getLevel();
     float dryGainStep = blockSamples > 0 ? (dryGainEnd - dryGainMono) / static_cast<float>(blockSamples) : 0.0f;
 
+    // A modulated filter stays on, held at its limit, and takes a new setting
+    // every few samples, gliding there.
+    int glide_left = 0;
+    int glide_at = block_start;
+    Biquad<double>::Coefficients glide_step{};
+    const int block_end = block_start + blockSamples;
+    if (cutoff_offsets_) {
+      if (!lowpass_.active_) {
+        // Never set: its resonance is not in it yet.
+        if (!modulated_) lowpass_.set(0.25, pow(10.0, voiceRegion_->initialFilterQ / 10.0f / 20.0));
+        lowpass_.active_ = true;
+      }
+      if (!modulated_) {
+        modulated_ = true;
+        modulated_coefficients_ = movedCoefficients(patch_fres, cutoff_offsets_[block_start], sampleRate);
+      }
+    }
+
     while (blockSamples-- && sourceSamplePosition_ < sampleEndDbl) {
+      if (cutoff_offsets_) {
+        if (glide_left == 0) {
+          const int length = std::min(kModulationStep, block_end - glide_at);
+          glide_at += length;
+          glide_left = length;
+          const auto to = movedCoefficients(patch_fres, cutoff_offsets_[glide_at - 1], sampleRate);
+          const auto & from = modulated_coefficients_;
+          glide_step = {(to.a0 - from.a0) / length, (to.a1 - from.a1) / length, (to.a2 - from.a2) / length, (to.b1 - from.b1) / length, (to.b2 - from.b2) / length};
+        }
+        auto & c = modulated_coefficients_;
+        c = {c.a0 + glide_step.a0, c.a1 + glide_step.a1, c.a2 + glide_step.a2, c.b1 + glide_step.b1, c.b2 + glide_step.b2};
+        lowpass_.setCoefficients(c);
+        glide_left--;
+      }
       unsigned int pos = (unsigned int)sourceSamplePosition_, nextPos = (pos >= loopEnd_ && isLooping ? loopStart_ : pos + 1);
 
       // Simple linear interpolation.
@@ -1787,6 +1853,7 @@ public:
   SoundFontInstrument(std::shared_ptr<SoundFontFile> sf, size_t preset) : sf_(sf), preset_(preset) { }
 
   const char * getElementName() const override { return "soundFontInstrument"; }
+  std::span<const ParameterDescriptor> getModulatableParameters() const override { return {&kSoundFontCutoff, 1}; }
 
   // A private copy of this instrument, sharing the same underlying font
   // data (sf_/preset_ - cheap, just a shared_ptr copy and an index, not a
