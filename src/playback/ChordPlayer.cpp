@@ -461,6 +461,10 @@ void ChordPlayer::releaseChord() {
   if (audition_.held) endAudition();
 }
 
+void ChordPlayer::stopChord() {
+  if (!audition_.recorded) endAudition(); // only soundChord()'s are not recorded
+}
+
 void ChordPlayer::stopAll() {
   said_.reset();
   bass_line_ = Line();

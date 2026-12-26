@@ -5,6 +5,7 @@
 #include <set>
 
 #include "../src/model/ArrangementOps.h"
+#include "../src/model/ChordMovement.h"
 #include "../src/model/ChordStack.h"
 #include "../src/model/DefaultSong.h"
 #include "../src/model/Group.h"
@@ -3245,4 +3246,202 @@ TEST(chord_graph_sounds_chords_by_id_and_by_click) {
   int stopped = 0;
   while (queue.hasEvents()) stopped += queue.pop()->getType() == PlaybackControlEvent::STOP_NOTE;
   CHECK(stopped == 4);
+}
+
+namespace {
+
+// The chord graph open over a stack, with what it strikes and stops.
+struct GraphFixture : StackFixture {
+  explicit GraphFixture(Scale scale = Scale::OTONAL) : StackFixture(3, false, scale) {}
+  cellui::Graph * graph = nullptr;
+  int on = 0, off = 0;
+  void open(std::function<void()> body) {
+    bool shown = false;
+    inModal([&] {
+      ui->step();
+      for (auto child : ui->children()) {
+        if (auto found = dynamic_cast<cellui::Graph *>(child)) graph = found;
+      }
+      CHECK(graph != nullptr);
+      if (!graph) return;
+      shown = true;
+      for (int i = 0; i < 100; i++) advance(std::chrono::milliseconds(20)); // the graph finds its places
+      count();
+      body();
+    });
+    execute("chord-graph");
+    CHECK(shown);
+  }
+  void count() {
+    on = off = 0;
+    auto & queue = controller->getPlaybackEventQueue();
+    while (queue.hasEvents()) {
+      const auto type = queue.pop()->getType();
+      on += type == PlaybackControlEvent::PLAY_NOTE;
+      off += type == PlaybackControlEvent::STOP_NOTE;
+    }
+  }
+  void key(int key, cellui::Input::Kind kind) {
+    pushStamped(key, 0, kind);
+    ui->step();
+    count();
+  }
+  void hold(int k) { key(k, cellui::Input::Kind::PRESS); }
+  void lift(int k) { key(k, cellui::Input::Kind::RELEASE); }
+  void rest() {
+    for (int i = 0; i < 100; i++) advance(std::chrono::milliseconds(20));
+    count();
+  }
+};
+
+} // namespace
+
+TEST(chord_graph_note_keys_go_to_the_chord_their_note_enters) {
+  for (auto kind : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
+    for (bool borrowed : {false, true}) {
+      GraphFixture f(kind);
+      auto & song = f.controller->getSong();
+      song.setBorrowedChords(borrowed);
+      const chords::ScaleChords scale(kind, song.getTuning(), song.getKey(), borrowed);
+      const auto nodes = chords::chordsOffered(scale);
+      f.open([&] {
+        std::vector<int> keys{0xF6, 0xE4};
+        for (int k = 33; k < 127; k++) keys.push_back(k);
+        int mapped = 0;
+        for (int k : keys) {
+          const auto note = keyToNote(k, song.getTuning(), kind, song.getKey(), 4);
+          if (!note) continue;
+          mapped++;
+          const auto entered = chords::chordLevels(scale, std::nullopt, note->value, chords::kAltoWidth, {{note->value, note->gamut_index}});
+          f.graph->setCursor(std::nullopt);
+          f.press(k);
+          f.count();
+          const auto at = f.graph->cursor();
+          CHECK(at.has_value() == (entered.status == chords::Status::OK));
+          if (!at || entered.status != chords::Status::OK) {
+            CHECK(f.on == 0);
+            continue;
+          }
+          auto wanted = entered.chord.whole.empty() ? entered.chord.ratios : entered.chord.whole;
+          auto notes = nodes[*at].notes;
+          std::sort(wanted.begin(), wanted.end());
+          std::sort(notes.begin(), notes.end());
+          CHECK(notes == wanted);
+          CHECK(f.on > 0);
+        }
+        CHECK(mapped >= 14);
+        CHECK(f.ui->activeModal() != nullptr); // q and the other note keys leave it open
+      });
+    }
+  }
+}
+
+TEST(chord_graph_keys_name_their_chords_and_others_do_nothing) {
+  GraphFixture f;
+  const chords::ScaleChords scale(Scale::OTONAL, f.controller->getSong().getTuning(), f.controller->getSong().getKey());
+  const auto nodes = chords::chordsOffered(scale);
+  f.open([&] {
+    f.press('t');
+    CHECK(f.graph->cursor() && nodes[*f.graph->cursor()].name == "F♯↑ 7♯9");
+    f.press('q');
+    CHECK(f.graph->cursor() && nodes[*f.graph->cursor()].name == "C harmonic seventh");
+    CHECK(f.ui->activeModal() != nullptr);
+    const auto at = f.graph->cursor();
+    f.count();
+    f.press('!'); // no note
+    f.count();
+    CHECK(f.graph->cursor() == at && f.on == 0);
+    f.press(cellui::Key::Escape);
+    f.settleEscape();
+  });
+  CHECK(f.ui->activeModal() == nullptr);
+}
+
+TEST(chord_graph_holds_a_note_keys_chord_until_its_release) {
+  GraphFixture f;
+  f.open([&] {
+    f.hold('q');
+    const int size = f.on;
+    CHECK(size >= 3 && f.off == 0);
+    f.rest();
+    CHECK(f.on == 0 && f.off == 0);
+    f.key('q', cellui::Input::Kind::REPEAT);
+    CHECK(f.on == 0 && f.off == 0);
+    f.lift('q');
+    CHECK(f.on == 0 && f.off == size);
+
+    // The last pressed sounds: letting an earlier one go leaves it be.
+    f.hold('t');
+    const int first = f.on;
+    f.hold('q');
+    CHECK(f.on == size && f.off == first);
+    f.lift('t');
+    CHECK(f.on == 0 && f.off == 0);
+    f.lift('q');
+    CHECK(f.off == size);
+
+    // The button takes the chord over from a key.
+    f.hold('t');
+    const auto cell = f.graph->cellOf(*f.graph->cursor());
+    CHECK(cell.has_value());
+    if (!cell) return;
+    f.terminal.pushMouse(cell->first, cell->second, cellui::Key::Button1);
+    f.ui->step();
+    f.count();
+    const int clicked = f.on;
+    f.lift('t');
+    CHECK(f.off == 0);
+    f.terminal.pushMouse(cell->first, cell->second, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+    f.ui->step();
+    f.count();
+    CHECK(f.off == clicked);
+  });
+}
+
+TEST(chord_graph_note_key_without_releases_sounds_for_a_moment) {
+  GraphFixture f;
+  f.open([&] {
+    f.press('q');
+    f.count();
+    const int size = f.on;
+    CHECK(size >= 3 && f.off == 0);
+    f.rest();
+    CHECK(f.off == size);
+  });
+}
+
+TEST(chord_graph_closing_leaves_nothing_sounding) {
+  for (bool held : {true, false}) {
+    GraphFixture f;
+    int size = 0;
+    f.open([&] {
+      f.key('q', held ? cellui::Input::Kind::PRESS : cellui::Input::Kind::UNKNOWN);
+      size = f.on;
+      f.press(cellui::Key::Escape);
+      f.settleEscape();
+    });
+    f.count();
+    CHECK(size >= 3 && f.off == size);
+  }
+}
+
+TEST(chord_graph_brings_a_keys_chord_into_a_zoomed_view) {
+  GraphFixture f;
+  f.open([&] {
+    for (int i = 0; i < 12; i++) {
+      f.pushStamped('+', cellui::kModCtrl, cellui::Input::Kind::UNKNOWN);
+      f.ui->step();
+    }
+    int out_of_view = 0;
+    for (char key : std::string("qwertyuiop1234567890")) {
+      const auto before = f.graph->cursor();
+      f.press(key);
+      const auto at = f.graph->cursor();
+      if (!at) continue;
+      CHECK(f.graph->cellOf(*at).has_value());
+      // Another of the chords is now out of view, or the zoom did nothing.
+      if (before && *before != *at) out_of_view += !f.graph->cellOf(*before).has_value();
+    }
+    CHECK(out_of_view > 0);
+  });
 }

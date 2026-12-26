@@ -15,8 +15,9 @@ class Controller;
 
 // The chords that chord entry offers in the song's scale as a graph: each a node named with the notes whose keys enter it, joined to those it
 // leads to best, the stronger and nearer the better (chords::movement()). Under it the chord at the cursor and its best
-// movements in numbers. Enter and following an edge sound the chord on the current track for a moment, the
-// mouse button for as long as it is down on one, voiced after the one heard before it.
+// movements in numbers. A note's key goes to the chord that entry would give it and sounds it, held as long as the
+// key where its release is reported; so does the mouse button on a chord. Enter and following an edge sound it for a
+// moment. Each chord is voiced after the one heard before it.
 class ChordGraphDialog : public cellui::ModalDialog {
  public:
   ChordGraphDialog(cellui::Widget & root, cellui::Plane & screen, cellui::EventLoop & loop, const cellui::Charts & charts, Controller & controller);
@@ -33,6 +34,7 @@ class ChordGraphDialog : public cellui::ModalDialog {
  protected:
   void layout(cellui::Plane & screen, int rows, int cols) override;
   void keyDown(const cellui::KeyDown & e) override;
+  void keyUp(const cellui::KeyUp & e) override;
   void mouseDown(const cellui::MouseDown & e) override;
   void mouseMove(const cellui::MouseMove & e) override;
   void mouseUp(const cellui::MouseUp & e) override;
@@ -40,7 +42,11 @@ class ChordGraphDialog : public cellui::ModalDialog {
   void close() override;
 
  private:
-  void sound(uint32_t node, bool held = false);
+  // With a `holder`, the chord sounds until that input lets go; else for a moment.
+  void sound(uint32_t node, std::optional<int> holder = {});
+  void release(int holder);
+  // True where `e` is a note's key, which the dialog's own plain keys give way to.
+  bool playKey(const cellui::KeyDown & e);
   void drawDetails();
 
   cellui::Widget & root_;
@@ -59,4 +65,7 @@ class ChordGraphDialog : public cellui::ModalDialog {
   std::optional<uint32_t> heard_;
   std::vector<int> heard_notes_;
   bool silent_ = false; // the current track could not sound it
+  // The input whose chord is held: a key's id, or kMouse.
+  static constexpr int kMouse = -1;
+  std::optional<int> holder_;
 };
