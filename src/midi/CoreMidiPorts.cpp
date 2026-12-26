@@ -1,6 +1,7 @@
 #include "MidiPorts.h"
 
 #include "CoreMidiCommon.h"
+#include "MidiInbox.h"
 #include "../util/Logger.h"
 
 #include <algorithm>
@@ -24,13 +25,6 @@ struct Entry {
   MIDIEndpointRef destination = 0;
 };
 
-int
-uniqueId(MIDIObjectRef object) {
-  SInt32 id = 0;
-  MIDIObjectGetIntegerProperty(object, kMIDIPropertyUniqueID, &id);
-  return static_cast<int>(id);
-}
-
 bool
 offline(MIDIObjectRef object) {
   SInt32 value = 0;
@@ -49,8 +43,8 @@ currentEntries() {
       MIDIEntityRef entity = MIDIDeviceGetEntity(device, e);
       if (!entity || MIDIEntityGetNumberOfSources(entity) == 0 || MIDIEntityGetNumberOfDestinations(entity) == 0) continue;
       Entry entry;
-      entry.device = uniqueId(device);
-      entry.entity = uniqueId(entity);
+      entry.device = static_cast<int>(coremidi::uniqueId(device));
+      entry.entity = static_cast<int>(coremidi::uniqueId(entity));
       entry.device_name = coremidi::stringProperty(device, kMIDIPropertyName);
       entry.entity_name = coremidi::stringProperty(entity, kMIDIPropertyName);
       if (entry.entity_name.empty()) entry.entity_name = entry.device_name;
@@ -62,44 +56,26 @@ currentEntries() {
   return result;
 }
 
-string
-signature(const vector<Entry> & entries) {
-  string result;
-  for (auto & entry : entries) result += to_string(entry.device) + ":" + to_string(entry.entity) + " " + entry.entity_name + "\n";
-  return result;
-}
-
-// A system-exclusive message as universal packets: the data bytes between F0
-// and F7 in 7-bit packets of up to six, each telling whether it starts,
-// continues or ends the message.
-vector<uint32_t>
-sysexPackets(const vector<uint8_t> & bytes) {
-  size_t from = 0, to = bytes.size();
-  if (from < to && bytes[from] == 0xF0) from++;
-  if (from < to && bytes[to - 1] == 0xF7) to--;
-  vector<uint32_t> words;
-  const size_t total = to - from;
-  size_t done = 0;
-  do {
-    const size_t count = min<size_t>(6, total - done);
-    const uint32_t status = total <= 6 ? 0 : done == 0 ? 1 : done + count >= total ? 3 : 2;
-    uint8_t b[6] = {};
-    for (size_t i = 0; i < count; i++) b[i] = bytes[from + done + i] & 0x7F;
-    words.push_back(0x30000000u | status << 20 | static_cast<uint32_t>(count) << 16 | static_cast<uint32_t>(b[0]) << 8 | b[1]);
-    words.push_back(static_cast<uint32_t>(b[2]) << 24 | static_cast<uint32_t>(b[3]) << 16 | static_cast<uint32_t>(b[4]) << 8 | b[5]);
-    done += count;
-  } while (done < total);
-  return words;
+// What the tracker compares: the entity's id, and the refs of its two
+// endpoints, which change when it is unplugged and plugged back.
+MidiEndpoint
+endpointOf(const Entry & entry) {
+  return {entry.entity, (static_cast<uint64_t>(entry.source) << 32) ^ static_cast<uint64_t>(entry.destination),
+          entry.device_name + " " + entry.entity_name};
 }
 
 class CoreMidiPorts : public MidiPortBackend {
  public:
+  CoreMidiPorts() : inbox_(make_shared<MidiInbox>()) { }
+
   ~CoreMidiPorts() override {
     watcher_.reset();
     while (!connections_.empty()) disconnect(connections_.begin()->first);
+    // Disposing a port waits for its callbacks; the inbox drops what is late.
     if (input_) MIDIPortDispose(input_);
     if (output_) MIDIPortDispose(output_);
     if (client_) MIDIClientDispose(client_);
+    inbox_->shutdown();
   }
 
   bool open(Logger & logger) override {
@@ -107,48 +83,56 @@ class CoreMidiPorts : public MidiPortBackend {
       logger.log("WARNING: MIDI: can't open a Core MIDI client");
       return false;
     }
-    // The block runs on a thread Core MIDI owns; the connection it names
-    // outlives the connect (see disconnect()).
-    OSStatus s = MIDIInputPortCreateWithProtocol(client_, CFSTR("launchpad input"), kMIDIProtocol_1_0, &input_, ^(const MIDIEventList * list, void * connection) {
-      onEvents(*list, static_cast<Connection *>(connection));
+    // The block runs on a thread Core MIDI owns, perhaps after this object is
+    // gone: it holds the inbox and names a connection by its serial.
+    auto inbox = inbox_;
+    OSStatus s = MIDIInputPortCreateWithProtocol(client_, CFSTR("launchpad input"), kMIDIProtocol_1_0, &input_, ^(const MIDIEventList * list, void * serial) {
+      const MIDIEventPacket * packet = &list->packet[0];
+      for (UInt32 p = 0; p < list->numPackets; p++) {
+        inbox->push(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(serial)), packet->words, packet->wordCount);
+        packet = MIDIEventPacketNext(packet);
+      }
     });
     if (s != noErr || MIDIOutputPortCreate(client_, CFSTR("launchpad output"), &output_) != noErr) {
       logger.log("WARNING: MIDI: can't open ports");
       return false;
     }
-    refresh();
-    watcher_ = make_unique<coremidi::Watcher>(notifier_, [] { return signature(currentEntries()); });
+    refresh(true);
+    watcher_ = make_unique<coremidi::Watcher>(inbox_->notifier(), [] {
+      vector<MidiEndpoint> endpoints;
+      for (auto & entry : currentEntries()) endpoints.push_back(endpointOf(entry));
+      return MidiEndpointTracker::signature(endpoints);
+    });
     return true;
   }
 
   vector<MidiPortInfo> ports() override {
-    refresh();
+    refresh(true);
     vector<MidiPortInfo> result;
-    for (auto & port : known_) {
-      if (!port.present) continue;
-      port.announced = true;
-      result.push_back(describe(port));
-    }
+    for (auto & entry : entries_) result.push_back(describe(entry.second));
     return result;
   }
 
   optional<MidiPortInfo> port(MidiPortAddress address) override {
+    refresh(false);
     auto * found = find(address);
-    if (!found || !found->present) return nullopt;
+    if (!found) return nullopt;
     return describe(*found);
   }
 
   bool connect(MidiPortAddress address) override {
     auto * found = find(address);
-    if (!found || !found->present) return false;
+    if (!found) return false;
     if (connections_.count(address.port)) return true;
-    auto connection = make_unique<Connection>();
-    connection->owner = this;
-    connection->address = address;
-    connection->source = found->entry.source;
-    connection->destination = found->entry.destination;
-    if (MIDIPortConnectSource(input_, connection->source, connection.get()) != noErr) return false;
-    connections_[address.port] = std::move(connection);
+    Connection connection;
+    connection.serial = inbox_->open(address);
+    connection.source = found->source;
+    connection.destination = found->destination;
+    if (MIDIPortConnectSource(input_, connection.source, reinterpret_cast<void *>(static_cast<uintptr_t>(connection.serial))) != noErr) {
+      inbox_->close(connection.serial);
+      return false;
+    }
+    connections_[address.port] = connection;
     return true;
   }
 
@@ -169,149 +153,88 @@ class CoreMidiPorts : public MidiPortBackend {
       // No room: the message is dropped, as a full queue elsewhere would.
       if (!packet) return;
     }
-    MIDISendEventList(output_, it->second->destination, list);
+    MIDISendEventList(output_, it->second.destination, list);
   }
 
   vector<MidiMessage> receive() override {
-    notifier_.clear();
-    vector<MidiMessage> result;
-    if (watcher_ && watcher_->takeChanged()) {
-      refresh();
-      for (auto & port : known_) {
-        const MidiPortAddress address{port.entry.device, port.entry.entity};
-        if (port.present && !port.announced) {
-          port.announced = true;
-          result.push_back({MidiMessage::PORT_ADDED, address, 0, 0});
-        } else if (!port.present && port.announced) {
-          port.announced = false;
-          result.push_back({MidiMessage::PORT_REMOVED, address, 0, 0});
-          // The device is gone; let go of the connection to it.
-          disconnect(address.port);
-        }
-      }
-    }
-    lock_guard<mutex> lock(mutex_);
-    result.insert(result.end(), queue_.begin(), queue_.end());
-    queue_.clear();
+    // What came before a change is delivered before it.
+    vector<MidiMessage> result = inbox_->drain();
+    if (watcher_ && watcher_->takeChanged()) refresh(false);
+    result.insert(result.end(), pending_.begin(), pending_.end());
+    pending_.clear();
     return result;
   }
 
-  void addTo(WaitSet & waits, WaitSet::Group group) override { waits.add(group, notifier_); }
+  void addTo(WaitSet & waits, WaitSet::Group group) override { waits.add(group, inbox_->notifier()); }
 
  private:
-  struct Known {
-    Entry entry;
-    bool present = false;
-    // Whether the caller has been told about it, by ports() or an event.
-    bool announced = false;
-  };
-
   struct Connection {
-    CoreMidiPorts * owner = nullptr;
-    MidiPortAddress address;
-    MIDIEndpointRef source = 0;
-    MIDIEndpointRef destination = 0;
+    uint32_t serial = 0;
+    MIDIEndpointRef source = 0, destination = 0;
   };
 
   void disconnect(int port) {
     auto it = connections_.find(port);
     if (it == connections_.end()) return;
-    MIDIPortDisconnectSource(input_, it->second->source);
+    MIDIPortDisconnectSource(input_, it->second.source);
+    // What it still had queued is dropped and what it held is released.
+    inbox_->close(it->second.serial);
     connections_.erase(it);
   }
 
-  // Updates what is known from the devices Core MIDI lists now.
-  void refresh() {
-    for (auto & port : known_) port.present = false;
+  // Looks at the devices Core MIDI lists now. An entity that went, or came
+  // back as another endpoint (the same id and name), ends its connection and is
+  // reported as removed (and added again): whatever the caller holds for the
+  // old one is dead. With `listing` the caller reads the full list itself, so
+  // an addition is not reported.
+  void refresh(bool listing) {
+    map<int, Entry> now;
+    vector<MidiEndpoint> endpoints;
     for (auto & entry : currentEntries()) {
-      auto it = find_if(known_.begin(), known_.end(), [&](const Known & k) { return k.entry.entity == entry.entity && k.entry.device == entry.device; });
-      if (it == known_.end()) {
-        known_.push_back({entry, false, false});
-        it = known_.end() - 1;
+      endpoints.push_back(endpointOf(entry));
+      now[entry.entity] = entry;
+    }
+    for (auto & change : tracker_.update(endpoints)) {
+      const int id = static_cast<int>(change.endpoint.id);
+      MidiPortAddress address{0, id};
+      auto old = entries_.find(id);
+      if (old != entries_.end()) address.client = old->second.device;
+      if (change.kind == MidiEndpointChange::ADDED) address.client = now[id].device;
+      if (change.kind != MidiEndpointChange::ADDED) {
+        disconnect(id);
+        pending_.push_back({MidiMessage::PORT_REMOVED, address, 0, 0});
       }
-      it->entry = entry;
-      it->present = true;
+      if (change.kind != MidiEndpointChange::REMOVED) {
+        address.client = now[id].device;
+        if (!(listing && change.kind == MidiEndpointChange::ADDED)) pending_.push_back({MidiMessage::PORT_ADDED, address, 0, 0});
+      }
     }
+    entries_ = std::move(now);
   }
 
-  Known * find(MidiPortAddress address) {
-    for (auto & port : known_) {
-      if (port.entry.device == address.client && port.entry.entity == address.port) return &port;
-    }
-    return nullptr;
+  Entry * find(MidiPortAddress address) {
+    auto it = entries_.find(address.port);
+    return it != entries_.end() && it->second.device == address.client ? &it->second : nullptr;
   }
 
-  static MidiPortInfo describe(const Known & port) {
+  static MidiPortInfo describe(const Entry & entry) {
     MidiPortInfo info;
-    info.address = {port.entry.device, port.entry.entity};
-    info.client_name = port.entry.device_name;
-    info.port_name = port.entry.entity_name;
+    info.address = {entry.device, entry.entity};
+    info.client_name = entry.device_name;
+    info.port_name = entry.entity_name;
     info.is_hardware = true;
     return info;
   }
 
-  void onEvents(const MIDIEventList & list, Connection * connection) {
-    const MIDIEventPacket * packet = &list.packet[0];
-    bool any = false;
-    for (UInt32 p = 0; p < list.numPackets; p++) {
-      for (UInt32 w = 0; w < packet->wordCount;) {
-        const uint32_t word = packet->words[w];
-        // Channel voice messages of MIDI 1.0 only; a Launchpad sends no other.
-        if ((word >> 28) == 0x2) any = push(word, connection->address) || any;
-        w += coremidi::packetWords(word);
-      }
-      packet = MIDIEventPacketNext(packet);
-    }
-    if (any) notifier_.signal();
-  }
-
-  bool push(uint32_t word, MidiPortAddress source) {
-    MidiMessage out;
-    out.source = source;
-    const auto status = static_cast<unsigned>((word >> 16) & 0xF0);
-    const auto data1 = static_cast<int>((word >> 8) & 0x7F);
-    const auto data2 = static_cast<int>(word & 0x7F);
-    switch (status) {
-      case 0xB0:
-        out.type = MidiMessage::CONTROL_CHANGE;
-        out.number = data1;
-        out.value = data2;
-        break;
-      case 0xD0:
-        out.type = MidiMessage::CHANNEL_PRESSURE;
-        out.value = data1;
-        break;
-      case 0x90:
-        out.type = MidiMessage::NOTE_ON;
-        out.number = data1;
-        out.value = data2;
-        break;
-      case 0x80:
-        out.type = MidiMessage::NOTE_OFF;
-        out.number = data1;
-        break;
-      case 0xA0:
-        out.type = MidiMessage::KEY_PRESSURE;
-        out.number = data1;
-        out.value = data2;
-        break;
-      default:
-        return false;
-    }
-    lock_guard<mutex> lock(mutex_);
-    queue_.push_back(out);
-    return true;
-  }
-
-  Notifier notifier_;
   MIDIClientRef client_ = 0;
   MIDIPortRef input_ = 0, output_ = 0;
-  vector<Known> known_;
+  shared_ptr<MidiInbox> inbox_;
+  MidiEndpointTracker tracker_;
+  map<int, Entry> entries_;
   // By the port's entity id: one connection for each port.
-  map<int, unique_ptr<Connection>> connections_;
-  mutex mutex_;
-  vector<MidiMessage> queue_;
-  // Last: it stops before the rest goes.
+  map<int, Connection> connections_;
+  vector<MidiMessage> pending_;
+  // Stops before the inbox's notifier goes.
   unique_ptr<coremidi::Watcher> watcher_;
 };
 

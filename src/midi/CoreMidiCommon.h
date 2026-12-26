@@ -76,27 +76,12 @@ class Watcher {
   std::thread thread_;
 };
 
-// How many 32-bit words the universal MIDI packet starting with `first` takes.
-inline unsigned
-packetWords(uint32_t first) {
-  switch (first >> 28) {
-    case 0x3:
-    case 0x4:
-    case 0x8:
-    case 0x9:
-    case 0xA:
-      return 2;
-    case 0xB:
-    case 0xC:
-      return 3;
-    case 0x5:
-    case 0xD:
-    case 0xE:
-    case 0xF:
-      return 4;
-    default:
-      return 1;
-  }
+// The id Core MIDI keeps for an object when it is unplugged and plugged back.
+inline int64_t
+uniqueId(MIDIObjectRef object) {
+  SInt32 id = 0;
+  MIDIObjectGetIntegerProperty(object, kMIDIPropertyUniqueID, &id);
+  return id;
 }
 
 } // namespace coremidi

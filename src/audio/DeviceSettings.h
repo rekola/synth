@@ -1,6 +1,7 @@
 #ifndef _DEVICESETTINGS_H_
 #define _DEVICESETTINGS_H_
 
+#include <charconv>
 #include <string>
 
 // The audio/MIDI endpoints the player has chosen. Machine properties rather
@@ -10,7 +11,7 @@
 // PipeWire node, matched by its stable node.name rather than its numeric id,
 // which changes every session) or anything else, taken as a raw ALSA PCM name
 // (e.g. "hw:1,0"). On Windows, "wasapi:<endpoint id>" names an audio endpoint
-// by its stable id. A MIDI input is "<client name>:<port name>", or "" for none
+// by its stable id. On macOS, "coremidi:<unique id>" names a MIDI source the same way. A MIDI input is "<client name>:<port name>", or "" for none
 // (connections made outside the program still work).
 struct DeviceSettings {
   std::string capture;
@@ -40,6 +41,25 @@ inline bool isWasapiDevice(const std::string & name) {
 
 inline std::string wasapiEndpointId(const std::string & name) {
   return isWasapiDevice(name) ? name.substr(7) : std::string();
+}
+
+// A Core MIDI source is named by "coremidi:<unique id>": the id the system
+// keeps for it when it is unplugged and plugged in again, which a name, shared
+// by two devices of one model, is not.
+constexpr const char * kCoreMidiPrefix = "coremidi:";
+
+inline std::string coreMidiSpec(long long unique_id) {
+  return std::string(kCoreMidiPrefix) + std::to_string(unique_id);
+}
+
+// Whether `name` is such a spec and, if so, its id.
+inline bool parseCoreMidiSpec(const std::string & name, long long & unique_id) {
+  const std::string prefix = kCoreMidiPrefix;
+  if (name.compare(0, prefix.size(), prefix) != 0 || name.size() == prefix.size()) return false;
+  const char * first = name.data() + prefix.size();
+  const char * last = name.data() + name.size();
+  auto result = std::from_chars(first, last, unique_id);
+  return result.ec == std::errc() && result.ptr == last;
 }
 
 inline bool isDefaultDevice(const std::string & name) {
