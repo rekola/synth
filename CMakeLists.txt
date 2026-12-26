@@ -448,9 +448,9 @@ if(SYNTH_BUILD_INTERACTIVE)
       # No sound output or MIDI: the program runs with --null-audio.
       target_sources(synth_ui PRIVATE src/audio/AudioDevicesNone.cpp src/midi/NoMidi.cpp)
       if(SYNTH_ENABLE_COREMIDI)
-        # Input only: there is no Launchpad port backend yet.
+        # Input, and the two-way ports a Launchpad is on.
         target_compile_definitions(synth_engine PUBLIC SYNTH_HAVE_COREMIDI)
-        target_sources(synth_ui PRIVATE src/midi/CoreMidiInput.cpp)
+        target_sources(synth_ui PRIVATE src/midi/CoreMidiInput.cpp src/midi/CoreMidiPorts.cpp)
         target_link_libraries(synth_ui PUBLIC "-framework CoreMIDI" "-framework CoreFoundation")
       endif()
       if(SYNTH_ENABLE_COREAUDIO)

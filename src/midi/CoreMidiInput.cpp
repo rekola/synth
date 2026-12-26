@@ -1,16 +1,11 @@
 #include "MidiInput.h"
 
+#include "CoreMidiCommon.h"
 #include "../launchpad/LaunchpadProtocol.h"
 #include "../util/Logger.h"
 
-#include <CoreMIDI/CoreMIDI.h>
-
-#include <atomic>
-#include <chrono>
-#include <condition_variable>
 #include <map>
 #include <mutex>
-#include <thread>
 
 using namespace std;
 
@@ -21,16 +16,6 @@ struct Source {
   MIDIEndpointRef endpoint = 0;
 };
 
-string
-displayName(MIDIEndpointRef endpoint) {
-  CFStringRef name = nullptr;
-  if (MIDIObjectGetStringProperty(endpoint, kMIDIPropertyDisplayName, &name) != noErr || !name) return string();
-  char buffer[256] = {};
-  const bool ok = CFStringGetCString(name, buffer, sizeof(buffer), kCFStringEncodingUTF8);
-  CFRelease(name);
-  return ok ? string(buffer) : string();
-}
-
 vector<Source>
 listSources() {
   vector<Source> result;
@@ -38,7 +23,7 @@ listSources() {
   for (ItemCount i = 0; i < count; i++) {
     MIDIEndpointRef endpoint = MIDIGetSource(i);
     if (!endpoint) continue;
-    auto name = displayName(endpoint);
+    auto name = coremidi::stringProperty(endpoint, kMIDIPropertyDisplayName);
     if (name.empty()) continue;
     // A Launchpad has a connection of its own.
     if (LaunchpadProtocol::modelFromDeviceName(name)) continue;
@@ -67,30 +52,9 @@ signature(const vector<Source> & sources) {
   return result;
 }
 
-// MIDI 1.0 channel voice messages as universal packet words: message type 2 in
-// the top nibble, then the group, the status byte and the two data bytes.
-// Other message types are skipped by their length in words.
-unsigned
-wordsIn(uint32_t first) {
-  switch (first >> 28) {
-    case 0x3:
-    case 0x4:
-    case 0x8:
-    case 0x9:
-    case 0xA:
-      return 2;
-    case 0xB:
-    case 0xC:
-      return 3;
-    case 0x5:
-    case 0xD:
-    case 0xE:
-    case 0xF:
-      return 4;
-    default:
-      return 1;
-  }
-}
+// MIDI 1.0 channel voice messages arrive as universal packets of message type 2:
+// the group, the status byte and the two data bytes after it. Others are
+// skipped by their length in words.
 
 class CoreMidiInput : public MidiInput {
  public:
@@ -108,16 +72,11 @@ class CoreMidiInput : public MidiInput {
       port_ = 0;
       return;
     }
-    watcher_ = thread([this] { watch(); });
+    watcher_ = make_unique<coremidi::Watcher>(notifier_, [] { return signature(listSources()); });
   }
 
   ~CoreMidiInput() override {
-    {
-      lock_guard<mutex> lock(watch_mutex_);
-      stopping_ = true;
-    }
-    watch_wake_.notify_all();
-    if (watcher_.joinable()) watcher_.join();
+    watcher_.reset();
     close();
     if (port_) MIDIPortDispose(port_);
     if (client_) MIDIClientDispose(client_);
@@ -135,7 +94,7 @@ class CoreMidiInput : public MidiInput {
 
   vector<MidiEvent> readEvents() override {
     notifier_.clear();
-    if (changed_.exchange(false) && !spec_.empty()) {
+    if (watcher_ && watcher_->takeChanged() && !spec_.empty()) {
       // A source that went away and came back is a new endpoint.
       bool present = false;
       for (auto & source : listSources()) present = present || source.info.spec == spec_;
@@ -178,7 +137,7 @@ class CoreMidiInput : public MidiInput {
     for (UInt32 p = 0; p < list.numPackets; p++) {
       for (UInt32 w = 0; w < packet->wordCount;) {
         const uint32_t word = packet->words[w];
-        const unsigned length = wordsIn(word);
+        const unsigned length = coremidi::packetWords(word);
         if ((word >> 28) == 0x2) any = push(word) || any;
         w += length;
       }
@@ -211,25 +170,6 @@ class CoreMidiInput : public MidiInput {
     }
   }
 
-  // Core MIDI's change notices need a run loop on the thread that made the
-  // client, which this program does not have, so the list is looked at.
-  void watch() {
-    string last = signature(listSources());
-    unique_lock<mutex> lock(watch_mutex_);
-    while (!stopping_) {
-      watch_wake_.wait_for(lock, chrono::milliseconds(500), [this] { return stopping_; });
-      if (stopping_) break;
-      lock.unlock();
-      auto now = signature(listSources());
-      lock.lock();
-      if (now != last) {
-        last = std::move(now);
-        changed_ = true;
-        notifier_.signal();
-      }
-    }
-  }
-
   Notifier notifier_;
   MIDIClientRef client_ = 0;
   MIDIPortRef port_ = 0;
@@ -237,12 +177,8 @@ class CoreMidiInput : public MidiInput {
   string spec_;
   mutex mutex_;
   vector<MidiEvent> queue_;
-  atomic<bool> changed_{false};
-  mutex watch_mutex_;
-  condition_variable watch_wake_;
-  bool stopping_ = false;
-  // Last: it stops before the rest goes.
-  thread watcher_;
+  // After notifier_: it stops before the notifier goes.
+  unique_ptr<coremidi::Watcher> watcher_;
 };
 
 } // namespace
