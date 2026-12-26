@@ -328,9 +328,11 @@ void EffectsRack::defineCommands() {
 }
 
 bool EffectsRack::render(const StyleProvider & styles, bool refresh, bool focused) {
+  // Freed a frame after they were taken down: the input dispatcher may focus one
+  // until it has been given focusTarget() again. Widgets go before the units they are in.
   if (!activeModal()) {
-    gone_.clear();
-    gone_widgets_.clear();
+    released_widgets_ = std::exchange(gone_widgets_, {});
+    released_ = std::exchange(gone_, {});
   }
   auto & song = getController().getSong();
   const auto version = song.getVersion();
@@ -1101,7 +1103,13 @@ void EffectsRack::feedRoutes(Unit & unit) {
   unit.routes = std::move(routes);
   if (!keep) {
     unit.route_connections.clear();
-    auto drop = [this](std::unique_ptr<cellui::Widget> widget) {
+    auto drop = [this, &unit](std::unique_ptr<cellui::Widget> widget) {
+      if (auto row = dynamic_cast<RouteRow *>(widget.get())) {
+        const auto controls = row->controls();
+        if (std::find(controls.begin(), controls.end(), focus_) != controls.end()) focus_ = &unit.title;
+      } else if (widget.get() == focus_) {
+        focus_ = &unit.title;
+      }
       widget->setVisible(false);
       widget->detach();
       gone_widgets_.push_back(std::move(widget));

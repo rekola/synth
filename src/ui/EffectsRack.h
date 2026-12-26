@@ -196,6 +196,8 @@ class EffectsRack : public UIElement {
   std::vector<std::unique_ptr<Unit>> units_;
   std::vector<std::unique_ptr<Unit>> gone_; // taken down outside their own handlers
   std::vector<std::unique_ptr<cellui::Widget>> gone_widgets_;
+  std::vector<std::unique_ptr<Unit>> released_;
+  std::vector<std::unique_ptr<cellui::Widget>> released_widgets_;
   cellui::Widget * focus_ = nullptr;
   int top_ = 0, content_rows_ = 0;
   std::optional<uint64_t> seen_version_;
