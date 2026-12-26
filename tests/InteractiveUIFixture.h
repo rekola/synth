@@ -33,13 +33,22 @@ namespace terminal_ui_test {
 using cellui::kModAlt;
 using cellui::kModCtrl;
 
+// Observe the application's context-change notification without imposing a
+// graphical rendering-cost policy on the test terminal.
+class UIHistoryBackend : public cellui::test::TestBackend {
+ public:
+  using TestBackend::TestBackend;
+  void invalidateRenderingCostHistory() override { ++cost_history_invalidations; }
+  size_t cost_history_invalidations = 0;
+};
+
 // A terminal UI over a song (a fresh one by default) on a test terminal: no
 // tty, no audio device. Every key is followed by one turn of the UI's loop.
 struct UIFixture {
   ChannelConfiguration config{44100, 1};
   std::shared_ptr<Controller> controller = std::make_shared<Controller>(config);
   std::unique_ptr<cellui::Application> app;
-  cellui::test::TestBackend & terminal;
+  UIHistoryBackend & terminal;
   std::unique_ptr<InteractiveUI> ui;
   std::function<void()> modal_body;
   cellui::Connection modal_turns;
@@ -59,12 +68,12 @@ struct UIFixture {
   static std::unique_ptr<cellui::Application> makeApp(cellui::DisplayInfo display) {
     cellui::ApplicationOptions options;
     options.styles = std::make_unique<StyleProvider>();
-    return cellui::Application::adopt(std::make_unique<cellui::test::TestBackend>(40, 120, std::move(display)), std::move(options));
+    return cellui::Application::adopt(std::make_unique<UIHistoryBackend>(40, 120, std::move(display)), std::move(options));
   }
 
   explicit UIFixture(const std::string & song = "", UI::View view = UI::View::LIVE, cellui::DisplayInfo display = {},
                      std::optional<cellui::KeymapProfile> keymap = {})
-      : app(makeApp(std::move(display))), terminal(static_cast<cellui::test::TestBackend &>(app->backend())) {
+      : app(makeApp(std::move(display))), terminal(static_cast<UIHistoryBackend &>(app->backend())) {
     if (song.empty()) controller->switchToBuffer(controller->freshBufferName());
     else CHECK(controller->openSong(song));
     ui = std::make_unique<InteractiveUI>(*app);

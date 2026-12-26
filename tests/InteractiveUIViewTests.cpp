@@ -2524,6 +2524,42 @@ const std::array<float, DiracAnalyzer::kNumBands> kNoDiffuse{};
 
 } // namespace
 
+TEST(optional_scope_images_are_tagged_for_recovery_but_the_level_meter_is_not) {
+  UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
+  f.terminal.resize(40, 200);  // all three optional scopes fit
+  f.ui->setQualityPin(cellui::QualityLevel::FULL);
+  f.ui->step();
+  auto spectrum = f.ui->spectrumSink();
+  auto heatmap = f.ui->diracSink();
+  auto waveform = f.ui->waveformSink();
+  auto meter = f.ui->meterSink();
+  CHECK(spectrum && heatmap && waveform && meter);
+  if (!spectrum || !heatmap || !waveform || !meter) return;
+
+  // Publishing through the real sinks must carry attribution through slots
+  // and scene composition. Do not tag an essential meter as a preview.
+  std::set<uint64_t> before;
+  for (const auto & p : f.terminal.images()) before.insert(p.key);
+  spectrum->fft(flatSpectrum(-10.0f), 50.0f);
+  heatmap->grid(hotCell(100, 50.0f), kNoDiffuse);
+  waveform->samples(toneBlock(0.5f), 44100);
+  meter->levels({0.5f, 0.25f}, "MA");
+  consumeFrame(f);
+
+  size_t previews = 0, meters = 0;
+  const int meter_col = f.terminal.cols() - static_cast<int>(ChannelLevels::kMaxChannels / 2);
+  for (const auto & p : f.terminal.images()) {
+    if (before.count(p.key) || p.image->stretched()) continue;
+    if (p.image->optional_feature == cellui::OptionalFeature::PREVIEWS) ++previews;
+    if (p.row == 2 && p.col == meter_col) {
+      CHECK(!p.image->optional_feature);
+      ++meters;
+    }
+  }
+  CHECK(previews == 3);
+  CHECK(meters == 1);
+}
+
 TEST(both_scopes_remain_live_without_hover_at_economy_and_reduced_quality) {
   for (auto display : {cellui::DisplayInfo{}, pictureDisplay()}) {
     for (auto quality : {cellui::QualityLevel::ECONOMY, cellui::QualityLevel::REDUCED}) {
