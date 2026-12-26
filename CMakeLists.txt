@@ -133,7 +133,9 @@ add_library(synth_engine STATIC
 	src/model/InstrumentTrack.cpp
 	src/model/PercussionTrack.cpp
 	src/model/InstrumentPool.cpp
-	src/model/Modulator.cpp
+	src/model/Routing.cpp
+	src/model/RoutingTargets.cpp
+	src/model/SongSource.cpp
 	src/model/TrackNodes.cpp
 	src/model/TrackCompiler.cpp
 	src/model/SongStructure.cpp
@@ -178,6 +180,8 @@ add_library(synth_engine STATIC
 	src/audio/DeviceSettings.cpp
 	src/audio/OfflineRenderer.cpp
 	src/audio/NullAudio.cpp
+	src/audio/OutputRing.cpp
+	src/midi/MidiInbox.cpp
 	src/audio/SampleFileLoader.cpp
 	src/audio/TimeStretcher.cpp
 	src/model/PatternBlockOps.cpp
@@ -394,7 +398,8 @@ if(SYNTH_BUILD_INTERACTIVE)
   add_library(synth_ui STATIC
   	src/ui/CommandDescriptions.cpp
   	src/ui/UI.cpp
-  	src/ui/ModulationSettings.cpp
+  	src/ui/RoutingText.cpp
+  	src/ui/RouteRow.cpp
   	src/ui/SongSettings.cpp
   	src/launchpad/LaunchpadManager.cpp
   	src/ui/HeadlessUI.cpp
@@ -445,9 +450,9 @@ if(SYNTH_BUILD_INTERACTIVE)
       # No sound output or MIDI: the program runs with --null-audio.
       target_sources(synth_ui PRIVATE src/audio/AudioDevicesNone.cpp src/midi/NoMidi.cpp)
       if(SYNTH_ENABLE_COREMIDI)
-        # Input only: there is no Launchpad port backend yet.
+        # Input, and the two-way ports a Launchpad is on.
         target_compile_definitions(synth_engine PUBLIC SYNTH_HAVE_COREMIDI)
-        target_sources(synth_ui PRIVATE src/midi/CoreMidiInput.cpp)
+        target_sources(synth_ui PRIVATE src/midi/CoreMidiInput.cpp src/midi/CoreMidiPorts.cpp)
         target_link_libraries(synth_ui PUBLIC "-framework CoreMIDI" "-framework CoreFoundation")
       endif()
       if(SYNTH_ENABLE_COREAUDIO)

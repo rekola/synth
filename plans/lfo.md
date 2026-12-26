@@ -1,9 +1,9 @@
 # Plan: low-frequency oscillators
 
-Status: phase 1 is built; the rest is a plan. All decisions for phase 1 are made (section 12). The work starts after the effects rack is merged, except
-step 1, the resonant filter's sweep, which is a pull request of its own. It comes from reading the code of `main`
-and of the rack's branch. One thing was measured: how the resonant filter and the SoundFont voice's filter take a
-moving cutoff (section 5). Other statements about sound are expectations.
+Status: phase 1 is built, and so are phase 2's shared sources and routings (section 10), which replaced phase 1's one LFO
+per track. Sections 1 to 9 describe what phase 1 rests on; where they disagree with section 10, section 10 holds. It comes from
+reading the code of `main`. One thing was measured: how the resonant filter and the SoundFont voice's filter take a moving
+cutoff (section 5). Other statements about sound are expectations.
 
 ## Summary
 
@@ -371,24 +371,9 @@ instrument and adds to the rest.
 
 The form is enough until the rack is there, as you have confirmed.
 
-**Phase 2, in the rack.** The LFO gets a parameter table, from which the rack makes a panel. It stands
-apart from the chain of effects, since no audio passes through it. The rack panel replaces the form, and the
-outline row opens the panel. Later the knob it moves can show the range of the movement.
+**Phase 2** replaces the form with the rack (section 10).
 
-**In the song file.** The LFO is an element inside the track:
-
-```xml
-<track instrument="i1">
-  <lfo target="resonantFilter.cutoff" shape="sine" rows="16" depth="-2" sides="one" phase="0"/>
-</track>
-```
-
-`target` means a parameter of the instrument. `on="track"` is added when it is the filter around the track.
-
-An element, not attributes, leaves room for several. In the document it is a node in a slot of its own, as an instrument's `generator` elements are
-nodes, so undo, copying and publishing come with it. It must not be a child track, because a change in the
-nesting of tracks cuts sounding voices. Values at their default are not written, and existing songs need no change.
-A build from before the LFO will refuse a song that has one, because it takes any element inside a track for a track.
+**In the song file**, phase 1 wrote an `<lfo>` element inside the track. Phase 2 removes it, with its reader (section 10).
 
 ## 8. Time
 
@@ -486,13 +471,75 @@ brings the parameter table, which phase 1 then extends.
 
 Step 1 touches `MoogBank`, where the rack's branch adds a function that copies the filter's state. The two merge easily: the new state is inside the structure that is copied.
 
-**Phase 2: the rack, and groups.** The panel; a group's LFO; percussion tracks; the `biquadFilter`; hertz; restart with each note.
+### Phase 2: shared sources and routings
+
+The word is **source** for what produces a value, and **routing** for what takes it to a parameter. "Modulator" stays
+SoundFont's word for a whole routing.
+
+**Sources.** The song has one list of sources. The LFO is the only kind now; step sequences, drift, envelopes and a control
+that moves several destinations come later. An LFO holds its shape, rate in rows and starting phase. Entries are numbered
+per kind: LFO 1, LFO 2. A new one takes the lowest number that neither a source nor a routing uses.
+
+**Routings.** A routing holds the source it names, the target, the depth and the sides. It sits on an instrument track or
+in a pool instrument. One in an instrument applies on every track that uses the instrument. All routings to one parameter
+add, wherever they sit, and the sum is limited once. Built-in sources (velocity, aftertouch, wheels) will be named without
+an entry in the list; a name that is neither is kept in the file and does nothing.
+
+**The file.**
+
+```xml
+<sources>
+  <lfo id="lfo1" shape="sine" rows="16" phase="0"/>
+</sources>
+<instruments>
+  <instrument id="i1" from="piano">
+    <routing source="lfo1" target="soundfont.cutoff" depth="-2"/>
+  </instrument>
+</instruments>
+...
+<track instrument="i1">
+  <routing source="lfo1" target="resonantFilter.cutoff" on="track" depth="-1" sides="two"/>
+</track>
+```
+
+The element's name is the kind, so another kind is another element. `on="track"` is only for a routing on a track. The
+phase 1 `<lfo>` element inside a track goes, with no conversion on load.
+
+**Classes.** A `Source` is a number and a variant of the settings of each kind; a kind adds its settings, its table of
+`ParameterDescriptor`s (which the rack makes its panel from, and the file is read by) and the function of position that gives its value.
+Routings, the compiler, the curve and the voices do not know the kinds.
+
+**Playback.** `TrackCompiler` gathers for each track its own routings and those of its instrument, resolves each source and
+target, and gives the track one list. The track's state sums depth times source value into one curve per target, on the
+points phase 1 uses. A launched clip still counts from its launch, so two tracks sharing a source can be out of phase there.
+
+**The rack.** Its list gets an entry, Sources, with one panel for each source: shape, rate and phase, and the number of
+routings that use it. A routing is no panel. It is a row at its destination: in the unit of the effect around the track, or
+in the instrument's unit for a parameter inside the instrument, holding the source, depth, sides and a remove button. The
+same unit has the control that adds one.
+
+**Editing an instrument's routing.** Instruments have no editor, and this needs none: the instrument's unit on a track is
+where the instrument's routings are shown, marked "instrument", and edited. A change there changes the pool instrument, so
+it is heard on every track that uses it; the row says how many. Adding asks where the routing goes, this track or the
+instrument, and offers the track first. An instrument that no track uses cannot be reached this way, only in the file.
+
+**Removing a source** removes every routing that names it, in tracks and instruments, as one undo step, and the reply says
+how many went. Keeping them idle would leave settings that a later source with the same number would silently pick up.
+A routing whose source is missing can only come from a file: it is kept, does nothing, and says so.
+
+Removing a track or an instrument removes its routings with it. Giving a track another instrument leaves the track's
+routings, which are idle where the new one lacks the parameter.
+
+The order, each step testable alone: the model and file; the compiler and the curve; the rack; the outline, commands and
+documents.
+
+**Phase 2, afterwards:** routings on a group, which replace "a group's LFO"; percussion tracks; the `biquadFilter`; hertz;
+restart with each note.
 
 **Phase 3: pitch, volume and aftertouch.** Pitch and volume as destinations, then `-Vxy` and `-Txy`; the pressure floor, then
-aftertouch as a source; several LFOs on a track.
+aftertouch as a built-in source.
 
-**Phase 4: the rest of the destinations.** Azimuth, sends and effect parameters, each effect in turn. LFOs inside
-instruments, if they are still wanted.
+**Phase 4: the rest of the destinations.** Azimuth, sends and effect parameters, each effect in turn.
 
 ## 11. Tests and risks
 
@@ -537,7 +584,7 @@ instruments, if they are still wanted.
 
 **Decided**
 
-- The order is the track first, then pattern commands, then instruments.
+- Sources are shared by the song; routings are on tracks and in instruments. The pattern commands come later.
 - Offsets are octaves on a cutoff. For FM, octaves on the index, to be tuned by ear.
 - No fixed brightness setting on the track; the base is what exists.
 - The first version covers SoundFont, the oscillator stack through its resonant filter, and FM. No low-pass is added inside the voices.
@@ -545,12 +592,12 @@ instruments, if they are still wanted.
 - An LFO names one parameter and is idle without it.
 - A modulated resonant filter is held at a resonance of 3.5, and the form says so.
 - A launched clip's LFO counts from the launch. While the transport is stopped the LFO runs on.
-- A form that applies on OK is enough until the rack is there. Phase 1 starts after the rack is merged; its step 1 does not wait.
-- An LFO cannot reach another track, except from a group to the tracks in it.
+- A source can be used by any track, but only through a routing on that track or on its instrument, so nothing moves unseen.
+- Removing a source removes its routings.
+- The phase 1 `<lfo>` element is removed from the format, with no conversion.
 - Hertz and the restart with each note wait for phase 2.
 - `-V` becomes `-Vxy`, with depth and speed as in `-Txy`.
 
 **Open, not needed for phase 1**
 
 1. Should the resonant filter's own envelope use the repaired path, although no song in the repository needs it?
-2. Should the resonant filter's envelope be released with the note, so that `release` in the songs takes effect?

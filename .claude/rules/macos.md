@@ -17,18 +17,37 @@ and Homebrew's `fmt`/`sound-touch` are built against libc++, which GCC's
 libstdc++ cannot link. Clang does not search `/opt/homebrew`, so set
 `CPATH=/opt/homebrew/include` and `LIBRARY_PATH=/opt/homebrew/lib`. Sound is
 Core Audio output only (`CoreAudioAudio`, on `SYNTH_ENABLE_COREAUDIO`): the
-default device, no capture. MIDI is Core MIDI input only (`CoreMidiInput.cpp`, `SYNTH_ENABLE_COREMIDI`: sources by display name, MIDI 1.0 universal packets, a thread that looks at the source list twice a second, since Core MIDI's change notices need a run loop this program lacks); the Launchpad port backend is not written. Core Audio's own `AudioBuffer`
+default device, no capture. The device's buffer is set to the period asked for
+and read back, and `OutputRing` (portable, tested) is sized from what the
+device really asks for (`capacityFor()`), so a callback larger than the period
+does not underrun and a small period stays a small latency. The render callback
+only reads the ring (no allocation, lock or wait) and raises a `Notifier` when a
+block of room is free, which `wait()` polls with the caller's, so there is no
+timed polling. Latency is the queued frames plus the device's, stream's, safety
+offset and buffer, read from the system each time; xruns are the callbacks that
+found less than they asked for. `CallbackGate` makes teardown safe: the
+output's destructor closes the gate (waiting for a callback inside) before the
+unit is stopped and before the ring goes. MIDI is Core MIDI (`SYNTH_ENABLE_COREMIDI`): a source is chosen
+by `coremidi:<unique id>` (`DeviceSettings.h`), not its name; `CoreMidiInput.cpp` follows
+it with `MidiSourceFollower` and `CoreMidiPorts.cpp` is the Launchpad's port
+backend (a port is a device's entity with a source and a destination).
+Both connect with a serial, not a pointer (`MidiInbox`): a late callback for a
+connection that ended is dropped, queued messages of it are dropped, and notes it
+held pressed are released. An endpoint that came back with the same id and name
+but another ref is replaced (`MidiEndpointTracker`, the watcher's signature
+includes refs), and the Launchpad's port backend reports it as removed and
+added again. All of that is in `MidiInbox.{h,cpp}`, portable and unit tested;
+the Core MIDI files only call the system. Both use MIDI 1.0 universal packets (system-exclusive sent as 7-bit packets of up to six bytes) and a `coremidi::Watcher` thread that looks at the lists twice a second, since Core MIDI's change notices need a run loop this program lacks. Core Audio's own `AudioBuffer`
 clashes with ours, so Apple's headers are only in `CoreAudioOutput.cpp`, which
 includes none of ours. `SYNTH_ENABLE_ALSA` is off there (it can be turned off
 on Linux to try the build with no sound system), `AudioDevicesNone.cpp` and
-`NoMidi.cpp` stand in for the audio device lists and the MIDI port backend, and `--null-audio` plays
+`NoMidi.cpp` (only without Core MIDI) stand in for the audio device lists and MIDI, and `--null-audio` plays
 nothing. `.github/workflows/ci-macos-arm64.yml` builds the full
 program on a native Apple Silicon runner, runs ctest (`synth_tests`, which
 includes the terminal UI tests on the test display, and the two source scans;
-cellui's tests are not built in synth), a headless smoke test, a Core Audio start (logged, not checked: the runner has no
-sound device) and the song renders, checking only the WAVs' sizes. Not run
-there: anything audible, a real MIDI source, the
-Launchpad, the e2e scripts and the dumb prompt. Clang optimizes on `-ffinite-math-only` harder than GCC, so
+cellui's tests are not built in synth), a headless smoke test, a Core Audio start (logged, not checked: the runner opened a default
+device, but nothing is heard) and the song renders, checking only the WAVs' sizes. Not run
+there: anything audible, a real MIDI source or Launchpad, the the e2e scripts and the dumb prompt. Clang optimizes on `-ffinite-math-only` harder than GCC, so
 `CMakeLists.txt` keeps `-fno-finite-math-only` with `-ffast-math` there. The
 pixel scopes draw through canvas' Quartz 2D backend (no Cairo or fontconfig);
 Core Text falls back to another font for a missing glyph by itself, so

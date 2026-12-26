@@ -21,6 +21,7 @@ class TrackCompiler {
     doc::NodeId master = doc::kNoNode;
     doc::NodeId pool = doc::kNoNode;
     doc::NodeId bus[2] = { doc::kNoNode, doc::kNoNode };
+    doc::NodeId sources = doc::kNoNode;
   };
 
   // Makes a detached node tree from `track` (its sub-tracks included) and
@@ -37,7 +38,7 @@ class TrackCompiler {
     Roots roots;
     uint64_t newest = 0;
     bool operator==(const Stamp & o) const {
-      return roots.master == o.roots.master && roots.pool == o.roots.pool && roots.bus[0] == o.roots.bus[0] && roots.bus[1] == o.roots.bus[1] && newest == o.newest;
+      return roots.master == o.roots.master && roots.pool == o.roots.pool && roots.bus[0] == o.roots.bus[0] && roots.bus[1] == o.roots.bus[1] && roots.sources == o.roots.sources && newest == o.newest;
     }
     bool operator!=(const Stamp & o) const { return !(*this == o); }
   };

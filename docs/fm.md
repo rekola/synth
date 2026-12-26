@@ -40,6 +40,7 @@ Why they are built this way is in the README, under Pianos and Just Intervals.
 Only effects and groups take children: nesting anything inside a leaf
 instrument (`<oscillator>`, `<fm>`, `<padsynth>`, ...) is a load error.
 
-A track's LFO can move the index (`fm.index`, `docs/user-interface.md`, LFO): its
+A routing can move the index (`fm.index`, `docs/user-interface.md`, Sources and
+routings): its
 offset is in octaves, multiplying the index, with velocity, tracking and decay
 still applied to the base. It does not take the index past 16 radians.

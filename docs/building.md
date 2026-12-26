@@ -45,9 +45,9 @@ CI builds this on every push and uploads the binary and some rendered songs.
 
 The macOS build plays through Core Audio (`SYNTH_ENABLE_COREAUDIO`, on by
 default there): the default output device at the device's own rate. Choosing
-another device and recording are not there yet, and MIDI is input only
-(Core MIDI, `SYNTH_ENABLE_COREMIDI`: the sources are listed and a keyboard
-plays notes; there is no Launchpad port backend, so no Launchpad). ALSA is
+another device and recording are not there yet. MIDI is Core MIDI
+(`SYNTH_ENABLE_COREMIDI`): a keyboard plays notes, and a Launchpad is found and
+driven through its two-way ports. ALSA is
 Linux only, so `SYNTH_ENABLE_ALSA` is off, and the audio device lists offer
 only the system default. `--null-audio` plays nothing and paces blocks by the
 clock, and `synth --render out.wav song.xml` renders songs offline. The
@@ -72,7 +72,7 @@ display; canvas' Quartz 2D draws the scopes, so Cairo is not needed) and the
 two source-scan tests, a headless smoke test on `--null-audio`, a start on Core
 Audio whose log is shown and not checked (the runner has no sound device), then renders
 `demo3` and `trance_test` and checks the WAVs' sizes. Not run on macOS: audible
-playback (nothing hears it), a MIDI source (the runner has none) and the Launchpad (no backend), the e2e scripts, the
+playback (nothing hears it), a MIDI source or a Launchpad (the runner has none), the e2e scripts, the
 dumb prompt, and cellui's own tests (they run in cellui's macOS job, where
 its unit suite, pacing and dumb-platform tests run natively).
 

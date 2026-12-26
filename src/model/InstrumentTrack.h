@@ -2,9 +2,6 @@
 #define _INSTRUMENTTRACK_H_
 
 #include "LeafTrack.h"
-#include "Modulator.h"
-
-#include <optional>
 
 // The one LeafTrack that resolves its sound from the song's own instrument
 // pool (InstrumentPool::getInstruments()) by plain index - see LeafTrack.h
@@ -24,16 +21,11 @@ class InstrumentTrack : public LeafTrack {
   void loadParameters(const ParameterSource & input);
   void storeParameters(ParameterSource & output) const override;
 
-  // The track's oscillator, or null. Stored as a node of its own, not as attributes.
-  const Modulator * getModulator() const { return modulator_ ? &*modulator_ : nullptr; }
-  void setModulator(std::optional<Modulator> modulator) { modulator_ = std::move(modulator); }
-
   int getInstrumentId() const { return instrument_id_; }
   void setInstrumentId(int id) { instrument_id_ = id; }
 
 private:
   int instrument_id_ = 0;
-  std::optional<Modulator> modulator_;
 };
 
 #endif

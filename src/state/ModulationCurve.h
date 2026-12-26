@@ -1,15 +1,14 @@
 #ifndef _MODULATIONCURVE_H_
 #define _MODULATIONCURVE_H_
 
-#include "../dsp/Lfo.h"
+#include "../model/CurveSpec.h"
 #include "RenderContext.h"
 
 #include <algorithm>
 #include <cmath>
-#include <optional>
 #include <vector>
 
-// A track's oscillator over one block: the offset it adds at each frame. Its
+// What a parameter's routings add over one block, at each frame. Its
 // value is found every kStep frames counted from the start of the row, with
 // straight lines between, so it does not depend on the size of the blocks.
 class ModulationCurve {
@@ -19,14 +18,13 @@ class ModulationCurve {
 
   explicit ModulationCurve(int sample_rate) : sample_rate_(sample_rate), ramp_frames_(std::max(1, static_cast<int>(dsp::kLfoJumpSeconds * sample_rate))) {}
 
-  // The oscillator from the next block on, none with null or with no depth.
-  void set(const dsp::LfoSettings * lfo) {
-    std::optional<dsp::LfoSettings> wanted;
-    if (lfo && lfo->depth != 0.0f) wanted = *lfo;
-    if (wanted == lfo_) return;
-    lfo_ = wanted;
+  // The routings from the next block on, none with null or an empty one.
+  void set(const CurveSpec * spec) {
+    const CurveSpec wanted = spec ? *spec : CurveSpec{};
+    if (wanted == spec_) return;
+    spec_ = wanted;
     // Room for a block of any usual size, so that rendering one allocates nothing.
-    if (lfo_ && values_.size() < kReserved) values_.resize(kReserved);
+    if (spec_.count > 0 && values_.size() < kReserved) values_.resize(kReserved);
     if (rendered_) changed_ = true;
   }
   // What is heard is another parameter's: it starts from the base again.
@@ -41,7 +39,7 @@ class ModulationCurve {
   const float * render(int frames, const RenderContext & context, int track_id) {
     rendered_ = true;
     const int free_samples = std::max(1, context.getChannelConfiguration().getSampleInterval(static_cast<int>(context.getBpm(0))));
-    if (!lfo_ && !changed_ && ramp_left_ == 0 && last_ == 0.0f) {
+    if (spec_.count == 0 && !changed_ && ramp_left_ == 0 && last_ == 0.0f) {
       following_ = false;
       free_rows_ += static_cast<double>(frames) / free_samples;
       return nullptr;
@@ -70,7 +68,16 @@ class ModulationCurve {
       if (origins) end = origins->nextAfter(from, end);
 
       const double rows_per_second = static_cast<double>(sample_rate_) / row_samples;
-      auto value = [&](int frame) { return lfo_ ? dsp::lfoValue(*lfo_, position(frame), rows_per_second) : 0.0f; };
+      auto value = [&](int frame) {
+        float sum = 0.0f;
+        for (int t = 0; t < spec_.count; t++) {
+          const auto & term = spec_.terms[static_cast<size_t>(t)];
+          float wave = sourceValue(term.source, position(frame), rows_per_second);
+          if (!term.two_sided) wave = 0.5f * (wave + 1.0f);
+          sum += wave * term.depth;
+        }
+        return sum;
+      };
 
       if (changed_ || (following_ && std::fabs(position(from) - expected_rows_) > 0.05)) {
         ramp_from_ = last_;
@@ -100,7 +107,7 @@ class ModulationCurve {
  private:
   int sample_rate_;
   int ramp_frames_;
-  std::optional<dsp::LfoSettings> lfo_;
+  CurveSpec spec_;
   std::vector<float> values_;
   double free_rows_ = 0.0, expected_rows_ = 0.0;
   float last_ = 0.0f, ramp_from_ = 0.0f;
