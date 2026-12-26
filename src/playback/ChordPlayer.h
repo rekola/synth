@@ -63,7 +63,7 @@ class ChordPlayer {
   void sayChord(std::string text, std::function<std::string()> refine = {});
   // Plays what is due, ends what has sounded long enough and says what has settled.
   void tick();
-  bool active() const { return audition_.active || !arpeggio_.values.empty() || !held_.empty() || !later_.empty() || said_.has_value(); }
+  bool active() const { return audition_.active || !timed_.empty() || !arpeggio_.values.empty() || !held_.empty() || !later_.empty() || said_.has_value(); }
   // A note column of the track sounding for this player.
   bool columnInUse(int track_id, int column) const;
   // Sounds a chord given as its notes, all together, in place of one sounded so before: for kChordTime, or `held` until
@@ -74,6 +74,20 @@ class ChordPlayer {
   // Ends it at once, held or not.
   void stopChord();
   static constexpr std::chrono::milliseconds kChordTime{1500};
+  // What a key has made the listened track sound, hammered on or off included.
+  struct Sounding {
+    bool bass = false;
+    bool over_chord = false;          // a bass key with a chord key held over it
+    std::optional<std::size_t> ratio; // the key's own note in the gamut
+    std::string name;                 // "C harmonic fifth"
+    std::vector<std::size_t> notes;   // gamut indices of what sounds
+  };
+  // Keys pressed on the track are completed as the library preview's are, whether or not it is a group or monitored, and
+  // nothing of them is recorded. Where no release is reported a key lets go by itself. False where the track is not one
+  // that plays notes of the song's tuning.
+  bool listenOn(int track_id, std::function<void(const Sounding &)> observer);
+  // Ends everything it sounds and listens no more.
+  void stopListening();
   // Ends everything it sounds.
   void stopAll();
   // A note in a column of a track; on a group track, a column of its chord stack, sounded by the child that column is.
@@ -191,8 +205,16 @@ class ChordPlayer {
     std::function<std::string()> refine;
   };
   std::string chordStatus(int track_id, int note, std::optional<std::size_t> ratio, bool shifted) const;
+  bool canSound(int track_id) const; // a track that plays notes of the song's tuning
+  // Whether a key's note on the track is completed: completes(), or the track listened to.
+  bool chorded(int track_id) const { return track_id == listening_ || completes(track_id); }
+  void report(int track_id, bool bass, std::optional<std::size_t> ratio, const std::string & name, const std::vector<chords::Column> & columns) const;
   Controller & controller_;
   std::string preview_instrument_;
+  static constexpr int kNotListening = -1;
+  int listening_ = kNotListening;
+  std::function<void(const Sounding &)> observer_;
+  std::map<int, std::chrono::steady_clock::time_point> timed_; // keys that let go by themselves, and when
   std::optional<Said> said_;
   bool voice_leading_ = true;
   int next_order_ = 0;
