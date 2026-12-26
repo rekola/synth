@@ -6,8 +6,10 @@
 using namespace std;
 
 // Builds with no MIDI system (no ALSA, no WinMM): no sources, an input that
-// never has events, and no port backend, so no Launchpad.
+// never has events, and no port backend, so no Launchpad. Core MIDI supplies
+// the sources and the input (CoreMidiInput.cpp) but still no port backend.
 
+#ifndef SYNTH_HAVE_COREMIDI
 namespace {
 
 class NoMidiInput : public MidiInput {
@@ -29,6 +31,8 @@ unique_ptr<MidiInput>
 createMidiInput(Logger & logger) {
   return make_unique<NoMidiInput>(logger);
 }
+
+#endif
 
 unique_ptr<MidiPortBackend>
 createMidiPortBackend() {
