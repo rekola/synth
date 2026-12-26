@@ -28,7 +28,8 @@
                     class InstrumentTrackState : public LeafTrackState {
                      public:
                       explicit InstrumentTrackState(const ChannelConfiguration & channel_config, bool solo, bool muted, int track_id, int instrument_id, const SphericalPosition & position, const SendLevels & sends)
-                          : LeafTrackState(channel_config, solo, muted, track_id, position, sends), instrument_id_(instrument_id), curve_(channel_config.getAudioOutSampleRate()) {}
+                          : LeafTrackState(channel_config, solo, muted, track_id, position, sends), instrument_id_(instrument_id),
+                            curves_{ModulationCurve(channel_config.getAudioOutSampleRate()), ModulationCurve(channel_config.getAudioOutSampleRate()), ModulationCurve(channel_config.getAudioOutSampleRate())} {}
 
                       // Which Track this state's notes should play through - resolved once per
                       // render()/live note-on call (Player.cpp's PLAY_NOTE/NOTE_PRESSURE
@@ -70,10 +71,11 @@
                         // chunk is known, from what actually came back.
                         std::vector<std::pair<int, AudioBuffer> > chunks;
 
-                        followModulator(context);
+                        followRoutings(context);
                         auto instrument = getInstrumentSource(instruments);
                         if (instrument) {
-                          const float * modulation = curve_.render(frames, context, getTrackId());
+                          std::array<const float *, kVoiceCurves> modulation;
+                          for (size_t c = 0; c < curves_.size(); c++) modulation[c] = curves_[c].render(frames, context, getTrackId());
                           auto & pending_events = context.getPendingEvents(getTrackId());
                           auto & pending_azimuth = context.getPendingAzimuthTicks(getTrackId());
                           auto & pending_slides = context.getPendingPitchSlides(getTrackId());
@@ -196,14 +198,15 @@
                             advancePitchGlides(render_size);
                             advanceOvertoneGlides(render_size);
                             // Told also when it has just ended, so no voice keeps an old curve.
-                            if (modulation || modulating_) {
+                            for (size_t c = 0; c < curves_.size(); c++) {
+                              if (!modulation[c] && !modulating_[c]) continue;
                               for (auto & [column, voices] : voices_)
-                                for (auto & voice : voices) voice->setModulation(target_, modulation ? modulation + i : nullptr);
+                                for (auto & voice : voices) voice->setModulation(voiceCurveTarget(static_cast<int>(c)), modulation[c] ? modulation[c] + i : nullptr);
                             }
                             chunks.emplace_back(i, renderVoices(render_size));
                             i += render_size;
                           }
-                          modulating_ = modulation != nullptr;
+                          for (size_t c = 0; c < curves_.size(); c++) modulating_[c] = modulation[c] != nullptr;
                         } else {
                           applyAllControls(context, frames);
                         }
@@ -234,23 +237,13 @@
                         return data;
                       }
 
-                      // The track's LFO as the song has it now.
-                      void followModulator(const RenderContext & context) {
+                      // The track's routings as the song has them now.
+                      void followRoutings(const RenderContext & context) {
                         auto tracks = context.getTracks();
-                        if (!tracks || tracks->generation == modulator_generation_) return;
-                        modulator_generation_ = tracks->generation;
-                        auto track = dynamic_cast<const InstrumentTrack *>(tracks->master->getChildByInternalId(getTrackId()));
-                        const Modulator * modulator = track ? track->getModulator() : nullptr;
-                        auto parameter = modulator && !modulator->around_track ? findModulationTarget(modulator->target) : nullptr;
-                        if (!parameter) {
-                          curve_.set(nullptr); // the old target keeps it while it goes back to the base
-                          return;
-                        }
-                        if (parameter->target != target_) {
-                          target_ = parameter->target;
-                          curve_.restart();
-                        }
-                        curve_.set(&modulator->lfo);
+                        if (!tracks || tracks->generation == routing_generation_) return;
+                        routing_generation_ = tracks->generation;
+                        auto found = tracks->curves.find(getTrackId());
+                        for (size_t i = 0; i < curves_.size(); i++) curves_[i].set(found == tracks->curves.end() ? nullptr : &found->second.voice[i]);
                       }
 
                       // Note-on, shared by both a track's pattern-driven note-on (render(frames,
@@ -642,11 +635,10 @@
 
                       int instrument_id_;
                       SpatialMode spatial_mode_ = SpatialMode::AUTO;
-                      // The track's LFO, the parameter it is on, and whether voices were last given a curve.
-                      ModulationCurve curve_;
-                      ModulationTarget target_ = ModulationTarget::NONE;
-                      uint64_t modulator_generation_ = 0;
-                      bool modulating_ = false;
+                      // The parameters its routings move, and which voices were last given a curve.
+                      std::array<ModulationCurve, kVoiceCurves> curves_;
+                      uint64_t routing_generation_ = 0;
+                      std::array<bool, kVoiceCurves> modulating_{};
                       std::unordered_map<int, float> column_pressure_;
                       // The note being started by render() right now, for noteOn() to read.
                       NoteOverride note_override_;

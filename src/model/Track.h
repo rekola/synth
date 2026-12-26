@@ -10,6 +10,7 @@
 #include "SendLevels.h"
 #include "NoteCoordinate.h"
 #include "ParameterDescriptor.h"
+#include "Routing.h"
 #include "Tuning.h"
 
 #include <span>
@@ -100,7 +101,12 @@ class Track : public StatefulSongObject {
 
   virtual const char * getElementName() const = 0;
 
-  // The parameters of this node itself that a modulator can move.
+  // What takes a source to a parameter from here: an instrument track's own, or
+  // those of a pool instrument, which hold on every track that uses it.
+  const std::vector<Routing> & getRoutings() const { return routings_; }
+  void setRoutings(std::vector<Routing> routings) { routings_ = std::move(routings); }
+
+  // The parameters of this node itself that a routing can move.
   virtual std::span<const ParameterDescriptor> getModulatableParameters() const { return {}; }
 
   // position: the track's (extent-resolved) position. spatial_mode: the
@@ -231,6 +237,7 @@ class Track : public StatefulSongObject {
   float defaultSendDb() const { return type_ == TrackType::MASTER ? 0.0f : -100.0f; }
   SendLevels sends_ = type_ == TrackType::MASTER ? SendLevels{ 1.0f, 1.0f, 1.0f } : SendLevels{};
   std::vector<std::shared_ptr<Track> > children_;
+  std::vector<Routing> routings_;
 };
 
 #endif

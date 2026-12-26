@@ -292,18 +292,17 @@ static std::unique_ptr<Track> parseChildTrack(XMLElement & element, const Instru
 
   for (auto it = element.FirstChildElement(); it ; it = it->NextSiblingElement() ) {
     if (string_view(it->Name()) == "generator") continue; // data, not a nested track - handled above
-    if (string_view(it->Name()) == tracknodes::kModulatorType) {
-      if (auto * instrument_track = dynamic_cast<InstrumentTrack *>(track.get())) {
-        Modulator modulator;
-        modulator.loadParameters(XMLParameterSource(it));
-        instrument_track->setModulator(modulator);
-      }
-      continue;
-    }
+    if (string_view(it->Name()) == tracknodes::kRoutingType) continue; // read below
     auto child = parseChildTrack(*it, provider, pool);
     if (!child) return std::unique_ptr<Track>(nullptr);
     track->addChild(std::move(child));
   }
+
+  std::vector<Routing> routings;
+  for (auto it = element.FirstChildElement(tracknodes::kRoutingType); it; it = it->NextSiblingElement(tracknodes::kRoutingType)) {
+    routings.emplace_back().loadParameters(XMLParameterSource(it));
+  }
+  track->setRoutings(std::move(routings));
 
   // A leaf instrument has nothing to do with children (they used to be FM
   // modulators).
@@ -391,13 +390,11 @@ static void storeChildTrack(const Track & track, XMLDocument & doc, XMLElement *
     }
   }
 
-  if (auto * instrument_track = dynamic_cast<const InstrumentTrack *>(&track)) {
-    if (auto * modulator = instrument_track->getModulator()) {
-      auto element = doc.NewElement(tracknodes::kModulatorType);
-      XMLParameterSource values(element);
-      modulator->storeParameters(values);
-      track_element->InsertEndChild(element);
-    }
+  for (auto & routing : track.getRoutings()) {
+    auto element = doc.NewElement(tracknodes::kRoutingType);
+    XMLParameterSource values(element);
+    routing.storeParameters(values);
+    track_element->InsertEndChild(element);
   }
 
   for (auto & child : track.getChildren()) {
@@ -772,31 +769,154 @@ Song::editTrack(int track_id, const std::function<void(Track &)> & edit) {
   return true;
 }
 
-bool Song::setTrackModulator(int track_id, const std::optional<Modulator> & modulator) {
-  auto node = trackNode(track_id);
-  if (node == doc::kNoNode || !dynamic_cast<const InstrumentTrack *>(getMasterTrack().getChildByInternalId(track_id))) return false;
-  auto slot = doc_->get(node)->children(tracknodes::kModulatorSlot);
-  auto current = slot && !slot->empty() ? slot->front() : doc::kNoNode;
-  if (!modulator) {
-    if (current == doc::kNoNode) return false;
-    Edit scope(*this, "remove LFO");
-    doc_->removeChild(node, tracknodes::kModulatorSlot, 0);
-    return true;
+doc::NodeId Song::sourcesNode() const {
+  auto slot = doc_->get(doc_->root())->children("sources");
+  return slot && !slot->empty() ? slot->front() : doc::kNoNode;
+}
+
+doc::NodeId Song::sourceNode(std::string_view id) const {
+  if (auto slot = doc_->get(sourcesNode())->children(tracknodes::kChildrenSlot)) {
+    for (auto child : *slot) {
+      if (auto text = doc_->get(child)->find("id")) {
+        if (auto value = std::get_if<std::string>(text); value && *value == id) return child;
+      }
+    }
   }
-  tracknodes::ParamBag after;
-  modulator->storeParameters(after);
-  if (current == doc::kNoNode) {
-    Edit scope(*this, "add LFO");
-    auto added = doc_->create(tracknodes::kModulatorType);
-    for (auto & [key, value] : after.values()) doc_->setProperty(added, key, doc::Value(value));
-    doc_->insertChild(node, tracknodes::kModulatorSlot, 0, added);
-    return true;
+  return doc::kNoNode;
+}
+
+static void collectRoutingOwners(const doc::Document & document, doc::NodeId node, std::vector<doc::NodeId> & out) {
+  auto n = document.get(node);
+  if (!n) return;
+  if (n->type == "track") out.push_back(node);
+  if (auto children = n->children(tracknodes::kChildrenSlot)) {
+    for (auto child : *children) collectRoutingOwners(document, child, out);
   }
-  auto before = tracknodes::nodeAttributes(*doc_, current);
-  if (before.values() == after.values()) return true;
-  Edit scope(*this, "edit LFO");
-  writeChangedAttributes(*doc_, current, before, after);
+}
+
+std::vector<doc::NodeId> Song::routingOwners() const {
+  std::vector<doc::NodeId> out;
+  if (auto slot = doc_->get(poolNode())->children(tracknodes::kChildrenSlot)) out = *slot;
+  collectRoutingOwners(*doc_, masterNode(), out);
+  return out;
+}
+
+doc::NodeId Song::routingOwner(int owner_id) const {
+  for (auto node : routingOwners()) {
+    if (auto iid = doc_->get(node)->find(tracknodes::kIidKey)) {
+      if (auto value = std::get_if<int64_t>(iid); value && *value == owner_id) return node;
+    }
+  }
+  return doc::kNoNode;
+}
+
+static std::vector<Routing> routingsOf(const doc::Document & document, doc::NodeId node) {
+  std::vector<Routing> out;
+  if (auto slot = document.get(node)->children(tracknodes::kRoutingSlot)) {
+    for (auto child : *slot) out.emplace_back().loadParameters(tracknodes::NodeParameterSource(document, child));
+  }
+  return out;
+}
+
+std::vector<Routing> Song::getRoutings(int owner_id) const {
+  auto node = routingOwner(owner_id);
+  return node == doc::kNoNode ? std::vector<Routing>() : routingsOf(*doc_, node);
+}
+
+int Song::countRoutings(std::string_view source_id) const {
+  int count = 0;
+  for (auto node : routingOwners())
+    for (auto & routing : routingsOf(*doc_, node))
+      if (routing.source == source_id) count++;
+  return count;
+}
+
+bool Song::setRoutings(int owner_id, const std::vector<Routing> & routings) {
+  auto node = routingOwner(owner_id);
+  if (node == doc::kNoNode) return false;
+  const auto current = routingsOf(*doc_, node);
+  if (current == routings) return true;
+  Edit scope(*this, routings.size() > current.size() ? "add routing" : routings.size() < current.size() ? "remove routing"
+                                                                                                        : "edit routing");
+  for (size_t i = current.size(); i > routings.size(); i--) doc_->removeChild(node, tracknodes::kRoutingSlot, i - 1);
+  for (size_t i = 0; i < routings.size(); i++) {
+    if (i < current.size() && current[i] == routings[i]) continue;
+    tracknodes::ParamBag after;
+    routings[i].storeParameters(after);
+    if (i < current.size()) {
+      const auto child = doc_->get(node)->children(tracknodes::kRoutingSlot)->at(i);
+      writeChangedAttributes(*doc_, child, tracknodes::nodeAttributes(*doc_, child), after);
+    } else {
+      auto added = doc_->create(tracknodes::kRoutingType);
+      for (auto & [key, value] : after.values()) doc_->setProperty(added, key, doc::Value(value));
+      doc_->insertChild(node, tracknodes::kRoutingSlot, i, added);
+    }
+  }
   return true;
+}
+
+std::string Song::addSource(std::string_view element) {
+  auto source = makeSource(element);
+  if (!source) return {};
+  std::set<std::string> taken;
+  if (auto slot = doc_->get(sourcesNode())->children(tracknodes::kChildrenSlot)) {
+    for (auto child : *slot) {
+      if (auto text = doc_->get(child)->find("id")) {
+        if (auto value = std::get_if<std::string>(text)) taken.insert(*value);
+      }
+    }
+  }
+  for (auto node : routingOwners())
+    for (auto & routing : routingsOf(*doc_, node)) taken.insert(routing.source);
+  while (taken.count(source->id())) source->number++;
+  addSource(*source);
+  return source->id();
+}
+
+void Song::addSource(const SongSource & source) {
+  Edit scope(*this, "add source");
+  auto node = doc_->create(source.element());
+  tracknodes::ParamBag bag;
+  source.storeParameters(bag);
+  for (auto & [key, value] : bag.values()) doc_->setProperty(node, key, doc::Value(value));
+  auto parent = sourcesNode();
+  auto slot = doc_->get(parent)->children(tracknodes::kChildrenSlot);
+  doc_->insertChild(parent, tracknodes::kChildrenSlot, slot ? slot->size() : 0, node);
+}
+
+bool Song::editSource(std::string_view id, const std::function<void(SongSource &)> & edit) {
+  auto node = sourceNode(id);
+  auto source = node == doc::kNoNode ? std::nullopt : makeSource(doc_->get(node)->type);
+  if (!source) return false;
+  source->loadParameters(tracknodes::NodeParameterSource(*doc_, node));
+  tracknodes::ParamBag before, after;
+  source->storeParameters(before);
+  edit(*source);
+  source->storeParameters(after);
+  if (before.values() == after.values()) return true;
+  Edit scope(*this, "edit source");
+  writeChangedAttributes(*doc_, node, before, after);
+  return true;
+}
+
+int Song::removeSource(std::string_view id) {
+  auto node = sourceNode(id);
+  if (node == doc::kNoNode) return -1;
+  Edit scope(*this, "remove source");
+  int removed = 0;
+  for (auto owner : routingOwners()) {
+    const auto routings = routingsOf(*doc_, owner);
+    for (size_t i = routings.size(); i > 0; i--) {
+      if (routings[i - 1].source != id) continue;
+      doc_->removeChild(owner, tracknodes::kRoutingSlot, i - 1);
+      removed++;
+    }
+  }
+  auto parent = sourcesNode();
+  const auto & slot = *doc_->get(parent)->children(tracknodes::kChildrenSlot);
+  const auto at = static_cast<size_t>(std::find(slot.begin(), slot.end(), node) - slot.begin());
+  doc_->removeChild(parent, tracknodes::kChildrenSlot, at);
+  return removed;
 }
 
 void Song::editBusEffect(int slot, const std::function<void(BusEffect &)> & edit) {
@@ -827,6 +947,7 @@ Song::compileTracks(const InstrumentProvider * provider) {
   roots.pool = poolNode();
   roots.bus[0] = busNode(0);
   roots.bus[1] = busNode(1);
+  roots.sources = sourcesNode();
   auto compiled = std::const_pointer_cast<CompiledTracks>(compiler_->compile(*doc_, roots, provider));
   compiled->generation = ++tracks_generation_;
   tracks_ = std::move(compiled);
@@ -840,6 +961,7 @@ Song::recompileTracksIfChanged() {
   roots.pool = poolNode();
   roots.bus[0] = busNode(0);
   roots.bus[1] = busNode(1);
+  roots.sources = sourcesNode();
   if (TrackCompiler::stamp(*doc_, roots) != tracks_stamp_) compileTracks(nullptr);
 }
 
@@ -1057,6 +1179,7 @@ Song::Song(Tuning tuning, short key) {
   auto master_node = compiler_->adopt(*doc_, master);
   doc_->insertChild(doc_->root(), "master", 0, master_node);
   doc_->insertChild(doc_->root(), "instruments", 0, doc_->create("instruments"));
+  doc_->insertChild(doc_->root(), "sources", 0, doc_->create("sources"));
   doc_->insertChild(doc_->root(), "bus", 0, doc_->create(findBusEffectDescriptor(BusEffectKind::Reverb).xmlName));
   doc_->insertChild(doc_->root(), "bus", 1, doc_->create(findBusEffectDescriptor(BusEffectKind::Delay).xmlName));
   compiler_->commitAdopted(*doc_);
@@ -1188,6 +1311,20 @@ Song::open(const std::string & filename, const InstrumentProvider & provider, st
 	  return false;
 	}
 	addInstrument(move(instrument));
+      }
+    }
+
+    if (auto sources = song->FirstChildElement("sources")) {
+      for (auto it = sources->FirstChildElement(); it; it = it->NextSiblingElement()) {
+        auto source = makeSource(it->Name());
+        if (!source) {
+          fmt::print(stderr, "Unrecognized <{}> in {}\n", it->Name(), filename);
+          setlocale(LC_ALL, oldLocale.c_str());
+          return false;
+        }
+        source->loadParameters(XMLParameterSource(it));
+        while (sourceNode(source->id()) != doc::kNoNode) source->number++;
+        addSource(*source);
       }
     }
 
@@ -1482,6 +1619,20 @@ Song::save(const std::string & filename, std::string * error) const {
   doc.InsertEndChild(root);
 
   storeBusConfig(*this, doc, root);
+
+  if (auto slot = doc_->get(sourcesNode())->children(tracknodes::kChildrenSlot); slot && !slot->empty()) {
+    auto sources = doc.NewElement("sources");
+    for (auto node : *slot) {
+      auto source = makeSource(doc_->get(node)->type);
+      if (!source) continue;
+      source->loadParameters(tracknodes::NodeParameterSource(*doc_, node));
+      auto element = doc.NewElement(source->element());
+      XMLParameterSource values(element);
+      source->storeParameters(values);
+      sources->InsertEndChild(element);
+    }
+    root->InsertEndChild(sources);
+  }
 
   auto instruments = doc.NewElement("instruments");
   XMLParameterSource instruments_parameters(instruments);

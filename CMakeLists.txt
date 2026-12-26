@@ -133,7 +133,9 @@ add_library(synth_engine STATIC
 	src/model/InstrumentTrack.cpp
 	src/model/PercussionTrack.cpp
 	src/model/InstrumentPool.cpp
-	src/model/Modulator.cpp
+	src/model/Routing.cpp
+	src/model/RoutingTargets.cpp
+	src/model/SongSource.cpp
 	src/model/TrackNodes.cpp
 	src/model/TrackCompiler.cpp
 	src/model/SongStructure.cpp
@@ -394,7 +396,8 @@ if(SYNTH_BUILD_INTERACTIVE)
   add_library(synth_ui STATIC
   	src/ui/CommandDescriptions.cpp
   	src/ui/UI.cpp
-  	src/ui/ModulationSettings.cpp
+  	src/ui/RoutingText.cpp
+  	src/ui/RouteRow.cpp
   	src/ui/SongSettings.cpp
   	src/launchpad/LaunchpadManager.cpp
   	src/ui/HeadlessUI.cpp

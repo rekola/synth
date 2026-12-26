@@ -21,6 +21,9 @@
 #include <utility>
 #include <vector>
 
+// The settings of what a unit of the rack is for: an effect, or a kind of source.
+std::vector<ParameterDescriptor> unitParameters(std::string_view element);
+
 // How a setting's value lies along a control and reads.
 cellui::ValueScale scaleOf(const ParameterDescriptor & parameter);
 

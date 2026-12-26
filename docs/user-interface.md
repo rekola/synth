@@ -327,34 +327,61 @@ everything in it, and each action is one undo step:
 | Move Out of ... | `outline-promote` | | out of its effect or group, to the place after it |
 | Move Into ... | `outline-demote` | | into the effect or group just above it, last |
 | Remove Effect, Delete ... | `outline-delete-row` | Delete | takes an effect away and leaves its tracks; deletes a track, a group with its tracks, or a pool instrument |
-| LFO... | `outline-lfo` | | on an instrument track: the form of its LFO ("LFO" below) |
+| Routings... | `outline-routings` | | on an instrument track: its routings in the effects rack ("Sources and routings" below) |
 
-#### LFO
+#### Sources and routings
 
-An instrument track can have one LFO. It shows as a row under the track, such as
-"LFO: Resonant filter cutoff, 16 rows, -2 octaves". Enter on the row, the
-context menu, or `edit-lfo` for the current track opens its form; Delete on the
-row or `remove-lfo` takes it away. A change applies on OK, is one undo step and
-is heard in notes already sounding.
+A song has a list of **sources**, which produce a value over time, and
+**routings**, each of which takes one source to one parameter. The LFO is the
+only kind of source. Sources are numbered per kind: LFO 1, LFO 2.
 
-| Field | |
+The effects rack's list has an entry, **Sources**, with one panel for each
+source and a unit that adds one (`show-sources` goes there). Editing a source
+changes every routing that uses it; the panel's title says how many there are.
+
+| LFO setting | |
 |---|---|
-| Parameter | what it moves: the cutoff of a SoundFont instrument's filter, the cutoff of a resonant filter (in each voice, or around the track) or an FM instrument's modulation index. Only what the track has is offered |
 | Shape | sine, triangle, saw up, saw down, square; a jump of the last three takes 5 ms |
-| Cycle (rows) | the length of one cycle, fractions allowed (`3/2`); no cycle is faster than 30 Hz |
-| Depth (octaves) | signed: negative moves down from the base |
+| Rows | the length of one cycle in rows, fractions allowed (`3/2`); no cycle is faster than 30 Hz |
+| Phase | where row 0 is in the cycle, in degrees |
+
+A routing is shown in the rack at its destination: in the unit of the resonant
+filter around the track, or in the instrument's unit for a parameter inside the
+instrument. `edit-routings` shows the current track's.
+
+| Routing setting | |
+|---|---|
+| Source | one of the song's sources |
+| Depth | how far it moves the parameter, in octaves, signed: negative moves down from the base |
 | Sides | from the base to the depth, or as far to the other side too |
-| Phase (degrees) | where row 0 is in the cycle |
 
-The value follows the position in the song, so playing from any row gives what
-playing from the start does there. A launched clip counts from its launch. With
-the transport stopped the LFO runs on at the song's tempo.
+**Add routing** offers each source, or a new LFO, to each parameter of the unit:
+the cutoff of a SoundFont instrument's filter, the cutoff of a resonant filter
+(in each voice, or around the track) or an FM instrument's modulation index.
 
-A resonant filter around the track is offered when that track is the only one
-inside it. While modulated, the filter's resonance is at most 3.5. A filter with
-a cutoff of 0 Hz cannot be opened by an LFO, and an index of 0 cannot be raised;
-the form says so. A track with nothing to move needs a resonant filter around
-it first.
+A routing is kept on a track or in an instrument. One in an instrument applies
+on every track that uses that instrument, and all routings to one parameter add.
+A track shows its instrument's routings too, marked "instrument" with the number
+of tracks that use it; changing one there changes the instrument. Adding offers
+the track first, then the instrument. An instrument that no track uses is edited
+only in the song file.
+
+Removing a source (`remove-effect` on its panel) removes every routing that uses
+it, in one undo step, and says how many went.
+
+The outline shows a track's routings as rows under it, the instrument's marked
+"(inst)". Enter on a row shows it in the rack; Delete removes it.
+
+A source's value follows the position in the song, so playing from any row gives
+what playing from the start does there. A launched clip counts from its launch,
+so two tracks that use one source can be out of phase. With the transport
+stopped it runs on at the song's tempo.
+
+A resonant filter around a track takes routings when that track is the only one
+inside it. While routed to, the filter's resonance is at most 3.5. A filter with
+a cutoff of 0 Hz cannot be opened by a routing, and an index of 0 cannot be
+raised; the routing says so. A track with nothing to move needs a resonant
+filter around it first.
 
 Where the display drags, the rows can be dragged as well: onto an effect or a group puts the track
 in it, onto another track takes that track's place, and onto the Tracks heading

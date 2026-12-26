@@ -1071,7 +1071,7 @@ class SoundFontVoice : public InstrumentVoice {
   AudioBuffer render(int numSamples) override;
 
   void setModulation(ModulationTarget target, const float * offsets) override {
-    cutoff_offsets_ = target == ModulationTarget::SOUNDFONT_CUTOFF ? offsets : nullptr;
+    if (target == ModulationTarget::SOUNDFONT_CUTOFF) cutoff_offsets_ = offsets;
   }
 
   // This voice plays a region whose key or velocity range does not hold its

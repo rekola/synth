@@ -568,6 +568,9 @@ covers a command, a key, a pad and autoplay alike.
   (`Song::breakTypingRun()`).
 - `effects/EffectParameters.h` describes each effect's settings (range, unit, taper, choices). A new effect needs its
   parameters there; without a panel of its own it gets `GeneratedPanel`.
+- The list's Sources entry has a panel for each of the song's sources (the same `RackPanel`, from `sourceParameters()`).
+  A routing is no panel but a `RouteRow` in the unit of its destination: the instrument's unit (the instrument's own and
+  the track's) or the unit of the filter around the track. `RoutingText` words them for the rack and the outline.
 - A panel (`RackPanels.cpp`) composes cellui controls and draws nothing itself; a graph is a widget fed with numbers.
   Its colours are a `PanelColors` of the `StyleProvider`. What a display cannot show is the widget's to degrade.
 - Left and Right move the focus between controls in every panel, so no control may use them bare. Tab is the views'.
