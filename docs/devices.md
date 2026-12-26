@@ -57,6 +57,10 @@ playback = pw:alsa_output.usb-Foo
 midi_input = USB Keyboard:USB Keyboard MIDI 1
 ```
 
+On macOS a MIDI source is saved as `coremidi:<id>`, the id Core MIDI keeps for
+it when it is unplugged and plugged back (two keyboards of one model have one
+name, never one id); `--list-devices` prints the exact value.
+
 It is a machine setting, not part of any song. An empty value is the system
 default (or no MIDI source). A saved device that isn't there at startup is
 reported on the status line and the default is used instead; the saved

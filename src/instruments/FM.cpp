@@ -18,7 +18,7 @@ public:
      : InstrumentVoice(config, position, detune, sends, note_coord), level_(level), ratio_(ratio), feedback_(feedback), index_(index, index_decay, static_cast<float>(getChannelConfiguration().getAudioOutSampleRate())) {}
 
  void setModulation(ModulationTarget target, const float * offsets) override {
-   index_offsets_ = target == ModulationTarget::FM_INDEX ? offsets : nullptr;
+   if (target == ModulationTarget::FM_INDEX) index_offsets_ = offsets;
  }
 
  AudioBuffer render(int frames) override {

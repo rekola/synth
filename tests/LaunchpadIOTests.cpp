@@ -192,6 +192,47 @@ TEST(launchpad_io_follows_ports_coming_and_going) {
   CHECK(rig.io->readySessionIds().empty());
 }
 
+TEST(launchpad_io_replaced_port_with_the_same_name_is_a_new_session_on_a_fresh_connection) {
+  Rig rig;
+  rig.start();
+  rig.fake->add(24, 1, "Launchpad X", "Launchpad X LPX MIDI In");
+  rig.fake->incoming.push_back(message(MidiMessage::PORT_ADDED, { 24, 1 }, 0, 0));
+  rig.io->pollEvents();
+  auto before = rig.io->readySessionIds();
+  CHECK(before.size() == 1);
+
+  // Unplugged and plugged back before anyone looked: the backend reports the
+  // endpoint gone and added again at the same address and name.
+  rig.fake->incoming.push_back(message(MidiMessage::PORT_REMOVED, { 24, 1 }, 0, 0));
+  rig.fake->incoming.push_back(message(MidiMessage::PORT_ADDED, { 24, 1 }, 0, 0));
+  rig.io->pollEvents();
+  auto after = rig.io->readySessionIds();
+  CHECK(after.size() == 1);
+  CHECK(after[0] != before[0]);
+
+  // A pad pressed on the new connection belongs to the new session only.
+  rig.fake->incoming.push_back(message(MidiMessage::NOTE_ON, { 24, 1 }, LaunchpadProtocol::padToNoteNumber(1, 1), 100));
+  auto events = rig.io->pollEvents();
+  CHECK(events.size() == 1);
+  auto * press = events.empty() ? nullptr : std::get_if<LaunchpadPadEvent>(&events[0]);
+  CHECK(press != nullptr && press->getDeviceIndex() == after[0]);
+}
+
+TEST(launchpad_io_two_identically_named_launchpads_are_two_sessions) {
+  Rig rig;
+  rig.start();
+  rig.fake->add(24, 1, "Launchpad X", "Launchpad X LPX MIDI In");
+  rig.fake->add(31, 1, "Launchpad X", "Launchpad X LPX MIDI In");
+  rig.fake->incoming.push_back(message(MidiMessage::PORT_ADDED, { 24, 1 }, 0, 0));
+  rig.fake->incoming.push_back(message(MidiMessage::PORT_ADDED, { 31, 1 }, 0, 0));
+  rig.io->pollEvents();
+  CHECK(rig.io->readySessionIds().size() == 2);
+  // One goes; the other stays.
+  rig.fake->incoming.push_back(message(MidiMessage::PORT_REMOVED, { 24, 1 }, 0, 0));
+  rig.io->pollEvents();
+  CHECK(rig.io->readySessionIds().size() == 1);
+}
+
 TEST(launchpad_io_decodes_messages_from_a_connected_device_only) {
   Rig rig;
   rig.fake->add(24, 1, "Launchpad X", "Launchpad X LPX MIDI In");

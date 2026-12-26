@@ -46,7 +46,7 @@ const std::vector<std::pair<float, std::string>> kFrequencyMarks = {{30.0f, "30"
 class GeneratedPanel : public RackPanel {
  public:
   GeneratedPanel(cellui::ChildOf parent, const std::string & element, const cellui::Charts & charts, float rate) : RackPanel(parent, element, charts, rate) {
-    for (auto & parameter : effectParameters(element)) {
+    for (auto & parameter : unitParameters(element)) {
       if (parameter.more || std::string_view(parameter.name) == "preset") continue;
       if (parameter.kind == ParameterDescriptor::Kind::CHOICE)
         group({{optionsItem(parameter.name)}});

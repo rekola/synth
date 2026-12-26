@@ -1641,29 +1641,71 @@ TEST(terminal_ui_live_view_pattern_editor_selects_a_group_with_no_clips) {
   for (auto id : parts) CHECK(song.getClips(id).size() == 1 && !song.getClips(id)[0].isEmpty());
 }
 
-TEST(terminal_ui_an_lfo_shows_under_its_track_and_is_edited_in_a_form) {
+TEST(terminal_ui_a_source_is_routed_from_the_rack_and_shows_under_its_track) {
   UIFixture f(fixture("fm_reference_sine.xml"), UI::View::LIVE);
   auto & song = f.controller->getSong();
   const int id = song.getMasterTrack().getChildren()[0]->getInternalId();
   song.setCurrentTrackId(id);
-  f.ui->step();
-  // The pool's instrument has no filter and no FM, so there is nothing to move.
-  f.execute("edit-lfo");
-  CHECK(f.text().find("nothing an LFO can move") != std::string::npos);
-
   song.addInstrument(std::make_unique<FM>());
   song.editTrack(id, [](Track & track) { dynamic_cast<InstrumentTrack &>(track).setInstrumentId(1); });
+  f.ui->step();
+
+  f.execute("show-sources");
+  f.execute("add-effect");
+  f.ui->step();
+  CHECK(song.getSources().size() == 1);
+  CHECK(f.text().find("LFO 1") != std::string::npos);
+  CHECK(f.text().find("0 routings") != std::string::npos);
+
+  CHECK(song.setRoutings(id, {{"lfo1", "fm.index", false, -2.0f, false}}));
+  f.ui->step();
+  CHECK(f.text().find("1 routing") != std::string::npos);
+
+  f.execute("edit-routings");
+  f.ui->step();
+  CHECK(f.text().find("Modulation index") != std::string::npos);
+  CHECK(f.text().find("this track") != std::string::npos);
+
+  auto click = [&](const std::string & what) {
+    const auto lines = f.lines();
+    for (size_t y = 0; y < lines.size(); y++)
+      if (const auto at = lines[y].find(what); at != std::string::npos) {
+        const int x = cellui::utf8::displayWidth(lines[y].substr(0, at));
+        f.terminal.pushMouse(static_cast<int>(y), x, cellui::Key::Button1);
+        f.terminal.pushMouse(static_cast<int>(y), x, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+        f.ui->step();
+        f.ui->step();
+        return true;
+      }
+    return false;
+  };
+  CHECK(click("Both"));
+  CHECK(song.getRoutings(id).size() == 1 && song.getRoutings(id)[0].two_sided);
+  CHECK(click("▸ "));
+  CHECK(song.getRoutings(id)[0].depth == -1.5f);
+  CHECK(click("Remove"));
+  CHECK(song.getRoutings(id).empty());
+
+  // The first offer is the source there is, on this track.
   f.inModal([&] {
     f.ui->step();
-    CHECK(f.text().find("Modulation index") != std::string::npos);
     f.press(cellui::Key::Enter);
   });
-  f.execute("edit-lfo");
-  auto modulator = [&] { return dynamic_cast<const InstrumentTrack &>(*song.getMasterTrack().getChildByInternalId(id)).getModulator(); };
-  CHECK(modulator() && modulator()->target == "fm.index");
-  f.ui->step();
-  CHECK(f.text().find("LFO: Modula") != std::string::npos);
+  CHECK(click("Add routing"));
+  CHECK(song.getRoutings(id).size() == 1 && song.getRoutings(id)[0].source == "lfo1");
 
-  f.execute("remove-lfo");
-  CHECK(!modulator());
+  f.execute("live-view");
+  f.ui->step();
+  CHECK(f.text().find("LFO 1 ") != std::string::npos);
+  // A source is edited in its panel, and removing it takes its routings.
+  f.execute("show-sources");
+  f.ui->step();
+  CHECK(click("Square"));
+  CHECK(std::get<dsp::LfoSettings>(song.getSources()[0].settings).shape == dsp::LfoSettings::Shape::SQUARE);
+  CHECK(click("LFO 1"));
+  f.execute("remove-effect");
+  f.ui->step();
+  CHECK(song.getSources().empty());
+  CHECK(song.getRoutings(id).empty());
+  CHECK(f.text().find("its 1 routing") != std::string::npos);
 }

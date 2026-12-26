@@ -8,11 +8,12 @@
 #include "../src/model/Clip.h"
 #include "../src/model/ArrangementOps.h"
 #include "../src/model/InstrumentTrack.h"
-#include "../src/model/Modulator.h"
+#include "../src/model/RoutingTargets.h"
 #include "../src/model/Song.h"
+#include "../src/model/SongSource.h"
 #include "../src/state/ModulationCurve.h"
 #include "../src/state/SongState.h"
-#include "../src/ui/ModulationSettings.h"
+#include "../src/ui/RoutingText.h"
 #include "../src/dsp/Biquad.h"
 #include "../src/util/RtHeap.h"
 #include "Sf2Fixture.h"
@@ -32,9 +33,7 @@ constexpr int kRate = 44100;
 // At 120 BPM a row is an eighth of a second.
 constexpr double kRowsPerSecond = 8.0;
 
-dsp::LfoSettings lfo(Shape shape, float depth, bool two_sided = false, float rows = 16.0f, float phase = 0.0f) {
-  return {shape, rows, depth, two_sided, phase};
-}
+dsp::LfoSettings lfo(Shape shape, float rows = 16.0f, float phase = 0.0f) { return {shape, rows, phase}; }
 
 string scratch(const string & name) { return string(TESTS_SCRATCH_DIR) + "/" + name; }
 
@@ -45,13 +44,22 @@ Song loadFrom(const string & path) {
   return song;
 }
 
+// A source of the list, and a routing of a track or an instrument.
+string source(const string & settings = "shape=\"square\" rows=\"16\"", const string & id = "lfo1") {
+  return "<lfo id=\"" + id + "\" " + settings + "/>";
+}
+string routing(const string & target, const string & rest = "depth=\"-4\"", const string & id = "lfo1") {
+  return "<routing source=\"" + id + "\" target=\"" + target + "\" " + rest + "/>";
+}
+
 // One note held through 32 rows. `tracks` is what <tracks> holds, with the
 // track of id 0 somewhere in it.
-Song makeSong(const string & instrument, const string & tracks) {
+Song makeSong(const string & instrument, const string & tracks, const string & sources = source()) {
   static int counter = 0;
   const string path = scratch("modulation" + to_string(counter++) + ".xml");
   ofstream(path) << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                  << "<song temperament=\"12edo\" tempo=\"120\">\n"
+                 << "  <sources>" << sources << "</sources>\n"
                  << "  <instruments>" << instrument << "</instruments>\n"
                  << "  <tracks>" << tracks << "</tracks>\n"
                  << "  <arrangement><pattern track=\"0\"><note row=\"0\" velocity=\"161\" value=\"C-3\"/>"
@@ -63,7 +71,12 @@ Song makeSong(const string & instrument, const string & tracks) {
 const string kSaw = "<oscillator id=\"i1\" type=\"saw\"/>";
 const string kFilteredSaw = "<resonantFilter id=\"i1\" cut=\"4000\" res=\"1\"><oscillator type=\"saw\"/></resonantFilter>";
 
-string track(const string & modulator) { return "<track id=\"0\" instrument=\"i1\">" + modulator + "</track>"; }
+string track(const string & routings) { return "<track id=\"0\" instrument=\"i1\">" + routings + "</track>"; }
+
+// kFilteredSaw, routed in the instrument itself.
+string filteredSawWith(const string & routings) {
+  return "<resonantFilter id=\"i1\" cut=\"4000\" res=\"1\"><oscillator type=\"saw\"/>" + routings + "</resonantFilter>";
+}
 
 vector<float> render(const Song & song, int block = 1024) {
   const auto result = renderSongOffline(song, ChannelConfiguration(kRate, 1), MixerType::AMBISONIC_STEREO, block);
@@ -91,48 +104,69 @@ void checkDarkThenBright(const Song & song) {
   CHECK(brightness(x, 2.2, 2.8) < 0.5 * brightness(x, 3.2, 3.8));
 }
 
-const string kSquare = "<lfo target=\"resonantFilter.cutoff\" shape=\"square\" rows=\"16\" depth=\"-4\"/>";
+const string kSquare = routing("resonantFilter.cutoff");
+
+int firstTrack(const Song & song) { return song.getMasterTrack().getChildren()[0]->getInternalId(); }
+int firstInstrument(const Song & song) { return song.getInstrumentPool().getByIndex(0)->getInternalId(); }
 
 } // namespace
 
-TEST(lfo_shapes_sides_and_phase) {
+TEST(lfo_shapes_and_phase) {
   auto at = [](const dsp::LfoSettings & s, double rows) { return dsp::lfoValue(s, rows, kRowsPerSecond); };
-  CHECK_NEAR(at(lfo(Shape::SINE, 2, true), 4), 2.0f, 1e-5f);
-  CHECK_NEAR(at(lfo(Shape::SINE, 2, true), 12), -2.0f, 1e-5f);
-  CHECK_NEAR(at(lfo(Shape::SINE, -2), 4), -2.0f, 1e-5f);
-  CHECK_NEAR(at(lfo(Shape::SINE, -2), 0), -1.0f, 1e-5f);
-  CHECK_NEAR(at(lfo(Shape::TRIANGLE, 1, true), 2), 0.5f, 1e-5f);
-  CHECK_NEAR(at(lfo(Shape::TRIANGLE, 1, true), 12), -1.0f, 1e-5f);
-  CHECK_NEAR(at(lfo(Shape::SAW_UP, 1, true), 4), -0.5f, 1e-5f);
-  CHECK_NEAR(at(lfo(Shape::SAW_DOWN, 1, true), 4), 0.5f, 1e-5f);
-  CHECK_NEAR(at(lfo(Shape::SQUARE, 1, true), 4), 1.0f, 1e-5f);
-  CHECK_NEAR(at(lfo(Shape::SQUARE, 1, true), 12), -1.0f, 1e-5f);
-  CHECK_NEAR(at(lfo(Shape::SINE, 1, true, 16, 90), 0), 1.0f, 1e-5f);
-  CHECK_NEAR(at(lfo(Shape::SINE, 1, true, 16, 90), 16), 1.0f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::SINE), 4), 1.0f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::SINE), 12), -1.0f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::TRIANGLE), 2), 0.5f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::TRIANGLE), 12), -1.0f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::SAW_UP), 4), -0.5f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::SAW_DOWN), 4), 0.5f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::SQUARE), 4), 1.0f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::SQUARE), 12), -1.0f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::SINE, 16, 90), 0), 1.0f, 1e-5f);
+  CHECK_NEAR(at(lfo(Shape::SINE, 16, 90), 16), 1.0f, 1e-5f);
   // A jump takes a while, and no cycle is faster than the limit.
   for (auto shape : {Shape::SQUARE, Shape::SAW_UP, Shape::SAW_DOWN}) {
-    double previous = at(lfo(shape, 1, true), 15.9);
+    double previous = at(lfo(shape), 15.9);
     for (double rows = 15.9; rows < 16.2; rows += 0.001 * kRowsPerSecond) {
-      const double value = at(lfo(shape, 1, true), rows);
+      const double value = at(lfo(shape), rows);
       CHECK(fabs(value - previous) < 0.5);
       previous = value;
     }
   }
-  CHECK_NEAR(dsp::lfoCyclesPerRow(lfo(Shape::SINE, 1, true, 0.001f), kRowsPerSecond) * kRowsPerSecond, dsp::kMaxLfoHertz, 1e-9);
+  CHECK_NEAR(dsp::lfoCyclesPerRow(lfo(Shape::SINE, 0.001f), kRowsPerSecond) * kRowsPerSecond, dsp::kMaxLfoHertz, 1e-9);
+}
+
+TEST(routings_to_one_parameter_add_each_with_its_depth_and_sides) {
+  const ChannelConfiguration config(48000, 1);
+  auto first = [&](const CurveSpec & spec) {
+    RenderContext context(config);
+    context.setBpm(120);
+    context.addRowStart(0, 0, 4, 4, config.getSampleInterval(120));
+    ModulationCurve curve(kRate);
+    curve.set(&spec);
+    return curve.render(64, context, 1)[0];
+  };
+  // A quarter into the cycle: the sine is at its top.
+  const auto sine = lfo(Shape::SINE);
+  CurveSpec spec;
+  spec.add({sine, 2, true});
+  CHECK_NEAR(first(spec), 2.0f, 1e-4f);
+  spec.add({sine, -1, false});
+  CHECK_NEAR(first(spec), 1.0f, 1e-4f);
 }
 
 TEST(an_lfo_curve_follows_the_rows_not_the_blocks) {
   // A rate at which a row is a whole number of samples.
   const ChannelConfiguration config(48000, 1);
   const int row_samples = config.getSampleInterval(120);
-  const auto settings = lfo(Shape::SINE, 2, true, 8);
+  CurveSpec spec;
+  spec.add({lfo(Shape::SINE, 8), 2, true});
   // The curve from row `first` on, over `rows` rows, rendered in blocks of `block`.
   auto run = [&](int first, int rows, int block) {
     RenderContext context(config);
     context.setBpm(120);
     for (int r = 0; r < rows; r++) context.addRowStart(r * row_samples, r * row_samples, first + r, first + r, row_samples);
     ModulationCurve curve(kRate);
-    curve.set(&settings);
+    curve.set(&spec);
     vector<float> out;
     for (int done = 0; done < rows * row_samples; done += block) {
       const int frames = min(block, rows * row_samples - done);
@@ -149,41 +183,62 @@ TEST(an_lfo_curve_follows_the_rows_not_the_blocks) {
   for (size_t i = 0; i < later.size(); i += 17) CHECK_NEAR(later[i], whole[i + static_cast<size_t>(16 * row_samples)], 1e-5f);
 }
 
-TEST(an_lfo_is_saved_loaded_and_undone) {
-  auto song = makeSong(kFilteredSaw, track(""));
-  const int id = song.getMasterTrack().getChildren()[0]->getInternalId();
-  auto modulator = [&] { return dynamic_cast<const InstrumentTrack &>(*song.getMasterTrack().getChildByInternalId(id)).getModulator(); };
-  CHECK(!modulator());
-  CHECK(!song.setTrackModulator(id, nullopt));
+TEST(sources_and_routings_are_saved_loaded_and_undone) {
+  auto song = makeSong(kFilteredSaw, track(""), "");
+  const int id = firstTrack(song), instrument = firstInstrument(song);
+  CHECK(song.getSources().empty());
 
-  Modulator set;
-  set.target = kResonantFilterCutoff.name;
-  set.lfo = lfo(Shape::TRIANGLE, -1.5f, true, 1.5f, 90);
-  CHECK(song.setTrackModulator(id, set));
-  CHECK(modulator() && *modulator() == set);
+  const auto name = song.addSource("lfo");
+  CHECK(name == "lfo1");
+  CHECK(song.editSource(name, [](SongSource & edited) { edited.settings = lfo(Shape::TRIANGLE, 1.5f, 90); }));
+  const Routing on_track{name, kResonantFilterCutoff.name, false, -1.5f, true};
+  const Routing in_instrument{name, kResonantFilterCutoff.name, false, -0.5f, false};
+  CHECK(song.setRoutings(id, {on_track}));
+  CHECK(song.setRoutings(instrument, {in_instrument}));
+  CHECK(song.countRoutings(name) == 2);
+  const auto sources = song.getSources();
 
   const string path = scratch("modulation_saved.xml");
   CHECK(song.save(path));
   auto loaded = loadFrom(path);
-  auto loaded_modulator = dynamic_cast<const InstrumentTrack &>(*loaded.getMasterTrack().getChildren()[0]).getModulator();
-  CHECK(loaded_modulator && *loaded_modulator == set);
+  CHECK(loaded.getSources() == sources);
+  CHECK(loaded.getRoutings(firstTrack(loaded)) == vector<Routing>{on_track});
+  CHECK(loaded.getRoutings(firstInstrument(loaded)) == vector<Routing>{in_instrument});
 
   CHECK(song.undo());
-  CHECK(!modulator());
+  CHECK(song.getRoutings(instrument).empty());
   CHECK(song.redo());
-  CHECK(modulator() && *modulator() == set);
-  CHECK(song.setTrackModulator(id, nullopt));
-  CHECK(!modulator());
+  CHECK(song.getRoutings(instrument) == vector<Routing>{in_instrument});
 }
 
-TEST(what_an_lfo_can_move_is_what_the_instrument_has) {
+TEST(removing_a_source_takes_its_routings_in_one_step) {
+  auto song = makeSong(filteredSawWith(kSquare), track(kSquare + routing("resonantFilter.cutoff", "depth=\"-1\"", "lfo2")),
+                       source() + source("rows=\"4\"", "lfo2"));
+  const int id = firstTrack(song), instrument = firstInstrument(song);
+  CHECK(song.removeSource("lfo1") == 2);
+  CHECK(song.getSources().size() == 1);
+  CHECK(song.getRoutings(instrument).empty());
+  CHECK(song.getRoutings(id).size() == 1 && song.getRoutings(id)[0].source == "lfo2");
+  CHECK(song.undo());
+  CHECK(song.getSources().size() == 2);
+  CHECK(song.countRoutings("lfo1") == 2);
+  CHECK(song.removeSource("lfo7") == -1);
+}
+
+TEST(a_new_source_takes_the_lowest_number_nothing_uses) {
+  auto song = makeSong(kFilteredSaw, track(routing("resonantFilter.cutoff", "depth=\"-1\"", "lfo2")), "");
+  CHECK(song.addSource("lfo") == "lfo1");
+  // A routing from the file still names lfo2.
+  CHECK(song.addSource("lfo") == "lfo3");
+}
+
+TEST(what_a_routing_can_move_is_what_the_track_has) {
   auto names = [](const Song & song) {
     vector<string> out;
-    const int id = song.getMasterTrack().getChildren()[0]->getInternalId();
-    int leaf = id;
+    int leaf = firstTrack(song);
     if (song.getMasterTrack().getChildren()[0]->getChildren().size()) leaf = song.getMasterTrack().getChildren()[0]->getChildren()[0]->getInternalId();
-    for (auto & choice : modulationChoices(song.getMasterTrack(), leaf, song.getInstrumentPool()))
-      out.push_back(string(choice.parameter->name) + (choice.around_track ? " around" : ""));
+    for (auto & target : routingTargets(song.getMasterTrack(), leaf, song.getInstrumentPool()))
+      out.push_back(string(target.parameter->name) + (target.around_track ? " around" : ""));
     return out;
   };
   CHECK(names(makeSong(kSaw, track(""))).empty());
@@ -192,15 +247,30 @@ TEST(what_an_lfo_can_move_is_what_the_instrument_has) {
   CHECK(names(makeSong(kSaw, "<resonantFilter cut=\"500\">" + track("") + "</resonantFilter>")) == vector<string>{"resonantFilter.cutoff around"});
 }
 
+TEST(a_routing_in_an_instrument_applies_on_every_track_that_uses_it_and_adds_to_the_tracks_own) {
+  const string two = track("") + "<track id=\"1\" instrument=\"i1\"/>";
+  auto notes = [](Song & song) {
+    song.getArrangement().setNote(0, song.getMasterTrack().getChildren()[1]->getInternalId(), 0, Note(60, 161));
+  };
+  auto both = makeSong(filteredSawWith(kSquare), two);
+  auto each = makeSong(kFilteredSaw, track(kSquare) + "<track id=\"1\" instrument=\"i1\">" + kSquare + "</track>");
+  notes(both);
+  notes(each);
+  CHECK(render(both) == render(each));
+
+  const string half = routing("resonantFilter.cutoff", "depth=\"-2\"");
+  CHECK(render(makeSong(filteredSawWith(half), track(half))) == render(makeSong(kFilteredSaw, track(kSquare))));
+}
+
 TEST(an_lfo_moves_the_filter_in_each_voice) { checkDarkThenBright(makeSong(kFilteredSaw, track(kSquare))); }
 
 TEST(an_lfo_moves_the_filter_around_its_track) {
-  const string modulator = "<lfo target=\"resonantFilter.cutoff\" on=\"track\" shape=\"square\" rows=\"16\" depth=\"-4\"/>";
-  checkDarkThenBright(makeSong(kSaw, "<resonantFilter cut=\"4000\" res=\"1\">" + track(modulator) + "</resonantFilter>"));
+  const string around = routing("resonantFilter.cutoff", "on=\"track\" depth=\"-4\"");
+  checkDarkThenBright(makeSong(kSaw, "<resonantFilter cut=\"4000\" res=\"1\">" + track(around) + "</resonantFilter>"));
 }
 
 TEST(an_lfo_moves_the_modulation_index_the_same_at_any_block_size) {
-  const auto song = makeSong("<fm id=\"i1\" index=\"4\"/>", track("<lfo target=\"fm.index\" shape=\"square\" rows=\"16\" depth=\"-4\"/>"));
+  const auto song = makeSong("<fm id=\"i1\" index=\"4\"/>", track(routing("fm.index")));
   checkDarkThenBright(song);
   const auto a = render(song, 1024), b = render(song, 171);
   float worst = 0.0f;
@@ -215,8 +285,8 @@ TEST(an_lfo_moves_the_soundfont_cutoff) {
   provider.loadSoundFont(font);
   const string path = scratch("modulation_sf2.xml");
   ofstream(path) << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song temperament=\"12edo\" tempo=\"120\">"
-                 << "<instruments><instrument id=\"i1\" from=\"native:SynthTest Layers\"/></instruments>"
-                 << "<tracks>" << track("<lfo target=\"soundfont.cutoff\" shape=\"square\" rows=\"16\" depth=\"-7\"/>") << "</tracks>"
+                 << "<sources>" << source() << "</sources><instruments><instrument id=\"i1\" from=\"native:SynthTest Layers\"/></instruments>"
+                 << "<tracks>" << track(routing("soundfont.cutoff", "depth=\"-7\"")) << "</tracks>"
                  << "<arrangement><pattern track=\"0\"><note row=\"0\" velocity=\"161\" value=\"C-4\"/><note row=\"31\" value=\"OFF\"/></pattern></arrangement></song>\n";
   Song song;
   CHECK(song.open(path, provider));
@@ -224,35 +294,14 @@ TEST(an_lfo_moves_the_soundfont_cutoff) {
   CHECK(brightness(x, 0.2, 0.8) < 0.7 * brightness(x, 1.2, 1.8));
 }
 
-TEST(an_lfo_with_no_depth_or_no_parameter_leaves_the_sound_as_it_was) {
+TEST(a_routing_with_no_depth_parameter_or_source_leaves_the_sound_as_it_was) {
   const auto plain = render(makeSong(kFilteredSaw, track("")));
-  for (auto modulator : {"<lfo target=\"resonantFilter.cutoff\"/>", "<lfo target=\"fm.index\" depth=\"-4\"/>", "<lfo target=\"nothing\" depth=\"-4\"/>"}) {
-    const auto with = render(makeSong(kFilteredSaw, track(modulator)));
+  for (auto unheard : {routing("resonantFilter.cutoff", ""), routing("fm.index"), routing("nothing"), routing("resonantFilter.cutoff", "depth=\"-4\"", "lfo9"),
+                       routing("resonantFilter.cutoff", "depth=\"-4\"", "velocity")}) {
+    const auto with = render(makeSong(kFilteredSaw, track(unheard)));
     CHECK(with == plain);
   }
 }
-
-#ifdef SYNTH_TESTS_HAVE_UI // modulationsettings is in synth_ui
-TEST(the_lfo_form_gives_the_track_what_it_says) {
-  using namespace modulationsettings;
-  auto song = makeSong(kFilteredSaw, track(""));
-  const int id = song.getMasterTrack().getChildren()[0]->getInternalId();
-  auto fields = fieldsFor(song, id);
-  CHECK(fields.size() == kFieldCount);
-  vector<string> values;
-  for (auto & field : fields) values.push_back(field.initial);
-  values[RATE] = "3/2";
-  values[DEPTH] = "-1,5";
-  CHECK(check(values).empty());
-  apply(song, id, values);
-  auto modulator = dynamic_cast<const InstrumentTrack &>(*song.getMasterTrack().getChildByInternalId(id)).getModulator();
-  CHECK(modulator && modulator->lfo.rows == 1.5f && modulator->lfo.depth == -1.5f && modulator->target == "resonantFilter.cutoff");
-  CHECK(describe(song, id).find("Resonant filter cutoff") != string::npos);
-  values[RATE] = "0";
-  CHECK(!check(values).empty());
-  CHECK(fieldsFor(makeSong(kSaw, track("")), id).empty());
-}
-#endif
 
 namespace {
 
@@ -286,8 +335,8 @@ vector<float> play(Song & song, int buffered_ahead, int workers, const function<
 } // namespace
 
 TEST(an_lfo_is_the_same_rendered_ahead_and_on_workers) {
-  const auto modulator = track("<lfo target=\"fm.index\" rows=\"6\" depth=\"-4\" sides=\"two\"/>");
-  auto song = makeSong("<fm id=\"i1\" index=\"4\"/>", modulator);
+  const auto routed = track(routing("fm.index", "depth=\"-4\" sides=\"two\""));
+  auto song = makeSong("<fm id=\"i1\" index=\"4\"/>", routed, source("rows=\"6\""));
   const auto direct = play(song, 0, 0);
   for (int workers : {0, 2}) {
     const auto other = play(song, 1024, workers);
@@ -300,14 +349,11 @@ TEST(an_lfo_is_the_same_rendered_ahead_and_on_workers) {
 
 TEST(an_lfo_set_while_a_note_is_held_is_heard_at_once) {
   const auto set = [](Song & song) {
-    Modulator modulator;
-    modulator.target = kResonantFilterCutoff.name;
-    modulator.lfo = lfo(Shape::SINE, -5, false, 4);
-    modulator.lfo.phase = 90;
-    CHECK(song.setTrackModulator(song.getMasterTrack().getChildren()[0]->getInternalId(), modulator));
+    CHECK(song.setRoutings(firstTrack(song), {{"lfo1", kResonantFilterCutoff.name, false, -5, false}}));
   };
   for (int ahead : {0, 1024}) {
-    auto plain = makeSong(kFilteredSaw, track("")), changed = makeSong(kFilteredSaw, track(""));
+    const auto sine = source("shape=\"sine\" rows=\"4\" phase=\"90\"");
+    auto plain = makeSong(kFilteredSaw, track(""), sine), changed = makeSong(kFilteredSaw, track(""), sine);
     const auto a = play(plain, ahead, 0), b = play(changed, ahead, 0, set);
     // The same until the edit, then darker; the note goes on.
     CHECK(brightness(b, 0.1, 0.6) > 0.9 * brightness(a, 0.1, 0.6));
@@ -320,7 +366,7 @@ TEST(an_lfo_set_while_a_note_is_held_is_heard_at_once) {
 
 TEST(a_launched_clip_counts_its_lfo_from_the_launch) {
   for (int ahead : {0, 1024}) {
-    auto song = makeSong("<fm id=\"i1\" index=\"4\"/>", track("<lfo target=\"fm.index\" shape=\"square\" rows=\"16\" depth=\"-4\"/>"));
+    auto song = makeSong("<fm id=\"i1\" index=\"4\"/>", track(routing("fm.index")));
     const int id = song.getMasterTrack().getChildren()[0]->getInternalId();
     Clip clip(id);
     clip.setLength(32);
@@ -371,7 +417,7 @@ constexpr int kParts = 50;
 // A note on every row, so what a row sounds like depends on the LFO there and
 // on nothing before it.
 struct Rows {
-  Song song = makeSong("<fm id=\"i1\" index=\"4\"/>", track("<lfo target=\"fm.index\" rows=\"12\" depth=\"-3\"/>"));
+  Song song = makeSong("<fm id=\"i1\" index=\"4\"/>", track(routing("fm.index", "depth=\"-3\"")), source("rows=\"12\""));
   int id = song.getMasterTrack().getChildren()[0]->getInternalId();
 
   explicit Rows(Jump jump) {
@@ -482,12 +528,13 @@ TEST(an_lfo_after_a_jump_is_where_playing_from_the_start_would_have_it) {
 TEST(an_active_lfo_allocates_nothing_on_the_audio_thread) {
   rt_heap::initialize();
   auto counted = [](bool with_lfo) {
-    const string fm = with_lfo ? "<lfo target=\"fm.index\" rows=\"3\" depth=\"-3\"/>" : "";
-    const string around = with_lfo ? "<lfo target=\"resonantFilter.cutoff\" on=\"track\" rows=\"3\" depth=\"-3\"/>" : "";
-    const string voice = with_lfo ? "<lfo target=\"resonantFilter.cutoff\" rows=\"3\" depth=\"-3\"/>" : "";
+    const string fm = with_lfo ? routing("fm.index", "depth=\"-3\"") : "";
+    const string around = with_lfo ? routing("resonantFilter.cutoff", "on=\"track\" depth=\"-3\"") : "";
+    const string voice = with_lfo ? routing("resonantFilter.cutoff", "depth=\"-3\"") : "";
     auto song = makeSong(kFilteredSaw + "<fm id=\"i2\" index=\"4\"/><oscillator id=\"i3\" type=\"saw\"/>",
                          "<track id=\"0\" instrument=\"i1\">" + voice + "</track><track id=\"1\" instrument=\"i2\">" + fm + "</track>" +
-                             "<resonantFilter cut=\"3000\"><track id=\"2\" instrument=\"i3\">" + around + "</track></resonantFilter>");
+                             "<resonantFilter cut=\"3000\"><track id=\"2\" instrument=\"i3\">" + around + "</track></resonantFilter>",
+                         source("rows=\"3\""));
     auto arrangement = song.getArrangement();
     vector<int> ids = {song.getMasterTrack().getChildren()[0]->getInternalId(), song.getMasterTrack().getChildren()[1]->getInternalId(),
                        song.getMasterTrack().getChildren()[2]->getChildren()[0]->getInternalId()};
@@ -543,8 +590,9 @@ TEST(a_modulated_soundfont_filter_steps_quietly) {
       RenderContext context(config);
       context.setBpm(120);
       ModulationCurve curve(kRate);
-      const auto settings = lfo(Shape::SQUARE, 2, true, 2);
-      curve.set(&settings);
+      CurveSpec spec;
+      spec.add({lfo(Shape::SQUARE, 2), 2, true});
+      curve.set(&spec);
       vector<float> x;
       for (int i = 0; i < 100; i++) {
         voice->setModulation(ModulationTarget::SOUNDFONT_CUTOFF, curve.render(1024, context, 0));
@@ -569,26 +617,22 @@ TEST(a_modulated_soundfont_filter_steps_quietly) {
   CHECK(worst < -34.0);
 }
 
-#ifdef SYNTH_TESTS_HAVE_UI // modulationsettings is in synth_ui
-TEST(the_lfo_says_what_keeps_it_from_being_heard) {
-  using namespace modulationsettings;
-  auto told = [](const string & instrument, const string & modulator) {
-    auto song = makeSong(instrument, track(modulator));
-    const int id = song.getMasterTrack().getChildren()[0]->getInternalId();
-    vector<string> values;
-    for (auto & field : fieldsFor(song, id)) values.push_back(field.initial);
-    return pair{summary(song, id, values), describe(song, id)};
+#ifdef SYNTH_TESTS_HAVE_UI // routingtext is in synth_ui
+TEST(a_routing_says_what_keeps_it_from_being_heard) {
+  auto told = [](const string & instrument, const string & routed) {
+    auto song = makeSong(instrument, track(routed));
+    return routingtext::obstacle(song, firstTrack(song), song.getRoutings(firstTrack(song))[0]);
   };
   auto says = [](const string & text, const char * part) { return text.find(part) != string::npos; };
-  const string filter = "<lfo target=\"resonantFilter.cutoff\" depth=\"-2\"/>";
+  const string filter = routing("resonantFilter.cutoff", "depth=\"-2\"");
 
-  auto [missing, row] = told(kSaw, filter);
-  CHECK(says(missing, "the LFO does nothing"));
-  CHECK(says(row, "(not on this track)"));
-  CHECK(says(told("<resonantFilter id=\"i1\"><oscillator type=\"saw\"/></resonantFilter>", filter).first, "cannot open it"));
-  CHECK(says(told("<resonantFilter id=\"i1\" cutmin=\"0\" cutmax=\"3000\"><oscillator type=\"saw\"/></resonantFilter>", filter).first, "at rest"));
-  CHECK(says(told("<fm id=\"i1\" index=\"0\"/>", "<lfo target=\"fm.index\" depth=\"-2\"/>").first, "index is 0"));
-  CHECK(says(told("<resonantFilter id=\"i1\" cut=\"2000\" res=\"4\"><oscillator type=\"saw\"/></resonantFilter>", filter).first, "held at 3.5"));
+  CHECK(told(kFilteredSaw, filter).empty());
+  CHECK(says(told(kSaw, filter), "Not on this track"));
+  CHECK(says(told(kFilteredSaw, routing("resonantFilter.cutoff", "depth=\"-2\"", "lfo9")), "No such source"));
+  CHECK(says(told("<resonantFilter id=\"i1\"><oscillator type=\"saw\"/></resonantFilter>", filter), "cannot be opened"));
+  CHECK(says(told("<resonantFilter id=\"i1\" cutmin=\"0\" cutmax=\"3000\"><oscillator type=\"saw\"/></resonantFilter>", filter), "at rest"));
+  CHECK(says(told("<fm id=\"i1\" index=\"0\"/>", routing("fm.index")), "index is 0"));
+  CHECK(says(told("<resonantFilter id=\"i1\" cut=\"2000\" res=\"4\"><oscillator type=\"saw\"/></resonantFilter>", filter), "held at 3.5"));
 }
 #endif
 
@@ -596,7 +640,7 @@ TEST(the_lfo_says_what_keeps_it_from_being_heard) {
 TEST(a_modulated_filter_is_held_below_ringing) {
   auto sound = [](const string & res, const string & depth) {
     return render(makeSong("<resonantFilter id=\"i1\" cut=\"2000\" res=\"" + res + "\"><oscillator type=\"saw\"/></resonantFilter>",
-                           track("<lfo target=\"resonantFilter.cutoff\" depth=\"" + depth + "\"/>")));
+                           track(routing("resonantFilter.cutoff", "depth=\"" + depth + "\""))));
   };
   CHECK(sound("4", "-2") == sound("3.5", "-2"));
   CHECK(sound("4", "0") != sound("3.5", "0"));

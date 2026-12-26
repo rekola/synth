@@ -224,9 +224,9 @@ of the bars in force, so 24 gives 24-row sections in any signature. Song-wide;
 there is no per-clip value yet.
 
 **LFO**
-A low-frequency oscillator on an instrument track that moves one parameter
-around its base value, as a function of the position in the song, or of the
-rows since its clip was launched (user-interface.md, LFO).
+A low-frequency oscillator, a kind of source: its value follows the position in
+the song, or the rows since a clip was launched (user-interface.md, Sources and
+routings).
 
 **Lift**
 An OFF's velocity: how fast the key is let go. It scales the release time of
@@ -340,13 +340,22 @@ seventh is named by its lowest note, a subharmonic seventh by its top note, its
 
 **Modulation**
 Moving a parameter by something other than an edit of it: what is stored stays
-the *base* value, and the source adds an *offset* to it, in octaves for the
-parameters an LFO can move.
+the *base* value, and each routing adds an *offset* to it, in octaves for the
+parameters a routing can move.
 
 **Parameter**
-A setting of an instrument or effect with a name, a unit and a range. An LFO
-can move those its track's instrument, or a resonant filter around the track,
+A setting of an instrument or effect with a name, a unit and a range. A routing
+can move those a track's instrument, or a resonant filter around the track,
 offers.
+
+**Routing**
+What takes one source to one parameter, with a depth and its sides. It is kept
+on a track or in an instrument; routings to one parameter add.
+
+**Source**
+What produces a value over time for routings to use, kept in the song's list and
+numbered per kind (LFO 1). SoundFont's "modulator" is a different thing: a whole
+routing inside a SoundFont.
 
 **Overtone profile and shared overtones**
 A sounding note's overtone profile is how loud each of its overtones

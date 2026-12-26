@@ -133,7 +133,9 @@ add_library(synth_engine STATIC
 	src/model/InstrumentTrack.cpp
 	src/model/PercussionTrack.cpp
 	src/model/InstrumentPool.cpp
-	src/model/Modulator.cpp
+	src/model/Routing.cpp
+	src/model/RoutingTargets.cpp
+	src/model/SongSource.cpp
 	src/model/TrackNodes.cpp
 	src/model/TrackCompiler.cpp
 	src/model/SongStructure.cpp
@@ -178,6 +180,8 @@ add_library(synth_engine STATIC
 	src/audio/DeviceSettings.cpp
 	src/audio/OfflineRenderer.cpp
 	src/audio/NullAudio.cpp
+	src/audio/OutputRing.cpp
+	src/midi/MidiInbox.cpp
 	src/audio/SampleFileLoader.cpp
 	src/audio/TimeStretcher.cpp
 	src/model/PatternBlockOps.cpp
@@ -276,6 +280,10 @@ option(SYNTH_ENABLE_COREAUDIO "Build the Core Audio output (macOS)" ${SYNTH_ENAB
 if(SYNTH_ENABLE_COREAUDIO AND NOT APPLE)
   message(FATAL_ERROR "SYNTH_ENABLE_COREAUDIO: Core Audio is macOS only")
 endif()
+option(SYNTH_ENABLE_COREMIDI "Build the Core MIDI input (macOS)" ${SYNTH_ENABLE_COREAUDIO_DEFAULT})
+if(SYNTH_ENABLE_COREMIDI AND NOT APPLE)
+  message(FATAL_ERROR "SYNTH_ENABLE_COREMIDI: Core MIDI is macOS only")
+endif()
 option(SYNTH_ENABLE_GTK "Build the GTK 4 window UI (--ui window)" ${SYNTH_ENABLE_GTK_DEFAULT})
 if(SYNTH_ENABLE_GTK AND NOT SYNTH_GTK4_FOUND)
   message(FATAL_ERROR "SYNTH_ENABLE_GTK requested but GTK 4.10 or later was not found (install libgtk-4-dev)")
@@ -311,7 +319,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG c271eda97558ba897d0ab17cc269a99436370519)
+  GIT_TAG d3091f8f474a52410858ef82a7274e2db139651c)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
@@ -390,7 +398,8 @@ if(SYNTH_BUILD_INTERACTIVE)
   add_library(synth_ui STATIC
   	src/ui/CommandDescriptions.cpp
   	src/ui/UI.cpp
-  	src/ui/ModulationSettings.cpp
+  	src/ui/RoutingText.cpp
+  	src/ui/RouteRow.cpp
   	src/ui/SongSettings.cpp
   	src/launchpad/LaunchpadManager.cpp
   	src/ui/HeadlessUI.cpp
@@ -440,6 +449,12 @@ if(SYNTH_BUILD_INTERACTIVE)
     else()
       # No sound output or MIDI: the program runs with --null-audio.
       target_sources(synth_ui PRIVATE src/audio/AudioDevicesNone.cpp src/midi/NoMidi.cpp)
+      if(SYNTH_ENABLE_COREMIDI)
+        # Input, and the two-way ports a Launchpad is on.
+        target_compile_definitions(synth_engine PUBLIC SYNTH_HAVE_COREMIDI)
+        target_sources(synth_ui PRIVATE src/midi/CoreMidiInput.cpp src/midi/CoreMidiPorts.cpp)
+        target_link_libraries(synth_ui PUBLIC "-framework CoreMIDI" "-framework CoreFoundation")
+      endif()
       if(SYNTH_ENABLE_COREAUDIO)
         # Output on the default device only: no capture, device lists or MIDI yet.
         target_compile_definitions(synth_engine PUBLIC SYNTH_HAVE_COREAUDIO)

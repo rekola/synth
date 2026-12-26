@@ -1,5 +1,6 @@
 #include "RackPanel.h"
 
+#include "../model/SongSource.h"
 #include "../util/FloatText.h"
 
 #include <algorithm>
@@ -83,11 +84,19 @@ ValueScale scaleOf(const ParameterDescriptor & p) {
   return ValueScale::number(p.min, p.max, p.max <= 30.0f ? 2 : 0, {}, taper);
 }
 
+std::vector<ParameterDescriptor> unitParameters(std::string_view element) {
+  const auto source = sourceParameters(element);
+  if (!source.empty()) return {source.begin(), source.end()};
+  return effectParameters(element);
+}
+
 RackPanel::RackPanel(cellui::ChildOf parent, std::string element, const cellui::Charts & charts, float sample_rate)
     : Widget(parent), element_(std::move(element)), charts_(charts), sample_rate_(sample_rate) {}
 
 const ParameterDescriptor & RackPanel::parameterOf(const char * name) const {
   static const ParameterDescriptor none{"", ""};
+  for (auto & parameter : sourceParameters(element_))
+    if (std::string_view(parameter.name) == name) return parameter;
   auto parameter = findEffectParameter(element_, name);
   return parameter ? *parameter : none;
 }
@@ -152,7 +161,7 @@ RackPanel::Item RackPanel::optionsItem(const char * name) {
 void RackPanel::groupOfMore() {
   std::vector<Group> groups;
   const size_t before = widgets_.size();
-  for (auto & parameter : effectParameters(element_)) {
+  for (auto & parameter : unitParameters(element_)) {
     if (!parameter.more) continue;
     if (parameter.kind == ParameterDescriptor::Kind::SWITCH) {
       groups.push_back({{item(latch(parameter.name), 1, static_cast<int>(std::string_view(parameter.label).size()) + 4)}});

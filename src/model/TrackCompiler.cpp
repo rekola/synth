@@ -1,6 +1,7 @@
 #include "TrackCompiler.h"
 
 #include "InstrumentTrack.h"
+#include "RoutingTargets.h"
 #include "TrackNodes.h"
 #include "../bus/BusEffectRegistry.h"
 #include "../instruments/GenericInstrument.h"
@@ -55,7 +56,7 @@ TrackCompiler::Stamp
 TrackCompiler::stamp(const doc::Document & document, const Roots & roots) {
   Stamp result;
   result.roots = roots;
-  result.newest = std::max(document.subtreeRevision(roots.master), document.subtreeRevision(roots.pool));
+  result.newest = std::max({document.subtreeRevision(roots.master), document.subtreeRevision(roots.pool), document.subtreeRevision(roots.sources)});
   for (auto bus : roots.bus) result.newest = std::max(result.newest, document.subtreeRevision(bus));
   return result;
 }
@@ -84,10 +85,14 @@ TrackCompiler::compileNode(const doc::Document & document, doc::NodeId id, const
       if (compiled) children.push_back(std::move(compiled));
     }
   }
-  doc::NodeId modulator = doc::kNoNode;
-  if (auto slot = node->children(tracknodes::kModulatorSlot); slot && !slot->empty()) {
-    modulator = slot->front();
-    if (auto child = document.get(modulator)) newest = std::max(newest, child->revision);
+  std::vector<doc::NodeId> routing_nodes;
+  if (auto slot = node->children(tracknodes::kRoutingSlot)) {
+    for (auto child_id : *slot) {
+      auto child = document.get(child_id);
+      if (!child) continue;
+      newest = std::max(newest, child->revision);
+      routing_nodes.push_back(child_id);
+    }
   }
   if (revision) *revision = newest;
 
@@ -100,11 +105,9 @@ TrackCompiler::compileNode(const doc::Document & document, doc::NodeId id, const
     if (auto value = std::get_if<int64_t>(iid)) track->setInternalId(static_cast<int>(*value));
   }
   track->loadParameters(NodeParameterSource(document, id));
-  if (auto * instrument_track = dynamic_cast<InstrumentTrack *>(track.get()); instrument_track && modulator != doc::kNoNode) {
-    Modulator settings;
-    settings.loadParameters(NodeParameterSource(document, modulator));
-    instrument_track->setModulator(settings);
-  }
+  std::vector<Routing> routings;
+  for (auto child : routing_nodes) routings.emplace_back().loadParameters(NodeParameterSource(document, child));
+  track->setRoutings(std::move(routings));
   if (node->type == "master") track->setId("master");
 
   if (auto * generic = dynamic_cast<GenericInstrument *>(track.get())) {
@@ -175,6 +178,20 @@ TrackCompiler::compile(const doc::Document & document, const Roots & roots, cons
     cached = {descriptor->kind, roots.bus[slot], revision, std::move(effect)};
     compiled->bus[slot] = cached;
   }
+
+  if (auto node = document.get(roots.sources)) {
+    if (auto slot = node->children(tracknodes::kChildrenSlot)) {
+      for (auto child_id : *slot) {
+        auto child = document.get(child_id);
+        auto source = child ? makeSource(child->type) : std::nullopt;
+        if (!source) continue;
+        auto attributes = tracknodes::nodeAttributes(document, child_id);
+        source->loadParameters(attributes);
+        compiled->sources.push_back(*source);
+      }
+    }
+  }
+  compileCurves(*compiled);
 
   // Nodes that are gone for good (history trimmed) have nothing to reuse.
   for (auto it = entries_.begin(); it != entries_.end();) {

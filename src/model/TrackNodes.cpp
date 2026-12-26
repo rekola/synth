@@ -138,14 +138,12 @@ doc::NodeId trackToNode(doc::Document & document, const Track & track) {
     for (auto & [ name, value ] : generic->getUnknownGeneratorOverrides()) add(name, value);
   }
 
-  if (auto * instrument = dynamic_cast<const InstrumentTrack *>(&track)) {
-    if (auto * modulator = instrument->getModulator()) {
-      ParamBag values;
-      modulator->storeParameters(values);
-      auto node = document.create(kModulatorType);
-      for (auto & [key, value] : values.values()) document.setProperty(node, key, doc::Value(value));
-      document.appendToDetached(id, kModulatorSlot, node);
-    }
+  for (auto & routing : track.getRoutings()) {
+    ParamBag values;
+    routing.storeParameters(values);
+    auto node = document.create(kRoutingType);
+    for (auto & [key, value] : values.values()) document.setProperty(node, key, doc::Value(value));
+    document.appendToDetached(id, kRoutingSlot, node);
   }
 
   for (auto & child : track.getChildren()) document.appendToDetached(id, kChildrenSlot, trackToNode(document, *child));

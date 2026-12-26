@@ -6,7 +6,7 @@
 #include "../dsp/ChannelBank.h"
 #include "../dsp/MoogVCF.h"
 #include "../model/InstrumentTrack.h"
-#include "../model/Modulator.h"
+#include "../model/CompiledTracks.h"
 #include "../state/EnvelopeState.h"
 #include "../state/ModulationCurve.h"
 #include "../util/constants.h"
@@ -157,32 +157,33 @@ struct ResonantFilterOnTrack {
   TrackInfo track_info;
 };
 
-// The filter around a track, which follows that track's modulator if it is
-// aimed here and nothing but that track is inside.
+// The filter around a track, which follows the routings of that track aimed
+// here while nothing but that track is inside.
 class ResonantFilterTrackState : public LiveEffectState<ResonantFilter, ResonantFilterOnTrack> {
  public:
   ResonantFilterTrackState(const ChannelConfiguration & config, const ResonantFilter & model)
-      : LiveEffectState(config, model), curve_(config.getAudioOutSampleRate()) {}
+      : LiveEffectState(config, model), curve_(config.getAudioOutSampleRate()), effect_id_(model.getInternalId()) {}
 
  protected:
-  void settingsChanged(const Track & effect) override {
-    LiveEffectState::settingsChanged(effect);
-    auto track = dynamic_cast<const InstrumentTrack *>(soleTrackUnder(effect));
-    auto modulator = track ? track->getModulator() : nullptr;
-    const bool aimed = modulator && modulator->around_track && modulator->target == kResonantFilterCutoff.name;
-    if (track && track->getInternalId() != track_id_) {
-      track_id_ = track->getInternalId();
-      curve_.restart();
-    }
-    curve_.set(aimed ? &modulator->lfo : nullptr);
-  }
   const float * modulation(int frames, const RenderContext & context) override {
+    auto tracks = context.getTracks();
+    if (tracks && tracks->generation != generation_) {
+      generation_ = tracks->generation;
+      auto found = tracks->around.find(effect_id_);
+      const bool aimed = found != tracks->around.end();
+      if (aimed && found->second.track_id != track_id_) {
+        track_id_ = found->second.track_id;
+        curve_.restart();
+      }
+      curve_.set(aimed ? &found->second.spec : nullptr);
+    }
     return curve_.render(frames, context, track_id_);
   }
 
  private:
   ModulationCurve curve_;
-  int track_id_ = -1;
+  uint64_t generation_ = 0;
+  int effect_id_, track_id_ = -1;
 };
 
 class ResonantFilterVoiceState : public EffectVoiceState {
@@ -191,7 +192,7 @@ public:
     : EffectVoiceState(channel_config), dsp_(channel_config, filter, envelope), use_aftertouch_(use_aftertouch) { }
 
   void setModulation(ModulationTarget target, const float * offsets) override {
-    offsets_ = target == ModulationTarget::RESONANT_FILTER_CUTOFF ? offsets : nullptr;
+    if (target == ModulationTarget::RESONANT_FILTER_CUTOFF) offsets_ = offsets;
     VoiceState::setModulation(target, offsets);
   }
 
