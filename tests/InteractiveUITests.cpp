@@ -559,6 +559,34 @@ TEST(quality_and_graphical_cadence_can_be_pinned_independently) {
   CHECK(f.terminal.text().find("(pinned)") == std::string::npos);
 }
 
+TEST(rendering_cost_history_is_invalidated_by_view_changes_not_quality_or_cadence) {
+  UIFixture f;
+  const auto initial = f.terminal.cost_history_invalidations;
+  const auto song = f.controller->getCurrentSongName();
+
+  // A persistent widget root changes its content in these commands.
+  f.execute("arrangement-view");
+  CHECK(f.terminal.cost_history_invalidations == initial + 1);
+  f.execute("arrangement-view");  // already in that view
+  CHECK(f.terminal.cost_history_invalidations == initial + 1);
+  f.ui->setQualityPin(cellui::QualityLevel::REDUCED);
+  f.ui->setCadencePin(4);
+  f.ui->step();
+  CHECK(f.terminal.cost_history_invalidations == initial + 1);
+  f.execute("toggle-scopes");
+  CHECK(f.terminal.cost_history_invalidations == initial + 2);
+
+  f.execute("view-echo-area-messages");
+  CHECK(f.terminal.cost_history_invalidations == initial + 3);
+  f.controller->switchToBuffer(song);
+  f.ui->step();
+  CHECK(f.terminal.cost_history_invalidations == initial + 4);
+
+  f.terminal.resize(30, 90);
+  f.ui->step();
+  CHECK(f.terminal.cost_history_invalidations == initial + 5);
+}
+
 TEST(a_change_of_quality_asks_for_a_frame) {
   UIFixture f;
   size_t frames = 0;

@@ -92,6 +92,12 @@ The View menu and command palette expose `set-quality` and
 the old combined option is rejected rather than interpreting a Hz value
 as a divisor. Input and essential changes ask for an urgent frame.
 Image-slot writers use the application's thread-safe autonomous requester.
+Spectrum, DirAC and waveform image writers carry the optional preview
+attribution so cellui can remember their backend upload/bloom update cost
+when deciding whether to recover quality. Level meter images are essential
+and remain untagged. Changing workspace view, scope/outline visibility or
+entering/leaving the messages view discards rendering-cost history; a
+cadence or quality pin does not itself change the view.
 Musical timers, clip bookkeeping and Launchpad refresh run on the control
 clock even if the display cannot present a frame.
 

@@ -21,6 +21,7 @@
 #include "ClipGrid.h"
 #include "SpectrumCurve.h"
 #include <cellui/LineChart.h>
+#include <cellui/OptionalFeature.h>
 #include "OutlineView.h"
 #include "MessagesView.h"
 #include "NoteText.h"
@@ -575,19 +576,23 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   // A dialog's blurred backdrop over the picture would be remade for every new one: the picture stays while it is up.
   meter_slot_.setPauseUnderBackdrop(true);
   meter_cell_slot_ = cellui::CellSlot(level_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, static_cast<int>(ChannelLevels::kMaxChannels / 2), app_.frameRequester());
+  // The essential meter is not optional work in the recovery estimate. The
+  // three scope pictures below are previews: both their paint interval and
+  // their visibility can change with quality. Only the backend's update
+  // work (e.g. upload and bloom) is attributed, not the audio thread.
   meter_sink_ = std::make_shared<MeterSlotSink>(meter_slot_.writer(), meter_cell_slot_.writer(), backend_.createCharts());
   spectrum_slot_ = cellui::ImageSlot(spectrum_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   spectrum_slot_.setPauseUnderBackdrop(true);
   spectrum_cell_slot_ = cellui::CellSlot(spectrum_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
-  spectrum_sink_ = std::make_shared<SpectrumSlotSink>(spectrum_slot_.writer(), spectrum_cell_slot_.writer(), backend_.createCharts());
+  spectrum_sink_ = std::make_shared<SpectrumSlotSink>(spectrum_slot_.writer(cellui::OptionalFeature::PREVIEWS), spectrum_cell_slot_.writer(), backend_.createCharts());
   heatmap_slot_ = cellui::ImageSlot(heatmap_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   heatmap_slot_.setPauseUnderBackdrop(true);
   heatmap_cell_slot_ = cellui::CellSlot(heatmap_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
-  heatmap_sink_ = std::make_shared<HeatmapSlotSink>(heatmap_slot_.writer(), heatmap_cell_slot_.writer(), backend_.createCharts());
+  heatmap_sink_ = std::make_shared<HeatmapSlotSink>(heatmap_slot_.writer(cellui::OptionalFeature::PREVIEWS), heatmap_cell_slot_.writer(), backend_.createCharts());
   waveform_slot_ = cellui::ImageSlot(waveform_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   waveform_slot_.setPauseUnderBackdrop(true);
   waveform_cell_slot_ = cellui::CellSlot(waveform_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
-  waveform_sink_ = std::make_shared<WaveformSlotSink>(waveform_slot_.writer(), waveform_cell_slot_.writer(), backend_.createCharts());
+  waveform_sink_ = std::make_shared<WaveformSlotSink>(waveform_slot_.writer(cellui::OptionalFeature::PREVIEWS), waveform_cell_slot_.writer(), backend_.createCharts());
   for (auto * panel : {waveform_panel_.get(), spectrum_panel_.get(), heatmap_panel_.get(), level_panel_.get()}) panel->setVisible(false);
 
   initializeWidgets();
@@ -1220,6 +1225,7 @@ void InteractiveUI::syncShownBuffer() {
   if (shown == messages_were_shown_) return;
   messages_were_shown_ = shown;
   if (shown) {
+    app_.invalidateRenderingCostHistory();
     // The song's widgets give up any half-typed edit; the view starts at the newest message.
     pattern_editor_->cancelReaderEdit();
     clip_grid_->cancelReaderEdit();
@@ -1625,6 +1631,9 @@ InteractiveUI::focusableElements() const {
 
 void
 InteractiveUI::viewChanged() {
+  // The same root now presents a different workload; measurements from
+  // its old view (including scope and outline visibility) no longer apply.
+  app_.invalidateRenderingCostHistory();
   auto active = active_element_.lock();
   auto elements = focusableElements();
   if (std::find(elements.begin(), elements.end(), active) == elements.end()) {
