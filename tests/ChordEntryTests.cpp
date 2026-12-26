@@ -3211,11 +3211,38 @@ TEST(chord_graph_sounds_chords_by_id_and_by_click) {
     const auto cell = graph->cellOf(0);
     CHECK(cell.has_value());
     if (!cell) return;
+    // The button sounds the whole chord as it goes down, with no frame between its notes, for as long as it is held.
+    int on = 0, off = 0;
+    const auto count = [&] {
+      on = off = 0;
+      while (queue.hasEvents()) {
+        const auto type = queue.pop()->getType();
+        on += type == PlaybackControlEvent::PLAY_NOTE;
+        off += type == PlaybackControlEvent::STOP_NOTE;
+      }
+    };
+    for (int i = 0; i < 200; i++) f.advance(std::chrono::milliseconds(20));
+    count();
     f.terminal.pushMouse(cell->first, cell->second, cellui::Key::Button1);
+    f.ui->step();
+    count();
+    CHECK(graph->cursor() == 0u && on == 4 && off == 0);
+    for (int i = 0; i < 200; i++) f.advance(std::chrono::milliseconds(20));
+    count();
+    CHECK(on == 0 && off == 0);
     f.terminal.pushMouse(cell->first, cell->second, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
     f.ui->step();
-    CHECK(graph->cursor() == 0u && struck() > 0);
+    count();
+    CHECK(on == 0 && off == 4);
+    // One held as the dialog goes is let go.
+    f.terminal.pushMouse(cell->first, cell->second, cellui::Key::Button1);
+    f.ui->step();
+    count();
+    CHECK(on == 4);
   });
   f.execute("chord-graph");
   CHECK(shown);
+  int stopped = 0;
+  while (queue.hasEvents()) stopped += queue.pop()->getType() == PlaybackControlEvent::STOP_NOTE;
+  CHECK(stopped == 4);
 }

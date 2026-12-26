@@ -422,7 +422,7 @@ void ChordPlayer::tick() {
     sendNote(due->track_id, due->column, due->note, due->velocity);
     later_.erase(due);
   }
-  if (audition_.active && now >= audition_.until) endAudition();
+  if (audition_.active && !audition_.held && now >= audition_.until) endAudition();
   if (said_ && now >= said_->due) {
     // The chord over the bass held now, else what the keys said.
     std::string text = said_->has_chord ? said_->chord : said_->bass;
@@ -434,26 +434,31 @@ void ChordPlayer::tick() {
   }
 }
 
-bool ChordPlayer::soundChord(int track_id, std::vector<int> notes) {
+bool ChordPlayer::soundChord(int track_id, std::vector<int> notes, bool held) {
   auto tuning = tuningOf(track_id);
   if (!tuning || *tuning == Tuning::PERCUSSION || *tuning != controller_.getSong().getTuning() || !playsNotes(track_id)) return false;
   endAudition();
   std::sort(notes.begin(), notes.end());
   if (arpeggio_.with_key) stopBody();
   arpeggio_ = Arpeggio();
-  arpeggio_.track_id = track_id;
-  arpeggio_.values = std::move(notes);
-  if (isStack(track_id)) {
-    // Each note in a column of the Alto's, or the next that is there.
-    for (std::size_t i = 0; i < arpeggio_.values.size(); i++) arpeggio_.columns.push_back(chords::kAltoFirst + static_cast<int>(i));
-  }
-  arpeggio_.next = controller_.now();
   audition_.active = true;
   audition_.recorded = false;
+  audition_.held = held;
   audition_.track_id = track_id;
-  audition_.until = arpeggio_.next + kArpeggioStep * static_cast<int>(arpeggio_.values.size()) + kChordTime;
-  playArpeggio(arpeggio_.next);
+  audition_.until = controller_.now() + kChordTime;
+  // All at once: a tick is a UI frame, and drawing one can hold the rest of the chord back long enough to hear.
+  const bool stack = isStack(track_id);
+  for (std::size_t i = 0; i < notes.size(); i++) {
+    // On a stack each note is in a column of the Alto's, or the next that is there.
+    const int column = freeColumn(track_id, stack ? chords::kAltoFirst + static_cast<int>(i) : 0);
+    sendNote(track_id, column, notes[i], constants::DEFAULT_NOTE_ON_VELOCITY, false);
+    audition_.columns.push_back(column);
+  }
   return true;
+}
+
+void ChordPlayer::releaseChord() {
+  if (audition_.held) endAudition();
 }
 
 void ChordPlayer::stopAll() {

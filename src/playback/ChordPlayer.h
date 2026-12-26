@@ -66,9 +66,11 @@ class ChordPlayer {
   bool active() const { return audition_.active || !arpeggio_.values.empty() || !held_.empty() || !later_.empty() || said_.has_value(); }
   // A note column of the track sounding for this player.
   bool columnInUse(int track_id, int column) const;
-  // Sounds a chord given as its notes, in place of one sounded so before, for kChordTime: to hear it, nothing is written or recorded.
+  // Sounds a chord given as its notes, all together, in place of one sounded so before: for kChordTime, or `held` until
+  // releaseChord(). To hear it, nothing is written or recorded.
   // False where the track is not one that plays notes of the song's tuning (percussion, an effect, a group with no instrument).
-  bool soundChord(int track_id, std::vector<int> notes);
+  bool soundChord(int track_id, std::vector<int> notes, bool held = false);
+  void releaseChord();
   static constexpr std::chrono::milliseconds kChordTime{1500};
   // Ends everything it sounds.
   void stopAll();
@@ -141,6 +143,7 @@ class ChordPlayer {
   struct Audition {
     bool active = false;
     bool recorded = true;
+    bool held = false; // until it is released, not for a time
     int track_id = -1;
     std::vector<int> columns;
     std::chrono::steady_clock::time_point until;

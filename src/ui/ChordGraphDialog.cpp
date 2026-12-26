@@ -2,6 +2,7 @@
 
 #include "../Controller.h"
 #include "../playback/ChordPlayer.h"
+#include "Glyphs.h"
 
 #include <cellui/DialogPanel.h>
 #include <cellui/Input.h>
@@ -16,11 +17,17 @@ namespace Key = cellui::Key;
 namespace {
 
 constexpr int kMaxCols = 140, kMaxRows = 50, kMarginCols = 2;
+constexpr int kScreenMarginRows = 3, kScreenMarginCols = 6, kMinRows = 24, kMinCols = 80; // round the dialog; and what it takes of a small screen
 constexpr int kMovementRows = 3;
 // Rows that are not the graph: the title, the chord, its movements, the keys and the gaps.
 constexpr int kOtherRows = 8 + kMovementRows;
 constexpr std::size_t kBestOfEach = 2; // how many movements of each chord are always shown
 constexpr int kOctave = 4;             // the octave a chord is first sounded in
+
+constexpr int kLegendCols = 16, kLegendMinCols = 90;
+// The colours of the chords that are built up from their root and of those that hang down from it.
+constexpr cellui::Color cellui::StyleProvider::* kUpwardInk = &cellui::StyleProvider::window_accent_fg_color;
+constexpr cellui::Color cellui::StyleProvider::* kDownwardInk = &cellui::StyleProvider::emphasis_color;
 
 const cellui::TextStyle kText{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS, cellui::kPlainFace, cellui::TextAlign::LEFT};
 const cellui::TextStyle kTitle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS, cellui::kBoldFace, cellui::TextAlign::LEFT};
@@ -36,7 +43,7 @@ class ChordGraphModel : public cellui::GraphModel {
   ChordGraphModel(const chords::ScaleChords & scale, const std::vector<chords::ChordNode> & nodes, const std::vector<chords::ChordEdge> & edges) {
     std::vector<uint8_t> colors;
     for (auto & node : nodes) {
-      labels_.push_back(node.name + " (" + namesOf(scale, node.degrees) + ")");
+      labels_.push_back(node.degrees.empty() ? node.name : node.name + " (" + namesOf(scale, node.degrees) + ")");
       colors.push_back(node.direction == chords::Direction::DOWNWARD ? 1 : 0);
     }
     colors_ = std::make_shared<const std::vector<uint8_t>>(std::move(colors));
@@ -58,7 +65,7 @@ class ChordGraphModel : public cellui::GraphModel {
   std::shared_ptr<const cellui::GraphTopology> topology() const override { return topology_; }
   std::string label(uint32_t node) const override { return labels_[node]; }
   std::shared_ptr<const std::vector<uint8_t>> nodeColors() const override { return colors_; }
-  std::vector<Paint> palette() const override { return {&cellui::StyleProvider::window_accent_fg_color, &cellui::StyleProvider::emphasis_color}; }
+  std::vector<Paint> palette() const override { return {kUpwardInk, kDownwardInk}; }
 
  private:
   std::vector<std::string> labels_;
@@ -69,22 +76,25 @@ class ChordGraphModel : public cellui::GraphModel {
 } // namespace
 
 ChordGraphDialog::ChordGraphDialog(cellui::Widget & root, cellui::Plane & screen, cellui::EventLoop & loop, const cellui::Charts & charts, Controller & controller)
-    : ModalDialog(root, screen, loop), root_(root), charts_(charts), controller_(controller), scale_(controller.getSong().getScale(), controller.getSong().getTuning(), controller.getSong().getKey()),
-      nodes_(chords::firstChords(scale_)), edges_(chords::bestMovements(nodes_, kBestOfEach)) {}
+    : ModalDialog(root, screen, loop), root_(root), charts_(charts), controller_(controller), scale_(controller.getSong().getScale(), controller.getSong().getTuning(), controller.getSong().getKey(), controller.getSong().getBorrowedChords()),
+      nodes_(chords::chordsOffered(scale_)), edges_(chords::bestMovements(nodes_, kBestOfEach)) {}
 
 ChordGraphDialog::~ChordGraphDialog() = default;
 
 void ChordGraphDialog::close() {
   activated_.disconnect();
-  clicked_.disconnect();
+  pressed_.disconnect();
+  released_.disconnect();
+  controller_.chordPlayer().releaseChord();
   moved_.disconnect();
   graph_.reset();
   plane_.reset();
 }
 
 void ChordGraphDialog::layout(cellui::Plane & screen, int rows, int cols) {
-  rows_ = std::min(rows, kMaxRows);
-  cols_ = std::min(cols, kMaxCols);
+  // The screen shows round it, unless there is little of it.
+  rows_ = std::min(std::max(rows - 2 * kScreenMarginRows, std::min(rows, kMinRows)), kMaxRows);
+  cols_ = std::min(std::max(cols - 2 * kScreenMarginCols, std::min(cols, kMinCols)), kMaxCols);
   top_ = (rows - rows_) / 2;
   left_ = (cols - cols_) / 2;
   if (!plane_) plane_ = cellui::dialog::create(screen, screen.getStyles().theme.elevation.modal);
@@ -102,7 +112,12 @@ void ChordGraphDialog::layout(cellui::Plane & screen, int rows, int cols) {
     graph_->setAccessibleName("Chords");
     graph_->setOverGlass(true);
     activated_ = graph_->activated.connect([this](uint32_t node) { sound(node); });
-    clicked_ = graph_->clicked.connect([this](uint32_t node) { sound(node); });
+    // Like a key of an instrument: it sounds from the press to the release.
+    pressed_ = graph_->pressed.connect([this](uint32_t node) {
+      sound(node, true);
+      graph_->setCursor(node);
+    });
+    released_ = graph_->released.connect([this] { controller_.chordPlayer().releaseChord(); });
     moved_ = graph_->selection_changed.connect([this](std::optional<uint32_t>) { drawDetails(); });
   }
   graph_->resize(std::max(1, rows_ - kOtherRows), std::max(1, cols_ - 2 * kMarginCols));
@@ -123,6 +138,17 @@ void ChordGraphDialog::drawDetails() {
   cellui::dialog::ink(*plane_, fg);
   for (int y = 0; y < rows_; y++) plane_->putstr(y, 0, std::string(static_cast<size_t>(cols_), ' '));
   plane_->putText(1, kMarginCols, inner, "Chords of the " + scaleLabel(scale_.lists()) + " scale and where they lead", kTitle);
+  // What the colours of the chords are.
+  if (inner >= kLegendMinCols) {
+    cellui::TextStyle right = kText;
+    right.align = cellui::TextAlign::RIGHT;
+    const std::string up = std::string(glyph::kLegendMark) + " harmonic", down = std::string(glyph::kLegendMark) + " subharmonic";
+    cellui::dialog::ink(*plane_, styles.*kUpwardInk);
+    plane_->putText(1, cols_ - kMarginCols - 2 * kLegendCols, kLegendCols, up, right);
+    cellui::dialog::ink(*plane_, styles.*kDownwardInk);
+    plane_->putText(1, cols_ - kMarginCols - kLegendCols, kLegendCols, down, right);
+    cellui::dialog::ink(*plane_, fg);
+  }
 
   int row = rows_ - kMovementRows - 4;
   if (auto at = graph_->cursor()) {
@@ -145,11 +171,11 @@ void ChordGraphDialog::drawDetails() {
   graph_->invalidate();
 }
 
-void ChordGraphDialog::sound(uint32_t node) {
+void ChordGraphDialog::sound(uint32_t node, bool held) {
   const auto & song = controller_.getSong();
   const int edo = scale_.edo(), key = std::max<int>(song.getKey(), 0);
   auto notes = chords::voicedAfter(scale_, heard_ ? &nodes_[*heard_] : nullptr, heard_notes_, nodes_[node], (kOctave + 1) * edo, key);
-  silent_ = !controller_.chordPlayer().soundChord(song.getCurrentTrackId(), notes);
+  silent_ = !controller_.chordPlayer().soundChord(song.getCurrentTrackId(), notes, held);
   if (!silent_) {
     heard_ = node;
     heard_notes_ = std::move(notes);
