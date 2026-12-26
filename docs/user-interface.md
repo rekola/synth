@@ -906,21 +906,25 @@ next. Another scale has no chords, and the status line says so.
   to resolve to which, and the balance of the three is a first guess.
 - **Under the graph** are the notes of the chord at the cursor and the three
   chords it goes to best, also those not joined to it, in numbers.
-- **A note's key** (the scale's keyboard layout) moves to the chord that chord entry
-  would give that note, and sounds it. The bottom and home rows of otonal and utonal,
-  which play a root alone in the pattern, go to the chord of the note they name too.
-  A key with no note, or whose note has no chord in the tuning, does nothing.
-- **A chord is sounded** on the current track, all its notes together, each voice going
-  the shortest way from the chord heard before it. It lasts as long as the mouse button
-  or a note's key is held, or for a moment by any other key, and by a note's key where
-  the display reports no key releases. With several keys down the last pressed sounds.
-  Nothing is written in the pattern, nor recorded in a running take.
+- **Note keys play as in the outline's instrument preview** (and as chord entry's
+  keys do): a chord key (the `q` and number rows) the Tenor, with Shift the Alto; a
+  bass key (the bottom and home rows) the Bass, with Shift its Tenor. A bass held
+  chooses the chord over it, and a second key of a kind pressed while one is held
+  hammers on, and off when let go. The cursor goes to the chord of the key's note,
+  the same node for Tenor and Alto, and it is named after what sounds there ("C
+  harmonic fifth (C)"). A bass key under a held chord leaves the cursor where it is.
+  A chord key with no chord in the tuning does nothing.
+- **The mouse and Enter** sound the whole chord at once, each voice going the shortest
+  way from the chord heard so before: the button for as long as it is held, Enter for
+  a moment. They and the keys give way to each other. Where the display reports no key
+  releases a note key sounds for a moment. Nothing is written in the pattern, nor
+  recorded in a running take.
   A percussion or sample track, a group with no instrument, or a track in a tuning of
   its own sounds nothing, and the dialog says so.
 
 | Key | Does |
 |---|---|
-| A note's key | go to its chord and sound it |
+| A note's key | play it (Shift: a register up) and go to its chord |
 | Arrows (C-b C-f C-p C-n) | the nearest chord that way |
 | Shift + arrows | follow an edge that way, and sound the chord |
 | Enter | sound the chord |
