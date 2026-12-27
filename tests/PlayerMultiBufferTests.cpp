@@ -864,3 +864,48 @@ TEST(a_fresh_buffer_places_its_starter_tracks_apart) {
   CHECK(first.getAzimuth() != second.getAzimuth());
   CHECK(first.getDistance() > 0.0f && second.getDistance() > 0.0f);
 }
+
+// A fixed key can have two selected ratio identities. Audition must use the
+// same fine correction as the authored note, not silently choose the scale's
+// default (or play equal temperament as the old preview did).
+TEST(preview_pool_plays_the_selected_comma_variant_at_its_frequency) {
+  ChannelConfiguration config(44100, 0);
+  Controller controller(config);
+  controller.switchToBuffer(controller.freshBufferName());
+  auto & song = controller.getSong();
+  song.setTuning(Tuning::EDO53);
+  song.setScale(Scale::OTONAL);
+  song.setKey(0);
+  const int pool = static_cast<int>(song.getInstrumentPool().getInstruments().size());
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+  const int tonic = 5 * 53;
+  const Ratio otonal{15, 8}, utonal{28, 15};
+  CHECK(otonal.steps(53) == utonal.steps(53));
+  auto measure = [&](int value, std::optional<double> correction = std::nullopt) {
+    Player player(config, &controller);
+    PlaybackControlEvent note(PlaybackControlEvent::PREVIEW_POOL_NOTE, "", pool, value, 100);
+    if (correction) note.setTuningCorrection(*correction);
+    player.handlePlaybackControlEvent(note);
+    const auto block = player.renderPreview(4096);
+    CHECK(block.numberOfChannels() > 0);
+    if (block.numberOfChannels() == 0) return 0.0;
+    const auto * samples = block.getChannelData(0);
+    std::vector<double> crossings;
+    for (int i = 1; i < block.numberOfFrames(); ++i) {
+      if (samples[i - 1] < 0 && samples[i] >= 0)
+        crossings.push_back(i - 1 + static_cast<double>(-samples[i - 1]) / (samples[i] - samples[i - 1]));
+    }
+    CHECK(crossings.size() >= 3);
+    return crossings.size() >= 3 ? 44100.0 * static_cast<double>(crossings.size() - 1) / (crossings.back() - crossings.front()) : 0.0;
+  };
+  const double c = measure(tonic);
+  const auto value = tonic + otonal.steps(53);
+  const double b1 = measure(value);
+  const double b2 = measure(value, utonal.correctionCents(53));
+  CHECK(c > 0.0 && b1 > 0.0 && b2 > 0.0);
+  if (c > 0.0 && b1 > 0.0 && b2 > 0.0) {
+    CHECK_NEAR(1200.0 * std::log2(b1 / c), otonal.cents(), 0.05);
+    CHECK_NEAR(1200.0 * std::log2(b2 / c), utonal.cents(), 0.05);
+    CHECK_NEAR(1200.0 * std::log2(b1 / b2), (Ratio{225, 224}).cents(), 0.07);
+  }
+}

@@ -1156,7 +1156,7 @@ void Controller::trimGroupTakes(int group_id) {
   for (auto id : stack->children()) trimClipRecordingClip(id);
 }
 
-void Controller::recordTakeNote(int track_id, int column, int value, int velocity) {
+void Controller::recordTakeNote(int track_id, int column, int value, int velocity, std::optional<double> correction) {
   column = ChordStack::writtenColumn(column);
   if (column < 0) return;
   auto it = clip_recording_takes_.find(track_id);
@@ -1173,7 +1173,8 @@ void Controller::recordTakeNote(int track_id, int column, int value, int velocit
   if (row < 0 || clip_index < 0 || clip_index >= static_cast<int>(clips.size())) return;
   auto clip = clips[static_cast<size_t>(clip_index)];
   Note note(value, static_cast<short>(velocity), static_cast<short>(take_step.delay));
-  tuneNewNote(*song, track_id, note);
+  if (correction) note.setTuningCorrection(*correction);
+  else tuneNewNote(*song, track_id, note);
   Song::Edit edit(*song, "record note");
   clip.getLeafPattern().setNote(row % std::max(1, clip.getLength()), column, note);
 }

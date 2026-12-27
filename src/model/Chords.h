@@ -80,8 +80,10 @@ const std::vector<Entry> & degreeChords(Scale scale, std::size_t gamut_index, in
 std::optional<std::string> triadName(Ratio second, Ratio third);
 
 // The song's scale as its tuning holds it. A scale note is held when its
-// nearest step is its own; of two notes sharing a step the nearer has it, and
-// a chord with the other is not offered.
+// nearest step is its own; of two notes sharing a step the nearer has it.
+// This describes the scale's default pitches. The opposite-side fallback
+// may supply a different exact pitch whose explicit correction is carried by
+// the authored cell or note-on event, without retuning any sounding voices.
 class ScaleChords {
  public:
   // `key` is a note value of which only the pitch class counts (-1 reads as C).
@@ -98,12 +100,14 @@ class ScaleChords {
   // The scale whose lists these are.
   Scale lists() const { return scale_; }
   int edo() const { return edo_; }
+  int key() const { return key_; }
   // The scale note a note value is, if any.
   std::optional<std::size_t> degreeOf(int note_value) const;
   // Steps above the tonic, 0 to edo - 1.
   int stepOf(std::size_t gamut_index) const;
   // Whether the scale has this gamut note on its key.
   bool holds(std::size_t gamut_index) const;
+  bool matches(int note_value, std::size_t gamut_index) const;
   // Whether the gamut note is one the scale borrows (and `borrowed` is on).
   bool isBorrowed(std::size_t gamut_index) const;
   // The degree's chords whose notes the tuning all holds.
@@ -284,8 +288,9 @@ struct Levels {
   int closing_to = 0;
 };
 
-// The Tenor a bass key writes, decided when it is pressed and never changed after: the bass an octave up and its fifth above
-// if the first chord the chord key of the same note gives (four columns, no bass) is upward, the fifth below it if downward. At the triad width the kind is that of the triad the key gives.
+// The Tenor a bass key writes, decided when it is pressed and never changed after: the bass an octave up and an exact fifth
+// (or its inversion) from the preferred Alto. If the preferred Alto has no power pair, prefer a same-size Alto containing
+// one, or a standalone power pair if no suitable Alto exists. At the triad width retain the triad's own partner only.
 // A note the scale lacks is an empty column.
 Tenor bassTenor(const ScaleChords & scale, int bass, const std::map<int, std::size_t> & known = {}, int width = kMaxCursorWidth);
 

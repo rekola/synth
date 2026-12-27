@@ -1,6 +1,7 @@
 #ifndef _PLAYBACKCONTROLEVENT_H_
 #define _PLAYBACKCONTROLEVENT_H_
 
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -183,10 +184,16 @@ class PlaybackControlEvent {
   int getParameter4() const { return parameter4; }
   int getParameter5() const { return parameter5; }
 
+  // Authored/selected pitch correction for a note or glide target. Absent:
+  // use the song's fixed scale correction. Zero explicitly means no correction.
+  void setTuningCorrection(double cents) { tuning_correction_ = cents; }
+  std::optional<double> getTuningCorrection() const { return tuning_correction_; }
+
  private:
   Type type;
   std::string buffer_name, new_buffer_name;
   int parameter1 = 0, parameter2 = 0, parameter3 = 0, parameter4 = 0, parameter5 = 0;
+  std::optional<double> tuning_correction_;
 };
 
 #endif

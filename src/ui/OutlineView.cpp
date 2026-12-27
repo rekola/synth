@@ -1196,8 +1196,10 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
       auto song = getController().getCurrentSong();
       auto pool_instrument = song ? song->getInstrumentPool().getByIndex(row.ref_id) : nullptr;
       getController().prewarmInstrumentForPreview(pool_instrument, midi_note);
-      getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(
-          PlaybackControlEvent::PREVIEW_POOL_NOTE, "", row.ref_id, midi_note, constants::DEFAULT_NOTE_ON_VELOCITY));
+      auto event = make_unique<PlaybackControlEvent>(
+          PlaybackControlEvent::PREVIEW_POOL_NOTE, "", row.ref_id, midi_note, constants::DEFAULT_NOTE_ON_VELOCITY);
+      if (key_ratio) event->setTuningCorrection(ratioCorrectionCents(key_tuning, preview_song.getScale(), *key_ratio));
+      getController().getPlaybackEventQueue().push(std::move(event));
     }
     // A terminal with no Kitty keyboard protocol reports every keystroke
     // as InputEvent::Kind::UNKNOWN (see PatternEditor.cpp's own identical

@@ -188,7 +188,9 @@ void ChordGraphDialog::sound(uint32_t node, bool held) {
   const int edo = scale_.edo(), key = std::max<int>(song.getKey(), 0);
   auto notes = chords::voicedAfter(scale_, heard_ ? &nodes_[*heard_] : nullptr, heard_notes_, nodes_[node], (kOctave + 1) * edo, key);
   controller_.chordPlayer().stopAll(); // what the keys hold gives way
-  silent_ = !controller_.chordPlayer().soundChord(song.getCurrentTrackId(), notes, held);
+  std::map<int, std::size_t> ratios;
+  for (size_t i = 0; i < notes.size(); i++) ratios[notes[i]] = nodes_[node].notes[i];
+  silent_ = !controller_.chordPlayer().soundChord(song.getCurrentTrackId(), notes, held, ratios);
   if (!silent_) {
     heard_ = node;
     heard_notes_ = std::move(notes);

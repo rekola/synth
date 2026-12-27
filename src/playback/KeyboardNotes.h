@@ -299,8 +299,9 @@ struct KeyboardNote {
 // The cents from the nearest step of the tuning to the gamut note's ratio.
 inline double ratioCorrectionCents(Tuning tuning, Scale scale, std::size_t gamut_index) {
   int edo = edoStepsFor(tuning);
-  const auto & ratio = scaleGamut(scale)[gamut_index].ratio;
-  return ratio.cents() - ratio.steps(edo) * 1200.0 / edo;
+  const auto gamut_notes = scaleGamut(scale);
+  if (edo <= 0 || gamut_index >= gamut_notes.size()) return 0.0;
+  return gamut_notes[gamut_index].ratio.correctionCents(edo);
 }
 
 // `song_key` is the song's key (only its pitch class counts; -1 reads as C); `octave` is the
