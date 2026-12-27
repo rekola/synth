@@ -1753,34 +1753,32 @@ TEST(rack_columns_scroll_each_by_itself) {
   CHECK(rowOf("B  Delay") == start);
 }
 
-TEST(rack_half_wide_units_share_a_slot_and_change_places) {
+TEST(rack_effects_are_one_below_another_and_sources_side_by_side) {
   RackFixture f;
   auto & song = f.song();
+  {
+    Song::Edit edit(song, "sources");
+    song.addSource("lfo");
+    song.addSource("lfo");
+  }
   const int id = song.getCurrentTrackId();
-  effectedit::add(song, id, {"distortion", {}});
   effectedit::add(song, id, {"chorus", {}});
   effectedit::add(song, id, {"tremolo", {}});
   f.terminal.resize(50, 140);
   f.ui->step();
   auto at = [&](const std::string & name) { return f.control(name, cellui::Role::Button)->screenPosition(); };
-  // The instrument is before the first of them; the next two are side by side.
-  const auto left = at("Chorus"), right = at("Distortion");
-  CHECK(left.first == right.first && left.second < right.second);
-  f.terminal.pushMouse(left.first, left.second + 6, cellui::Key::Button1);
-  f.ui->step();
-  f.terminal.pushMotion(right.first, right.second + 6);
-  f.ui->step();
-  f.terminal.pushMouse(right.first, right.second + 6, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
-  f.ui->step();
-  CHECK(at("Distortion") == left);
-  CHECK(at("Chorus") == right);
-  // On a screen that holds one of them the focus brings the other in.
+  // The sound goes through the tremolo first.
+  CHECK(at("Tremolo").first < at("Chorus").first);
+  CHECK(at("Tremolo").second == at("Chorus").second);
+  // On a screen that holds one source the focus brings the other in.
   f.terminal.resize(24, 60);
-  f.goTo("Distortion");
-  CHECK(at("Distortion").second >= 0 && at("Distortion").second < 6);
+  f.goTo("Sources"); // only the columns in view are kept up to the song
+  f.goTo("LFO 1");
+  const auto first = at("LFO 1");
+  CHECK(first.first == at("LFO 2").first && first.second < at("LFO 2").second);
   f.press(cellui::Key::Down);
   f.ui->step();
-  CHECK(at("Chorus").second >= 0 && at("Chorus").second < 10);
+  CHECK(at("LFO 2").second < 10);
 }
 
 // Every panel has room for its controls in the rack units it is given.

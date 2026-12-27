@@ -424,7 +424,7 @@ bus or the sources stand in one column.
 
 **Rack unit** (1U, 2U)
 The height a panel of the rack comes in, as in 19-inch equipment: 5 rows with
-the title for 1U and 10 for 2U, beside a full width of 109 columns. A small
+the title for 1U and 10 for 2U, beside a full width of 109 columns. A source's
 panel is half as wide, and two of them share a slot.
 
 **Realtime set** (realtime track)

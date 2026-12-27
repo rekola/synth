@@ -573,7 +573,8 @@ covers a command, a key, a pad and autoplay alike.
   (`kFull` or `kHalf` wide, 1 or 2 rack units of `kUnitRows` high, the unit's title row one of them; a bus panel is
   `kBus` wide, beside the return fader), and the rack scrolls (`reveal()`) to what does not fit. A test checks that every
   panel fits. The More controls and the `RouteRow`s come below in whole rack units; "Add routing" is on the title of a
-  unit with a panel. Two half-wide units in a row share a slot (`EffectsRack::arrange()`), so a unit has a `col` too.
+  unit with a panel. Half the width is only for what has no order (the sources): two of those share a slot
+  (`EffectsRack::arrange()`), so a unit has a `col` too. What the sound goes through in turn is always full width.
 - A unit is a
   `RackTitle` and a `RackPanel`; it is made again only when its `Model` (kind, place, element) changes, and everything
   else is fed from the song after every version change, so undo needs nothing of its own.

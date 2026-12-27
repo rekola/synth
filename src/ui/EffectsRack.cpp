@@ -111,10 +111,10 @@ RackTitle::RackTitle(cellui::ChildOf parent) : Widget(parent) {
   });
   handle<cellui::MouseMove>([this](const cellui::MouseMove & e, EventContext &) {
     if (press_row_ < 0 || !(e.buttons & 1u) || !look_.offers) return Handled::no;
-    if (!dragging_ && e.row == press_row_ && std::abs(localCell(e.row, e.col).second - press_col_) < 4) return Handled::yes;
+    if (!dragging_ && e.row == press_row_) return Handled::yes;
     dragging_ = true;
     getPlane().setMouseCursor(cellui::MouseCursor::GRABBING);
-    dragged.emit(e.row, e.col);
+    dragged.emit(e.row);
     return Handled::yes;
   });
   handle<cellui::MouseUp>([this](const cellui::MouseUp & e, EventContext &) {
@@ -122,7 +122,7 @@ RackTitle::RackTitle(cellui::ChildOf parent) : Widget(parent) {
     press_row_ = -1;
     getPlane().setMouseCursor(cellui::MouseCursor::INHERIT);
     if (std::exchange(dragging_, false))
-      dropped.emit(e.row, e.col);
+      dropped.emit(e.row);
     else if (look_.offers && press_col_ >= nameCol() && press_col_ < nameEnd())
       offer();
     return Handled::yes;
@@ -132,7 +132,7 @@ RackTitle::RackTitle(cellui::ChildOf parent) : Widget(parent) {
       dragging_ = false;
       press_row_ = -1;
       getPlane().setMouseCursor(cellui::MouseCursor::INHERIT);
-      dropped.emit(-1, -1);
+      dropped.emit(-1);
       return Handled::yes;
     }
     if (e.key != Key::Enter || e.mods.ctrl || e.mods.alt || e.mods.meta || !(look_.offers || look_.heading) || e.repeat) return Handled::no;
@@ -670,10 +670,7 @@ void EffectsRack::syncUnits(Column & column) {
   }
 }
 
-bool EffectsRack::Unit::half() const {
-  if (panel) return panel->format().cols == RackPanel::kHalf;
-  return model.kind == Kind::INSTRUMENT || !sends.empty();
-}
+bool EffectsRack::Unit::half() const { return panel && panel->format().cols == RackPanel::kHalf; }
 
 std::unique_ptr<EffectsRack::Unit> EffectsRack::make(Column & column, Model model) {
   auto made = std::make_unique<Unit>(cellui::ChildOf(column.body), column, std::move(model));
@@ -691,8 +688,8 @@ std::unique_ptr<EffectsRack::Unit> EffectsRack::make(Column & column, Model mode
     }
     offerEffects(unit, row, col);
   }));
-  keep.push_back(unit.title.dragged.connect([this, &unit](int row, int col) { dragUnit(unit, row, col, false); }));
-  keep.push_back(unit.title.dropped.connect([this, &unit](int row, int col) { dragUnit(unit, row, col, true); }));
+  keep.push_back(unit.title.dragged.connect([this, &unit](int row) { dragUnit(unit, row, false); }));
+  keep.push_back(unit.title.dropped.connect([this, &unit](int row) { dragUnit(unit, row, true); }));
   const auto place = unit.model.place;
   auto song = [this]() -> Song & { return getController().getSong(); };
   if (unit.model.kind == Kind::EFFECT) {
@@ -1553,19 +1550,19 @@ void EffectsRack::moveUnit(bool outward) {
 }
 
 // The unit an effect dragged to a row would take the place of.
-EffectsRack::Unit * EffectsRack::dropTarget(const Unit & unit, int screen_row, int screen_col) const {
+EffectsRack::Unit * EffectsRack::dropTarget(const Unit & unit, int screen_row) const {
   if (screen_row < 0 || unit.model.kind != Kind::EFFECT) return nullptr;
-  const int row = screen_row - unit.column.body.screenPosition().first + unit.column.top, col = screen_col - unit.column.body.screenPosition().second;
+  const int row = screen_row - unit.column.body.screenPosition().first + unit.column.top;
   for (auto & other : unit.column.units) {
-    if (row < other->row || row >= other->row + other->rows || col < other->col || col >= other->col + other->getDim().second) continue;
+    if (row < other->row || row >= other->row + other->rows) continue;
     const bool takes = other->model.kind == Kind::EFFECT || (other->model.kind == Kind::EMPTY_SLOT && unit.model.place.isBus());
     return takes && other.get() != &unit ? other.get() : nullptr;
   }
   return nullptr;
 }
 
-void EffectsRack::dragUnit(Unit & unit, int screen_row, int screen_col, bool drop) {
-  auto target = dropTarget(unit, screen_row, screen_col);
+void EffectsRack::dragUnit(Unit & unit, int screen_row, bool drop) {
+  auto target = dropTarget(unit, screen_row);
   for (auto & other : unit.column.units) {
     auto look = other->title.look();
     look.target = !drop && other.get() == target;

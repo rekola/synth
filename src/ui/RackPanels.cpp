@@ -5,6 +5,7 @@
 #include "../effects/Compressor.h"
 #include "../effects/Distortion.h"
 #include "../effects/Equalizer.h"
+#include "../model/SongSource.h"
 
 #include <cellui/CurveView.h>
 #include <cellui/Fader.h>
@@ -45,7 +46,7 @@ const std::vector<std::pair<float, std::string>> kFrequencyMarks = {{30.0f, "30"
 // An effect nobody has designed a panel for: a knob for each setting.
 class GeneratedPanel : public RackPanel {
  public:
-  GeneratedPanel(cellui::ChildOf parent, const std::string & element, const cellui::Charts & charts, float rate) : RackPanel(parent, element, charts, rate) {
+  GeneratedPanel(cellui::ChildOf parent, const std::string & element, const cellui::Charts & charts, float rate) : RackPanel(parent, element, charts, rate), half_(!sourceParameters(element).empty()) {
     for (auto & parameter : unitParameters(element)) {
       if (parameter.more || std::string_view(parameter.name) == "preset") continue;
       if (parameter.kind == ParameterDescriptor::Kind::CHOICE)
@@ -57,7 +58,10 @@ class GeneratedPanel : public RackPanel {
     }
     if (auto more = moreItem(); more.widget) append(bands_, {{more}});
   }
-  Format format() const override { return {kHalf, wholeUnits(bandRows() + 1) / kUnitRows}; }
+  Format format() const override { return {half_ ? kHalf : kFull, wholeUnits(bandRows() + 1) / kUnitRows}; }
+
+ private:
+  bool half_; // sources are side by side
 };
 
 class ReverbPanel : public RackPanel {
@@ -228,13 +232,14 @@ class HazePanel : public RackPanel {
 class AmplifierPanel : public RackPanel {
  public:
   using RackPanel::RackPanel;
-  Format format() const override { return {kHalf, 1}; }
+  Format format() const override { return {kFull, 1}; }
   void compose() { band({{{item(control<Fader>("gain", Fader::Way::LYING), 2, 40, true)}}}); }
 };
 
 class BiquadPanel : public RackPanel {
  public:
   using RackPanel::RackPanel;
+  Format format() const override { return {kFull, 2}; }
   void compose() {
     curve_ = &add<CurveView>("Response", charts(), scaleOf(parameterOf("fc")), ValueScale::decibels(-24.0f, 24.0f));
     curve_->setMarks(kFrequencyMarks);
@@ -245,12 +250,11 @@ class BiquadPanel : public RackPanel {
     }));
     keep(curve_->wheeled.connect([this](int, int direction, bool fine) { edit("Q", scaleOf(parameterOf("Q")).stepped(number("Q"), direction, fine)); }));
     watchTurns(*curve_);
-    band({{{item(*curve_, 5, 40, true)}}});
-    auto gain = knobItem("peakGainDB");
+    auto gain = knobItem("peakGainDB", Size::MEDIUM);
     gain_ = gain.widget;
     auto & type = options("type");
-    Line knobs = {knobItem("fc"), knobItem("Q"), gain};
-    band({{{item(type, 1, 14)}, {moreItem()}}, {std::move(knobs)}});
+    Line knobs = {knobItem("fc", Size::MEDIUM), knobItem("Q", Size::MEDIUM), gain};
+    band({{{item(*curve_, 9, 48, true)}}, {{item(type, 1, 14), moreItem()}, std::move(knobs)}});
   }
 
  protected:
@@ -354,13 +358,14 @@ class EnvelopePanel : public RackPanel {
 class ResonantPanel : public RackPanel {
  public:
   using RackPanel::RackPanel;
+  Format format() const override { return {kFull, 2}; }
   void compose() {
     Group knobs = {{knobItem("cut", Size::LARGE), knobItem("res", Size::LARGE)}};
     // An envelope or aftertouch sweeps between the two ends.
     sweep_ = &add<RangeBar>("Sweep", charts(), scaleOf(parameterOf("cutmin")), "Lowest", "Highest");
     keep(sweep_->changed.connect([this](float low, float high) { edit({{"cutmin", effectNumberText(low)}, {"cutmax", effectNumberText(high)}}); }));
     watchTurns(*sweep_);
-    band({std::move(knobs), {{item(*sweep_, 3, 19, true)}, {moreItem()}}});
+    band({std::move(knobs), {{item(*sweep_, 3, 40, true)}}, {{moreItem()}}});
   }
 
  protected:
@@ -375,11 +380,11 @@ class ResonantPanel : public RackPanel {
 class TremoloPanel : public RackPanel {
  public:
   using RackPanel::RackPanel;
-  Format format() const override { return {kHalf, 1}; }
+  Format format() const override { return {kFull, 1}; }
   void compose() {
     wave_ = &add<CurveView>("Wave", charts(), ValueScale::seconds(0.0f, 1.0f, ValueScale::Taper::LINEAR), ValueScale::number(0.0f, 2.0f));
-    wave_->setMarks({{0.5f, "500 ms"}});
-    band({{{item(*wave_, 4, 19, true)}}, {{knobItem("frequency"), knobItem("amplitude")}}, {{moreItem()}}});
+    wave_->setMarks({{0.25f, "250 ms"}, {0.5f, "500 ms"}, {0.75f, "750 ms"}});
+    band({{{item(*wave_, 4, 40, true)}}, {{knobItem("frequency"), knobItem("amplitude")}}, {{moreItem()}}});
   }
 
  protected:
@@ -397,8 +402,9 @@ class TremoloPanel : public RackPanel {
 class ChorusPanel : public RackPanel {
  public:
   using RackPanel::RackPanel;
+  Format format() const override { return {kFull, 1}; }
   void compose() {
-    band({{{knobItem("rate", Size::LARGE), knobItem("depth", Size::LARGE)}}, {{knobItem("delay"), knobItem("mix")}, {item(control<Stepper>("voices"), 2, 10), moreItem()}}});
+    band({{{knobItem("rate"), knobItem("depth"), knobItem("delay"), knobItem("mix")}}, {{item(control<Stepper>("voices"), 2, 14)}}, {{moreItem()}}});
   }
 
  protected:
@@ -445,12 +451,12 @@ class PhaserPanel : public RackPanel {
 class DistortionPanel : public RackPanel {
  public:
   using RackPanel::RackPanel;
+  Format format() const override { return {kFull, 2}; }
   void compose() {
     curve_ = &add<CurveView>("Curve", charts(), ValueScale::number(-1.0f, 1.0f), ValueScale::number(-1.1f, 1.1f));
     auto drive = knobItem("drive", Size::LARGE);
     drive_ = drive.widget;
     param_ = &knob("param", Size::LARGE);
-    band({{{item(*curve_, 7, 19)}}, {{drive, item(*param_, Knob::rowsOf(Size::LARGE), Knob::colsOf(Size::LARGE))}}});
     // Another type gives the setting it shares another meaning, so it starts from one that can be heard.
     auto & type = add<cellui::SegmentedControl>("Type", std::vector<std::string>{"Tanh", "Soft clip", "Hard clip", "Bitcrush"});
     type_ = &type;
@@ -460,7 +466,9 @@ class DistortionPanel : public RackPanel {
       if (choice == 3) change.push_back({"param", "8"});
       edit(std::move(change));
     }));
-    band({{{item(type, 1, type.preferredWidth()), moreItem()}}});
+    band({{{item(*curve_, 7, 26, true)}},
+          {{drive, item(*param_, Knob::rowsOf(Size::LARGE), Knob::colsOf(Size::LARGE))}},
+          {{item(type, 1, type.preferredWidth())}, {moreItem()}}});
   }
 
  protected:

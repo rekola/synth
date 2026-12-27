@@ -42,13 +42,14 @@ class RackPanel : public cellui::Widget {
   RackPanel(cellui::ChildOf parent, std::string element, const cellui::Charts & charts, float sample_rate);
 
   // The proportions are those of 19-inch equipment, in cells twice as high as they are wide: a full width is 109 cells
-  // and a rack unit 5 rows, the title of the unit one of them. Two halves with a cell between them are a full width.
+  // and a rack unit 5 rows, the title of the unit one of them. Two halves with a cell between them are a full
+  // width; what the sound goes through in turn is never a half, so the order is always from the top down.
   static constexpr int kUnitRows = 5, kFull = 109, kHalf = 54;
   static constexpr int kBus = kFull - 9; // beside the return level
   struct Format {
     int cols, units;
   };
-  virtual Format format() const { return {kHalf, 2}; }
+  virtual Format format() const { return {kFull, 2}; }
   int innerCols() const { return format().cols - 2 * kSide; }
   // The rows a height takes in whole rack units.
   static int wholeUnits(int rows) { return (rows + kUnitRows - 1) / kUnitRows * kUnitRows; }
