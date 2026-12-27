@@ -335,7 +335,7 @@ A song has a list of **sources**, which produce a value over time, and
 **routings**, each of which takes one source to one parameter. The LFO is the
 only kind of source. Sources are numbered per kind: LFO 1, LFO 2.
 
-The effects rack's list has an entry, **Sources**, with one panel for each
+The effects rack has a column, **Sources**, with one panel for each
 source and a unit that adds one (`show-sources` goes there). Editing a source
 changes every routing that uses it; the panel's title says how many there are.
 
@@ -1011,17 +1011,37 @@ the other way round, is refused.
 ## Effects rack
 
 The third view (Tab goes round Live View, the arrangement and the rack,
-Shift+Tab the other way; `rack-view`, `--view rack`) shows the effects as a
-rack. On the left is a list of where effects are: the send bus
-(`docs/bus_effects.md`), each track, and the master, whose effects are around
-every track. On the right are the units of the chosen one, stacked in the order
-the sound goes through them. For a track that is its instrument, its effects
-(the innermost first) and its sends.
+Shift+Tab the other way; `rack-view`, `--view rack`) shows the song's devices
+as a rack. Each track is a column, in the order of the song, and so is each
+group, before its tracks. At the right end are the master, whose effects are
+around every track, the send bus (`docs/bus_effects.md`) and the sources
+("Sources and routings" above). A column holds its units in the order the sound
+goes through them: a track's instrument, its effects (the innermost first), its
+sends, and where it goes on to.
 
-Each unit has a title row and the panel of its effect. The title row has a
-button that folds the panel, the power button, the effect's name, its preset
-where it has presets (`*` when something differs from the preset), and what
-else the effect is on. A bus effect's return level stands beside its panel.
+An effect is in one column only, that of the track or the group it is around;
+one around several tracks that are in no group has a column of its own. The
+other columns lead to it: the last row of a track in a group is **→** and the
+group's name, with the effects that are there, and Enter or a click goes to it.
+The instrument's row says which other tracks play the same one, and the sends'
+row what the two bus effects are.
+
+A panel always has the same layout and size, whatever the size of the window.
+What does not fit is scrolled to: the columns sideways, and each column up and
+down by itself. The focus is always brought into view.
+
+A whole column can be folded to a narrow one with its titles, for an overview:
+Enter on its heading, a click on the arrow, or `fold-rack-column`.
+`fold-other-rack-columns` folds all but the one with the focus, and opens them
+again. Enter or a click on a title in a folded column opens it there.
+
+The column with the focus is the current track, here and in the other views,
+and has a coloured heading.
+
+Each unit has a title row and the panel of its effect. The title row has the
+power button, the effect's name and its preset where it has presets (`*` when
+something differs from the preset). A bus effect's return level stands beside
+its panel.
 
 Everything turned here is heard at once and is an ordinary edit of the song,
 so undo works as everywhere. A drag is one undo step, and so is a run of key
@@ -1030,12 +1050,13 @@ turned off, added, moved or taken away.
 
 | Key | Does |
 |---|---|
-| Left / Right | the control before / after |
-| Page Up / Page Down | the unit before / after |
+| Left / Right | the control before / after, going on into the next column |
+| Ctrl+Left / Ctrl+Right (C-Left / C-Right) | the column before / after |
+| Page Up / Page Down | the unit before / after in the column |
 | Up / Down | turn the control (Shift: fine steps); on a title, the unit before / after |
 | digits, `-`, `.` | type a value; Enter takes it, Escape does not |
 | Delete, Backspace | on a control its default; on a title, remove the effect |
-| Enter | on a name, choose another effect for this place; on a button, press it; on a graph, a form with its values |
+| Enter | on a column's heading, fold or open it; on a name, choose another effect for this place; on a button, press it; on a graph, a form with its values |
 | Home / End | the ends of a control's range; on a curve, the point before / after |
 | Ctrl+Up / Ctrl+Down (C-Up / C-Down) | move the effect up / down |
 | Ctrl+X, Ctrl+C, Ctrl+V (C-w, M-w, C-y) | cut, copy, paste the effect with its settings |
@@ -1043,11 +1064,13 @@ turned off, added, moved or taken away.
 With the pointer: drag a control up or down (Shift: finer), wheel over it to
 step it, double-click it for its default, right-click for its menu. Drag the
 points of a curve. Drag a title onto another unit to move the effect there. A
-right-click on a title has all that can be done with the unit. The note keys
-play the current track, to hear what is being turned.
+right-click on a title has all that can be done with the unit. The wheel beside
+the controls scrolls the column under it, with Shift the columns sideways. The
+note keys play the current track, to hear what is being turned.
 
 `toggle-effect`, `switch-effect`, `add-effect`, `remove-effect`,
-`move-effect-up`, `move-effect-down`, `choose-effect-preset` and `fold-effect`
+`move-effect-up`, `move-effect-down`, `choose-effect-preset`,
+`next-rack-column` and `previous-rack-column`
 are the same as commands (M-x). Switching to another effect starts from that
 effect's own settings.
 

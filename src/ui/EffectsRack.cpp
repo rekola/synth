@@ -34,8 +34,8 @@ using cellui::ValueScale;
 
 namespace {
 
-constexpr int kListCols = 24;
 constexpr int kLevelCols = 9; // the return fader beside a bus unit's panel
+constexpr int kFoldedCols = 22;
 constexpr int kPresetCols = 18;
 
 cellui::ControlSkin skinOf(const PanelColors & colors) {
@@ -101,7 +101,7 @@ RackTitle::RackTitle(cellui::ChildOf parent) : Widget(parent) {
     if (e.button == 3) menu_requested.emit(e.row, e.col);
     if (e.button != 1) return Handled::no;
     pressed.emit();
-    if (look_.folds && col < kPowerCol)
+    if (look_.heading && col < nameCol())
       fold_toggled.emit();
     else {
       press_row_ = e.row;
@@ -135,8 +135,11 @@ RackTitle::RackTitle(cellui::ChildOf parent) : Widget(parent) {
       dropped.emit(-1);
       return Handled::yes;
     }
-    if (e.key != Key::Enter || e.mods.ctrl || e.mods.alt || e.mods.meta || !look_.offers || e.repeat) return Handled::no;
-    offer();
+    if (e.key != Key::Enter || e.mods.ctrl || e.mods.alt || e.mods.meta || !(look_.offers || look_.heading) || e.repeat) return Handled::no;
+    if (look_.heading)
+      fold_toggled.emit();
+    else
+      offer();
     return Handled::yes;
   });
 }
@@ -155,6 +158,9 @@ void RackTitle::restyle(const StyleProvider & styles) {
   quiet_ = colors.quiet;
   focus_bg_ = styles.highlight_bg_color;
   focus_ink_ = styles.highlight_fg_color;
+  heading_bg_ = styles.window_bg_color;
+  heading_ink_ = colors.ink;
+  selected_bg_ = styles.row_selected_bg_color;
   draw();
 }
 
@@ -169,19 +175,22 @@ void RackTitle::draw() {
   if (!hasPlane() || getDim().second <= 0) return;
   const int cols = getDim().second;
   const bool lit = focused_ || look_.target;
-  setBgColor(lit ? focus_bg_ : bg_);
-  setFgColor(lit ? focus_ink_ : look_.off ? quiet_
-                                          : ink_);
+  setBgColor(lit ? focus_bg_ : look_.selected ? selected_bg_
+                           : look_.heading    ? heading_bg_
+                                              : bg_);
+  setFgColor(lit ? focus_ink_ : look_.heading ? heading_ink_
+                            : look_.off       ? quiet_
+                                              : ink_);
   erase();
   fill();
-  if (look_.folds) putstr(0, 1, look_.folded ? glyph::kCollapsed : glyph::kOpen);
+  if (look_.heading) putstr(0, 1, look_.folded ? glyph::kCollapsed : glyph::kOpen);
   const int name_cols = cellui::utf8::displayWidth(look_.name);
   putstr(0, nameCol(), look_.name, cellui::kBoldFace);
-  if (look_.offers) putstr(0, nameCol() + name_cols + 1, glyph::kOffers);
+  if (look_.offers && !look_.link) putstr(0, nameCol() + name_cols + 1, glyph::kOffers);
   if (!look_.note.empty()) {
-    if (!lit) setFgColor(quiet_);
+    if (!lit && !look_.selected) setFgColor(quiet_);
     const int room = std::min(cols / 2, cols - nameEnd() - 2), wide = cellui::utf8::displayWidth(look_.note);
-    if (room > 4) putstr(0, cols - 1 - std::min(room, wide), cellui::utf8::truncateToWidth(look_.note, room));
+    if (room >= std::min(wide, 16)) putstr(0, cols - 1 - std::min(room, wide), cellui::utf8::truncateToWidth(look_.note, room));
   }
   invalidate();
 }
@@ -189,7 +198,9 @@ void RackTitle::draw() {
 cellui::SemanticInfo RackTitle::semantics() const {
   auto info = semanticInfo(cellui::Role::Button, look_.note);
   if (look_.offers) info.actions.push_back(cellui::Action::Press);
-  if (look_.folds) {
+  if (look_.heading) {
+    info.actions.push_back(cellui::Action::Press);
+    info.state.selected = look_.selected;
     info.state.expanded = !look_.folded;
     info.actions.push_back(look_.folded ? cellui::Action::Expand : cellui::Action::Collapse);
   }
@@ -204,7 +215,11 @@ cellui::ActionResult RackTitle::perform(const cellui::ActionRequest & request) {
     offer();
     return ActionResult::Applied;
   }
-  if (look_.folds && request.action == (look_.folded ? Action::Expand : Action::Collapse)) {
+  if (request.action == Action::Press && look_.heading) {
+    pressed.emit();
+    return ActionResult::Applied;
+  }
+  if (look_.heading && request.action == (look_.folded ? Action::Expand : Action::Collapse)) {
     fold_toggled.emit();
     return ActionResult::Applied;
   }
@@ -221,14 +236,7 @@ void EffectsRack::Unit::paint() {
 }
 
 EffectsRack::EffectsRack(cellui::Plane & parent, const cellui::Charts & charts)
-    : UIElement(parent), charts_(charts), list_(cellui::ChildOf{*this}), stack_(cellui::ChildOf{*this}) {
-  list_.setAccessibleName("Where the effects are");
-  connections_.push_back(list_.activated.connect([this](int) { stepUnit(1); }));
-  connections_.push_back(list_.on<cellui::FocusIn>([this](const cellui::FocusIn &, EventContext &) {
-    focus_ = &list_;
-    return Handled::no;
-  }));
-  focus_ = &list_;
+    : UIElement(parent), charts_(charts) {
   // Whatever in the rack drew itself: the frame is to be shown.
   connections_.push_back(on<cellui::Invalidated>([this](const cellui::Invalidated &, EventContext &) {
     changed_ = true;
@@ -258,14 +266,48 @@ EffectsRack::EffectsRack(cellui::Plane & parent, const cellui::Charts & charts)
     player.release(key);
     return Handled::yes;
   }));
-  // A wheel no control took scrolls the units.
+  // A wheel no control took scrolls the column under it, or goes across the columns.
   connections_.push_back(on<cellui::Wheel>([this](const cellui::Wheel & e, EventContext &) {
-    top_ += e.dy > 0 ? 3 : e.dy < 0 ? -3
-                                    : 0;
-    placeUnits();
+    // Turned away from the user it goes up, and with Shift left.
+    const int across = e.dx != 0 ? e.dx : e.mods.shift ? -e.dy
+                                                       : 0;
+    if (across != 0) {
+      scrollColumns(across > 0 ? 8 : -8);
+      return Handled::yes;
+    }
+    const int col = e.col - screenPosition().second + left_;
+    for (auto & column : columns_) {
+      if (col < column->left || col >= column->left + column->cols) continue;
+      column->top -= 3 * e.dy;
+      placeUnits(*column);
+    }
     return Handled::yes;
   }));
+  handle<cellui::MouseDown>([this](const cellui::MouseDown & e, EventContext &) { return e.button == 1 && dragBar(e) ? Handled::yes : Handled::no; });
+  handle<cellui::MouseMove>([this](const cellui::MouseMove & e, EventContext &) {
+    auto column = this->column(bar_of_);
+    if (!bar_drag_.active() || !column) return Handled::no;
+    column->top = bar_drag_.offset(viewRows(), column->content_rows, viewRows(), e.row - screenPosition().first - 1);
+    placeUnits(*column);
+    return Handled::yes;
+  });
+  handle<cellui::MouseUp>([this](const cellui::MouseUp &, EventContext &) {
+    bar_drag_.end();
+    return Handled::no;
+  });
   defineCommands();
+}
+
+bool EffectsRack::dragBar(const cellui::MouseDown & e) {
+  const auto [row, col] = localCell(e.row, e.col);
+  for (auto & column : columns_) {
+    if (col != column->left + column->cols - left_ || row < 1) continue;
+    bar_of_ = column->which;
+    if (auto to = bar_drag_.begin(viewRows(), column->content_rows, viewRows(), column->top, row - 1)) column->top = *to;
+    placeUnits(*column);
+    return bar_drag_.active();
+  }
+  return false;
 }
 
 void EffectsRack::defineCommands() {
@@ -291,13 +333,21 @@ void EffectsRack::defineCommands() {
   define("kill-ring-save", [this, keep](Unit & unit) {
     if (keep(unit)) getController().log("Copied " + unit.title.name());
   });
-  define("yank", [this](Unit & unit) {
+  commands_.define(Command{"yank"}, [this] {
+    auto column = here();
+    if (!column) return;
+    endTurn();
     if (!killed_) return getController().log("No effect has been cut or copied");
-    if (effectParameters(killed_->element).empty() || shown_ == kSources) return;
+    const bool bus = column->which == kBus;
+    if (effectParameters(killed_->element).empty() || column->which == kSources) return;
     // A bus effect goes in a slot of the bus, a track effect around a track.
-    if ((findBusEffectDescriptor(killed_->element) != nullptr) != (shown_ == 0)) return getController().log(shown_ == 0 ? "A track effect cannot go on the send bus" : "A bus effect cannot go on a track");
-    if (shown_ == 0) return put(unit, *killed_);
-    afterPut(effectedit::add(getController().getSong(), shown_, *killed_));
+    if ((findBusEffectDescriptor(killed_->element) != nullptr) != bus) return getController().log(bus ? "A track effect cannot go on the send bus" : "A bus effect cannot go on a track");
+    if (!bus) return afterPut(effectedit::add(getController().getSong(), column->which, *killed_));
+    auto unit = selected();
+    for (auto & slot : column->units)
+      if (!unit && slot->model.kind == Kind::EMPTY_SLOT) unit = slot.get();
+    if (!unit) return getController().log("Both effects of the bus are in use");
+    put(*unit, *killed_);
   });
   define("toggle-effect", [this](Unit & unit) {
     if (unit.model.kind == Kind::EFFECT) effectedit::setEnabled(getController().getSong(), unit.model.place, !effectedit::isEnabled(getController().getSong(), unit.model.place));
@@ -312,13 +362,26 @@ void EffectsRack::defineCommands() {
     auto [row, col] = unit.preset->screenPosition();
     choosePreset(unit, row, col);
   });
-  define("fold-effect", [this](Unit & unit) { unit.title.fold_toggled.emit(); });
+  commands_.define(Command{"fold-rack-column"}, [this] {
+    if (auto column = here()) setFolded(*column, !column->folded);
+  });
+  // The one being worked on alone, or all of them again.
+  commands_.define(Command{"fold-other-rack-columns"}, [this] {
+    auto kept = here();
+    const bool fold = std::any_of(columns_.begin(), columns_.end(), [&](auto & column) { return column.get() != kept && !column->folded; });
+    for (auto & column : columns_) setFolded(*column, column.get() != kept && fold);
+  });
+  commands_.define(Command{"next-rack-column"}, [this] { stepColumn(1); });
+  commands_.define(Command{"previous-rack-column"}, [this] { stepColumn(-1); });
   commands_.define(Command{"add-effect"}, [this] {
-    if (shown_ == kSources) return addSource();
-    for (auto & unit : units_) {
+    auto column = here();
+    if (!column) return;
+    if (column->which == kSources) return addSource();
+    for (auto & unit : column->units) {
       if (unit->model.kind != Kind::EMPTY_SLOT && unit->model.kind != Kind::ADD) continue;
+      focus(&unit->title); // the menu opens beside it, so it is to be in view
       auto [row, col] = unit->title.screenPosition();
-      return offerEffects(*unit, row, col + 3);
+      return offerEffects(*unit, row, col + 2);
     }
     getController().log("Both effects of the bus are in use");
   });
@@ -329,6 +392,8 @@ void EffectsRack::defineCommands() {
   keymap_.bind(Shortcut{.terminal = "C-y", .desktop = "Ctrl+V"}, Command{"yank"});
   keymap_.bind(Shortcut{.terminal = "C-Up", .desktop = "Ctrl+Up"}, Command{"move-effect-up"});
   keymap_.bind(Shortcut{.terminal = "C-Down", .desktop = "Ctrl+Down"}, Command{"move-effect-down"});
+  keymap_.bind(Shortcut{.terminal = "C-Right", .desktop = "Ctrl+Right"}, Command{"next-rack-column"});
+  keymap_.bind(Shortcut{.terminal = "C-Left", .desktop = "Ctrl+Left"}, Command{"previous-rack-column"});
   assertCommandBindingsValid();
 }
 
@@ -338,62 +403,57 @@ bool EffectsRack::render(const StyleProvider & styles, bool refresh, bool focuse
   if (!activeModal()) {
     released_widgets_ = std::exchange(gone_widgets_, {});
     released_ = std::exchange(gone_, {});
+    released_columns_ = std::exchange(gone_columns_, {});
   }
   auto & song = getController().getSong();
   const auto version = song.getVersion();
   const uint64_t packed = (static_cast<uint64_t>(static_cast<uint32_t>(version.getMajor())) << 32) | static_cast<uint32_t>(version.getMinor());
   const bool song_changed = refresh || seen_song_ != &song || seen_version_ != packed;
-  // It follows the track chosen elsewhere, unless it shows the bus or the master.
   const int current = song.getCurrentTrackId();
   const bool other_track = current != seen_track_;
   seen_track_ = current;
   if (song_changed) {
+    if (seen_song_ != &song)
+      for (auto & column : columns_) column->folded = false;
     seen_song_ = &song;
     seen_version_ = packed;
-    syncList();
+    syncColumns();
   }
-  if (other_track && shown_ > 0 && shown_ != song.getMasterTrack().getInternalId()) show(current);
-  if (list_.cursor() != list_cursor_ && list_.cursor() >= 0) {
-    list_cursor_ = list_.cursor();
-    const int chosen = list_ids_[static_cast<size_t>(list_cursor_)];
-    if (chosen != shown_) {
-      top_ = 0;
-      shown_ = chosen;
-      arrange_ = true;
-      auto playable = song.getPlayableTrackIds();
-      if (std::find(playable.begin(), playable.end(), chosen) != playable.end()) {
-        song.setCurrentTrackId(chosen);
-        seen_track_ = chosen;
-      }
-      syncUnits();
-    }
-  }
-  if (song_changed) syncUnits();
+  // It follows the track chosen elsewhere, unless what is worked on is of no track.
+  const auto at = here();
+  if (!at || (other_track && at->which > 0 && !isMaster(at->which) && at->which != current)) goTo(current);
   if (refresh) {
     setBgColor(styles.window_bg_color);
     erase();
     fill();
-    stack_.setBgColor(styles.window_bg_color);
-    stack_.erase();
-    stack_.fill();
-    for (auto & unit : units_) {
-      unit->title.restyle(styles);
-      unit->skin = skinOf(styles.panel(PanelLook::PLAIN));
-      if (unit->preset) unit->preset->setSkin(unit->skin);
-      for (auto & knob : unit->sends) knob->setSkin(unit->skin);
-      for (auto & row : unit->route_rows) row->restyle(unit->skin, styles.panel(PanelLook::PLAIN).quiet);
-      if (unit->panel) {
-        unit->panel->restyle(styles);
-        unit->skin.background = unit->panel->plate();
+    for (auto & column : columns_) {
+      column->head.restyle(styles);
+      for (cellui::Widget * under : {static_cast<cellui::Widget *>(column.get()), &column->body}) {
+        under->setBgColor(styles.window_bg_color);
+        under->erase();
+        under->fill();
       }
-      if (unit->level) unit->level->setSkin(unit->skin);
-      unit->paint();
+      for (auto & unit : column->units) {
+        unit->title.restyle(styles);
+        unit->skin = skinOf(styles.panel(PanelLook::PLAIN));
+        if (unit->preset) unit->preset->setSkin(unit->skin);
+        for (auto & knob : unit->sends) knob->setSkin(unit->skin);
+        for (auto & row : unit->route_rows) row->restyle(unit->skin, styles.panel(PanelLook::PLAIN).quiet);
+        if (unit->panel) {
+          unit->panel->restyle(styles);
+          unit->skin.background = unit->panel->plate();
+        }
+        if (unit->level) unit->level->setSkin(unit->skin);
+        unit->paint();
+      }
     }
   }
-  if (arrange_) arrange();
+  if (arrange_) arrangeColumns();
   // How much the compressors take away.
-  for (auto & unit : units_) {
-    if (unit->panel && unit->model.element == "compressor") {
+  for (auto & column : columns_) {
+    if (!inView(*column)) continue;
+    for (auto & unit : column->units) {
+      if (!unit->panel || unit->model.element != "compressor") continue;
       const auto info = getController().getPlaybackInfo().getTrackInfo(unit->model.place.track_id);
       unit->panel->meter(info.isActive() && !unit->title.look().off ? info.getMeterValue() : 0.0f);
     }
@@ -408,75 +468,184 @@ void EffectsRack::setShown(bool shown) {
   shown_on_screen_ = shown;
 }
 
-cellui::Widget * EffectsRack::focusTarget() { return focus_ ? focus_ : &list_; }
+cellui::Widget * EffectsRack::focusTarget() { return focus_ ? focus_ : this; }
 
 bool EffectsRack::isReaderActive() const {
   auto control = dynamic_cast<const cellui::ValueControl *>(focus_);
   return control && control->entering();
 }
 
-void EffectsRack::syncList() {
-  auto & song = getController().getSong();
-  std::vector<cellui::TreeRow> rows = {{0, "Bus", true}};
-  list_ids_ = {0};
-  for (int id : song.getPlayableTrackIds()) {
-    rows.push_back({0, trackLabel(song, id)});
-    list_ids_.push_back(id);
+// --- The columns
+
+const Song & EffectsRack::song() const { return getController().getSong(); }
+
+bool EffectsRack::isMaster(int which) const { return which == song().getMasterTrack().getInternalId(); }
+
+bool EffectsRack::isTrack(int which) const {
+  const auto playable = song().getPlayableTrackIds();
+  return std::find(playable.begin(), playable.end(), which) != playable.end();
+}
+
+int EffectsRack::homeOf(int effect_id) const {
+  auto & master = song().getMasterTrack();
+  const Track * at = master.getChildByInternalId(effect_id);
+  while (at && at->getType() == TrackType::EFFECT && at->getChildren().size() == 1) at = at->getChildren()[0].get();
+  if (!at) return master.getInternalId();
+  if (at->getType() != TrackType::EFFECT) return at->getInternalId();
+  // Around several tracks that are in no group: a column of its own, or the master's where it is around everything.
+  const auto around_all = effectedit::chainOf(song(), master.getInternalId());
+  return std::find(around_all.begin(), around_all.end(), at->getInternalId()) != around_all.end() ? master.getInternalId() : at->getInternalId();
+}
+
+std::vector<int> EffectsRack::effectsIn(int which) const {
+  std::vector<int> out;
+  if (which <= 0) return out;
+  auto at = song().getMasterTrack().getChildByInternalId(which);
+  if (at && at->getType() == TrackType::EFFECT) out.push_back(which);
+  for (int id : effectedit::chainOf(song(), which))
+    if (homeOf(id) == which) out.push_back(id);
+  return out;
+}
+
+int EffectsRack::nextOf(int which) const {
+  auto & master = song().getMasterTrack();
+  int next = master.getInternalId();
+  // From the outside in, so the last one found is the nearest.
+  for (const Track * at = &master; at && at->getInternalId() != which;) {
+    const Track * inner = nullptr;
+    for (auto & child : at->getChildren())
+      if (child->getInternalId() == which || child->getChildByInternalId(which)) inner = child.get();
+    if (!inner || inner->getInternalId() == which) break;
+    if (inner->getType() == TrackType::GROUP)
+      next = inner->getInternalId();
+    else if (inner->getType() == TrackType::EFFECT)
+      if (const int home = homeOf(inner->getInternalId()); home != which) next = home;
+    at = inner;
   }
-  rows.push_back({0, "Master", true});
-  list_ids_.push_back(song.getMasterTrack().getInternalId());
-  rows.push_back({0, "Sources", true});
-  list_ids_.push_back(kSources);
-  list_.setRows(std::move(rows));
-  if (std::find(list_ids_.begin(), list_ids_.end(), shown_) == list_ids_.end()) shown_ = 0;
-  show(shown_);
+  return next;
 }
 
-void EffectsRack::show(int which) {
-  auto at = std::find(list_ids_.begin(), list_ids_.end(), which);
-  if (at == list_ids_.end()) return;
-  const int row = static_cast<int>(at - list_ids_.begin());
-  if (list_.cursor() != row) list_.setCursor(row);
-  if (which == shown_) list_cursor_ = row;
+std::vector<int> EffectsRack::columnIds() const {
+  std::vector<int> ids;
+  auto add = [&ids](int id) {
+    if (std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id);
+  };
+  const int master = song().getMasterTrack().getInternalId();
+  for (int track : song().getClipColumnIds(false)) {
+    // What is around several tracks comes before the first of them, as a group does.
+    auto chain = effectedit::chainOf(song(), track);
+    for (auto it = chain.rbegin(); it != chain.rend(); ++it)
+      if (const int home = homeOf(*it); home != master && home != track) add(home);
+    add(track);
+  }
+  add(master);
+  ids.push_back(kBus);
+  ids.push_back(kSources);
+  return ids;
 }
 
-std::vector<EffectsRack::Model> EffectsRack::models() const {
-  auto & song = getController().getSong();
+std::string EffectsRack::nameOf(int which) const {
+  if (which == kBus) return "Send Bus";
+  if (which == kSources) return "Sources";
+  if (isMaster(which)) return "Master";
+  if (isTrack(which)) return trackLabel(song(), which);
+  auto track = song().getMasterTrack().getChildByInternalId(which);
+  if (track && track->getType() == TrackType::GROUP) return track->getName().empty() ? "Group" : track->getName();
+  return "Several tracks";
+}
+
+void EffectsRack::syncColumns() {
+  const auto ids = columnIds();
+  const auto was = here();
+  const auto before = std::find_if(columns_.begin(), columns_.end(), [&](auto & column) { return column.get() == was; }) - columns_.begin();
+  std::vector<std::unique_ptr<Column>> columns;
+  auto & styles = synthStyles();
+  for (int id : ids) {
+    auto kept = std::find_if(columns_.begin(), columns_.end(), [&](auto & column) { return column && column->which == id; });
+    if (kept != columns_.end()) {
+      columns.push_back(std::move(*kept));
+      continue;
+    }
+    auto made = std::make_unique<Column>(cellui::ChildOf{*this}, id);
+    auto & column = *made;
+    column.setBgColor(styles.window_bg_color);
+    column.body.setBgColor(styles.window_bg_color);
+    column.head.restyle(styles);
+    column.connections.push_back(column.head.pressed.connect([this, &column] { focus(&column.head); }));
+    column.connections.push_back(column.head.fold_toggled.connect([this, &column] { setFolded(column, !column.folded); }));
+    column.connections.push_back(column.head.menu_requested.connect([this, &column](int row, int col) { columnMenu(column, row, col); }));
+    watchFocus(column.connections, column.head);
+    columns.push_back(std::move(made));
+  }
+  bool lost = false;
+  for (auto & column : columns_) {
+    if (!column) continue;
+    lost |= column.get() == was;
+    if (turning_ && &turning_->column == column.get()) endTurn();
+    column->setVisible(false);
+    column->detach();
+    gone_columns_.push_back(std::move(column));
+  }
+  columns_ = std::move(columns);
+  for (auto & column : columns_) {
+    column->stale = true;
+    feedHead(*column);
+  }
+  if (lost) {
+    focus_ = nullptr;
+    goTo(columns_[std::min(static_cast<size_t>(before), columns_.size() - 1)]->which);
+  }
+  arrange_ = true;
+}
+
+void EffectsRack::feedHead(Column & column) {
+  RackTitle::Look look;
+  look.name = nameOf(column.which);
+  look.heading = true;
+  look.folded = column.folded;
+  look.selected = &column == here();
+  if (column.which > 0 && !isTrack(column.which) && !isMaster(column.which)) look.note = counted(static_cast<int>(effectedit::tracksIn(song(), column.which).size()), "track");
+  column.head.setLook(std::move(look));
+}
+
+std::vector<EffectsRack::Model> EffectsRack::models(int which) const {
   std::vector<Model> out;
-  if (shown_ == kSources) {
-    for (auto & source : song.getSources()) out.push_back({Kind::SOURCE, EffectPlace::track(0), source.element(), source.id()});
+  if (which == kSources) {
+    for (auto & source : song().getSources()) out.push_back({Kind::SOURCE, EffectPlace::track(0), source.element(), source.id()});
     out.push_back({Kind::ADD_SOURCE, EffectPlace::track(0), ""});
     return out;
   }
-  if (shown_ == 0) {
+  if (which == kBus) {
     for (int slot : {0, 1}) {
-      auto element = effectedit::element(song, EffectPlace::bus(slot));
+      auto element = effectedit::element(song(), EffectPlace::bus(slot));
       out.push_back({element.empty() ? Kind::EMPTY_SLOT : Kind::EFFECT, EffectPlace::bus(slot), element});
     }
     return out;
   }
-  const bool master = shown_ == song.getMasterTrack().getInternalId();
-  // As the sound goes: what makes it, the effects from the innermost out, where it is sent.
-  if (!master) out.push_back({Kind::INSTRUMENT, EffectPlace::track(shown_), ""});
-  for (int id : effectedit::chainOf(song, shown_)) out.push_back({Kind::EFFECT, EffectPlace::track(id), effectedit::element(song, EffectPlace::track(id))});
-  out.push_back({Kind::ADD, EffectPlace::track(shown_), ""});
-  if (!master) out.push_back({Kind::SENDS, EffectPlace::track(shown_), ""});
+  // As the sound goes: what makes it, the effects from the innermost out, where it is sent and what it goes on to.
+  const auto place = EffectPlace::track(which);
+  if (isTrack(which)) out.push_back({Kind::INSTRUMENT, place, ""});
+  for (int id : effectsIn(which)) out.push_back({Kind::EFFECT, EffectPlace::track(id), effectedit::element(song(), EffectPlace::track(id))});
+  out.push_back({Kind::ADD, place, ""});
+  if (isTrack(which)) out.push_back({Kind::SENDS, place, ""});
+  if (!isMaster(which)) out.push_back({Kind::LINK, place, ""});
   return out;
 }
 
-void EffectsRack::syncUnits() {
-  auto wanted = models();
-  const Unit * was = selected();
+void EffectsRack::syncUnits(Column & column) {
+  column.stale = false;
+  auto & units_ = column.units;
+  auto wanted = models(column.which);
+  const Unit * was = here() == &column ? selected() : nullptr;
   size_t at = 0;
   for (; was && at < units_.size() && units_[at].get() != was; at++) {
   }
-  const bool in_units = was != nullptr;
   std::vector<std::unique_ptr<Unit>> units;
   bool same = wanted.size() == units_.size();
   for (size_t i = 0; i < wanted.size(); i++) {
     auto kept = std::find_if(units_.begin(), units_.end(), [&](auto & unit) { return unit && unit->model == wanted[i]; });
     same &= kept != units_.end() && static_cast<size_t>(kept - units_.begin()) == i;
-    units.push_back(kept != units_.end() ? std::move(*kept) : make(wanted[i]));
+    units.push_back(kept != units_.end() ? std::move(*kept) : make(column, wanted[i]));
   }
   bool lost = false;
   for (auto & unit : units_) {
@@ -489,50 +658,36 @@ void EffectsRack::syncUnits() {
   }
   units_ = std::move(units);
   for (auto & unit : units_) feed(*unit);
-  if (!same) arrange_ = true;
-  if (wanted_) {
-    for (auto & unit : units_)
-      if (unit->model.place == *wanted_ && (unit->model.kind == Kind::EFFECT || unit->model.kind == Kind::EMPTY_SLOT)) {
-        focus(&unit->title);
-        lost = false;
-      }
-    wanted_.reset();
+  if (!same) column.arrange = true;
+  if (lost) {
+    focus_ = nullptr;
+    focus(&units_[std::min(at, units_.size() - 1)]->title);
   }
-  if (wanted_source_) {
-    for (auto & unit : units_)
-      if (unit->model.kind == Kind::SOURCE && unit->model.source == *wanted_source_) {
-        focus(&unit->title);
-        lost = false;
-      }
-    wanted_source_.reset();
-  }
-  if (in_units && lost) focus(units_.empty() ? static_cast<cellui::Widget *>(&list_) : &units_[std::min(at, units_.size() - 1)]->title);
   // A control that has gone from its panel, or was turned off, gives the focus to its unit.
-  if (auto unit = selected(); unit && focus_ != &list_) {
+  if (auto unit = here() == &column ? selected() : nullptr) {
     auto all = stops(*unit);
     if (std::find(all.begin(), all.end(), focus_) == all.end()) focus(&unit->title);
   }
 }
 
-std::unique_ptr<EffectsRack::Unit> EffectsRack::make(Model model) {
-  auto made = std::make_unique<Unit>(cellui::ChildOf(stack_), std::move(model));
+std::unique_ptr<EffectsRack::Unit> EffectsRack::make(Column & column, Model model) {
+  auto made = std::make_unique<Unit>(cellui::ChildOf(column.body), column, std::move(model));
   auto & unit = *made;
   auto & styles = synthStyles();
   auto & keep = unit.connections;
   unit.skin = skinOf(styles.panel(PanelLook::PLAIN));
   unit.title.restyle(styles);
   keep.push_back(unit.title.menu_requested.connect([this, &unit](int row, int col) { unitMenu(unit, row, col); }));
-  keep.push_back(unit.title.offer_requested.connect([this, &unit](int row, int col) { offerEffects(unit, row, col); }));
+  keep.push_back(unit.title.offer_requested.connect([this, &unit](int row, int col) {
+    // A folded column opens at what was chosen in it.
+    if (unit.column.folded && unit.model.kind != Kind::LINK) {
+      setFolded(unit.column, false);
+      return focus(&unit.title);
+    }
+    offerEffects(unit, row, col);
+  }));
   keep.push_back(unit.title.dragged.connect([this, &unit](int row) { dragUnit(unit, row, false); }));
   keep.push_back(unit.title.dropped.connect([this, &unit](int row) { dragUnit(unit, row, true); }));
-  keep.push_back(unit.title.fold_toggled.connect([this, &unit] {
-    if (!unit.panel && unit.sends.empty()) return;
-    unit.folded = !unit.folded;
-    if (unit.folded) focus(&unit.title);
-    feed(unit);
-    arrange_ = changed_ = true;
-    invalidate();
-  }));
   const auto place = unit.model.place;
   auto song = [this]() -> Song & { return getController().getSong(); };
   if (unit.model.kind == Kind::EFFECT) {
@@ -564,7 +719,7 @@ std::unique_ptr<EffectsRack::Unit> EffectsRack::make(Model model) {
       }));
       keep.push_back(unit.level->turn_began.connect([this, &unit] { beginTurn(unit, "set return"); }));
       keep.push_back(unit.level->turn_ended.connect([this] { endTurn(); }));
-      watchFocus(unit, *unit.level);
+      watchFocus(keep, *unit.level);
     }
     if (!parameters.empty()) {
       unit.panel = RackPanel::make(cellui::ChildOf(unit), unit.model.element, charts_, static_cast<float>(getController().getSampleRate()), unit.model.place.bus_slot == 1);
@@ -575,14 +730,14 @@ std::unique_ptr<EffectsRack::Unit> EffectsRack::make(Model model) {
       keep.push_back(unit.panel->turn_began.connect([this, &unit] { beginTurn(unit, "edit " + unit.title.name()); }));
       keep.push_back(unit.panel->turn_ended.connect([this] { endTurn(); }));
       keep.push_back(unit.panel->menu_requested.connect([this](cellui::Widget * control, int row, int col) { controlMenu(control, row, col); }));
-      keep.push_back(unit.panel->rearranged.connect([this] {
-        arrange_ = changed_ = true;
+      keep.push_back(unit.panel->rearranged.connect([this, &unit] {
+        unit.column.arrange = arrange_ = changed_ = true;
         invalidate();
       }));
-      for (auto child : unit.panel->children()) watchFocus(unit, *child);
+      for (auto child : unit.panel->children()) watchFocus(keep, *child);
     }
-    watchFocus(unit, *unit.power);
-    if (unit.preset) watchFocus(unit, *unit.preset);
+    watchFocus(keep, *unit.power);
+    if (unit.preset) watchFocus(keep, *unit.preset);
   }
   if (unit.model.kind == Kind::SOURCE) {
     const auto id = unit.model.source;
@@ -602,7 +757,7 @@ std::unique_ptr<EffectsRack::Unit> EffectsRack::make(Model model) {
     keep.push_back(unit.panel->turn_began.connect([this, &unit] { beginTurn(unit, "edit " + unit.title.name()); }));
     keep.push_back(unit.panel->turn_ended.connect([this] { endTurn(); }));
     keep.push_back(unit.panel->menu_requested.connect([this](cellui::Widget * control, int row, int col) { controlMenu(control, row, col); }));
-    for (auto child : unit.panel->children()) watchFocus(unit, *child);
+    for (auto child : unit.panel->children()) watchFocus(keep, *child);
   }
   if (unit.model.kind == Kind::SENDS) {
     const int track = place.track_id;
@@ -623,11 +778,11 @@ std::unique_ptr<EffectsRack::Unit> EffectsRack::make(Model model) {
       }));
       keep.push_back(knob->turn_began.connect([this, &unit] { beginTurn(unit, "set send"); }));
       keep.push_back(knob->turn_ended.connect([this] { endTurn(); }));
-      watchFocus(unit, *knob);
+      watchFocus(keep, *knob);
       unit.sends.push_back(std::move(knob));
     }
   }
-  watchFocus(unit, unit.title);
+  watchFocus(keep, unit.title);
   return made;
 }
 
@@ -637,8 +792,6 @@ void EffectsRack::feed(Unit & unit) {
   auto & place = unit.model.place;
   RackTitle::Look look;
   if (unit.model.kind == Kind::INSTRUMENT || unit.model.kind == Kind::EFFECT) feedRoutes(unit);
-  look.folds = unit.panel || !unit.sends.empty() || !unit.route_rows.empty() || unit.add_route;
-  look.folded = unit.folded;
   switch (unit.model.kind) {
     case Kind::EMPTY_SLOT:
       look.name = std::string(slotName(place.bus_slot)) + "  Add effect";
@@ -648,6 +801,13 @@ void EffectsRack::feed(Unit & unit) {
       look.name = "Add effect";
       look.offers = true;
       break;
+    case Kind::LINK: {
+      const int next = nextOf(unit.model.place.track_id);
+      look.name = std::string(glyph::kRoutedTo) + " " + nameOf(next);
+      look.offers = look.link = true;
+      for (int id : effectsIn(next)) look.note += (look.note.empty() ? "" : ", ") + effectedit::name(song, EffectPlace::track(id));
+      break;
+    }
     case Kind::SENDS: {
       look.name = "Sends";
       auto track = song.getMasterTrack().getChildByInternalId(place.track_id);
@@ -656,6 +816,8 @@ void EffectsRack::feed(Unit & unit) {
       const float levels[] = {sends.main, sends.a, sends.b};
       for (size_t i = 0; i < unit.sends.size(); i++)
         if (!unit.sends[i]->turning()) unit.sends[i]->setValue(levels[i]);
+      for (int slot : {0, 1})
+        if (!effectedit::element(song, EffectPlace::bus(slot)).empty()) look.note += std::string(look.note.empty() ? "" : ", ") + slotName(slot) + " " + effectedit::name(song, EffectPlace::bus(slot));
       break;
     }
     case Kind::ADD_SOURCE:
@@ -678,23 +840,21 @@ void EffectsRack::feed(Unit & unit) {
         look.name = pool[static_cast<size_t>(played->getInstrumentId())]->getDisplayName();
       if (look.name.empty()) look.name = track && track->getType() == TrackType::PERCUSSION_CONTROL ? "Drums" : track && track->getType() == TrackType::SAMPLE ? "Audio"
                                                                                                                                                                : "Instrument";
-      look.note = trackLabel(song, place.track_id);
+      if (played)
+        for (int id : song.getPlayableTrackIds()) {
+          auto other = dynamic_cast<const InstrumentTrack *>(song.getMasterTrack().getChildByInternalId(id));
+          if (other && other != played && other->getInstrumentId() == played->getInstrumentId()) look.note += (look.note.empty() ? "also on " : ", ") + trackLabel(song, id);
+        }
       break;
     }
     case Kind::EFFECT: {
       look.name = effectedit::name(song, place);
       if (place.isBus()) look.name = std::string(slotName(place.bus_slot)) + "  " + look.name;
-      look.offers = true;
+      look.offers = look.power = true;
       const bool on = effectedit::isEnabled(song, place);
       look.off = !on;
       unit.power->setOn(on);
-      if (!place.isBus()) {
-        for (int id : effectedit::tracksIn(song, place.track_id))
-          if (id != shown_) look.note += (look.note.empty() ? "also on " : ", ") + trackLabel(song, id);
-        if (shown_ == song.getMasterTrack().getInternalId()) look.note = "on every track";
-      } else if (place.bus_slot == 1) {
-        look.note = "feeds A";
-      }
+      if (place.bus_slot == 1) look.note = "feeds A";
       const auto values = effectedit::values(song, place);
       auto preset = values.find("preset");
       const auto chosen = preset == values.end() ? std::string() : preset->second;
@@ -731,27 +891,94 @@ void EffectsRack::feed(Unit & unit) {
   unit.title.setLook(std::move(look));
 }
 
-void EffectsRack::arrange() {
+void EffectsRack::arrangeColumns() {
   arrange_ = false;
   const auto [rows, cols] = getDim();
-  if (rows <= 0 || cols <= 0) return;
-  const int list_cols = std::min(kListCols, cols / 4);
-  list_.resize(rows, list_cols - 1);
-  list_.place(0, 0);
-  const int width = std::max(1, cols - list_cols - 1);
-  stack_.resize(rows, width);
-  stack_.place(0, list_cols);
+  if (rows <= 1 || cols <= 0) return;
+  int at = 0;
+  for (auto & column : columns_) {
+    const int wide = column->folded ? kFoldedCols : RackPanel::kCols + (column->which == kBus ? kLevelCols : 0);
+    column->left = at;
+    if (column->cols != wide || column->getDim().first != rows) column->arrange = true;
+    column->cols = wide;
+    at += wide + 1;
+  }
+  if (wanted_) {
+    if (auto found = column(homeOf(*wanted_))) {
+      bringUp(*found);
+      for (auto & unit : found->units)
+        if (unit->model.place == *wanted_ && (unit->model.kind == Kind::EFFECT || unit->model.kind == Kind::EMPTY_SLOT)) focus(&unit->title);
+    }
+    wanted_.reset();
+  }
+  if (wanted_source_) {
+    if (auto found = column(kSources)) {
+      bringUp(*found);
+      for (auto & unit : found->units)
+        if (unit->model.kind == Kind::SOURCE && unit->model.source == *wanted_source_) focus(&unit->title);
+    }
+    wanted_source_.reset();
+  }
+  if (auto column = here()) bringUp(*column);
+  if (std::exchange(reveal_, false)) reveal();
+  scrollColumns(0);
+}
+
+bool EffectsRack::inView(const Column & column) const { return column.left + column.cols > left_ && column.left < left_ + getDim().second; }
+
+void EffectsRack::bringUp(Column & column) {
+  if (column.stale) syncUnits(column);
+  if (column.arrange) arrange(column);
+}
+
+// Those that come into view are brought up as they do.
+void EffectsRack::scrollColumns(int by) {
+  const auto [rows, cols] = getDim();
+  if (rows <= 1 || columns_.empty()) return;
+  left_ = std::clamp(left_ + by, 0, std::max(0, columns_.back()->left + columns_.back()->cols + 1 - cols));
+  for (auto & column : columns_) {
+    if (inView(*column)) bringUp(*column);
+    column->place(0, column->left - left_);
+  }
+  setBgColor(synthStyles().window_bg_color);
+  erase();
+  fill();
+  for (auto & column : columns_) drawBar(*column);
+  changed_ = true;
+  invalidate();
+}
+
+void EffectsRack::setFolded(Column & column, bool folded) {
+  if (column.folded == folded) return;
+  if (folded && here() == &column) focus(&column.head);
+  column.folded = folded;
+  feedHead(column);
+  column.arrange = arrange_ = reveal_ = changed_ = true;
+  invalidate();
+}
+
+void EffectsRack::arrange(Column & column) {
+  column.arrange = false;
+  const int width = column.cols, view = getDim().first;
+  column.resize(view, width);
+  column.head.resize(1, width);
+  column.head.place(0, 0);
+  column.body.resize(view - 1, width);
+  column.body.place(1, 0);
+  for (cellui::Widget * under : {static_cast<cellui::Widget *>(&column), &column.body}) {
+    under->erase();
+    under->fill();
+  }
+  const bool open = !column.folded;
   int row = 0;
-  for (auto & unit : units_) {
+  for (auto & unit : column.units) {
     unit->row = row;
     int high = 1;
-    const bool open = !unit->folded;
     if (unit->panel) {
-      const int level = unit->level ? kLevelCols : 0;
       unit->panel->setVisible(open);
       if (unit->level) unit->level->setVisible(open);
       if (open) {
-        const int panel_rows = unit->panel->arrange(width - level);
+        const int panel_rows = unit->panel->arrange();
         unit->panel->place(1, 0);
         if (unit->level) {
           unit->level->resize(std::max(4, panel_rows - 2), kLevelCols - 2);
@@ -792,29 +1019,49 @@ void EffectsRack::arrange() {
     if (unit->power) unit->power->place(0, RackTitle::kPowerCol);
     if (unit->preset) {
       const int at = unit->title.nameEnd() + 2;
-      unit->preset->setVisible(at + kPresetCols < width);
+      unit->preset->setVisible(open && at + kPresetCols < width);
       unit->preset->resize(1, kPresetCols);
       unit->preset->place(0, at);
     }
-    row += high + 1;
+    row += high + (open ? 1 : 0);
   }
-  content_rows_ = std::max(0, row - 1);
-  if (auto unit = selected()) reveal(*unit);
-  placeUnits();
-  changed_ = true;
+  column.content_rows = std::max(0, row - (open ? 1 : 0));
+  placeUnits(column);
 }
 
-void EffectsRack::reveal(const Unit & unit) {
-  const int rows = getDim().first;
-  if (unit.row + unit.rows > top_ + rows) top_ = unit.row + unit.rows - rows;
-  if (unit.row < top_) top_ = unit.row;
+// The column of what has the focus as far as it fits, and its unit; the control itself in any case.
+void EffectsRack::reveal() {
+  auto column = here();
+  if (!column || !focus_) return;
+  auto show = [](int & offset, int view, int from, int size) {
+    if (from + size > offset + view) offset = from + size - view;
+    if (from < offset) offset = from;
+  };
+  const auto [rows, cols] = getDim();
+  const auto [row, col] = focus_->screenPosition();
+  const auto [high, wide] = focus_->getDim();
+  show(left_, cols, column->left, column->cols + 1); // with its scrollbar
+  show(left_, cols, column->left + col - column->screenPosition().second, std::min(wide, cols));
+  if (auto unit = selected()) {
+    show(column->top, rows - 1, unit->row, unit->rows);
+    show(column->top, rows - 1, unit->row + row - unit->screenPosition().first, high);
+    placeUnits(*column);
+  }
 }
 
-void EffectsRack::placeUnits() {
-  top_ = std::clamp(top_, 0, std::max(0, content_rows_ - getDim().first));
-  for (auto & unit : units_) unit->place(unit->row - top_, 0);
+void EffectsRack::placeUnits(Column & column) {
+  column.top = std::clamp(column.top, 0, std::max(0, column.content_rows - viewRows()));
+  for (auto & unit : column.units) unit->place(unit->row - column.top, 0);
+  drawBar(column);
   changed_ = true;
   invalidate();
+}
+
+void EffectsRack::drawBar(const Column & column) {
+  const int col = column.left + column.cols - left_;
+  if (col < 0 || col >= getDim().second) return;
+  auto & styles = synthStyles();
+  cellui::drawScrollbar(getPlane(), 1, col, viewRows(), column.content_rows, viewRows(), column.top, styles.window_bg_color, styles.theme.surface_overlay, styles.window_accent_fg_color);
 }
 
 // --- The focus
@@ -824,7 +1071,7 @@ std::vector<cellui::Widget *> EffectsRack::stops(const Unit & unit) const {
   std::vector<cellui::Widget *> out = {&u.title};
   if (u.power) out.push_back(u.power.get());
   if (u.preset) out.push_back(u.preset.get());
-  if (u.folded) return out;
+  if (u.column.folded) return {&u.title};
   if (u.panel)
     for (auto control : u.panel->controls()) out.push_back(control);
   for (auto & knob : u.sends) out.push_back(knob.get());
@@ -835,53 +1082,99 @@ std::vector<cellui::Widget *> EffectsRack::stops(const Unit & unit) const {
   return out;
 }
 
-std::vector<cellui::Widget *> EffectsRack::allStops() const {
-  std::vector<cellui::Widget *> out = {const_cast<cellui::Tree *>(&list_)};
-  for (auto & unit : units_)
+std::vector<cellui::Widget *> EffectsRack::stops(const Column & column) const {
+  std::vector<cellui::Widget *> out = {const_cast<RackTitle *>(&column.head)};
+  for (auto & unit : column.units)
     for (auto widget : stops(*unit)) out.push_back(widget);
   return out;
 }
 
-void EffectsRack::watchFocus(Unit & unit, cellui::Widget & widget) {
-  unit.connections.push_back(widget.on<cellui::FocusIn>([this, &widget](const cellui::FocusIn &, EventContext &) {
+void EffectsRack::watchFocus(std::vector<cellui::Connection> & keep, cellui::Widget & widget) {
+  keep.push_back(widget.on<cellui::FocusIn>([this, &widget](const cellui::FocusIn &, EventContext &) {
     if (focus_ != &widget) focus(&widget);
     return Handled::no;
   }));
 }
 
 void EffectsRack::focus(cellui::Widget * widget) {
+  auto & song = getController().getSong();
   // Steps on one control undo together, not with the next one's.
-  if (widget != focus_) getController().getSong().breakTypingRun();
+  if (widget != focus_) song.breakTypingRun();
+  auto from = here();
   focus_ = widget;
-  if (auto unit = selected(); unit && !arrange_) {
-    reveal(*unit);
-    placeUnits();
+  auto to = here();
+  if (from != to) {
+    if (from) feedHead(*from);
+    if (to) feedHead(*to);
+    // The column worked in is the current track everywhere.
+    if (to && isTrack(to->which) && song.getCurrentTrackId() != to->which) {
+      song.setCurrentTrackId(to->which);
+      seen_track_ = to->which;
+    }
+  }
+  if (arrange_) {
+    reveal_ = true;
+  } else if (to) {
+    bringUp(*to);
+    reveal();
+    scrollColumns(0);
   }
   changed_ = true;
   invalidate();
 }
 
+EffectsRack::Column * EffectsRack::columnOf(const cellui::Widget * widget) const {
+  for (auto at = widget; at; at = at->parent())
+    for (auto & column : columns_)
+      if (at == column.get()) return column.get();
+  return nullptr;
+}
+
+EffectsRack::Column * EffectsRack::column(int which) const {
+  for (auto & column : columns_)
+    if (column->which == which) return column.get();
+  return nullptr;
+}
+
 EffectsRack::Unit * EffectsRack::unitOf(const cellui::Widget * widget) const {
-  for (auto at = const_cast<cellui::Widget *>(widget); at; at = at->parent())
-    for (auto & unit : units_)
+  auto column = columnOf(widget);
+  if (!column) return nullptr;
+  for (auto at = widget; at; at = at->parent())
+    for (auto & unit : column->units)
       if (at == unit.get()) return unit.get();
   return nullptr;
 }
 
+void EffectsRack::goTo(int which) {
+  auto to = column(which);
+  if (!to && !columns_.empty() && !here()) to = columns_.front().get();
+  if (to) focus(&to->head);
+}
+
+// The control before or after, going on into the next column.
 void EffectsRack::step(int by) {
-  auto all = allStops();
-  auto at = std::find(all.begin(), all.end(), focus_);
-  const int next = std::clamp(static_cast<int>(at == all.end() ? 0 : at - all.begin()) + by, 0, static_cast<int>(all.size()) - 1);
-  focus(all[static_cast<size_t>(next)]);
+  auto column = here();
+  if (!column) return;
+  const auto all = stops(*column);
+  const auto at = std::find(all.begin(), all.end(), focus_) - all.begin() + by;
+  if (at >= 0 && at < static_cast<std::ptrdiff_t>(all.size())) return focus(all[static_cast<size_t>(at)]);
+  stepColumn(by);
+  if (by < 0 && here() != column) focus(stops(*here()).back());
+}
+
+void EffectsRack::stepColumn(int by) {
+  const auto at = std::find_if(columns_.begin(), columns_.end(), [&](auto & column) { return column.get() == here(); }) - columns_.begin() + by;
+  if (at >= 0 && at < static_cast<std::ptrdiff_t>(columns_.size())) focus(&columns_[static_cast<size_t>(at)]->head);
 }
 
 void EffectsRack::stepUnit(int by) {
-  if (units_.empty()) return;
+  auto column = here();
+  if (!column) return;
   int at = -1;
-  for (size_t i = 0; i < units_.size(); i++)
-    if (units_[i].get() == selected()) at = static_cast<int>(i);
-  at = std::clamp(at + by, 0, static_cast<int>(units_.size()) - 1);
-  focus(&units_[static_cast<size_t>(at)]->title);
+  for (size_t i = 0; i < column->units.size(); i++)
+    if (column->units[i].get() == selected()) at = static_cast<int>(i);
+  at = std::clamp(at + by, -1, static_cast<int>(column->units.size()) - 1);
+  focus(at < 0 ? &column->head : &column->units[static_cast<size_t>(at)]->title);
 }
 
 bool EffectsRack::navigate(const cellui::KeyDown & e) {
@@ -895,7 +1188,6 @@ bool EffectsRack::navigate(const cellui::KeyDown & e) {
       return true;
     case Key::PageUp:
     case Key::PageDown:
-      if (focus_ == &list_) return false;
       stepUnit(e.key == Key::PageUp ? -1 : 1);
       return true;
     default:
@@ -930,30 +1222,14 @@ bool EffectsRack::playKey(const cellui::KeyDown & e) {
 // --- What is done to a unit
 
 void EffectsRack::showEffect(const EffectPlace & place) {
-  auto & song = getController().getSong();
-  int which = 0;
-  if (!place.isBus()) {
-    // The current track where it goes through the effect, else the first that does.
-    auto inside = effectedit::tracksIn(song, place.track_id);
-    auto around_all = effectedit::chainOf(song, song.getMasterTrack().getInternalId());
-    const int current = song.getCurrentTrackId();
-    if (std::find(inside.begin(), inside.end(), current) != inside.end())
-      which = current;
-    else if (std::find(around_all.begin(), around_all.end(), place.track_id) != around_all.end())
-      which = song.getMasterTrack().getInternalId();
-    else if (!inside.empty())
-      which = inside.front();
-    else
-      return;
+  syncColumns();
+  seen_track_ = song().getCurrentTrackId();
+  if (auto found = column(homeOf(place))) {
+    found->folded = false;
+    feedHead(*found);
   }
-  shown_ = which;
-  if (which > 0 && which != song.getMasterTrack().getInternalId() && which != song.getCurrentTrackId()) song.setCurrentTrackId(which);
-  seen_track_ = song.getCurrentTrackId();
-  syncList();
-  list_cursor_ = list_.cursor();
   wanted_ = place;
-  arrange_ = true;
-  syncUnits();
+  invalidate();
 }
 
 void EffectsRack::edit(Unit & unit, const RackPanel::Change & change) { effectedit::setValues(getController().getSong(), unit.model.place, change, !turning_); }
@@ -972,9 +1248,10 @@ void EffectsRack::afterPut(const EffectPlace & place) {
 
 void EffectsRack::offerEffects(Unit & unit, int row, int col) {
   if (unit.model.kind == Kind::ADD_SOURCE) return addSource();
+  if (unit.model.kind == Kind::LINK) return goTo(nextOf(unit.model.place.track_id));
   if (unit.model.kind == Kind::INSTRUMENT || unit.model.kind == Kind::SENDS || unit.model.kind == Kind::SOURCE) return;
   auto alive = unit.life();
-  const auto offered = effectedit::available(shown_ == 0);
+  const auto offered = effectedit::available(unit.model.place.isBus());
   std::vector<std::string> names;
   int current = -1;
   for (auto & [name, effect] : offered) {
@@ -1023,23 +1300,29 @@ void EffectsRack::addSource() {
 // --- Routings
 
 void EffectsRack::showRoutings(int track_id) {
-  auto & song = getController().getSong();
-  seen_track_ = song.getCurrentTrackId();
-  shown_ = kSources;
-  auto playable = song.getPlayableTrackIds();
-  if (track_id >= 0 && !playable.empty()) shown_ = std::find(playable.begin(), playable.end(), track_id) != playable.end() ? track_id : playable.front();
-  syncList();
-  list_cursor_ = list_.cursor();
-  arrange_ = true;
-  syncUnits();
-  if (units_.empty()) return;
-  Unit * found = units_.front().get();
-  for (auto & unit : units_)
-    if (!unit->route_rows.empty()) {
-      found = unit.get();
-      break;
-    }
-  focus(&found->title);
+  syncColumns();
+  seen_track_ = song().getCurrentTrackId();
+  auto found = column(kSources);
+  if (track_id >= 0) {
+    const auto playable = song().getPlayableTrackIds();
+    if (auto of = column(isTrack(track_id) || playable.empty() ? track_id : playable.front())) found = of;
+  }
+  if (!found) return;
+  found->folded = false;
+  feedHead(*found);
+  arrangeColumns();
+  bringUp(*found);
+  for (auto & unit : found->units)
+    if (!unit->route_rows.empty()) return focus(&unit->title);
+  focus(found->units.empty() ? &found->head : &found->units.front()->title);
+}
+
+int EffectsRack::trackOf(const Unit & unit) const {
+  if (unit.model.kind == Kind::INSTRUMENT) return unit.model.place.track_id;
+  if (unit.model.kind != Kind::EFFECT || unit.model.place.isBus()) return -1;
+  auto effect = song().getMasterTrack().getChildByInternalId(unit.model.place.track_id);
+  auto track = effect ? soleTrackUnder(*effect) : nullptr;
+  return track ? track->getInternalId() : -1;
 }
 
 int EffectsRack::tracksUsingInstrumentOf(int track_id) const {
@@ -1057,10 +1340,11 @@ int EffectsRack::tracksUsingInstrumentOf(int track_id) const {
 std::vector<RoutingTarget> EffectsRack::targetsOf(const Unit & unit) const {
   auto & song = getController().getSong();
   std::vector<RoutingTarget> out;
-  if (shown_ <= 0) return out;
+  const int track_id = trackOf(unit);
+  if (track_id < 0) return out;
   const bool instrument = unit.model.kind == Kind::INSTRUMENT;
   const auto effect = instrument ? nullptr : song.getMasterTrack().getChildByInternalId(unit.model.place.track_id);
-  for (auto & target : routingTargets(song.getMasterTrack(), shown_, song.getInstrumentPool()))
+  for (auto & target : routingTargets(song.getMasterTrack(), track_id, song.getInstrumentPool()))
     if (instrument ? !target.around_track : target.around_track && target.nodes.front() == effect) out.push_back(target);
   return out;
 }
@@ -1070,10 +1354,11 @@ std::vector<RoutingTarget> EffectsRack::targetsOf(const Unit & unit) const {
 std::vector<EffectsRack::Route> EffectsRack::routesOf(const Unit & unit) const {
   auto & song = getController().getSong();
   std::vector<Route> out;
-  if (shown_ <= 0 || unit.model.place.isBus()) return out;
-  auto track = dynamic_cast<const InstrumentTrack *>(song.getMasterTrack().getChildByInternalId(shown_));
+  const int track_id = trackOf(unit);
+  if (track_id < 0) return out;
+  auto track = dynamic_cast<const InstrumentTrack *>(song.getMasterTrack().getChildByInternalId(track_id));
   if (!track) return out;
-  const auto targets = routingTargets(song.getMasterTrack(), shown_, song.getInstrumentPool());
+  const auto targets = routingTargets(song.getMasterTrack(), track_id, song.getInstrumentPool());
   const bool instrument = unit.model.kind == Kind::INSTRUMENT;
   const auto effect = instrument ? nullptr : song.getMasterTrack().getChildByInternalId(unit.model.place.track_id);
   auto take = [&](int owner, const std::vector<Routing> & routings, bool shared) {
@@ -1084,12 +1369,13 @@ std::vector<EffectsRack::Route> EffectsRack::routesOf(const Unit & unit) const {
     }
   };
   if (auto pooled = song.getInstrumentPool().getByIndex(track->getInstrumentId())) take(pooled->getInternalId(), song.getRoutings(pooled->getInternalId()), true);
-  take(shown_, song.getRoutings(shown_), false);
+  take(track_id, song.getRoutings(track_id), false);
   return out;
 }
 
 void EffectsRack::feedRoutes(Unit & unit) {
   auto & song = getController().getSong();
+  const int track_id = trackOf(unit);
   auto routes = routesOf(unit);
   const bool offers = !targetsOf(unit).empty();
   std::vector<std::string> sources, names;
@@ -1139,13 +1425,13 @@ void EffectsRack::feedRoutes(Unit & unit) {
         return Handled::no;
       }));
     }
-    arrange_ = changed_ = true;
+    unit.column.arrange = arrange_ = changed_ = true;
   }
   for (size_t at = 0; at < unit.routes.size(); at++) {
     auto & route = unit.routes[at];
     auto & row = *unit.route_rows[at];
-    std::string note = route.shared ? "instrument, on " + counted(tracksUsingInstrumentOf(shown_), "track") : "this track";
-    if (auto obstacle = routingtext::obstacle(song, shown_, route.routing); !obstacle.empty()) note += "; " + obstacle;
+    std::string note = route.shared ? "instrument, on " + counted(tracksUsingInstrumentOf(track_id), "track") : "this track";
+    if (auto obstacle = routingtext::obstacle(song, track_id, route.routing); !obstacle.empty()) note += "; " + obstacle;
     row.restyle(unit.skin, synthStyles().panel(PanelLook::PLAIN).quiet);
     row.setText(routingtext::targetName(route.routing), note);
     const auto chosen = std::find(unit.route_sources.begin(), unit.route_sources.end(), route.routing.source);
@@ -1198,7 +1484,8 @@ void EffectsRack::removeRoute(Unit & unit, size_t at) {
 // is in the instrument, in the instrument.
 void EffectsRack::offerRoutes(Unit & unit, int row, int col) {
   auto & song = getController().getSong();
-  auto track = dynamic_cast<const InstrumentTrack *>(song.getMasterTrack().getChildByInternalId(shown_));
+  const int track_id = trackOf(unit);
+  auto track = dynamic_cast<const InstrumentTrack *>(song.getMasterTrack().getChildByInternalId(track_id));
   if (!track) return;
   const auto pooled = song.getInstrumentPool().getByIndex(track->getInstrumentId());
   struct Offer {
@@ -1212,8 +1499,8 @@ void EffectsRack::offerRoutes(Unit & unit, int row, int col) {
   const auto targets = targetsOf(unit);
   for (const bool shared : {false, true}) {
     if (shared && (!pooled || unit.model.kind != Kind::INSTRUMENT)) break;
-    const int owner = shared ? pooled->getInternalId() : shown_;
-    const std::string where = shared ? " (in the instrument, on " + counted(tracksUsingInstrumentOf(shown_), "track") + ")" : "";
+    const int owner = shared ? pooled->getInternalId() : track_id;
+    const std::string where = shared ? " (in the instrument, on " + counted(tracksUsingInstrumentOf(track_id), "track") + ")" : "";
     for (auto & target : targets) {
       std::vector<std::pair<std::string, std::string>> sources;
       for (auto & source : song.getSources()) sources.emplace_back(source.id(), source.name());
@@ -1251,8 +1538,8 @@ void EffectsRack::moveUnit(bool outward) {
 // The unit an effect dragged to a row would take the place of.
 EffectsRack::Unit * EffectsRack::dropTarget(const Unit & unit, int screen_row) const {
   if (screen_row < 0 || unit.model.kind != Kind::EFFECT) return nullptr;
-  const int row = screen_row - stack_.screenPosition().first + top_;
-  for (auto & other : units_) {
+  const int row = screen_row - unit.column.body.screenPosition().first + unit.column.top;
+  for (auto & other : unit.column.units) {
     if (row < other->row || row >= other->row + other->rows) continue;
     const bool takes = other->model.kind == Kind::EFFECT || (other->model.kind == Kind::EMPTY_SLOT && unit.model.place.isBus());
     return takes && other.get() != &unit ? other.get() : nullptr;
@@ -1262,15 +1549,15 @@ EffectsRack::Unit * EffectsRack::dropTarget(const Unit & unit, int screen_row) c
 
 void EffectsRack::dragUnit(Unit & unit, int screen_row, bool drop) {
   auto target = dropTarget(unit, screen_row);
-  for (auto & other : units_) {
+  for (auto & other : unit.column.units) {
     auto look = other->title.look();
     look.target = !drop && other.get() == target;
     other->title.setLook(std::move(look));
   }
   changed_ = true;
   if (!drop || !target) return;
-  auto placeOf = [this](const Unit & wanted) {
-    return static_cast<int>(std::find_if(units_.begin(), units_.end(), [&](auto & entry) { return entry.get() == &wanted; }) - units_.begin());
+  auto placeOf = [&units = unit.column.units](const Unit & wanted) {
+    return static_cast<int>(std::find_if(units.begin(), units.end(), [&](auto & entry) { return entry.get() == &wanted; }) - units.begin());
   };
   auto & song = getController().getSong();
   auto place = unit.model.place;
@@ -1303,6 +1590,19 @@ void EffectsRack::unitMenu(Unit & unit, int row, int col) {
     return;
   }
   focus(&unit.title);
+  postToRoot(OpenContextMenu{std::move(items), row, col});
+}
+
+void EffectsRack::columnMenu(Column & column, int row, int col) {
+  using Item = ContextMenuItem;
+  focus(&column.head);
+  std::vector<Item> items = {Item::named(column.folded ? "Unfold" : "Fold", "fold-rack-column"), Item::named("Fold the Others", "fold-other-rack-columns")};
+  if (column.which != kSources) {
+    items.push_back(Item::line());
+    items.push_back(Item::named("Add Effect...", "add-effect"));
+    items.push_back(Item::named("Paste", "yank"));
+    items.back().enabled = killed_.has_value();
+  }
   postToRoot(OpenContextMenu{std::move(items), row, col});
 }
 

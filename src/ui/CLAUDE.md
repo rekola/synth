@@ -562,7 +562,16 @@ covers a command, a key, a pad and autoplay alike.
 
 ## Effects rack
 
-- `EffectsRack` is the third view: a `cellui::Tree` of places (bus, tracks, master) and a stack of units. A unit is a
+- `EffectsRack` is the third view: a `Column` for each track and group in the song's order (`Song::getClipColumnIds(false)`),
+  then the master, the send bus and the sources, each a heading and a stack of units with a vertical scroll of its own;
+  the columns share one horizontal scroll. An effect is in one column only, its home (`homeOf()`: what is under it
+  through single-child effects); other columns lead there with a `LINK` unit (`nextOf()`), never a second panel.
+- Only the columns in view, and the one with the focus, are kept up to the song (`Column::stale`, `bringUp()`). Folding
+  is of whole columns, is not in the song, and has no equivalent for one device. The focus in a track's column makes it the current
+  track, and a track chosen elsewhere takes the focus along.
+- A panel's layout never depends on the room there is: `RackPanel` puts authored bands of controls into `kCols`, and the
+  rack scrolls (`reveal()`) to what does not fit. A test checks that every panel fits.
+- A unit is a
   `RackTitle` and a `RackPanel`; it is made again only when its `Model` (kind, place, element) changes, and everything
   else is fed from the song after every version change, so undo needs nothing of its own.
 - All edits go through `effectedit` (`effects/EffectEdits.h`), the same functions for a bus slot and a track effect. A
@@ -570,7 +579,7 @@ covers a command, a key, a pad and autoplay alike.
   (`Song::breakTypingRun()`).
 - `effects/EffectParameters.h` describes each effect's settings (range, unit, taper, choices). A new effect needs its
   parameters there; without a panel of its own it gets `GeneratedPanel`.
-- The list's Sources entry has a panel for each of the song's sources (the same `RackPanel`, from `sourceParameters()`).
+- The Sources column has a panel for each of the song's sources (the same `RackPanel`, from `sourceParameters()`).
   A routing is no panel but a `RouteRow` in the unit of its destination: the instrument's unit (the instrument's own and
   the track's) or the unit of the filter around the track. `RoutingText` words them for the rack and the outline.
 - A panel (`RackPanels.cpp`) composes cellui controls and draws nothing itself; a graph is a widget fed with numbers.

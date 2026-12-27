@@ -41,8 +41,12 @@ class RackPanel : public cellui::Widget {
 
   RackPanel(cellui::ChildOf parent, std::string element, const cellui::Charts & charts, float sample_rate);
 
-  // Lays the controls out in a width and returns the rows they take; the plane gets that size.
-  int arrange(int cols);
+  // As wide as every panel is laid out; how high is each one's own.
+  static constexpr int kCols = 58, kInnerCols = kCols - 4;
+  // What the widest of its bands takes, at most kInnerCols.
+  int widestBand() const;
+  // Puts the controls in their places, always the same ones, and gives the plane its size. Returns the rows.
+  int arrange();
   // The effect's settings, and what each goes back to.
   void show(const EffectValues & values, const EffectValues & defaults);
   void restyle(const StyleProvider & styles);
@@ -102,9 +106,8 @@ class RackPanel : public cellui::Widget {
   float number(const char * name) const { return effectNumber(values_, name); }
   std::string text(const char * name) const;
 
-  // --- How they are laid out: groups go left to right and on to the next
-  // line where they do not fit; a group is lines of widgets that stay
-  // together. What is left of a line goes to the widgets that stretch.
+  // --- How they are laid out: a panel is bands, one below another; a band is groups side by side; a group is lines of
+  // widgets that stay together. What is left of a band goes to the widgets that stretch.
   struct Item {
     cellui::Widget * widget = nullptr;
     int rows = 1, cols = 9;
@@ -112,13 +115,22 @@ class RackPanel : public cellui::Widget {
   };
   using Line = std::vector<Item>;
   using Group = std::vector<Line>;
-  void group(Group group) { groups_.push_back(std::move(group)); }
+  using Band = std::vector<Group>;
+  static constexpr int kSide = 2, kBetweenGroups = 2, kBetweenItems = 1;
+  // The groups of a panel's next band. They must fit in kInnerCols.
+  void band(Band band) { bands_.push_back(std::move(band)); }
+  // Goes to the last band where it fits there, else to a new one.
+  static void append(std::vector<Band> & bands, Group group);
+  static int colsOf(const Line & line);
+  static int colsOf(const Group & group);
+  static int colsOf(const Band & band);
   static Item item(cellui::Widget & widget, int rows, int cols, bool stretch = false) { return {&widget, rows, cols, stretch}; }
   // A knob by the name of its setting, as large as its size takes.
   Item knobItem(const char * name, cellui::Knob::Size size = cellui::Knob::Size::SMALL);
   Item optionsItem(const char * name);
   // The settings seldom turned, behind a button, and nothing where there are none.
-  void groupOfMore();
+  void addMore();
+  std::vector<Band> bands_;
 
   void onResize() override { paint(); }
 
@@ -133,9 +145,8 @@ class RackPanel : public cellui::Widget {
   std::vector<std::function<void(const cellui::ControlSkin &)>> skins_;
   std::vector<std::function<void(const EffectValues &, const EffectValues &)>> feeds_;
   std::vector<cellui::Connection> connections_;
-  std::vector<Group> groups_;
   std::vector<cellui::Widget *> more_; // shown while more_on_
-  std::vector<Group> more_groups_;
+  std::vector<Band> more_bands_;
   bool more_on_ = false;
   EffectValues values_, defaults_;
   cellui::Color plate_;

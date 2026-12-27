@@ -419,7 +419,8 @@ slow to render has that long to catch up before the listener hears a gap.
 **Rack, unit, panel**
 The effects rack is the view that shows effects as devices stacked in the order
 the sound goes through them. Each is a unit: a title row and a panel with the
-effect's controls.
+effect's controls. The units of one track, of a group, of the master, of the send
+bus or the sources stand in one column.
 
 **Realtime set** (realtime track)
 With `--render-threads`, the tracks rendered in the audio callback at the

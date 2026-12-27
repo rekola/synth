@@ -49,13 +49,13 @@ class GeneratedPanel : public RackPanel {
     for (auto & parameter : unitParameters(element)) {
       if (parameter.more || std::string_view(parameter.name) == "preset") continue;
       if (parameter.kind == ParameterDescriptor::Kind::CHOICE)
-        group({{optionsItem(parameter.name)}});
+        append(bands_, {{optionsItem(parameter.name)}});
       else if (parameter.kind == ParameterDescriptor::Kind::SWITCH)
-        group({{item(latch(parameter.name), 1, 12)}});
+        append(bands_, {{item(latch(parameter.name), 1, 12)}});
       else
-        group({{knobItem(parameter.name)}});
+        append(bands_, {{knobItem(parameter.name)}});
     }
-    groupOfMore();
+    addMore();
   }
 };
 
@@ -68,9 +68,10 @@ class ReverbPanel : public RackPanel {
     tail_->setMarks({{0.1f, "100 ms"}, {1.0f, "1 s"}, {5.0f, "5 s"}, {12.0f, "12 s"}});
     keep(tail_->moved.connect([this](int handle, float x, float) { edit(handle == 0 ? "preDelay" : "decay", handle == 0 ? std::min(x, 0.2f) : std::max(x, 0.1f)); }));
     watchTurns(*tail_);
-    group({{item(*tail_, 5, 34, true)}});
-    group({{knobItem("size", Size::MEDIUM), knobItem("decay", Size::MEDIUM), knobItem("damping", Size::MEDIUM), knobItem("preDelay", Size::MEDIUM), knobItem("wet", Size::MEDIUM)}});
-    if (chains()) group({{knobItem("chainSend", Size::MEDIUM)}});
+    Band top = {{{item(*tail_, 5, 34, true)}}};
+    if (chains()) top.push_back({{knobItem("chainSend", Size::MEDIUM)}});
+    band(std::move(top));
+    band({{{knobItem("size", Size::MEDIUM), knobItem("decay", Size::MEDIUM), knobItem("damping", Size::MEDIUM), knobItem("preDelay", Size::MEDIUM), knobItem("wet", Size::MEDIUM)}}});
   }
 
  protected:
@@ -94,13 +95,13 @@ class DelayPanel : public RackPanel {
   using RackPanel::RackPanel;
   void compose() {
     echoes_ = &add<PolarPad>("Echoes");
-    group({{item(*echoes_, 7, 18)}});
+    band({{{item(*echoes_, 7, 20)}}, {{knobItem("feedback", Size::LARGE), knobItem("damping", Size::LARGE)}}});
     auto & time = control<Stepper>("baseRows");
-    group({{item(time, 2, 16)}, {optionsItem("pattern")}});
-    group({{knobItem("feedback", Size::LARGE), knobItem("damping", Size::LARGE)}});
+    auto & pattern = options("pattern");
     speed_ = &knob("patternSpeed");
-    group({{item(*speed_, Knob::rowsOf(Size::SMALL), Knob::colsOf(Size::SMALL)), knobItem("wet")}});
-    if (chains()) group({{knobItem("chainSend")}});
+    Line knobs = {item(*speed_, Knob::rowsOf(Size::SMALL), Knob::colsOf(Size::SMALL)), knobItem("wet")};
+    if (chains()) knobs.push_back(knobItem("chainSend"));
+    band({{{item(time, 2, 20)}, {item(pattern, 1, 20)}}, {std::move(knobs)}});
   }
 
  protected:
@@ -164,11 +165,11 @@ class GranularPanel : public RackPanel {
     }));
     watchTurns(*direction_);
     auto & freeze = latch("freeze");
-    group({{item(*scan_, 3, 36, true)}, {item(freeze, 3, 16)}});
-    group({{item(*direction_, 7, 18)}});
-    group({{knobItem("grainSize"), knobItem("density"), knobItem("pitchScatter"), knobItem("amplitudeJitter")},
-           {knobItem("elevation"), knobItem("wet")}});
-    if (chains()) group({{knobItem("chainSend")}});
+    Band top = {{{item(*scan_, 3, 36, true)}}};
+    if (chains()) top.push_back({{knobItem("chainSend")}});
+    band(std::move(top));
+    band({{{item(*direction_, 7, 20)}, {item(freeze, 1, 20)}},
+          {{knobItem("grainSize"), knobItem("density"), knobItem("pitchScatter")}, {knobItem("amplitudeJitter"), knobItem("elevation"), knobItem("wet")}}});
   }
 
  protected:
@@ -190,8 +191,9 @@ class HazePanel : public RackPanel {
   using RackPanel::RackPanel;
   void compose() {
     curve_ = &add<CurveView>("Curve", charts(), ValueScale::number(-1.0f, 1.0f), ValueScale::number(-1.1f, 1.1f));
-    group({{item(*curve_, 7, 20)}});
-    group({{knobItem("drive", Size::LARGE)}});
+    Group levels = {{knobItem("wet")}};
+    if (chains()) levels.push_back({knobItem("chainSend")});
+    band({{{item(*curve_, 7, 20, true)}}, {{knobItem("drive", Size::LARGE)}}, std::move(levels)});
     band_ = &add<RangeBar>("Band", charts(), ValueScale::hertz(20.0f, 16000.0f), "Low cut", "High cut");
     keep(band_->changed.connect([this](float low, float high) {
       Change change;
@@ -200,9 +202,7 @@ class HazePanel : public RackPanel {
       if (!change.empty()) edit(std::move(change));
     }));
     watchTurns(*band_);
-    group({{optionsItem("shape"), optionsItem("predelay")}, {knobItem("bias"), knobItem("tilt"), knobItem("trim"), knobItem("diffusion")}, {item(*band_, 2, 36, true)}});
-    group({{knobItem("wet")}});
-    if (chains()) group({{knobItem("chainSend")}});
+    band({{{optionsItem("shape"), optionsItem("predelay")}, {knobItem("bias"), knobItem("tilt"), knobItem("trim"), knobItem("diffusion")}, {item(*band_, 2, 36, true)}}});
   }
 
  protected:
@@ -223,7 +223,7 @@ class HazePanel : public RackPanel {
 class AmplifierPanel : public RackPanel {
  public:
   using RackPanel::RackPanel;
-  void compose() { group({{item(control<Fader>("gain", Fader::Way::LYING), 2, 40, true)}}); }
+  void compose() { band({{{item(control<Fader>("gain", Fader::Way::LYING), 2, 40, true)}}}); }
 };
 
 class BiquadPanel : public RackPanel {
@@ -239,12 +239,12 @@ class BiquadPanel : public RackPanel {
     }));
     keep(curve_->wheeled.connect([this](int, int direction, bool fine) { edit("Q", scaleOf(parameterOf("Q")).stepped(number("Q"), direction, fine)); }));
     watchTurns(*curve_);
-    group({{item(*curve_, 7, 40, true)}});
+    band({{{item(*curve_, 7, 40, true)}}});
     auto gain = knobItem("peakGainDB", Size::MEDIUM);
     gain_ = gain.widget;
     auto & type = options("type");
-    group({{item(type, 1, 14)}, {knobItem("fc", Size::MEDIUM), knobItem("Q", Size::MEDIUM), gain}});
-    groupOfMore();
+    band({{{item(type, 1, 14)}, {knobItem("fc", Size::MEDIUM), knobItem("Q", Size::MEDIUM), gain}}});
+    addMore();
   }
 
  protected:
@@ -282,10 +282,10 @@ class CompressorPanel : public RackPanel {
     curve_->setMarks({{-48.0f, "-48"}, {-24.0f, "-24"}, {0.0f, "0"}});
     keep(curve_->moved.connect([this](int, float x, float) { edit("threshold", x); }));
     watchTurns(*curve_);
-    group({{item(*curve_, 7, 26, true)}});
+    band({{{item(*curve_, 7, 26, true)}}});
     reduction_ = &add<cellui::LevelBar>("Reduction", true);
-    group({{knobItem("threshold", Size::MEDIUM), knobItem("ratio", Size::MEDIUM), knobItem("knee", Size::MEDIUM), knobItem("pregain", Size::MEDIUM), knobItem("postgain", Size::MEDIUM)},
-           {item(*reduction_, 1, 54, true)}});
+    band({{{knobItem("threshold", Size::MEDIUM), knobItem("ratio", Size::MEDIUM), knobItem("knee", Size::MEDIUM), knobItem("pregain", Size::MEDIUM), knobItem("postgain", Size::MEDIUM)},
+           {item(*reduction_, 1, 54)}}});
     meter(0.0f);
   }
   void meter(float gain_db) override {
@@ -319,9 +319,9 @@ class EnvelopePanel : public RackPanel {
       edit(std::move(change));
     }));
     watchTurns(*shape_);
-    group({{item(*shape_, 7, 40, true)}});
-    group({{knobItem("attack"), knobItem("hold"), knobItem("decay"), knobItem("sustain"), knobItem("release")}});
-    groupOfMore();
+    band({{{item(*shape_, 7, 40, true)}}});
+    band({{{knobItem("attack"), knobItem("hold"), knobItem("decay"), knobItem("sustain"), knobItem("release")}}});
+    addMore();
   }
 
  protected:
@@ -349,13 +349,13 @@ class ResonantPanel : public RackPanel {
  public:
   using RackPanel::RackPanel;
   void compose() {
-    group({{knobItem("cut", Size::LARGE), knobItem("res", Size::LARGE)}});
+    Group knobs = {{knobItem("cut", Size::LARGE), knobItem("res", Size::LARGE)}};
     // An envelope or aftertouch sweeps between the two ends.
     sweep_ = &add<RangeBar>("Sweep", charts(), scaleOf(parameterOf("cutmin")), "Lowest", "Highest");
     keep(sweep_->changed.connect([this](float low, float high) { edit({{"cutmin", effectNumberText(low)}, {"cutmax", effectNumberText(high)}}); }));
     watchTurns(*sweep_);
-    group({{item(*sweep_, 3, 36, true)}});
-    groupOfMore();
+    band({std::move(knobs), {{item(*sweep_, 3, 20, true)}}});
+    addMore();
   }
 
  protected:
@@ -373,9 +373,9 @@ class TremoloPanel : public RackPanel {
   void compose() {
     wave_ = &add<CurveView>("Wave", charts(), ValueScale::seconds(0.0f, 1.0f, ValueScale::Taper::LINEAR), ValueScale::number(0.0f, 2.0f));
     wave_->setMarks({{0.25f, "250 ms"}, {0.5f, "500 ms"}, {0.75f, "750 ms"}});
-    group({{item(*wave_, 5, 36, true)}});
-    group({{knobItem("frequency", Size::LARGE), knobItem("amplitude", Size::LARGE)}});
-    groupOfMore();
+    band({{{item(*wave_, 5, 36, true)}}});
+    band({{{knobItem("frequency", Size::LARGE), knobItem("amplitude", Size::LARGE)}}});
+    addMore();
   }
 
  protected:
@@ -394,10 +394,9 @@ class ChorusPanel : public RackPanel {
  public:
   using RackPanel::RackPanel;
   void compose() {
-    group({{knobItem("rate", Size::LARGE), knobItem("depth", Size::LARGE)}});
-    group({{knobItem("delay", Size::MEDIUM), knobItem("mix", Size::MEDIUM)}});
-    group({{item(control<Stepper>("voices"), 2, 14)}});
-    groupOfMore();
+    band({{{knobItem("rate", Size::LARGE), knobItem("depth", Size::LARGE)}}, {{knobItem("delay", Size::MEDIUM), knobItem("mix", Size::MEDIUM)}}});
+    band({{{item(control<Stepper>("voices"), 2, 14)}}});
+    addMore();
   }
 
  protected:
@@ -414,10 +413,9 @@ class PhaserPanel : public RackPanel {
     sweep_ = &add<RangeBar>("Sweep", charts(), scaleOf(parameterOf("minFreq")), "Lowest", "Highest");
     keep(sweep_->changed.connect([this](float low, float high) { edit({{"minFreq", effectNumberText(low)}, {"maxFreq", effectNumberText(high)}}); }));
     watchTurns(*sweep_);
-    group({{item(*notches_, 5, 36, true)}, {item(*sweep_, 2, 36, true)}});
-    group({{knobItem("rate", Size::LARGE)}});
-    group({{knobItem("feedback"), knobItem("mix")}, {item(control<Stepper>("stages"), 2, 14)}});
-    groupOfMore();
+    band({{{item(*notches_, 5, 36, true)}, {item(*sweep_, 2, 36, true)}}});
+    band({{{knobItem("rate", Size::LARGE)}}, {{knobItem("feedback"), knobItem("mix")}, {item(control<Stepper>("stages"), 2, 14)}}});
+    addMore();
   }
 
  protected:
@@ -446,11 +444,10 @@ class DistortionPanel : public RackPanel {
   using RackPanel::RackPanel;
   void compose() {
     curve_ = &add<CurveView>("Curve", charts(), ValueScale::number(-1.0f, 1.0f), ValueScale::number(-1.1f, 1.1f));
-    group({{item(*curve_, 7, 22)}});
     auto drive = knobItem("drive", Size::LARGE);
     drive_ = drive.widget;
     param_ = &knob("param", Size::LARGE);
-    group({{drive, item(*param_, Knob::rowsOf(Size::LARGE), Knob::colsOf(Size::LARGE))}});
+    band({{{item(*curve_, 7, 22)}}, {{drive, item(*param_, Knob::rowsOf(Size::LARGE), Knob::colsOf(Size::LARGE))}}});
     // Another type gives the setting it shares another meaning, so it starts from one that can be heard.
     auto & type = add<cellui::SegmentedControl>("Type", std::vector<std::string>{"Tanh", "Soft clip", "Hard clip", "Bitcrush"});
     type_ = &type;
@@ -460,8 +457,8 @@ class DistortionPanel : public RackPanel {
       if (choice == 3) change.push_back({"param", "8"});
       edit(std::move(change));
     }));
-    group({{item(type, 1, type.preferredWidth())}});
-    groupOfMore();
+    band({{{item(type, 1, type.preferredWidth())}}});
+    addMore();
   }
 
  protected:
@@ -499,10 +496,9 @@ class TapePanel : public RackPanel {
  public:
   using RackPanel::RackPanel;
   void compose() {
-    group({{knobItem("wowDepthCents", Size::LARGE), knobItem("flutterDepthCents", Size::LARGE)}});
-    group({{knobItem("saturationDriveDB", Size::MEDIUM), knobItem("hissLevelDB", Size::MEDIUM), knobItem("dropoutRateHz", Size::MEDIUM), knobItem("hfRolloffHz", Size::MEDIUM)}});
-    group({{knobItem("mix", Size::MEDIUM)}});
-    groupOfMore();
+    band({{{knobItem("wowDepthCents", Size::LARGE), knobItem("flutterDepthCents", Size::LARGE)}}, {{knobItem("mix", Size::MEDIUM)}}});
+    band({{{knobItem("saturationDriveDB", Size::MEDIUM), knobItem("hissLevelDB", Size::MEDIUM), knobItem("dropoutRateHz", Size::MEDIUM), knobItem("hfRolloffHz", Size::MEDIUM)}}});
+    addMore();
   }
 
  protected:
@@ -536,7 +532,7 @@ class EqualizerPanel : public RackPanel {
       write(i, changed_band);
     }));
     watchTurns(*curve_);
-    group({{item(*curve_, 9, 48, true)}});
+    RackPanel::band({{{item(*curve_, 9, 48, true)}}});
 
     std::vector<std::string> numbers;
     for (int i = 1; i <= Equalizer::kBands; i++) numbers.push_back(std::to_string(i));
@@ -560,7 +556,7 @@ class EqualizerPanel : public RackPanel {
     gain_ = &bandKnob("Gain", scaleOf(parameterOf("b1Gain")), [](Equalizer::Band & changed_band, float value) { changed_band.gain_db = value; });
     q_ = &bandKnob("Q", q_scale_, [](Equalizer::Band & changed_band, float value) { changed_band.q = value; });
     auto knob = [](Knob & k) { return item(k, Knob::rowsOf(Size::MEDIUM), Knob::colsOf(Size::MEDIUM)); };
-    group({{item(*bands_, 1, bands_->preferredWidth())}, {item(*on_, 1, cellui::PowerButton::kCols), item(*type_, 1, 14)}, {knob(*freq_), knob(*gain_), knob(*q_)}});
+    RackPanel::band({{{item(*bands_, 1, bands_->preferredWidth())}, {item(*on_, 1, cellui::PowerButton::kCols), item(*type_, 1, 14)}, {knob(*freq_), knob(*gain_), knob(*q_)}}});
   }
 
  protected:
