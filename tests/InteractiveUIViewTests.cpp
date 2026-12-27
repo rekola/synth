@@ -669,6 +669,9 @@ TEST(terminal_ui_smooth_scroll_moves_the_clip_grid_rows_under_their_header) {
   };
   auto header = f.line(1);
   CHECK(!shift());
+  // The clock is held from before the notch, so the ease is the passes' time alone: the one raised cell here is the
+  // cursor's on the first row, seen only while the view is less than a row down.
+  f.pass(std::chrono::milliseconds(0));
   f.wheel(10, kOutlineCols + 3);
   bool between = false, shadows_shift = false;
   int frames_between = 0;
