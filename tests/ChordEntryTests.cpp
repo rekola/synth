@@ -3637,7 +3637,9 @@ TEST(pad_pressure_is_what_is_added_above_the_strike) {
   for (int i = 0; i < 20; i++) pushed = hard.feed(127);
   CHECK(pushed == 127);
   // Easing off lowers the floor, so pushing again from there counts from it.
-  for (int i = 0; i < 40; i++) CHECK(hard.feed(60) == 0);
+  int eased = 127;
+  for (int i = 0; i < 40; i++) eased = hard.feed(60);
+  CHECK(eased == 0);
   for (int i = 0; i < 40; i++) pushed = hard.feed(100);
   CHECK(pushed > 70 && pushed < 80); // 40 of the 67 above the floor
 
