@@ -537,7 +537,12 @@ documents.
 restart with each note.
 
 **Phase 3: pitch, volume and aftertouch.** Pitch and volume as destinations, then `-Vxy` and `-Txy`; the pressure floor, then
-aftertouch as a built-in source.
+aftertouch as a built-in source. Phase 3 was taken up before the rest of phase 2.
+
+The two destinations are built. A pitch routing counts in cents (to 2400), a volume routing in decibels (to 48).
+Pitch is offered by the oscillator, FM, SoundFont and PadSynth, goes into each voice's slide ratio, and cuts chunks to
+128 frames while routed. Volume is offered on every instrument track and is a gain on the track's mixed voices, so it
+needs nothing of the instrument. Both are one value per track, running with the song position.
 
 **Phase 4: the rest of the destinations.** Azimuth, sends and effect parameters, each effect in turn.
 

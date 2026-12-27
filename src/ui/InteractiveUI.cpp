@@ -10,7 +10,7 @@
 #include "../playback/InputEvent.h"
 #include "../Controller.h"
 #include "PerformanceProfile.h"
-#include <cellui/UIMenu.h>
+#include <cellui/MenuBarWidget.h>
 #include "CommandDescriptions.h"
 #include <cellui/HeatmapChart.h>
 #include "InfoLine.h"
@@ -145,6 +145,17 @@ std::map<std::string, long> threadCpuTicks() { return {}; }
 #endif
 }
 using namespace fmt;
+
+struct InteractiveUI::Turn {
+  std::chrono::steady_clock::time_point last_frame = std::chrono::steady_clock::now();
+  std::chrono::steady_clock::time_point next_controls = std::chrono::steady_clock::now();
+  // Input, MIDI, Launchpad or stderr woke the loop, not just a posted event.
+  bool other_wake = false;
+  // SYNTH_UI_STATS only.
+  std::chrono::steady_clock::time_point stats_since;
+  timespec stats_cpu_since{};
+  std::map<std::string, long> stats_thread_ticks;
+};
 
 static inline long long now() {
   struct timeval tv;
@@ -316,20 +327,21 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
   return spec;
 }
 
-// The menu bar: menuSpec()'s sections on a MenuBar in a plane of its own
-// over the whole screen. An item's command runs through the application, as
-// the palette's does, once the menu has closed.
-class TerminalMenu : public cellui::UIMenu {
+// The menu bar: menuSpec()'s sections on a MenuBarWidget across the top of the
+// parent. An item's command runs through the application, as the palette's does,
+// once the menu has closed.
+class TerminalMenu : public cellui::MenuBarWidget {
  public:
-  TerminalMenu(cellui::Plane & parent, vector<string> buffer_names, vector<string> buffer_display_names, string active_buffer_name)
-      : parent_(parent), plane_(parent.createChild()), bar_(*plane_), buffer_names_(std::move(buffer_names)), buffer_display_names_(std::move(buffer_display_names)), active_buffer_name_(std::move(active_buffer_name)) {
-    // The plane spans the tallest section; below the bar and an open
-    // section the screen shows through.
-    plane_->makeTransparent();
+  TerminalMenu(cellui::Widget & parent, vector<string> buffer_names, vector<string> buffer_display_names, string active_buffer_name)
+      : MenuBarWidget(cellui::ChildOf(parent)), buffer_names_(std::move(buffer_names)), buffer_display_names_(std::move(buffer_display_names)), active_buffer_name_(std::move(active_buffer_name)) {
+    setAccessibleName("Menu bar");
+    // The plane spans the tallest section while one is open; below the bar and
+    // the section the screen shows through.
+    getPlane().makeTransparent();
     rebuild();
   }
 
-  void applyStyles(const cellui::StyleProvider & styles) override {
+  void applyStyles(const cellui::StyleProvider & styles) {
     cellui::MenuBar::Colors colors;
     colors.header_fg = styles.menu_fg_color;
     colors.header_bg = styles.menu_bg_color;
@@ -337,44 +349,28 @@ class TerminalMenu : public cellui::UIMenu {
     colors.section_bg = styles.menu_section_bg_color;
     colors.selected_fg = styles.highlight_fg_color;
     colors.selected_bg = styles.highlight_bg_color;
-    bar_.setColors(colors);
-    bar_.draw();
+    setColors(colors);
   }
 
   void refreshBuffers(const vector<string> & buffer_names, const vector<string> & buffer_display_names,
-		       const string & active_buffer_name) override {
+		       const string & active_buffer_name) {
     buffer_names_ = buffer_names;
     buffer_display_names_ = buffer_display_names;
     active_buffer_name_ = active_buffer_name;
     rebuild();
   }
 
-  bool mouseUp(int screen_y, int screen_x) override { return bar_.mouseUp(screen_y, screen_x); }
-  bool keyDown(const cellui::KeyDown & e) override { return bar_.keyDown(e); }
-  bool wheel(bool up) override { return bar_.wheel(up); }
-
-  // Every item has a command, which the bar runs itself: nothing is left to report.
-  std::string takeActivatedCommand() override { return {}; }
-
-  // Also follows the screen's width, which a resize changes.
-  void raiseToTop() override {
-    if (parent_.getDim().second != cols_) {
-      cols_ = parent_.getDim().second;
-      bar_.layout(cols_);
-    }
-    plane_->moveToTop();
-  }
-
-  bool isOpen() const override { return bar_.isOpen(); }
-  bool animating() const override { return bar_.animating(); }
-  void tick() override { bar_.tick(); }
+  bool isOpen() const { return bar().isOpen(); }
+  bool animating() const { return bar().animating(); }
+  void tick() { bar().tick(); }
 
   // Opens the first section, or closes the open one.
   void toggle() {
-    if (bar_.isOpen())
-      bar_.close();
+    if (bar().isOpen())
+      bar().close();
     else
-      bar_.open(0);
+      bar().open(0);
+    invalidate();
   }
 
 private:
@@ -412,15 +408,9 @@ private:
       }
       sections.push_back(std::move(out));
     }
-    bar_.setSections(std::move(sections));
-    cols_ = parent_.getDim().second;
-    bar_.layout(cols_);
+    setSections(std::move(sections));
   }
 
-  cellui::Plane & parent_;
-  unique_ptr<cellui::Plane> plane_;
-  cellui::MenuBar bar_;
-  int cols_ = 0;
   vector<string> buffer_names_;
   vector<string> buffer_display_names_;
   string active_buffer_name_;
@@ -477,6 +467,10 @@ InteractiveUI::InteractiveUI(cellui::Application & app)
 }
 
 InteractiveUI::~InteractiveUI() {
+  // The application outlives this object.
+  app_.setFrameHook(nullptr);
+  app_.setBeforeTurn(nullptr);
+  app_.setAfterTurn(nullptr);
 }
 
 void
@@ -559,15 +553,6 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   setBgColor(styles_.window_bg_color);
   fill();
 
-  {
-    auto buffer_names = controller->getBufferNames();
-    vector<string> buffer_display_names;
-    buffer_display_names.reserve(buffer_names.size());
-    for (auto & name : buffer_names) buffer_display_names.push_back(controller->getBufferDisplayName(name));
-    menu_ = make_shared<TerminalMenu>(getPlane(), buffer_names, std::move(buffer_display_names), controller->getCurrentSongName());
-    menu_->applyStyles(styles_);
-  }
-
   // Each scope is a panel: a title bar and the scope under it on one plane, so they move, resize and hide together.
   spectrum_panel_ = std::make_shared<ScopePanel>(getPlane(), "Spectrum");
   heatmap_panel_ = std::make_shared<ScopePanel>(getPlane(), "DirAC");
@@ -601,6 +586,7 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   else layout();
 
   render();
+  installTurnHooks();
 }
 
 // Every other widget was created after menu_, and layout() can raise a
@@ -608,7 +594,7 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
 // section floats at the overlay elevation over everything but a modal
 // dialog).
 void InteractiveUI::raiseOverlays() {
-  menu_->raiseToTop();
+  menu_->moveToTop();
   // An info dialog takes no clicks: the terminal selects its text instead
   // (the blurred screen behind it has none to select). The messages buffer
   // selects and copies by itself, so the menu and the mouse stay ours there.
@@ -839,6 +825,8 @@ InteractiveUI::initializeWidgets() {
 
   // The layers above the widgets are capture handlers on the root: they see
   // an event first, and the dispatcher sends the rest to the focused widget.
+  // They run in the order installed, and the menu bar installs its own when it
+  // is built, so it sits between the layers before and after it.
   // While a modal layer or the menu is open the pointer is theirs, and must
   // not reach the widgets underneath. An open menu owns the mouse: its
   // dropdown is drawn over the widgets, and a click on an item must not also
@@ -872,24 +860,48 @@ InteractiveUI::initializeWidgets() {
     return yes(anyModalOpen() || menu_->isOpen());
   },
                                                    cellui::Phase::capture));
-  key_connections_.push_back(on<cellui::MouseUp>([this, yes](const cellui::MouseUp & e, cellui::EventContext &) {
+  key_connections_.push_back(on<cellui::MouseUp>([this](const cellui::MouseUp & e, cellui::EventContext &) {
     if (activeModal()) return Handled::no;
     if (anyModalOpen()) {
       outline_view_->mouseUp(e.row, e.col);
       return Handled::yes;
     }
-    bool open = menu_->isOpen();
-    return yes((e.button == 1 && menu_->mouseUp(e.row, e.col)) || open);
+    // Read before the menu takes the release: one that closes it is still the menu's.
+    menu_was_open_ = menu_->isOpen();
+    return Handled::no;
   },
                                                  cellui::Phase::capture));
-  key_connections_.push_back(on<cellui::Wheel>([this, yes](const cellui::Wheel & e, cellui::EventContext &) {
+  key_connections_.push_back(on<cellui::Wheel>([this](const cellui::Wheel & e, cellui::EventContext &) {
+    if (activeModal() || !anyModalOpen()) return Handled::no;
+    outline_view_->wheel(e);
+    return Handled::yes;
+  },
+                                               cellui::Phase::capture));
+
+  {
+    auto buffer_names = getController().getBufferNames();
+    vector<string> buffer_display_names;
+    buffer_display_names.reserve(buffer_names.size());
+    for (auto & name : buffer_names) buffer_display_names.push_back(getController().getBufferDisplayName(name));
+    menu_ = make_shared<TerminalMenu>(*this, buffer_names, std::move(buffer_display_names), getController().getCurrentSongName());
+    menu_->applyStyles(styles_);
+  }
+
+  // What the menu bar did not take: the status line's keys, and the rest of the
+  // pointer while a section is open.
+  key_connections_.push_back(on<cellui::KeyDown>([this, yes](const cellui::KeyDown & e, cellui::EventContext &) {
     if (activeModal()) return Handled::no;
-    if (anyModalOpen()) {
-      outline_view_->wheel(e);
-      return Handled::yes;
-    }
-    bool open = menu_->isOpen();
-    return yes((e.dy != 0 && menu_->wheel(e.dy > 0)) || open);
+    return yes(status_line_->keyDown(e));
+  },
+                                                 cellui::Phase::capture));
+  key_connections_.push_back(on<cellui::MouseUp>([this, yes](const cellui::MouseUp &, cellui::EventContext &) {
+    if (activeModal()) return Handled::no;
+    return yes(menu_was_open_);
+  },
+                                                 cellui::Phase::capture));
+  key_connections_.push_back(on<cellui::Wheel>([this, yes](const cellui::Wheel &, cellui::EventContext &) {
+    if (activeModal()) return Handled::no;
+    return yes(menu_->isOpen());
   },
                                                cellui::Phase::capture));
   // A fresh left press makes the widget under it the active one, and ends
@@ -1690,8 +1702,8 @@ bool InteractiveUI::offerModalKeyUp(const cellui::KeyUp & e) {
   return true;
 }
 
-// What sees a key before the focused widget: the octave editor, the commands
-// bound on the active widget and the app, the menu, the status line.
+// What sees a key before the menu bar: the octave editor and the commands
+// bound on the active widget and the app. The status line comes after the menu.
 bool InteractiveUI::offerKeyLayers(const cellui::KeyDown & e) {
   if (octave_control_->isEditing() && octave_control_->key(e)) return true;
   // A command (undo, save, ...) must see a half-typed velocity or delay.
@@ -1706,8 +1718,7 @@ bool InteractiveUI::offerKeyLayers(const cellui::KeyDown & e) {
   bool clip_workspace = getView() == View::LIVE && !messagesShown() &&
                         (active == clip_grid_ || active == pattern_editor_);
   if (!reader_active && (!resize_shortcut || clip_workspace) && app_.offerKey(e)) return true;
-  if (menu_->keyDown(e)) return true;
-  return status_line_->keyDown(e);
+  return false;
 }
 
 bool InteractiveUI::offerKeyLayersUp(const cellui::KeyUp & e) {
@@ -1824,7 +1835,7 @@ void
 InteractiveUI::showStatus(const cellui::StyledLine & line) {
   if (status_line_) {
     status_line_->setMessage(line);
-    if (frame_loop_running_) {
+    if (eventLoop().depth() > 0) {
       redraw_requested_ = true;
       backend_.requestFrame();
     } else {
@@ -2310,44 +2321,16 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   tickControls();
   renderComponents(true);
 
+  // The turn itself (hooks and pacing) is installed by initialize(); a source here
+  // only marks it as woken by the program's own input.
   string waiting_stderr;
-  // Only the backend decides when autonomous and input-driven frames run.
-  // Request another opportunity while a visual animation is still active.
-  using Clock = std::chrono::steady_clock;
-  auto last_frame = Clock::now();
-  auto next_controls = Clock::now();
-  // The control clock is independent of the screen. The idle probe checks
-  // for unannounced state changes, but never forces a presentation.
-  constexpr auto kControlInterval = std::chrono::milliseconds(20);
-  auto controlInterval = [&]() {
-    // The chord players have 6 ms arpeggio steps. An active musical
-    // timer needs a tighter bound than ordinary control bookkeeping.
-    return musicalTimersActive() ? std::chrono::milliseconds(5) : kControlInterval;
-  };
-  constexpr auto kIdleProbeInterval = std::chrono::milliseconds(100);
-
-  // SYNTH_UI_STATS=<file>: once a second, what woke the UI thread and what it
-  // drew, to find where idle CPU goes.
-  const char * stats_path = getenv("SYNTH_UI_STATS");
-  g_ui_stats_on = stats_path != nullptr;
-  auto stats_since = std::chrono::steady_clock::now();
-  timespec stats_cpu_since {};
-  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &stats_cpu_since);
-  auto stats_thread_ticks = stats_path ? threadCpuTicks() : std::map<std::string, long>{};
-  auto count = [](const std::string & what) { statCount(what); };
-
-  // A turn: what the handlers below and the input hook set, then the frame
-  // logic in the after hook. The loop is the application's (app_.run()),
-  // which reads the display, asks for a frame when the display reported
-  // something, and settles a held Escape and the "ESC-" echo.
-  bool other_wake = false; // input, MIDI, Launchpad or stderr woke the loop, not just a posted event
   auto & loop = backend_.eventLoop();
   auto add_source = [&](WaitSet::Group group, cellui::EventLoop::Handler handler) {
     addWaitGroup(loop, waits, group, std::move(handler));
   };
   add_source(stderr_group, [&] {
-    count("fd" + std::to_string(stderr_group));
-    other_wake = true;
+    statCount("fd" + std::to_string(stderr_group));
+    turn_->other_wake = true;
 #ifdef _WIN32
     // Already mirrored to the caller's stderr by the capture.
     waiting_stderr += stderr_capture.take();
@@ -2382,58 +2365,85 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     }
   });
   add_source(midi_group, [&] {
-    count("fd" + std::to_string(midi_group));
-    other_wake = true;
+    statCount("fd" + std::to_string(midi_group));
+    turn_->other_wake = true;
     auto evs = midi.readEvents();
     // setStatus("got midi events: " + to_string(evs.size()));
 
     for (auto & ev : evs) deliver(ev);
   });
   add_source(launchpad_group, [&] {
-    count("fd" + std::to_string(launchpad_group));
-    other_wake = true;
+    statCount("fd" + std::to_string(launchpad_group));
+    turn_->other_wake = true;
     auto evs = launchpad_io.pollEvents();
 
     for (auto & ev : evs) deliver(ev);
   });
 
+  if (!shouldClose()) app_.run();
+}
+
+// One turn of the application's loop, whoever drives it (run(), step(), settle()):
+// the control clock, the frame logic and the idle probe.
+void InteractiveUI::installTurnHooks() {
+  // Only the backend decides when autonomous and input-driven frames run.
+  // Request another opportunity while a visual animation is still active.
+  using Clock = std::chrono::steady_clock;
+  turn_ = std::make_unique<Turn>();
+  // The control clock is independent of the screen. The idle probe checks
+  // for unannounced state changes, but never forces a presentation.
+  static constexpr auto kControlInterval = std::chrono::milliseconds(20);
+  auto controlInterval = [this]() {
+    // The chord players have 6 ms arpeggio steps. An active musical
+    // timer needs a tighter bound than ordinary control bookkeeping.
+    return musicalTimersActive() ? std::chrono::milliseconds(5) : kControlInterval;
+  };
+  static constexpr auto kIdleProbeInterval = std::chrono::milliseconds(100);
+
+  // SYNTH_UI_STATS=<file>: once a second, what woke the UI thread and what it
+  // drew, to find where idle CPU goes.
+  const char * stats_path = getenv("SYNTH_UI_STATS");
+  g_ui_stats_on = stats_path != nullptr;
+  turn_->stats_since = Clock::now();
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &turn_->stats_cpu_since);
+  if (stats_path) turn_->stats_thread_ticks = threadCpuTicks();
+
   // When the display lets a frame start: draws what changed, and shows the
   // frame only when something did.
-  frame_loop_running_ = true;
-  app_.setFrameHook([&]() {
-    last_frame = Clock::now();
+  app_.setFrameHook([this, stats_path]() {
+    turn_->last_frame = Clock::now();
     bool render_pending = redraw_requested_ || audio_redraw_requested_;
     redraw_requested_ = audio_redraw_requested_ = false;
     auto t2 = std::chrono::steady_clock::now();
     bool components = renderComponents();
     if (stats_path) g_ui_stats["us:renderComponents"] += static_cast<int>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t2).count());
-    count("frame");
-    if (components) count("frame:components-asked-redraw");
+    statCount("frame");
+    if (components) statCount("frame:components-asked-redraw");
     render_pending |= components;
     // The meter's picture published since the last frame.
     render_pending |= scopePictureFresh();
     if (animating()) app_.requestAutonomousFrame();
     if (!render_pending) return false;
-    count("present");
+    statCount("present");
     return true;
   });
 
-  app_.setBeforeTurn([&]() -> int {
+  app_.setBeforeTurn([this, stats_path]() -> int {
     input_arrived_ = false;
-    other_wake = false;
-    if (stats_path && std::chrono::steady_clock::now() - stats_since >= std::chrono::seconds(1)) {
+    turn_->other_wake = false;
+    if (stats_path && std::chrono::steady_clock::now() - turn_->stats_since >= std::chrono::seconds(1)) {
       timespec cpu_now{};
       clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_now);
-      g_ui_stats["cpu_us"] = static_cast<int>((cpu_now.tv_sec - stats_cpu_since.tv_sec) * 1000000L + (cpu_now.tv_nsec - stats_cpu_since.tv_nsec) / 1000L);
-      stats_cpu_since = cpu_now;
+      g_ui_stats["cpu_us"] = static_cast<int>((cpu_now.tv_sec - turn_->stats_cpu_since.tv_sec) * 1000000L + (cpu_now.tv_nsec - turn_->stats_cpu_since.tv_nsec) / 1000L);
+      turn_->stats_cpu_since = cpu_now;
 #ifndef _WIN32
       // Every thread's share of a CPU over the second, in percent.
       auto thread_ticks = threadCpuTicks();
       for (auto & [name, t] : thread_ticks) {
-        auto it = stats_thread_ticks.find(name);
-        if (it != stats_thread_ticks.end()) g_ui_stats["cpu%:" + name] = static_cast<int>(100 * (t - it->second) / std::max(1L, sysconf(_SC_CLK_TCK)));
+        auto it = turn_->stats_thread_ticks.find(name);
+        if (it != turn_->stats_thread_ticks.end()) g_ui_stats["cpu%:" + name] = static_cast<int>(100 * (t - it->second) / std::max(1L, sysconf(_SC_CLK_TCK)));
       }
-      stats_thread_ticks = std::move(thread_ticks);
+      turn_->stats_thread_ticks = std::move(thread_ticks);
 #endif
       if (FILE * f = fopen(stats_path, "a")) {
         for (auto & [what, n] : g_ui_stats) fprintf(f, "%s=%d ", what.c_str(), n);
@@ -2441,15 +2451,15 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
         fclose(f);
       }
       g_ui_stats.clear();
-      stats_since = std::chrono::steady_clock::now();
+      turn_->stats_since = std::chrono::steady_clock::now();
     }
 
     // Wake for musical/control deadlines even if no frame can be shown.
-    auto wait = std::chrono::ceil<std::chrono::milliseconds>(next_controls - Clock::now());
+    auto wait = std::chrono::ceil<std::chrono::milliseconds>(turn_->next_controls - Clock::now());
     return static_cast<int>(std::clamp(wait, std::chrono::milliseconds(0), kControlInterval).count());
   });
 
-  app_.setAfterTurn([&](bool woken) {
+  app_.setAfterTurn([this, controlInterval](bool woken) {
     if (shouldClose()) {
       app_.quit();
       return;
@@ -2457,33 +2467,26 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     // The display's input (the application's own source, or a held key it
     // settled when its grace ran out).
     if (input_arrived_) {
-      count("input");
-      other_wake = true;
+      statCount("input");
+      turn_->other_wake = true;
       woken = true;
     }
-    count(woken ? "wake" : "timeout");
+    statCount(woken ? "wake" : "timeout");
 
     auto now = Clock::now();
-    if (other_wake || now >= next_controls) {
+    if (turn_->other_wake || now >= turn_->next_controls) {
       tickControls();
-      next_controls = Clock::now() + controlInterval();
+      turn_->next_controls = Clock::now() + controlInterval();
     }
-    if (other_wake) {
+    if (turn_->other_wake) {
       // MIDI/Launchpad/stderr changes are just as urgent as display input.
       backend_.requestFrame();
-    } else if (woken && now - last_frame >= kIdleProbeInterval) {
+    } else if (woken && now - turn_->last_frame >= kIdleProbeInterval) {
       // Only a probe: the frame hook may find nothing to show. The backend
       // coalesces it with any pending producer work and enforces cadence.
       app_.requestAutonomousFrame();
     }
   });
-
-  if (!shouldClose()) app_.run();
-  // The hooks hold this function's state.
-  app_.setFrameHook(nullptr);
-  app_.setBeforeTurn(nullptr);
-  app_.setAfterTurn(nullptr);
-  frame_loop_running_ = false;
 }
 
 bool InteractiveUI::musicalTimersActive() const {

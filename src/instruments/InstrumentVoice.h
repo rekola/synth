@@ -83,6 +83,13 @@ class InstrumentVoice : public PositionedVoice {
     updateRatios();
   }
 
+  void setPitchOffset(double start_cents, double end_cents) override {
+    VoiceState::setPitchOffset(start_cents, end_cents);
+    offset_start_cents_ = start_cents;
+    offset_end_cents_ = end_cents;
+    updateRatios();
+  }
+
   // 0Gxx glide: the glide offset is separate from the slide offset and the
   // two add. It moves a chunk at a time, linearly across the chunk.
   void setPitchGlideTarget(double cents) override {
@@ -169,13 +176,14 @@ private:
     return std::exp2(static_cast<float>(cents) / 1200.0f);
   }
   void updateRatios() {
-    slide_ratio_start_ = slideRatio(slide_start_cents_ + glide_start_);
-    slide_ratio_end_ = slideRatio(slide_end_cents_ + glide_end_);
+    slide_ratio_start_ = slideRatio(slide_start_cents_ + glide_start_ + offset_start_cents_);
+    slide_ratio_end_ = slideRatio(slide_end_cents_ + glide_end_ + offset_end_cents_);
   }
 
   double slide_origin_ = 0.0;
   bool slide_origin_set_ = false;
   double slide_start_cents_ = 0.0, slide_end_cents_ = 0.0;
+  double offset_start_cents_ = 0.0, offset_end_cents_ = 0.0;
   double glide_target_ = 0.0, glide_now_ = 0.0, glide_start_ = 0.0, glide_end_ = 0.0;
   float slide_ratio_start_ = 1.0f, slide_ratio_end_ = 1.0f;
   OvertoneProfile overtones_;

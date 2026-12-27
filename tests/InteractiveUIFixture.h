@@ -16,12 +16,6 @@
 #include <optional>
 #include <sstream>
 
-// Reaches what InteractiveUI keeps to itself: the real loop, and the wiring of a Launchpad.
-struct UILoopAccess {
-  static void start(InteractiveUI & ui, AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad) { ui.startUI(audio, midi, launchpad); }
-  static void wire(InteractiveUI & ui, LaunchpadManager & launchpad) { ui.wireLaunchpad(launchpad); }
-};
-
 namespace terminal_ui_test {
 
 using cellui::kModAlt;
