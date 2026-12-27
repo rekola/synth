@@ -37,6 +37,12 @@ On a Launchpad X or Pro MK3, pressing harder on a held pad is heard in the notes
 group track's stack included. Where the pattern editor wrote the notes and the transport runs in the arrangement, the
 pressure is also stored after them, in the same columns. The Mini MK3 senses no pressure.
 
+A pad has one sensor for both the strike and the pressure, so what counts as pressure is what you add after the
+strike. It is measured from a floor that starts at the strike's velocity and follows the pad down as you ease off; the
+range left above the floor is the whole range of pressure. A hard strike held steady is no pressure, and a pad struck
+at the maximum has none to give. What is stored is this value, not the sensor's reading. Performance pads and Draw mode
+read the sensor as it is, and so does a device set to send channel pressure.
+
 ## Two Launchpads as a split keyboard
 
 `group-launchpads` makes the two lowest connected Launchpads a pair: the first is the root device (the left hand, its octave the keyboard's
