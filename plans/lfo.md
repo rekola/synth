@@ -90,7 +90,7 @@ Three details of the commands to settle when they are built:
   `-Vxx` but gives Renoise's `-Vxy` beside it.
 - Their cycle should start on the first of a run of rows with the command. A seek into the
   run then finds the start by reading back up the pattern.
-- `docs/commands.md` gives `x` as the depth and `y` as the speed for `-T`; `-V` should match.
+- `x` is the speed and `y` the depth, for both, as in Renoise.
 
 The two LFOs a SoundFont patch has per voice stay as they are. They belong to the patch.
 
@@ -540,6 +540,8 @@ restart with each note.
 aftertouch as a built-in source. Phase 3 was taken up before the rest of phase 2.
 
 The two destinations are built. A pitch routing counts in cents (to 2400), a volume routing in decibels (to 48).
+`-Vxy` and `-Txy` are built as row commands (not yet as a note's fx), `x` the speed and `y` the depth as in Renoise,
+which the earlier note here had the other way round.
 Pitch is offered by the oscillator, FM, SoundFont and PadSynth, goes into each voice's slide ratio, and cuts chunks to
 128 frames while routed. Volume is offered on every instrument track and is a gain on the track's mixed voices, so it
 needs nothing of the instrument. Both are one value per track, running with the song position.
@@ -601,7 +603,7 @@ needs nothing of the instrument. Both are one value per track, running with the 
 - Removing a source removes its routings.
 - The phase 1 `<lfo>` element is removed from the format, with no conversion.
 - Hertz and the restart with each note wait for phase 2.
-- `-V` becomes `-Vxy`, with depth and speed as in `-Txy`.
+- `-V` becomes `-Vxy`, with speed and depth as in `-Txy`.
 
 **Open, not needed for phase 1**
 
