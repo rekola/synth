@@ -144,8 +144,9 @@ TEST(routings_to_one_parameter_add_each_with_its_depth_and_sides) {
     context.setBpm(120);
     context.addRowStart(0, 0, 4, 4, config.getSampleInterval(120));
     ModulationCurve curve(kRate);
+    ModulationScratch scratch;
     curve.set(&spec);
-    return curve.render(64, context, 1)[0];
+    return curve.render(64, context, 1, scratch)[0];
   };
   // A quarter into the cycle: the sine is at its top.
   const auto sine = lfo(Shape::SINE);
@@ -154,6 +155,54 @@ TEST(routings_to_one_parameter_add_each_with_its_depth_and_sides) {
   CHECK_NEAR(first(spec), 2.0f, 1e-4f);
   spec.add({sine, -1, false});
   CHECK_NEAR(first(spec), 1.0f, 1e-4f);
+}
+
+TEST(fresh_and_replaced_modulation_routings_need_no_realtime_allocations) {
+  rt_heap::initialize();
+  CurveSpec original;
+  for (int i = 0; i < 16; ++i) original.add({lfo(Shape::SINE), 1.0f, true});
+  auto extended = original;
+  extended.add({lfo(Shape::SINE), 2.0f, true});
+  CHECK(original.terms().size() == 16);
+  CHECK(extended.terms().size() == 17);
+  const ChannelConfiguration config(48000, 1);
+  RenderContext context(config);
+  context.setBpm(120);
+  context.addRowStart(0, 0, 4, 4, config.getSampleInterval(120));
+  ModulationCurve curve(kRate);
+  ModulationScratch buffer;
+  rt_heap::Stats stats;
+  float first = 0.0f, changed = 0.0f;
+  thread([&] {
+    rt_heap::enter();
+    rt_heap::resetStats();
+    curve.set(&extended);
+    first = curve.render(64, context, 1, buffer)[0];
+    curve.set(&original);
+    changed = curve.render(64, context, 1, buffer)[0];
+    curve.set(nullptr);
+    curve.render(64, context, 1, buffer);
+    stats = rt_heap::stats();
+    rt_heap::leave();
+  }).join();
+  CHECK_NEAR(first, 18.0f, 1e-4f);
+  CHECK_NEAR(changed, 18.0f, 1e-2f); // a replacement ramps from the preceding block
+  CHECK(stats.pool_allocations == 0);
+  CHECK(stats.misses == 0);
+}
+
+TEST(all_shared_and_local_routes_are_compiled) {
+  string sources, shared;
+  for (int i = 1; i <= 16; ++i) {
+    const string name = "lfo" + to_string(i);
+    sources += source("shape=\"sine\"", name);
+    shared += routing("resonantFilter.cutoff", "depth=\"1\"", name);
+  }
+  sources += source("shape=\"sine\"", "lfo17");
+  auto song = makeSong(filteredSawWith(shared), track(routing("resonantFilter.cutoff", "depth=\"2\"", "lfo17")), sources);
+  const auto content = song.readContent();
+  const auto & spec = content->tracks->curves.at(firstTrack(song)).voice[static_cast<size_t>(voiceCurveOf(ModulationTarget::RESONANT_FILTER_CUTOFF))];
+  CHECK(spec.terms().size() == 17);
 }
 
 TEST(an_lfo_curve_follows_the_rows_not_the_blocks) {
@@ -168,11 +217,12 @@ TEST(an_lfo_curve_follows_the_rows_not_the_blocks) {
     context.setBpm(120);
     for (int r = 0; r < rows; r++) context.addRowStart(r * row_samples, r * row_samples, first + r, first + r, row_samples);
     ModulationCurve curve(kRate);
+    ModulationScratch scratch;
     curve.set(&spec);
     vector<float> out;
     for (int done = 0; done < rows * row_samples; done += block) {
       const int frames = min(block, rows * row_samples - done);
-      const float * values = curve.render(frames, context, 1);
+      const float * values = curve.render(frames, context, 1, scratch);
       CHECK(values != nullptr);
       out.insert(out.end(), values, values + frames);
       context.updateFrameOffset(-frames);
@@ -615,12 +665,13 @@ TEST(a_modulated_soundfont_filter_steps_quietly) {
       RenderContext context(config);
       context.setBpm(120);
       ModulationCurve curve(kRate);
+      ModulationScratch scratch;
       CurveSpec spec;
       spec.add({lfo(Shape::SQUARE, 2), 2, true});
       curve.set(&spec);
       vector<float> x;
       for (int i = 0; i < 100; i++) {
-        voice->setModulation(ModulationTarget::SOUNDFONT_CUTOFF, curve.render(1024, context, 0));
+        voice->setModulation(ModulationTarget::SOUNDFONT_CUTOFF, curve.render(1024, context, 0, scratch));
         auto data = voice->render(1024);
         const float * w = data.getChannelData(0);
         x.insert(x.end(), w, w + 1024);

@@ -161,6 +161,33 @@ TEST(multi_tap_delay_recede_compounds_gain_and_elevation_per_pass) {
   CHECK_NEAR(2.0f * expectedElevStep, delay.getTapDirection(MultiTapDelay::kNumTaps - 1).elevation, 0.001f);
 }
 
+// Without the floor and the new start the last echo was gone for good after some seconds of playing.
+TEST(multi_tap_delay_recede_starts_again_after_a_silence) {
+  MultiTapDelay delay(44100);
+  delay.setParameters(1.0f, 0.0f, 0.0f, DelayPattern::Recede, 15.0f);
+  delay.setRowDuration(1000.0f / 8.0f / 44100.0f); // a pass is 1000 frames
+
+  // The last tap's echo of a sound sent `offset` frames into a pass.
+  auto echo = [&](int offset) {
+    vector<float> in(3000, 0.0f);
+    for (int i = 0; i < 200; i++) in[static_cast<size_t>(offset + i)] = 1.0f;
+    delay.process(in.data(), static_cast<int>(in.size()));
+    const float * tap = delay.getTap(MultiTapDelay::kNumTaps - 1);
+    return tap[offset + 1000 + 150];
+  };
+  const float first = echo(0);
+  CHECK(first > 0.0f);
+  vector<float> silence(1000, 0.0f);
+  for (int pass = 0; pass < 40; pass++) delay.process(silence.data(), 1000);
+  CHECK_NEAR(MultiTapDelay::kRecedeFloor, delay.getFeedbackGainMultiplier(), 1e-4f);
+  CHECK_NEAR(first, echo(430), 1e-3f);
+
+  // Sound with no silence in it goes down to the floor and stays there.
+  vector<float> steady(1000, 0.5f);
+  for (int pass = 0; pass < 40; pass++) delay.process(steady.data(), 1000);
+  CHECK_NEAR(MultiTapDelay::kRecedeFloor, delay.getFeedbackGainMultiplier(), 1e-4f);
+}
+
 TEST(multi_tap_delay_recede_elevation_clamps_at_90_degrees) {
   int sampleRate = 44100;
   MultiTapDelay delay(sampleRate);

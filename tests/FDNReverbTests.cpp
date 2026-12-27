@@ -219,3 +219,113 @@ TEST(fdn_reverb_taps_are_mutually_decorrelated) {
   CHECK(std::fabs(correlation(0, 4)) < 0.9);
   CHECK(std::fabs(correlation(2, 6)) < 0.9);
 }
+
+
+TEST(fdn_reverb_size_change_preserves_the_tail_at_the_transition) {
+  FDNReverb changed(44100), unchanged(44100);
+  NoiseGenerator noise(777);
+  std::vector<float> input(256);
+  for (int block = 0; block < 40; ++block) {
+    for (auto & sample : input) sample = noise.next();
+    changed.process(input.data(), static_cast<int>(input.size()));
+    unchanged.process(input.data(), static_cast<int>(input.size()));
+  }
+
+  changed.setParameters(2.5f, 1.8f, 0.1f, 0.02f);
+  std::fill(input.begin(), input.end(), 0.0f);
+  changed.process(input.data(), static_cast<int>(input.size()));
+  unchanged.process(input.data(), static_cast<int>(input.size()));
+  float peak = 0.0f, difference = 0.0f;
+  for (int line = 0; line < FDNReverb::kNumLines; ++line) {
+    // At the transition the old read position still has full weight.
+    CHECK_NEAR(changed.getTap(line)[0], unchanged.getTap(line)[0], 1e-6f);
+    peak = std::max(peak, std::fabs(changed.getTap(line)[0]));
+    for (size_t i = 1; i < input.size(); ++i)
+      difference = std::max(difference, std::fabs(changed.getTap(line)[i] - unchanged.getTap(line)[i]));
+  }
+  CHECK(peak > 0.001f);
+  CHECK(difference > 0.001f);  // the change actually takes effect
+}
+
+TEST(fdn_reverb_default_preset_matches_compiled_defaults) {
+  FDNReverb reverb(44100);
+  CHECK(reverb.getPreset() == FDNReverbPreset::DEFAULT);
+}
+
+TEST(fdn_reverb_unrecognized_preset_text_falls_back_to_default) {
+  FDNReverb reverb(44100);
+  MemoryParameterSource input;
+  input.set("preset", std::string("not-a-real-preset"));
+  reverb.loadParameters(input);
+  CHECK(reverb.getPreset() == FDNReverbPreset::DEFAULT);
+}
+
+TEST(fdn_reverb_named_preset_changes_parameters_from_default) {
+  FDNReverb defaultReverb(44100);
+
+  FDNReverb reverb(44100);
+  MemoryParameterSource input;
+  input.set("preset", std::string("cathedral"));
+  reverb.loadParameters(input);
+
+  CHECK(reverb.getPreset() == FDNReverbPreset::CATHEDRAL);
+  // Cathedral is tuned to be clearly, deliberately different from the
+  // default preset on (at least) size and decay - a loose sanity check
+  // that the preset actually took effect, not an exact numeric pin (see
+  // bus/FDNReverb.cpp's presetValues() for the authoritative numbers).
+  CHECK(reverb.getSize() != defaultReverb.getSize());
+  CHECK(reverb.getDecay() != defaultReverb.getDecay());
+}
+
+TEST(fdn_reverb_explicit_attribute_overrides_preset) {
+  FDNReverb reverb(44100);
+  MemoryParameterSource input;
+  input.set("preset", std::string("hall"));
+  input.set("decay", 4.5f);
+  reverb.loadParameters(input);
+
+  CHECK(reverb.getPreset() == FDNReverbPreset::HALL);
+  CHECK_NEAR(reverb.getDecay(), 4.5f, 0.001f);
+}
+
+TEST(fdn_reverb_preset_alone_round_trips_without_explicit_numeric_attributes) {
+  FDNReverb reverb(44100);
+  MemoryParameterSource input;
+  input.set("preset", std::string("plate"));
+  reverb.loadParameters(input);
+
+  MemoryParameterSource output;
+  reverb.storeParameters(output);
+
+  CHECK(output.get<std::string>("preset", "") == "plate");
+  CHECK(!output.has("size"));
+  CHECK(!output.has("decay"));
+  CHECK(!output.has("damping"));
+  CHECK(!output.has("preDelay"));
+}
+
+TEST(fdn_reverb_default_preset_round_trips_silently) {
+  FDNReverb reverb(44100);
+
+  MemoryParameterSource output;
+  reverb.storeParameters(output);
+
+  CHECK(!output.has("preset"));
+  CHECK(output.isEmpty());
+}
+
+TEST(fdn_reverb_preset_plus_override_round_trips_both) {
+  FDNReverb reverb(44100);
+  MemoryParameterSource input;
+  input.set("preset", std::string("room"));
+  input.set("decay", 1.1f);
+  reverb.loadParameters(input);
+
+  MemoryParameterSource output;
+  reverb.storeParameters(output);
+
+  CHECK(output.get<std::string>("preset", "") == "room");
+  CHECK_NEAR(output.get<float>("decay", -1.0f), 1.1f, 0.001f);
+  CHECK(!output.has("size"));
+  CHECK(!output.has("damping"));
+}
