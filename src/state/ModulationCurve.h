@@ -8,13 +8,28 @@
 #include <cmath>
 #include <vector>
 
+// A renderer borrows one slot for each curve used simultaneously. Normal
+// device blocks never allocate, including when a routing is first enabled.
+// Larger offline blocks can still be rendered.
+class ModulationScratch {
+ public:
+  float * data(int frames) {
+    if (frames <= static_cast<int>(realtime_.size())) return realtime_.data();
+    overflow_.resize(static_cast<size_t>(frames));
+    return overflow_.data();
+  }
+
+ private:
+  std::array<float, 16384> realtime_{};
+  std::vector<float> overflow_;
+};
+
 // What a parameter's routings add over one block, at each frame. Its
 // value is found every kStep frames counted from the start of the row, with
 // straight lines between, so it does not depend on the size of the blocks.
 class ModulationCurve {
  public:
   static constexpr int kStep = 64;
-  static constexpr size_t kReserved = 16384;
 
   explicit ModulationCurve(int sample_rate) : sample_rate_(sample_rate), ramp_frames_(std::max(1, static_cast<int>(dsp::kLfoJumpSeconds * sample_rate))) {}
 
@@ -23,8 +38,6 @@ class ModulationCurve {
     const CurveSpec wanted = spec ? *spec : CurveSpec{};
     if (wanted == spec_) return;
     spec_ = wanted;
-    // Room for a block of any usual size, so that rendering one allocates nothing.
-    if (spec_.count > 0 && values_.size() < kReserved) values_.resize(kReserved);
     if (rendered_) changed_ = true;
   }
   // What is heard is another parameter's: it starts from the base again.
@@ -36,15 +49,15 @@ class ModulationCurve {
   // The offsets for the `frames` frames of the block, or null when there is
   // nothing to add. A changed setting or a jump of the position is crossed in
   // a few milliseconds. Once a block.
-  const float * render(int frames, const RenderContext & context, int track_id) {
+  const float * render(int frames, const RenderContext & context, int track_id, ModulationScratch & scratch) {
     rendered_ = true;
     const int free_samples = std::max(1, context.getChannelConfiguration().getSampleInterval(static_cast<int>(context.getBpm(0))));
-    if (spec_.count == 0 && !changed_ && ramp_left_ == 0 && last_ == 0.0f) {
+    if (spec_.empty() && !changed_ && ramp_left_ == 0 && last_ == 0.0f) {
       following_ = false;
       free_rows_ += static_cast<double>(frames) / free_samples;
       return nullptr;
     }
-    if (static_cast<int>(values_.size()) < frames) values_.resize(static_cast<size_t>(frames));
+    auto * values = scratch.data(frames);
 
     auto & rows = context.getRows();
     auto * origins = context.findOrigins(track_id);
@@ -70,8 +83,7 @@ class ModulationCurve {
       const double rows_per_second = static_cast<double>(sample_rate_) / row_samples;
       auto value = [&](int frame) {
         float sum = 0.0f;
-        for (int t = 0; t < spec_.count; t++) {
-          const auto & term = spec_.terms[static_cast<size_t>(t)];
+        for (const auto & term : spec_.terms()) {
           float wave = sourceValue(term.source, position(frame), rows_per_second);
           if (!term.two_sided) wave = 0.5f * (wave + 1.0f);
           sum += wave * term.depth;
@@ -93,22 +105,21 @@ class ModulationCurve {
           v = ramp_from_ + (v - ramp_from_) * (1.0f - static_cast<float>(ramp_left_) / static_cast<float>(ramp_frames_));
           ramp_left_--;
         }
-        values_[static_cast<size_t>(i)] = v;
+        values[static_cast<size_t>(i)] = v;
       }
-      last_ = values_[static_cast<size_t>(end - 1)];
+      last_ = values[static_cast<size_t>(end - 1)];
       expected_rows_ = position(end);
       following_ = true;
       from = end;
     }
     free_rows_ += static_cast<double>(frames) / free_samples;
-    return values_.data();
+    return values;
   }
 
  private:
   int sample_rate_;
   int ramp_frames_;
   CurveSpec spec_;
-  std::vector<float> values_;
   double free_rows_ = 0.0, expected_rows_ = 0.0;
   float last_ = 0.0f, ramp_from_ = 0.0f;
   int ramp_left_ = 0;

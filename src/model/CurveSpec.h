@@ -5,6 +5,9 @@
 #include "SongSource.h"
 
 #include <array>
+#include <memory>
+#include <span>
+#include <vector>
 
 // One routing as playback follows it: the source itself, and how far it goes.
 struct CurveTerm {
@@ -15,17 +18,26 @@ struct CurveTerm {
   bool operator==(const CurveTerm &) const = default;
 };
 
-// Everything that moves one parameter, added up. Of a fixed size, so the audio
-// thread can copy it; routings past it are left out.
-struct CurveSpec {
-  static constexpr int kMaxTerms = 16;
-  std::array<CurveTerm, kMaxTerms> terms{};
-  int count = 0;
-
+// Everything that moves one parameter, added up. The compiler builds the
+// terms off the audio thread; playback shares the immutable list rather than
+// allocating or copying it on every routing change.
+class CurveSpec {
+ public:
   void add(const CurveTerm & term) {
-    if (count < kMaxTerms) terms[static_cast<size_t>(count++)] = term;
+    if (!terms_) terms_ = std::make_shared<std::vector<CurveTerm>>();
+    else if (!terms_.unique()) terms_ = std::make_shared<std::vector<CurveTerm>>(*terms_);
+    terms_->push_back(term);
   }
-  bool operator==(const CurveSpec &) const = default;
+  std::span<const CurveTerm> terms() const {
+    return terms_ ? std::span<const CurveTerm>(*terms_) : std::span<const CurveTerm>{};
+  }
+  bool empty() const { return !terms_; }
+  bool operator==(const CurveSpec & other) const {
+    return terms_ == other.terms_ || (terms_ && other.terms_ && *terms_ == *other.terms_);
+  }
+
+ private:
+  std::shared_ptr<std::vector<CurveTerm>> terms_;
 };
 
 // A voice's parameters that move, each with a curve of its own.

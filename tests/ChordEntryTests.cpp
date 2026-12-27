@@ -7,6 +7,7 @@
 #include "../src/model/ArrangementOps.h"
 #include "../src/model/ChordMovement.h"
 #include "../src/model/ChordStack.h"
+#include "../src/effects/Amplifier.h"
 #include "../src/model/DefaultSong.h"
 #include "../src/model/Group.h"
 #include "../src/model/PercussionTrack.h"
@@ -2594,6 +2595,26 @@ TEST(chord_stack_registers_are_shared_by_the_number_of_tracks) {
     StackFixture f(count);
     for (int i = 0; i < count; i++) CHECK(f.registers(i) == expected[static_cast<std::size_t>(count - 1)][static_cast<std::size_t>(i)]);
   }
+}
+
+TEST(chord_stack_effect_wrappers_preserve_registers_and_note_entry) {
+  StackFixture f(2);
+  auto & song = f.controller->getSong();
+  const int wrapper = song.wrapTrack(f.parts[0], std::make_unique<Amplifier>());
+  CHECK(wrapper >= 0);
+  CHECK(song.wrapTrack(wrapper, std::make_unique<Amplifier>()) >= 0);
+  CHECK(song.wrapTrack(f.parts[1], std::make_unique<Amplifier>()) >= 0);
+  f.ui->step();
+  CHECK(ChordStack::isGrouped(song, f.parts[0]));
+  CHECK(ChordStack::isGrouped(song, f.parts[1]));
+  CHECK(ChordStack::registersIn(song, f.parts[0]) == "B");
+  CHECK(ChordStack::registersIn(song, f.parts[1]) == "T A S");
+  CHECK(ChordStack::leadOf(song, f.stack_id) == f.parts[0]);
+  CHECK(ChordStack::holds(song, f.stack_id, f.parts[1]));
+  f.tap('z');
+  CHECK(f.rowOf(f.parts[0], 0) == V({-106}));
+  f.tapShifted('z');
+  CHECK(f.rowOf(f.parts[1], 1) == V({-53, -22, 0}));
 }
 
 TEST(chord_stack_split_follows_a_track_added_to_the_group) {
