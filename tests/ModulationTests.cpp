@@ -422,8 +422,10 @@ struct Rows {
   Song song = makeSong("<fm id=\"i1\" index=\"4\"/>", track(routing("fm.index", "depth=\"-3\"")), source("rows=\"12\""));
   int id = song.getMasterTrack().getChildren()[0]->getInternalId();
 
-  explicit Rows(Jump jump) {
+  explicit Rows(Jump jump, const char * command = nullptr) {
     auto arrangement = song.getArrangement();
+    if (command)
+      for (int row = 2; row < 40; row++) arrangement.setCommand(row, id, Command(command));
     for (int row = 0; row < kRows; row++) arrangement.setNote(row, id, 0, Note(48, 161));
     if (jump == Jump::PATTERN_BREAK) arrangement.setCommand(5, id, Command("ZB00"));
     if (jump == Jump::CLIP_LOOP) {
@@ -446,8 +448,8 @@ struct Heard {
   vector<float> samples;
 };
 
-vector<Heard> listen(Jump jump, int ahead, int workers, int steps) {
-  Rows rows(jump);
+vector<Heard> listen(Jump jump, int ahead, int workers, int steps, const char * command = nullptr) {
+  Rows rows(jump, command);
   // A rate at which a row is a whole number of samples.
   const ChannelConfiguration config(48000, 1);
   const int row_samples = config.getSampleInterval(120);
@@ -497,6 +499,15 @@ float apart(const vector<float> & a, const vector<float> & b) {
 }
 
 } // namespace
+
+// The cycle of a run of command rows is read back from the pattern.
+TEST(a_vibrato_command_after_a_seek_is_where_playing_from_the_start_would_have_it) {
+  const auto from_start = listen(Jump::NONE, 0, 0, kRows, "0V3F");
+  const auto heard = listen(Jump::SEEK, 0, 0, 24, "0V3F");
+  // The comparison would see a cycle that was off by a row.
+  CHECK(apart(from_start[10].samples, from_start[11].samples) > 0.01f);
+  for (const auto & row : heard) CHECK(apart(row.samples, from_start[static_cast<size_t>(row.row)].samples) <= 2e-3f);
+}
 
 TEST(an_lfo_after_a_jump_is_where_playing_from_the_start_would_have_it) {
   const auto from_start = listen(Jump::NONE, 0, 0, kRows);
@@ -710,6 +721,67 @@ TEST(a_routing_to_the_volume_is_counted_in_decibels) {
   const auto x = render(makeSong(kSine, track(routing("track.volume", "depth=\"-12\""))));
   CHECK_NEAR(level(x, 0.2, 0.8) - level(plain, 0.2, 0.8), -12.0, 0.2);
   CHECK_NEAR(level(x, 1.2, 1.8) - level(plain, 1.2, 1.8), 0.0, 0.2);
+}
+
+namespace {
+
+// A sine on one held note, with the commands in the track's own pattern.
+Song songWithCommands(const string & commands) {
+  static int counter = 0;
+  const string path = scratch("modulation_commands" + to_string(counter++) + ".xml");
+  ofstream(path) << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song temperament=\"12edo\" tempo=\"120\">"
+                 << "<instruments>" << kSine << "</instruments><tracks>" << track("") << "</tracks>"
+                 << "<arrangement><pattern track=\"0\"><note row=\"0\" velocity=\"161\" value=\"C-4\"/><note row=\"31\" value=\"OFF\"/>"
+                 << commands << "</pattern></arrangement></song>\n";
+  return loadFrom(path);
+}
+
+string onRows(int from, int to, const string & data) {
+  string commands;
+  for (int row = from; row < to; row++) commands += "<command row=\"" + to_string(row) + "\" data=\"" + data + "\"/>";
+  return commands;
+}
+
+} // namespace
+
+// 0V1F: a cycle in 16 rows (two seconds here), 15/16 of a semitone either way.
+TEST(a_vibrato_command_moves_the_pitch_on_its_rows_only) {
+  const auto plain = render(songWithCommands(""));
+  const auto x = render(songWithCommands(onRows(0, 16, "0V1F")));
+  const double peak = pow(2.0, 93.75 / 1200.0);
+  CHECK_NEAR(frequency(x, 0.4, 0.6) / frequency(plain, 0.4, 0.6), peak, 0.01);
+  CHECK_NEAR(frequency(x, 1.4, 1.6) / frequency(plain, 1.4, 1.6), 1.0 / peak, 0.01);
+  CHECK_NEAR(frequency(x, 2.4, 2.6) / frequency(plain, 2.4, 2.6), 1.0, 0.002);
+  // A 0 keeps what the run had.
+  CHECK(render(songWithCommands(onRows(0, 1, "0V1F") + onRows(1, 16, "0V00"))) == x);
+  // Nothing to keep: nothing happens.
+  CHECK(render(songWithCommands(onRows(0, 16, "0V00"))) == plain);
+}
+
+// 0T1F: down 22.5 dB at the middle of a 16-row cycle, and back.
+TEST(a_tremolo_command_lowers_the_volume_on_its_rows_only) {
+  const auto plain = render(songWithCommands(""));
+  const auto x = render(songWithCommands(onRows(0, 16, "0T1F")));
+  CHECK_NEAR(level(x, 0.98, 1.02) - level(plain, 0.98, 1.02), -22.5, 0.5);
+  CHECK_NEAR(level(x, 2.4, 2.6) - level(plain, 2.4, 2.6), 0.0, 0.1);
+}
+
+// A run that ends in the middle of its cycle lets go over a few milliseconds.
+TEST(a_tremolo_command_ends_without_a_step) {
+  const auto plain = render(songWithCommands(""));
+  const auto x = render(songWithCommands(onRows(0, 8, "0T1F")));
+  const auto gain = [&](double at) { return level(x, at, at + 0.002) - level(plain, at, at + 0.002); };
+  CHECK(gain(0.996) < -20.0);
+  CHECK(gain(1.001) < -5.0 && gain(1.001) > -22.0);
+  CHECK_NEAR(gain(1.02), 0.0, 0.1);
+}
+
+TEST(vibrato_and_tremolo_commands_do_not_depend_on_the_block_size) {
+  const auto song = songWithCommands(onRows(0, 7, "0VA8") + onRows(3, 12, "0T68"));
+  const auto a = render(song, 1024), b = render(song, 171);
+  float worst = 0.0f;
+  for (size_t i = 0; i < min(a.size(), b.size()); i++) worst = max(worst, fabsf(a[i] - b[i]));
+  CHECK(worst < 0.01f);
 }
 
 TEST(pitch_and_volume_routings_do_not_depend_on_the_block_size) {
