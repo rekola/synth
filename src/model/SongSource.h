@@ -19,6 +19,11 @@ using SourceSettings = std::variant<dsp::LfoSettings>;
 
 // The value in -1..1 at `rows` rows from where the source counts from.
 float sourceValue(const SourceSettings & settings, double rows, double rows_per_second);
+// Whether each note has a value of its own, counted from its start.
+bool restartsWithNotes(const SourceSettings & settings);
+// Whether the speed is in seconds, so that `rows_per_second` above has to be
+// the tempo's own, the same on every row.
+bool timedInSeconds(const SourceSettings & settings);
 
 // The pressure on a held note, 0 to 1 and 0 at rest: a source every song has,
 // named by a routing and in no list. Each note has its own.
