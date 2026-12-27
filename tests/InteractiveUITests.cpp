@@ -1,4 +1,5 @@
 #include <cellui/TestBackend.h>
+#include <cellui/Graph.h>
 #include <cellui/Utf8.h>
 #include "ui/Glyphs.h"
 #include "TestFramework.h"
@@ -265,7 +266,8 @@ TEST(terminal_ui_clip_grid_sends_highlight_follows_the_cursor) {
   }
 }
 
-// set-song-scale lists the scales, choosing Otonal says so on the status line,
+// set-song-scale lists scales that the tuning can represent without
+// collisions. Choosing Otonal in a supported tuning says so on the status line,
 // and saving writes it to the song file.
 TEST(terminal_ui_set_song_scale_lists_scales_and_saves_the_choice) {
   namespace fs = std::filesystem;
@@ -280,6 +282,22 @@ TEST(terminal_ui_set_song_scale_lists_scales_and_saves_the_choice) {
   CHECK(read().find("scale=\"") == std::string::npos);
 
   UIFixture f(song.string(), UI::View::ARRANGEMENT);
+  CHECK(f.controller->getSong().getTuning() == Tuning::EDO12);
+  bool listed_12 = false;
+  f.inModal([&] {
+    f.ui->step();
+    listed_12 = true;
+    CHECK(f.text().find("Major") != std::string::npos);
+    CHECK(f.text().find("Otonal") == std::string::npos);
+    CHECK(f.text().find("Utonal") == std::string::npos);
+    f.press(cellui::Key::Escape);
+  });
+  f.execute("set-song-scale");
+  CHECK(listed_12);
+  CHECK(f.controller->getSong().getScale() == Scale::NONE);
+
+  f.controller->getSong().setTuning(Tuning::EDO53);
+  f.ui->step();
   f.inModal([&] {
     f.ui->step();
     for (const char * name : {"None (chromatic)", "Major", "Minor", "Otonal", "Utonal"}) {
@@ -1328,7 +1346,28 @@ TEST(terminal_ui_chord_graph_shows_and_sounds_the_scales_chords) {
     // Its chords have found their places, named with the degrees that play them.
     for (int frame = 0; frame < 300; frame++) f.ui->step();
     CHECK(f.text().find("C harmonic seventh (C)") != std::string::npos);
-    CHECK(f.text().find("F harmonic seventh (") != std::string::npos);
+    // The denser graph can put F beyond the initial viewport, or hide its
+    // unselected label to avoid overlaps. Select its node, as a user can,
+    // then verify that the graph reveals it and preserves its full label.
+    cellui::Graph * graph = nullptr;
+    for (auto child : f.ui->children()) {
+      if (auto found = dynamic_cast<cellui::Graph *>(child)) graph = found;
+    }
+    CHECK(graph != nullptr);
+    if (!graph) return;
+    const auto original = graph->cursor();
+    bool found_f = false;
+    for (uint32_t node = 0; node < graph->nodeCount(); ++node) {
+      graph->setCursor(node);
+      if (dialog->semanticParts().front().name.rfind("F harmonic seventh (", 0) != 0) continue;
+      found_f = true;
+      f.ui->step();
+      CHECK(graph->cellOf(node).has_value());
+      break;
+    }
+    CHECK(found_f);
+    graph->setCursor(original);
+    f.ui->step();
     const auto first = dialog->semanticParts().front().name;
     f.press(cellui::Key::End); // looking at another chord sounds nothing
     CHECK(dialog->semanticParts().front().name != first);
