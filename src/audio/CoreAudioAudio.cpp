@@ -26,21 +26,14 @@ CoreAudioAudio::close() {
   ring_.reset();
 }
 
-void
-CoreAudioAudio::initialize(Logger & logger, const DeviceSettings & devices) {
-  close();
-  failed_ = failure_logged_ = false;
-  if (!isDefaultDevice(devices.playback)) logger.log("Using the default playback device: choosing another is not supported on this system yet");
-  block_frames_ = max<size_t>(request_.period_frames, 1);
-  playback_name_ = "default";
-
+bool
+CoreAudioAudio::open(const string & uid, bool adopt_rate, Logger & logger) {
   coreaudio::Config config;
   string error;
-  auto unit = coreaudio::Output::open(numberOfChannels(), getFrequency(), block_frames_, config, error);
+  auto unit = coreaudio::Output::open(uid, numberOfChannels(), getFrequency(), adopt_rate, block_frames_, config, error);
   if (!unit) {
-    logger.log("ERROR: No audio output device could be opened (" + error + ")");
-    failed_ = true;
-    return;
+    logger.log((adopt_rate ? "ERROR: No audio output device could be opened (" : "WARNING: The audio output could not be opened (") + error + ")");
+    return false;
   }
   if (config.rate != getFrequency()) {
     logger.log("Requested " + to_string(getFrequency()) + "Hz but the device runs at " + to_string(config.rate) + "Hz - using the device rate.");
@@ -52,18 +45,49 @@ CoreAudioAudio::initialize(Logger & logger, const DeviceSettings & devices) {
   if (config.buffer_frames != 0 && config.buffer_frames != block_frames_) {
     logger.log("The device's buffer is " + to_string(config.buffer_frames) + " frames, not the " + to_string(block_frames_) + " asked for.");
   }
-  ring_ = make_unique<OutputRing>(static_cast<size_t>(numberOfChannels()),
-                                  OutputRing::capacityFor(block_frames_, request_.periods, callback_frames));
-  ring_->setRoomHook(&CoreAudioAudio::roomFreed, &room_, block_frames_);
-  unit_ = std::move(unit);
-  if (!unit_->start(&CoreAudioAudio::render, this, error)) {
+  auto ring = make_unique<OutputRing>(static_cast<size_t>(numberOfChannels()), OutputRing::capacityFor(block_frames_, request_.periods, callback_frames));
+  ring->setRoomHook(&CoreAudioAudio::roomFreed, &room_, block_frames_);
+  if (!unit->start(&CoreAudioAudio::render, ring.get(), error)) {
     logger.log("ERROR: The audio output would not start (" + error + ")");
-    close();
-    failed_ = true;
-    return;
+    return false;
   }
-  logger.log("Playback: default at " + to_string(getFrequency()) + " Hz, " + to_string(block_frames_) + " frames per block, device buffer " +
-             to_string(callback_frames) + " frames");
+  // The new one runs; the old goes: its unit first, which waits for its
+  // callback, then the ring that callback read.
+  const uint64_t old_underruns = ring_ ? ring_->underruns() : 0;
+  unit_.reset();
+  ring_.reset();
+  xrun_base_ += old_underruns;
+  ring_ = std::move(ring);
+  unit_ = std::move(unit);
+  failed_ = failure_logged_ = false;
+  logger.log("Playback: " + (uid.empty() ? string("default") : uid) + " at " + to_string(getFrequency()) + " Hz, " + to_string(block_frames_) +
+             " frames per block, device buffer " + to_string(callback_frames) + " frames");
+  return true;
+}
+
+void
+CoreAudioAudio::initialize(Logger & logger, const DeviceSettings & devices) {
+  close();
+  xrun_base_ = 0;
+  failed_ = failure_logged_ = false;
+  block_frames_ = max<size_t>(request_.period_frames, 1);
+  playback_name_ = "default";
+  string uid;
+  if (!isDefaultDevice(devices.playback)) {
+    if (!parseCoreAudioSpec(devices.playback, uid) || !coreaudio::outputDeviceExists(uid)) {
+      logger.log("WARNING: Playback device '" + devices.playback + "' is not available; using the default");
+      uid.clear();
+    } else {
+      playback_name_ = devices.playback;
+    }
+  }
+  if (open(uid, true, logger)) return;
+  // A named device that will not open: the default, before giving up.
+  if (!uid.empty()) {
+    playback_name_ = "default";
+    if (open(string(), true, logger)) return;
+  }
+  failed_ = true;
 }
 
 WaitResult
@@ -120,9 +144,18 @@ CoreAudioAudio::getPlaybackDelayFrames() const {
 
 bool
 CoreAudioAudio::setPlaybackDevice(const string & name, Logger & logger) {
-  if (isDefaultDevice(name)) return true;
-  logger.log("WARNING: Only the default playback device is supported on this system yet");
-  return false;
+  string uid;
+  const bool is_default = isDefaultDevice(name);
+  if (!is_default && !parseCoreAudioSpec(name, uid)) {
+    logger.log("WARNING: '" + name + "' is not a Core Audio device");
+    return false;
+  }
+  const string wanted = is_default ? "default" : name;
+  if (wanted == playback_name_ && ring_) return true;
+  // The rate is the song's; the system converts to the device's.
+  if (!open(uid, false, logger)) return false;
+  playback_name_ = wanted;
+  return true;
 }
 
 bool

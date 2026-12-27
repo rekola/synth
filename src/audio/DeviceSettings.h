@@ -62,6 +62,22 @@ inline bool parseCoreMidiSpec(const std::string & name, long long & unique_id) {
   return result.ec == std::errc() && result.ptr == last;
 }
 
+// A Core Audio device is named by "coreaudio:<uid>": the UID string the system
+// keeps for it (stable across sessions and ports, unlike its numeric id).
+constexpr const char * kCoreAudioPrefix = "coreaudio:";
+
+inline std::string coreAudioSpec(const std::string & uid) {
+  return std::string(kCoreAudioPrefix) + uid;
+}
+
+// Whether `name` is such a spec and, if so, its uid.
+inline bool parseCoreAudioSpec(const std::string & name, std::string & uid) {
+  const std::string prefix = kCoreAudioPrefix;
+  if (name.compare(0, prefix.size(), prefix) != 0 || name.size() == prefix.size()) return false;
+  uid = name.substr(prefix.size());
+  return true;
+}
+
 inline bool isDefaultDevice(const std::string & name) {
   return name.empty() || name == "default";
 }

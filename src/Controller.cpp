@@ -956,10 +956,10 @@ void Controller::warnAboutAudioFlags(const string & buffer_name, const PlaybackI
   const bool raised = flags.has(AudioFlag::OutOfRange) && !state.active.has(AudioFlag::OutOfRange);
   state.active = flags;
   if (!raised || buffer_name != current_song_name_) return;
-  const auto now = std::chrono::steady_clock::now();
-  if (state.ever_warned && now - state.warned_at < kFlagWarningInterval) return;
+  const auto at = now();
+  if (state.ever_warned && at - state.warned_at < kFlagWarningInterval) return;
   state.ever_warned = true;
-  state.warned_at = now;
+  state.warned_at = at;
   log("Warning: a note is outside the range its instrument was sampled over; the nearest sample plays it");
 }
 

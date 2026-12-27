@@ -15,7 +15,10 @@ class FM : public Instrument {
   explicit FM() { }
 
   const char * getElementName() const override { return "fm"; }
-  std::span<const ParameterDescriptor> getModulatableParameters() const override { return {&kFmIndex, 1}; }
+  std::span<const ParameterDescriptor> getModulatableParameters() const override {
+    static const ParameterDescriptor parameters[] = {kFmIndex, kNotePitch};
+    return parameters;
+  }
   float getIndex() const { return index_; }
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
