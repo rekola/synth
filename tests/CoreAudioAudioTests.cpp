@@ -32,6 +32,10 @@ struct Control {
   size_t thread_frames = 256;
   atomic<int> live{0};
   atomic<uint64_t> thread_callbacks{0};
+  // The newest unit's hook, and whether a device that is not the default was lost.
+  atomic<bool> lost{false};
+  void (*hook)(void *) = nullptr;
+  void * hook_context = nullptr;
   vector<string> opened;
   vector<bool> adopted;
   // The newest unit's callback, for a test to call on its own thread.
@@ -72,6 +76,7 @@ Output::open(const string & uid, int channels, int rate, bool adopt_rate, size_t
     return nullptr;
   }
   c.opened.push_back(uid);
+  c.lost = false;
   c.adopted.push_back(adopt_rate);
   c.channels = channels;
   config.rate = adopt_rate ? c.rate : rate;
@@ -100,6 +105,17 @@ Output::start(RenderFn render, void * self, string & error) {
     });
   }
   return true;
+}
+
+void
+Output::setLostHook(void (*hook)(void *), void * context) {
+  control().hook = hook;
+  control().hook_context = context;
+}
+
+bool
+Output::lost() const {
+  return control().lost;
 }
 
 size_t
@@ -329,6 +345,69 @@ TEST(core_audio_shutdown_while_the_device_thread_is_calling_back) {
     CHECK(c.live == 0);
     c.threaded = false;
   }
+}
+
+namespace {
+// What the system's thread does when a device goes away.
+void unplug() {
+  auto & c = coreaudio::control();
+  c.lost = true;
+  c.hook(c.hook_context);
+}
+} // namespace
+
+TEST(core_audio_a_lost_device_wakes_a_wait_with_no_timeout_and_play_moves_to_the_default) {
+  auto & c = coreaudio::control();
+  Rig rig(2, 256, coreAudioSpec("usb"));
+  Notifier wake;
+  rig.play(256);
+  rig.play(256);
+  CHECK(!rig.audio->wait(wake, false, 0).playback); // full
+  thread device([] {
+    this_thread::sleep_for(chrono::milliseconds(20));
+    unplug();
+  });
+  const auto start = chrono::steady_clock::now();
+  auto result = rig.audio->wait(wake, false, 10000);
+  device.join();
+  CHECK(result.playback);
+  CHECK(chrono::steady_clock::now() - start < chrono::seconds(5));
+
+  rig.play(256);
+  CHECK(c.opened.back().empty()); // the default
+  CHECK(c.live == 1);
+  CHECK(rig.audio->getPlaybackDeviceName() == "default");
+  CHECK(rig.log.has("is gone"));
+  // The block went to the output that plays now.
+  CHECK(rig.audio->getPlaybackDelayFrames() == 256 + static_cast<int>(c.latency));
+  CHECK(!rig.audio->wait(wake, false, 0).woken);
+}
+
+TEST(core_audio_a_lost_device_with_no_default_to_fall_back_on_leaves_the_caller_paced) {
+  auto & c = coreaudio::control();
+  Rig rig(2, 256, coreAudioSpec("usb"));
+  unplug();
+  c.fail_open = true;
+  const auto start = chrono::steady_clock::now();
+  rig.play(480);
+  CHECK(chrono::steady_clock::now() - start >= chrono::milliseconds(9));
+  CHECK(c.live == 0);
+  Notifier wake;
+  CHECK(rig.audio->wait(wake, false, 0).playback);
+  c.fail_open = false;
+  CHECK(rig.audio->setPlaybackDevice(coreAudioSpec("built-in"), rig.log));
+  CHECK(c.live == 1);
+}
+
+TEST(core_audio_the_xrun_count_goes_on_across_a_lost_device) {
+  Rig rig(2, 256, coreAudioSpec("usb"));
+  rig.play(256);
+  rig.callback(256);
+  rig.callback(256);
+  CHECK(rig.audio->xrunCount() == 1);
+  unplug();
+  rig.play(256);
+  CHECK(rig.audio->xrunCount() == 1);
 }
 
 #endif

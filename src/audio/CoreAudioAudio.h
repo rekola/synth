@@ -20,7 +20,7 @@
 // The output starts at its device's rate (adopted, as the ALSA backend adopts
 // its negotiated rate); a device chosen later keeps that rate and the system
 // converts. The default device is followed when it changes; another is named
-// "coreaudio:<uid>". There is no capture yet (hasCaptureDevice() is false).
+// "coreaudio:<uid>" and, if it is unplugged, play() moves to the default. There is no capture yet (hasCaptureDevice() is false).
 class CoreAudioAudio : public AudioAPI {
  public:
   CoreAudioAudio(int _freq, short _channels, BufferRequest request = BufferRequest());
@@ -54,6 +54,9 @@ class CoreAudioAudio : public AudioAPI {
   static void render(void * ring, float * out, size_t frames) { static_cast<OutputRing *>(ring)->render(out, frames); }
   static void roomFreed(void * notifier) { static_cast<Notifier *>(notifier)->signal(); }
   void close();
+  // A chosen device that was unplugged: the default takes over (the choice is
+  // kept saved, so it is only this run that moves).
+  void recoverFromLoss(Logger & logger);
   // Opens `uid` ("" the default) and, once it runs, replaces what was open.
   bool open(const std::string & uid, bool adopt_rate, Logger & logger);
 

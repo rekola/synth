@@ -5,12 +5,26 @@
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
 
+#include <Block.h>
+#include <dispatch/dispatch.h>
+
 #include <algorithm>
+#include <atomic>
+#include <memory>
 #include <cstring>
 
 using namespace std;
 
 namespace coreaudio {
+
+// What a listener of the system's reaches: held by the block, so it outlives
+// the Impl and a late call finds the gate shut.
+struct Output::Shared {
+  CallbackGate gate;
+  std::atomic<bool> lost{false};
+  void (*hook)(void *) = nullptr;
+  void * context = nullptr;
+};
 
 struct Output::Impl {
   AudioComponentInstance instance = nullptr;
@@ -19,11 +33,22 @@ struct Output::Impl {
   void * self = nullptr;
   int channels = 0;
   CallbackGate gate;
+  std::shared_ptr<Shared> shared = std::make_shared<Shared>();
+  AudioObjectID watched = 0;
+  AudioObjectPropertyListenerBlock listener = nullptr;
+  AudioObjectPropertyAddress watched_address = {};
 
   ~Impl() {
     // First: a callback in progress finishes and no other starts to use what
     // `render` points at; later ones only write silence.
     gate.close();
+    if (listener) {
+      AudioObjectRemovePropertyListenerBlock(watched, &watched_address, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), listener);
+      Block_release(listener);
+    }
+    // The system may still have a call to the block in flight: it finds this
+    // shut, and the hook (the owner's, about to go) is not reached.
+    shared->gate.close();
     if (!instance) return;
     if (started) AudioOutputUnitStop(instance);
     if (initialized) AudioUnitUninitialize(instance);
@@ -136,6 +161,17 @@ outputDeviceExists(const string & uid) {
   return deviceForUid(uid) != 0;
 }
 
+void
+Output::setLostHook(void (*hook)(void *), void * context) {
+  impl_->shared->hook = hook;
+  impl_->shared->context = context;
+}
+
+bool
+Output::lost() const {
+  return impl_->shared->lost.load();
+}
+
 Output::Output() : impl_(make_unique<Impl>()) { }
 
 Output::~Output() = default;
@@ -179,6 +215,23 @@ Output::open(const string & device_uid, int channels, int wanted_rate, bool adop
       error = failure("choosing the output device", s);
       return nullptr;
     }
+  }
+
+  if (chosen) {
+    // Unplugging stops the callbacks without any error to see: ask to be told.
+    impl.watched = chosen;
+    impl.watched_address = address(kAudioDevicePropertyDeviceIsAlive);
+    auto shared = impl.shared;
+    impl.listener = Block_copy(^(UInt32, const AudioObjectPropertyAddress *) {
+      CallbackGate::Entry entry(shared->gate);
+      if (!entry) return;
+      // A device that cannot be asked is as good as gone.
+      const bool alive = u32Property(chosen, kAudioDevicePropertyDeviceIsAlive) != 0;
+      if (alive) return;
+      shared->lost.store(true);
+      if (shared->hook) shared->hook(shared->context);
+    });
+    AudioObjectAddPropertyListenerBlock(chosen, &impl.watched_address, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), impl.listener);
   }
 
   // The unit's output side is the hardware: its rate is the device's.

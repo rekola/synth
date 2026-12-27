@@ -47,6 +47,8 @@ CoreAudioAudio::open(const string & uid, bool adopt_rate, Logger & logger) {
   }
   auto ring = make_unique<OutputRing>(static_cast<size_t>(numberOfChannels()), OutputRing::capacityFor(block_frames_, request_.periods, callback_frames));
   ring->setRoomHook(&CoreAudioAudio::roomFreed, &room_, block_frames_);
+  // A lost device wakes wait() the way a freed block does.
+  unit->setLostHook(&CoreAudioAudio::roomFreed, &room_);
   if (!unit->start(&CoreAudioAudio::render, ring.get(), error)) {
     logger.log("ERROR: The audio output would not start (" + error + ")");
     return false;
@@ -100,7 +102,8 @@ CoreAudioAudio::wait(Notifier & wake, bool, int timeout_ms) {
     room_.clear();
     WaitResult result;
     result.woken = wake.wait(0);
-    result.playback = failed_ || !ring_ || ring_->room() >= block_frames_;
+    // A lost device is "ready": play() is where it is dealt with.
+    result.playback = failed_ || !ring_ || ring_->room() >= block_frames_ || (unit_ && unit_->lost());
     if (result.woken || result.playback) return result;
     int left = -1;
     if (timeout_ms >= 0) {
@@ -119,6 +122,7 @@ CoreAudioAudio::wait(Notifier & wake, bool, int timeout_ms) {
 void
 CoreAudioAudio::play(const AudioBuffer & data, Logger & logger) {
   const auto frames = static_cast<size_t>(data.size());
+  if (unit_ && unit_->lost()) recoverFromLoss(logger);
   if (failed_ || !ring_) {
     // No device: pace the caller as a device would.
     if (!failure_logged_) logger.log("ERROR. There is no audio output; playing nothing.");
@@ -129,6 +133,16 @@ CoreAudioAudio::play(const AudioBuffer & data, Logger & logger) {
   vector<const float *> planes(static_cast<size_t>(numberOfChannels()), nullptr);
   for (size_t c = 0; c < planes.size() && c < static_cast<size_t>(data.numberOfChannels()); c++) planes[c] = data.getChannelData(static_cast<int>(c));
   ring_->write(planes.data(), planes.size(), frames);
+}
+
+void
+CoreAudioAudio::recoverFromLoss(Logger & logger) {
+  logger.log("WARNING: Playback device " + playback_name_ + " is gone; using the default");
+  playback_name_ = "default";
+  // open() puts the new output in place of the lost one only once it runs.
+  if (open(string(), false, logger)) return;
+  close();
+  failed_ = true;
 }
 
 AudioBuffer
