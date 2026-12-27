@@ -1,5 +1,7 @@
 #include "RouteRow.h"
 
+#include "../model/SongSource.h"
+
 #include <cellui/Utf8.h>
 
 #include <algorithm>
@@ -42,6 +44,7 @@ void RouteRow::show(int chosen, const Routing & routing) {
   source.select(chosen);
   if (!depth.turning()) depth.setValue(routing.depth);
   sides.setSelected(routing.two_sided ? 1 : 0);
+  sides.setVisible(routing.source != kAftertouchSource); // pressure has one side
 }
 
 void RouteRow::restyle(const cellui::ControlSkin & skin, const cellui::Color & quiet) {

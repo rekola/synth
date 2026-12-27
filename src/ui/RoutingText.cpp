@@ -22,10 +22,12 @@ std::string describe(const Routing & routing, bool from_instrument) {
 }
 
 std::string obstacle(const Song & song, int track_id, const Routing & routing) {
+  const bool pressure = routing.source == kAftertouchSource;
+  if (pressure && routing.around_track) return "Aftertouch is each note's own: it does not move a filter around the track";
   const SongSource * source = nullptr;
   for (auto & candidate : song.getSources())
     if (candidate.id() == routing.source) source = &candidate;
-  if (!source) return "No such source: the routing does nothing";
+  if (!source && !pressure) return "No such source: the routing does nothing";
   const auto targets = routingTargets(song.getMasterTrack(), track_id, song.getInstrumentPool());
   const auto target = findTarget(targets, routing);
   if (!target) return "Not on this track: the routing does nothing";
@@ -38,7 +40,7 @@ std::string obstacle(const Song & song, int track_id, const Routing & routing) {
       if (fm->getIndex() <= 0.0f) return "The modulation index is 0: there is nothing to multiply";
     }
   }
-  if (auto lfo = std::get_if<dsp::LfoSettings>(&source->settings)) {
+  if (auto lfo = source ? std::get_if<dsp::LfoSettings>(&source->settings) : nullptr) {
     const double rows_per_second = song.getTempo() * 4.0 / 60.0;
     if (rows_per_second > 0.0 && lfo->rows > 0.0f && rows_per_second / lfo->rows > dsp::kMaxLfoHertz)
       return fmt::format("Held to {} Hz at this tempo", static_cast<int>(dsp::kMaxLfoHertz));

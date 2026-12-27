@@ -354,7 +354,8 @@ on a track or in an instrument; routings to one parameter add.
 
 **Source**
 What produces a value over time for routings to use, kept in the song's list and
-numbered per kind (LFO 1). SoundFont's "modulator" is a different thing: a whole
+numbered per kind (LFO 1). Aftertouch is one that every song has, in no list,
+with a value for each note. SoundFont's "modulator" is a different thing: a whole
 routing inside a SoundFont.
 
 **Overtone profile and shared overtones**

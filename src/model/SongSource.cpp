@@ -75,6 +75,7 @@ std::span<const ParameterDescriptor> sourceParameters(std::string_view element) 
 }
 
 std::string sourceName(std::string_view id) {
+  if (id == kAftertouchSource) return "Aftertouch";
   size_t digits = id.size();
   while (digits > 0 && std::isdigit(static_cast<unsigned char>(id[digits - 1]))) digits--;
   if (digits < id.size() && id.substr(0, digits) == "lfo") return "LFO " + std::string(id.substr(digits));
