@@ -15,6 +15,7 @@
 
 #include "../src/instruments/Oscillator.h"
 #include "../src/model/Clip.h"
+#include "../src/model/ChordMovement.h"
 #include "../src/model/DefaultSong.h"
 #include "../src/model/Group.h"
 #include "../src/instruments/FM.h"
@@ -1410,7 +1411,24 @@ TEST(terminal_ui_chord_graph_shows_and_sounds_the_scales_chords) {
     // Its chords have found their places, named with the degrees that play them.
     for (int frame = 0; frame < 300; frame++) f.step();
     CHECK(f.text().find("C harmonic seventh (C)") != std::string::npos);
-    CHECK(f.text().find("F harmonic seventh (") != std::string::npos);
+    // The denser layout can hide unselected labels to prevent overlaps.
+    // Visit F using the graph's sequential navigation rather than assuming
+    // its label has room in the initial viewport, and check its details.
+    const auto & song = f.controller->getSong();
+    const chords::ScaleChords scale(song.getScale(), song.getTuning(), song.getKey(), song.getBorrowedChords());
+    const auto count = chords::chordsOffered(scale).size();
+    f.press(cellui::Key::Home);
+    bool found_f = false;
+    for (std::size_t node = 0; node < count; ++node) {
+      if (cursor().rfind("F harmonic seventh (", 0) == 0) {
+        found_f = true;
+        CHECK(f.text().find("F harmonic seventh:") != std::string::npos);
+        break;
+      }
+      f.press(cellui::Key::PageDown);
+    }
+    CHECK(found_f);
+    f.press(cellui::Key::Home);
     const auto first = cursor();
     f.press(cellui::Key::End); // looking at another chord sounds nothing
     CHECK(cursor() != first);
