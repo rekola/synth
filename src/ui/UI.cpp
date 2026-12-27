@@ -542,7 +542,7 @@ UI::initializeCommands() {
 #elif defined(SYNTH_HAVE_ALSA)
     return what + (pipeWireAvailable() ? " (PipeWire)" : " (ALSA sound cards)");
 #elif defined(SYNTH_HAVE_COREAUDIO)
-    return what + " (Core Audio: default device only)";
+    return what + " (Core Audio)";
 #else
     return what + " (no sound output in this build)";
 #endif

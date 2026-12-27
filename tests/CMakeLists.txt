@@ -187,3 +187,8 @@ if(Python3_Interpreter_FOUND)
   endif()
 endif()
 
+# CoreAudioAudio against a stand-in for the system's output unit, where the real
+# one is not built (the Windows port has no pollable Notifier).
+if(NOT WIN32 AND NOT SYNTH_ENABLE_COREAUDIO)
+  target_sources(synth_tests PRIVATE CoreAudioAudioTests.cpp ../src/audio/CoreAudioAudio.cpp)
+endif()

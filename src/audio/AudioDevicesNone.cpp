@@ -1,11 +1,16 @@
 #include "AudioDevices.h"
 
 #include "DeviceLabels.h"
+#include "DeviceSettings.h"
+#ifdef SYNTH_HAVE_COREAUDIO
+#include "CoreAudioOutput.h"
+#endif
 
 using namespace std;
 
-// Builds with no sound system to list (no ALSA, no WASAPI): only the system
-// default is offered, and it opens nothing (see main.cpp: --null-audio).
+// Builds with no ALSA or WASAPI: with Core Audio its output devices are listed,
+// otherwise only the system default is offered, and it opens nothing (see
+// main.cpp: --null-audio). There is no capture listing.
 
 bool
 pipeWireAvailable() {
@@ -19,7 +24,12 @@ listCaptureDevices() {
 
 vector<AudioDeviceInfo>
 listPlaybackDevices() {
-  return {{"", "System default", ""}};
+  vector<AudioDeviceInfo> result = {{"", "System default", ""}};
+#ifdef SYNTH_HAVE_COREAUDIO
+  for (auto & device : coreaudio::outputDevices()) result.push_back({coreAudioSpec(device.uid), device.name, ""});
+  uniquifyLabels(result);
+#endif
+  return result;
 }
 
 bool
@@ -28,7 +38,14 @@ captureDeviceExists(const string &) {
 }
 
 bool
-playbackDeviceExists(const string &) {
+playbackDeviceExists(const string & name) {
+#ifdef SYNTH_HAVE_COREAUDIO
+  string uid;
+  // Anything that is not a Core Audio name is not asked about here.
+  if (parseCoreAudioSpec(name, uid)) return coreaudio::outputDeviceExists(uid);
+#else
+  (void)name;
+#endif
   return true;
 }
 
