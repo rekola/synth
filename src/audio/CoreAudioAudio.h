@@ -65,6 +65,7 @@ class CoreAudioAudio : public AudioAPI {
   // A chosen device that was unplugged: the default takes over (the choice is
   // kept saved, so it is only this run that moves).
   void recoverFromLoss(Logger & logger);
+  void returnToPreferred(size_t frames, Logger & logger);
   // Opens the input `uid` ("" the default) and, once it is ready (and running,
   // if a take is), replaces what was open.
   bool openCapture(const std::string & uid, Logger & logger);
@@ -94,6 +95,10 @@ class CoreAudioAudio : public AudioAPI {
   uint64_t xrun_base_ = 0;
   bool failed_ = false, failure_logged_ = false;
   std::string playback_name_;
+  // The device the user chose when it is not the one playing (it was unplugged
+  // or missing at start): looked for again about once a second of playback.
+  std::string preferred_;
+  size_t frames_since_search_ = 0;
 };
 
 #endif
