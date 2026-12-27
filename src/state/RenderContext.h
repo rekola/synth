@@ -1,6 +1,7 @@
 #ifndef _RENDERCONTEXT_H_
 #define _RENDERCONTEXT_H_
 
+#include "Wobble.h"
 #include "RowTimeline.h"
 #include "../ambisonic/ChannelConfiguration.h"
 #include "../model/Command.h"
@@ -234,6 +235,15 @@ class RenderContext {
     return pending_pitch_slides_[track_id];
   }
 
+  // 0Vxy/0Txy: one row's vibrato or tremolo, from `frame`.
+  void addPendingWobble(int track_id, int frame, const Wobble & wobble) {
+    frame += schedule_lead_;
+    pending_wobbles_[track_id][frame].push_back(wobble);
+  }
+  std::map<int, std::vector<Wobble> > & getPendingWobbles(int track_id) {
+    return pending_wobbles_[track_id];
+  }
+
   // 0Gxx: from `frame`, the sounding notes of `column` (-1: every column)
   // that have a glide target move toward it by `cents_per_frame` for
   // `frames` frames (instantly when `instant`).
@@ -276,6 +286,7 @@ class RenderContext {
     pending_pitch_slides_.clear();
     pending_pitch_glides_.clear();
     pending_overtone_glides_.clear();
+    pending_wobbles_.clear();
     transport_epoch_++;
     if (keep_global_pitch_)
       keep_global_pitch_ = false;
@@ -410,6 +421,9 @@ class RenderContext {
     for (auto & td : pending_overtone_glides_) {
       if (!td.second.empty()) return false;
     }
+    for (auto & td : pending_wobbles_) {
+      if (!td.second.empty()) return false;
+    }
     for (auto & td : pending_sample_events_) {
       if (!td.second.empty()) return false;
     }
@@ -465,6 +479,15 @@ class RenderContext {
       }
     }
 
+    for (auto & [track_id, wobbles] : pending_wobbles_) {
+      auto old_wobbles = wobbles;
+      wobbles.clear();
+      for (auto & [frame, list] : old_wobbles) {
+        auto new_frame = frame + offset;
+        if (new_frame >= 0) wobbles[new_frame] = list;
+      }
+    }
+
     for (auto & [track_id, controls] : pending_controls_) {
       auto old_controls = controls;
       controls.clear();
@@ -504,6 +527,7 @@ class RenderContext {
     take(pending_pitch_glides_, from.pending_pitch_glides_);
     take(pending_overtone_glides_, from.pending_overtone_glides_);
     take(pending_controls_, from.pending_controls_);
+    take(pending_wobbles_, from.pending_wobbles_);
     take(pending_sample_events_, from.pending_sample_events_);
     for (auto & [track_id, ticks] : from.pending_azimuth_ticks_)
       for (auto & [frame, delta] : ticks) pending_azimuth_ticks_[track_id][frame] += delta;
@@ -539,6 +563,7 @@ class RenderContext {
     drop(pending_pitch_glides_);
     drop(pending_overtone_glides_);
     drop(pending_controls_);
+    drop(pending_wobbles_);
     drop(pending_sample_events_);
     pending_bpm_.erase(pending_bpm_.lower_bound(frame), pending_bpm_.end());
     global_slides_.erase(std::remove_if(global_slides_.begin(), global_slides_.end(), [frame](const GlobalSlide & slide) { return slide.start >= frame; }), global_slides_.end());
@@ -558,6 +583,7 @@ class RenderContext {
   struct NotYetBegun {
     std::unordered_map<int, std::map<int, std::vector<PitchSlide> > > pitch_slides;
     std::unordered_map<int, std::map<int, std::vector<PitchGlide> > > pitch_glides, overtone_glides;
+    std::unordered_map<int, std::map<int, std::vector<Wobble> > > wobbles;
     std::map<int, float> bpm;
     std::vector<GlobalSlide> global_slides;
   };
@@ -566,6 +592,7 @@ class RenderContext {
     kept.pitch_slides.swap(pending_pitch_slides_);
     kept.pitch_glides.swap(pending_pitch_glides_);
     kept.overtone_glides.swap(pending_overtone_glides_);
+    kept.wobbles.swap(pending_wobbles_);
     kept.bpm.swap(pending_bpm_);
     auto begun = std::stable_partition(global_slides_.begin(), global_slides_.end(), [](const GlobalSlide & slide) { return slide.start < 0; });
     kept.global_slides.assign(begun, global_slides_.end());
@@ -585,6 +612,7 @@ class RenderContext {
     put(pending_pitch_slides_, kept.pitch_slides);
     put(pending_pitch_glides_, kept.pitch_glides);
     put(pending_overtone_glides_, kept.overtone_glides);
+    put(pending_wobbles_, kept.wobbles);
     for (auto & [frame, bpm] : kept.bpm) pending_bpm_[frame] = bpm;
     global_slides_.insert(global_slides_.end(), kept.global_slides.begin(), kept.global_slides.end());
   }
@@ -598,6 +626,7 @@ class RenderContext {
     copy.pending_pitch_slides_.clear();
     copy.pending_pitch_glides_.clear();
     copy.pending_overtone_glides_.clear();
+    copy.pending_wobbles_.clear();
     copy.pending_controls_.clear();
     copy.pending_sample_events_.clear();
     copy.pending_bpm_.clear();
@@ -640,6 +669,7 @@ class RenderContext {
   std::unordered_map<int, std::map<int, std::vector<PitchGlide> > > pending_pitch_glides_;
   std::unordered_map<int, std::map<int, std::vector<PitchGlide> > > pending_overtone_glides_;
   std::unordered_map<int, std::map<int, std::vector<TrackControl> > > pending_controls_;
+  std::unordered_map<int, std::map<int, std::vector<Wobble> > > pending_wobbles_;
   int schedule_lead_ = 0;
   RowTimeline rows_;
   std::unordered_map<int, OriginTimeline> origins_;

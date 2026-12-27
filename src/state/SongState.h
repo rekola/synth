@@ -228,6 +228,37 @@ class SongState : public TrackState {
   }
 
  public:
+  // The row's 0Vxy or 0Txy, the last one where it has several, or null.
+  static const Command * wobbleCommand(const Pattern & pattern, int row, bool tremolo) {
+    const Command * found = nullptr;
+    for (auto & command : pattern.getCommandsAt(row))
+      if (command.isDefined() && command.isValid() && (tremolo ? command.isTremolo() : command.isVibrato())) found = &command;
+    return found;
+  }
+
+  // One row of a vibrato or tremolo. Its cycle began on the first of the run of
+  // rows that carry the command, which is read back from the pattern, so it
+  // sounds the same wherever playing started.
+  void scheduleWobble(const Pattern & pattern, int row, int track_id, int frame_offset, bool tremolo) {
+    constexpr int kLongestRun = 1024, kSpeedRows = 16;
+    int first = row;
+    while (first > 0 && row - first < kLongestRun && wobbleCommand(pattern, first - 1, tremolo)) first--;
+    int speed = 0, depth = 0, sixteenths = 0;
+    for (int r = first; r <= row; r++) {
+      const Command * command = wobbleCommand(pattern, r, tremolo);
+      if (!command) return;
+      if (command->getWobbleSpeed()) speed = command->getWobbleSpeed();
+      if (command->getWobbleDepth()) depth = command->getWobbleDepth();
+      if (r < row) sixteenths = (sixteenths + speed) % kSpeedRows;
+    }
+    const int row_samples = getChannelConfiguration().getSampleInterval(tempo_);
+    if (speed == 0 || depth == 0 || row_samples <= 0) return;
+    const float scale = tremolo ? kMaxTremoloDecibels / 15.0f : kMaxVibratoCents / 15.0f;
+    contextFor(track_id).addPendingWobble(track_id, frame_offset,
+                                          {tremolo, static_cast<float>(depth) * scale, static_cast<double>(sixteenths) / kSpeedRows,
+                                           static_cast<double>(speed) / kSpeedRows / row_samples, row_samples});
+  }
+
   // Every command at `pattern_row` of `pattern`, for `track_id`, starting
   // `frame_offset` frames into this block. Every column at the row is
   // processed, not just one - a row can carry more than one
@@ -257,6 +288,8 @@ class SongState : public TrackState {
             float cents = static_cast<float>(code) / 16.0f * 1200.0f / static_cast<float>(edo_steps);
             contextFor(track_id).addPendingPitchSlide(track_id, frame_offset, cents, row_samples);
           }
+        } else if (command.isVibrato() || command.isTremolo()) {
+          scheduleWobble(pattern, pattern_row, track_id, frame_offset, command.isTremolo());
         } else if (command.isGlobalPitchSlide()) {
           // The song's pitch offset, in sixteenths of a step; rows of several
           // tracks add up.
