@@ -3,6 +3,8 @@
 #include "../src/bus/SendBusProcessor.h"
 #include "../src/bus/BusEffectRegistry.h"
 #include "../src/bus/Haze.h"
+#include "../src/bus/GranularCloud.h"
+#include "../src/bus/MultiTapDelay.h"
 #include "../src/ambisonic/ChannelConfiguration.h"
 #include "../src/audio/AudioBuffer.h"
 #include "../src/dsp/NoiseGenerator.h"
@@ -160,4 +162,105 @@ TEST(send_bus_processor_return_levels_scale_each_slot_separately) {
   // The levels glide over the block to their new values.
   bus.process(auxA, auxB, frames, 1.0f, 0.0f);
   CHECK_NEAR(bus.getBusAmbisonic().getChannelData(0)[frames - 1], FakeDirectEffect::kMarker, 1e-6f);
+}
+
+TEST(send_bus_granular_directions_do_not_depend_on_block_size) {
+  constexpr int rate = 48000, total = rate / 2;
+  auto render = [&](int block) {
+    SendBusProcessor bus(ChannelConfiguration(rate, 3));
+    auto cloud = make_unique<GranularCloud>(rate);
+    cloud->setParameters(25.0f, 100.0f, 0.05f, 0.05f, 40.0f, 160.0f, 0.0f, 0.0f, 0.0f);
+    bus.setSlotEffect(SendBusProcessor::kSlotA, std::move(cloud));
+    vector<vector<float>> result(16);
+    NoiseGenerator rng(123u);
+    for (int offset = 0; offset < total; offset += block) {
+      int n = min(block, total - offset);
+      auto a = silentMono(n), b = silentMono(n);
+      for (int i = 0; i < n; ++i) a.getChannelData(0)[i] = rng.next() * 0.1f;
+      bus.process(a, b, n);
+      const auto & out = bus.getBusAmbisonic();
+      for (int c = 0; c < 16; ++c)
+        result[static_cast<size_t>(c)].insert(result[static_cast<size_t>(c)].end(), out.getChannelData(c), out.getChannelData(c) + n);
+    }
+    return result;
+  };
+  const auto small = render(64), large = render(4096);
+  float maxDifference = 0.0f;
+  for (size_t c = 0; c < small.size(); ++c)
+    for (size_t i = 0; i < small[c].size(); ++i)
+      maxDifference = max(maxDifference, fabsf(small[c][i] - large[c][i]));
+  CHECK_NEAR(maxDifference, 0.0f, 1e-5f);
+}
+
+TEST(send_bus_delay_pattern_does_not_depend_on_block_size) {
+  constexpr int rate = 48000, total = rate / 2;
+  auto render = [&](int block) {
+    SendBusProcessor bus(ChannelConfiguration(rate, 1));
+    auto delay = make_unique<MultiTapDelay>(rate);
+    delay->setParameters(1.0f, 0.5f, 0.1f, DelayPattern::PingPong, 0.0f);
+    delay->setRowDuration(0.005f);
+    bus.setSlotEffect(SendBusProcessor::kSlotA, std::move(delay));
+    vector<float> result;
+    NoiseGenerator rng(123u);
+    for (int offset = 0; offset < total; offset += block) {
+      int n = min(block, total - offset);
+      auto a = silentMono(n), b = silentMono(n);
+      for (int i = 0; i < n; ++i) a.getChannelData(0)[i] = rng.next() * 0.1f;
+      bus.process(a, b, n);
+      const auto & out = bus.getBusAmbisonic();
+      result.insert(result.end(), out.getChannelData(1), out.getChannelData(1) + n);
+    }
+    return result;
+  };
+  const auto small = render(64), large = render(4096);
+  float maxDifference = 0.0f;
+  for (size_t i = 0; i < small.size(); ++i)
+    maxDifference = max(maxDifference, fabsf(small[i] - large[i]));
+  CHECK_NEAR(maxDifference, 0.0f, 1e-5f);
+}
+
+TEST(send_bus_swap_finishes_at_requested_sample_not_end_of_block) {
+  constexpr int rate = 48000;
+  SendBusProcessor bus(ChannelConfiguration(rate, 1));
+  bus.setSlotEffect(SendBusProcessor::kSlotA, make_unique<FakeDirectEffect>(rate));
+  auto a = silentMono(2048), b = silentMono(2048);
+  bus.process(a, b, 2048);
+  bus.replaceSlotEffect(SendBusProcessor::kSlotA, make_unique<NullBusEffect>(rate));
+  bus.process(a, b, 2048);
+  const auto * out = bus.getBusAmbisonic().getChannelData(0);
+  const int fadeFrames = static_cast<int>(kBusSwapSeconds * rate) + 1;
+  CHECK_NEAR(out[0], FakeDirectEffect::kMarker, 1e-6f);
+  CHECK_NEAR(out[fadeFrames / 2], FakeDirectEffect::kMarker * 0.5f, 0.001f);
+  CHECK_NEAR(out[fadeFrames], 0.0f, 1e-6f);
+  CHECK_NEAR(out[2047], 0.0f, 1e-6f);
+}
+
+namespace {
+class OpposedTapEffect : public BusEffect {
+ public:
+  explicit OpposedTapEffect(int rate) : BusEffect(rate) {}
+  void process(const float *, int frames) override {
+    positive_.assign(static_cast<size_t>(frames), 1.0f);
+    negative_.assign(static_cast<size_t>(frames), -1.0f);
+  }
+  int getNumTaps() const override { return 2; }
+  const float * getTap(int i) const override { return i == 0 ? positive_.data() : negative_.data(); }
+  SphericalPosition getTapDirection(int i) const override { return {i == 0 ? 90.0f : -90.0f, 0.0f, 1.0f}; }
+  float idleAfterSeconds() const override { return 0.01f; }
+ private:
+  vector<float> positive_, negative_;
+};
+}
+
+TEST(send_bus_muted_return_with_opposed_taps_does_not_idle) {
+  constexpr int rate = 48000, frames = 1024;
+  SendBusProcessor bus(ChannelConfiguration(rate, 1));
+  bus.setSlotEffect(SendBusProcessor::kSlotA, make_unique<OpposedTapEffect>(rate));
+  auto a = silentMono(frames), b = silentMono(frames);
+  // Both the chain sum and the muted bus output are exactly zero, but
+  // the spatial taps must keep running so unmuting restores their sound.
+  bus.process(a, b, frames, 0.0f, 1.0f);
+  bus.process(a, b, frames, 0.0f, 1.0f);
+  bus.process(a, b, frames, 1.0f, 1.0f);
+  CHECK(fabsf(bus.getBusAmbisonic().getChannelData(1)[frames - 1]) > 0.1f);
 }

@@ -47,11 +47,8 @@ inline constexpr float kDenormalGuard = 1e-20f;
 // BusEffect has (below) are handled once, here, in this base class - a
 // concrete effect type only overrides loadParameters()/storeParameters()
 // for its own type-specific parameters (FDNReverb::setParameters(), etc.),
-// calling BusEffect::loadParameters()/storeParameters() first, the same
-// chaining convention every other SongObject subclass already uses
-// (effects/Distortion.cpp calls Effect::loadParameters() first, etc.) - the
-// registry's (BusEffectRegistry.h) only job is picking *which* concrete
-// type to construct from an XML element name.
+// calling the base class after resolving any preset. The registry only
+// picks which concrete type to construct from an XML element name.
 class BusEffect : public SongObject {
  public:
   static constexpr float kDefaultWetLevel = 0.3f;
@@ -62,10 +59,7 @@ class BusEffect : public SongObject {
   // passes 0.354 - see each class's own constructor) - supplied once here,
   // as a real constructor argument, rather than inferred from "whichever
   // value gets set first" (a fragile convention this deliberately avoids).
-  // loadParameters()/storeParameters() below read/compare against these,
-  // so no concrete type needs to reimplement wet/chainSend handling
-  // itself; a type happy with the base class's own default just doesn't
-  // pass anything for these.
+  // A named preset can supply a different default via defaultWetLevel().
   explicit BusEffect(int sampleRate, float defaultWetLevel = kDefaultWetLevel, float defaultChainSendLevel = kDefaultChainSendLevel)
     : sampleRate_(sampleRate),
       wet_level_(defaultWetLevel), chain_send_level_(defaultChainSendLevel),
@@ -140,22 +134,20 @@ class BusEffect : public SongObject {
   virtual bool needsNewInstance(const BusEffect & from) const { return false; }
   // Called once the settings are loaded and before the first process(), not on
   // the audio thread: anything slow the first block would otherwise pay for.
-  virtual void prepare() {}
+  virtual void prepare();
 
-  // Generic "wet"/"chainSend" attributes, deviation-only against this
-  // instance's own default_wet_level_/default_chain_send_level_ (set at
-  // construction, above) - handled once, here, so no concrete type needs
-  // to touch either. A concrete type's own loadParameters()/
-  // storeParameters() override calls these first (SongObject's usual
-  // chaining convention), then handles its own type-specific parameters.
+  // Generic wet/chainSend attributes. A named preset can override the
+  // wet default; resolve the preset before calling loadParameters().
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
 
-  // Per-tap gain-interpolation state, one per getNumTaps() - lazily sized
-  // on first use (BusEffect.cpp) rather than in the constructor, since
-  // getNumTaps() is virtual and not yet safely callable during BusEffect's
-  // own construction.
+  // Per-tap gain state, prepared before playback (with a lazy fallback
+  // for callers that construct an effect directly).
   AmbisonicVoiceEncoder & getTapEncoder(int i);
+
+  // Mix point-source taps. Effects with per-grain directions can encode
+  // each span at its own fixed direction rather than glide across a block.
+  virtual void encodeTaps(AudioBuffer & out, int frames, float wet);
 
   // Called once at song load (safe to call again) with the song's current
   // tempo resolved to seconds-per-row - most effects have no use for this
@@ -185,6 +177,7 @@ class BusEffect : public SongObject {
   virtual void encodeDirect(AudioBuffer & busAmbisonic, int frames) { }
 
  protected:
+  virtual float defaultWetLevel() const { return default_wet_level_; }
   int getSampleRate() const { return sampleRate_; }
   int glideFrames() const { return static_cast<int>(kParameterGlideSeconds * static_cast<float>(sampleRate_)) + 1; }
 

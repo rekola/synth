@@ -106,6 +106,7 @@ GranularCloud::GranularCloud(int sampleRate)
   : BusEffect(sampleRate, kDefaultWet, kDefaultChainSend),
     engine_(sampleRate),
     directionRng_(kDirectionScatterSeed) {
+  spanGains_.reserve(2 * kMaxSimultaneousGrains);
   directionScatterDegrees_ = kDefaultDirectionScatter;
   centerAzimuth_ = kDefaultCenterAzimuth;
   centerElevation_ = kDefaultCenterElevation;
@@ -151,15 +152,32 @@ void
 GranularCloud::process(const float * monoInput, int frames) {
   engine_.process(monoInput, frames);
 
-  for (int g = 0; g < kMaxSimultaneousGrains; g++) {
-    if (!engine_.isGrainActive(g)) continue;
+  spanGains_.clear();
+  for (const auto & span : engine_.getSpans()) {
+    auto & direction = directions_[static_cast<size_t>(span.slot)];
+    if (span.onset) direction = computeDirection();
+    spanGains_.push_back(computeAmbisonicGains(direction));
+  }
+}
 
-    int generation = engine_.getGrainGeneration(g);
-    if (generation != lastSeenGeneration_[static_cast<size_t>(g)]) {
-      lastSeenGeneration_[static_cast<size_t>(g)] = generation;
-      directions_[static_cast<size_t>(g)] = computeDirection();
+void GranularCloud::encodeTaps(AudioBuffer & out, int frames, float wet) {
+  // Gain changes may glide, but the direction belongs to the grain, not
+  // the reusable slot. Encode only its actual contribution to the block.
+  const float from = previousWet_ < 0.0f || frames == 1 ? wet : previousWet_;
+  const float step = frames > 1 ? (wet - from) / static_cast<float>(frames - 1) : 0.0f;
+  const auto & spans = engine_.getSpans();
+  for (size_t i = 0; i < spans.size(); ++i) {
+    const auto & span = spans[i];
+    const auto & gains = spanGains_[i];
+    const int count = span.end - span.begin;
+    const auto * samples = engine_.getTap(span.slot) + span.begin;
+    for (int c = 0; c < out.regularChannelCount(); ++c) {
+      const float gain = gains[static_cast<size_t>(c)];
+      dsp::rampMix(out.getChannelData(c) + span.begin, samples,
+                   gain * (from + step * static_cast<float>(span.begin)), gain * step, count);
     }
   }
+  previousWet_ = wet;
 }
 
 void GranularCloud::copyParameters(const BusEffect & from) {
@@ -173,8 +191,6 @@ void GranularCloud::copyParameters(const BusEffect & from) {
 
 void
 GranularCloud::loadParameters(const ParameterSource & input) {
-  BusEffect::loadParameters(input); // wet/chainSend, generically
-
   auto preset_text = input.get<std::string>("preset");
   if (preset_text == "shimmer") preset_ = GranularPreset::SHIMMER;
   else if (preset_text == "cloud") preset_ = GranularPreset::CLOUD;
@@ -186,6 +202,7 @@ GranularCloud::loadParameters(const ParameterSource & input) {
   // GranularCloud.h for why writing it back out is still silent either way.
   else preset_ = GranularPreset::DEFAULT;
 
+  BusEffect::loadParameters(input);
   PresetValues d = presetValues(preset_);
 
   setParameters(
@@ -199,19 +216,6 @@ GranularCloud::loadParameters(const ParameterSource & input) {
     input.get<float>("elevation", d.elevation),
     input.get<float>("amplitudeJitter", d.amplitudeJitter));
   setFreeze(input.get<bool>("freeze", false));
-
-  // A preset also implies its own tuned wet level - BusEffect::loadParameters()
-  // above already applied "wet", but using this class's flat kDefaultWet
-  // as its fallback, which only coincides with d.wet for GranularPreset::
-  // DEFAULT itself. Redo it here (harmless, exactly a no-op, for DEFAULT)
-  // so an explicit wet="..." attribute still wins, but an absent one falls
-  // back to the resolved preset's own wet rather than the generic default.
-  // (storeParameters() below may then write an explicit "wet" attribute
-  // even for a resolved-preset instance whose wet exactly matches the
-  // preset - BusEffect's own generic wet handling has no notion of presets
-  // to diff against instead - harmless: reloading that XML reproduces the
-  // identical sound either way.)
-  setWetLevel(input.get<float>("wet", d.wet));
 }
 
 void
@@ -238,4 +242,8 @@ GranularCloud::storeParameters(ParameterSource & output) const {
 
 float GranularCloud::idleAfterSeconds() const {
   return getFreeze() ? std::numeric_limits<float>::infinity() : GranularEngine::memorySeconds();
+}
+
+float GranularCloud::defaultWetLevel() const {
+  return presetValues(preset_).wet;
 }

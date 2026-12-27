@@ -4,6 +4,7 @@
 #include "NoiseGenerator.h"
 
 #include <array>
+#include <cstdint>
 #include <vector>
 
 // Granular synthesis engine: captures a mono input into a rolling ring
@@ -17,21 +18,13 @@
 // index for its whole life), so any caller can build whatever channel or
 // spatial meaning it needs on top without this class knowing anything
 // about it. Currently used by the shared send bus's granular cloud effect
-// (bus/GranularCloud.h), which assigns each active slot a direction in
-// space via getGrainGeneration() below; a future plain granular
-// instrument could just as well sum every active tap into one mono/
-// stereo voice and never look at generation at all. This is why the code
-// lives here, in dsp/, rather than in bus/ - dsp/ is reusable,
-// dependency-free DSP building blocks that bus/ (and, so far, only bus/)
-// depends on, never the other way around.
+// (bus/GranularCloud.h), which attaches spatial metadata to the grain
+// spans emitted by process(). A non-spatial caller can just sum the taps.
 class GranularEngine {
  public:
   explicit GranularEngine(int sampleRate);
 
-  // Hard cap, not a parameter - grains_/taps_ are sized to this once, at
-  // construction, matching every bus/ effect's "everything preallocated,
-  // nothing reallocated after load" convention (which this class also
-  // honors, even though it isn't a BusEffect itself).
+  // Hard cap on simultaneous grains; per-block tap storage is reused.
   static constexpr int kMaxSimultaneousGrains = 64;
 
   // Defaults - shared by the constructor (so a standalone GranularEngine
@@ -94,13 +87,10 @@ class GranularEngine {
   const float * getTap(int i) const { return taps_[static_cast<size_t>(i)].data(); }
   bool isGrainActive(int i) const { return grains_[static_cast<size_t>(i)].active; }
 
-  // Increments every time slot `i` is (re)triggered - a caller that wants
-  // to attach its own per-grain metadata keyed by slot index (e.g. a
-  // spatial direction - see bus/GranularCloud.h) can compare this against
-  // whatever value it last saw for that slot to tell "this is a new grain
-  // since I last looked, (re)compute my own metadata for it" without this
-  // class needing to know what that metadata even is.
-  int getGrainGeneration(int i) const { return grains_[static_cast<size_t>(i)].generation; }
+  // Every contiguous grain contribution in the last block, in onset order.
+  // Continued grains appear first; a reused slot has a new onset span.
+  struct Span { int slot, begin, end; bool onset; };
+  const std::vector<Span> & getSpans() const { return spans_; }
 
   // Exposed purely so tests can verify scheduling/buffer-wrap behavior
   // directly, the same "debug accessor added purely for tests" precedent
@@ -127,10 +117,13 @@ class GranularEngine {
     int age = 0;             // samples emitted so far - drives the window lookup and stealing priority
     float rate = 1.0f;       // playback-rate ratio from pitch scatter (cents -> 2^(cents/1200))
     float amplitude = 1.0f;
-    int generation = 0;      // bumped every (re)trigger - see getGrainGeneration()
+    uint64_t capturedAtOnset = 0;
+    int initialLookback = 0;
+    float lastOutput = 0.0f;
+    int releaseLeft = 0;
   };
 
-  void triggerGrain();
+  int triggerGrain();
   int findFreeOrStealGrainSlot();
   float sampleWindow(float t) const;
   int getSampleRate() const { return sampleRate_; }
@@ -139,6 +132,7 @@ class GranularEngine {
 
   std::array<Grain, kMaxSimultaneousGrains> grains_;
   std::array<std::vector<float>, kMaxSimultaneousGrains> taps_;
+  std::vector<Span> spans_;
 
   std::vector<float> captureBuffer_;
   int captureWritePos_ = 0;
@@ -155,6 +149,7 @@ class GranularEngine {
   // as long as it takes real capture to catch up to the requested depth,
   // rather than always reading whatever real history already exists.
   int capturedSamples_ = 0;
+  uint64_t captureCount_ = 0;
 
   std::vector<float> windowTable_;
 
@@ -170,7 +165,7 @@ class GranularEngine {
   float schedulerPhase_ = 0.0f;
 
   float grainSizeMs_;
-  float densityPerSec_;
+  float densityPerSec_ = 0.0f;
   float scanPositionSeconds_;
   float scanJitterSeconds_;
   float pitchScatterCents_;

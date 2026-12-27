@@ -51,11 +51,8 @@ static inline const std::string to_string(MultiTapDelayPreset preset) {
 // shrinks its gain (to kRecedeFloor) and drops its elevation, from the start
 // again for a sound after a silence - once per detected feedback
 // pass (a pass = one full lap of the feedback tap's own delay length),
-// not per-sample (see advancePass() in MultiTapDelay.cpp). SendBusProcessor
-// re-derives ambisonic gains from getTapDirection() every block and uses a
-// dedicated AmbisonicVoiceEncoder for the feedback tap so a pattern update
-// landing mid-block interpolates smoothly instead of clicking - taps 0-2
-// never need that since their direction never changes.
+// not per-sample (see advancePass() in MultiTapDelay.cpp). Direction
+// changes are encoded at their sample offsets with a fixed-duration glide.
 class MultiTapDelay : public BusEffect {
  public:
   explicit MultiTapDelay(int sampleRate);
@@ -99,6 +96,8 @@ class MultiTapDelay : public BusEffect {
   // damping/pattern state stays continuous across blocks.
   void process(const float * input, int frames) override;
 
+  void encodeTaps(AudioBuffer & out, int frames, float wet) override;
+
   int getNumTaps() const override { return kNumTaps; }
   float idleAfterSeconds() const override { return kMaxDelaySeconds; }
   const float * getTap(int i) const override { return taps_[static_cast<size_t>(i)].data(); }
@@ -134,12 +133,18 @@ class MultiTapDelay : public BusEffect {
   // resolved preset (or, absent one, this constructor's own tuned defaults
   // - see MultiTapDelay.cpp's presetValues()) implies - wet/chainSend are
   // handled generically by BusEffect::loadParameters()/storeParameters(),
-  // called first.
+  // with the preset resolved.
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
 
  private:
+  float defaultWetLevel() const override;
   void advancePass();
+  struct DirectionChange { int frame; SphericalPosition direction; };
+  std::vector<DirectionChange> directionChanges_;
+  std::array<dsp::ValueRamp, kAmbisonicChannelCount> directionGains_{};
+  bool directionSeeded_ = false;
+  float previousWet_ = -1.0f;
 
   // Combines baseRows_ (set by setParameters()) and rowDurationSeconds_
   // (set by setRowDuration()) into length_[] - called from both, so
@@ -167,7 +172,7 @@ class MultiTapDelay : public BusEffect {
   static constexpr float kFeedbackAzimuth = -60.0f;
   float azimuth_[kNumTaps] = {30.0f, -30.0f, 60.0f, kFeedbackAzimuth};
   float elevation_[kNumTaps] = { 0.0f, 0.0f, 0.0f, 0.0f };
-  dsp::ValueRamp feedbackGainMul_; // Recede's per-pass shrink, applied on top of kTapGain[kFeedbackTap]
+  dsp::ValueRamp feedbackGainMul_; // Recede's per-pass return attenuation
 
   float feedbackGain_ = 0.0f;
   dsp::ValueRamp feedback_, dampingCoef_; // what the loop runs with, on its way to the settings

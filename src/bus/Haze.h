@@ -202,7 +202,7 @@ class Haze : public BusEffect {
   std::array<HalfbandFilter, kMaxOversampleStages> upStages_;
   std::array<HalfbandFilter, kMaxOversampleStages> downStages_;
 
-  float dcBlockX1_ = 0.0f, dcBlockY1_ = 0.0f;
+  double dcBlockX1_ = 0.0, dcBlockY1_ = 0.0;
 
   SaturatorShape shape_ = SaturatorShape::Tanh;
   float bias_ = 0.0f;

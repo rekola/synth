@@ -113,6 +113,7 @@ class FDNReverb : public BusEffect {
   SphericalPosition getTapDirection(int i) const override;
 
  private:
+  float defaultWetLevel() const override;
   // Pre-delay: single delay line, buffer sized once to the max pre-delay
   // (200ms) regardless of the live pre-delay length in use.
   std::vector<float> predelayBuffer_;

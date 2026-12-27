@@ -1,5 +1,6 @@
 #include "GranularEngine.h"
 
+#include <algorithm>
 #include <cmath>
 
 using namespace std;
@@ -77,6 +78,7 @@ GranularEngine::GranularEngine(int sampleRate)
   : sampleRate_(sampleRate), scatterRng_(0x2545f491u) {
   captureBuffer_.assign(static_cast<size_t>(kMaxCaptureSeconds * static_cast<float>(sampleRate)) + 1, 0.0f);
 
+  spans_.reserve(2 * kMaxSimultaneousGrains);
   windowTable_.resize(static_cast<size_t>(kWindowTableSize));
   for (int n = 0; n < kWindowTableSize; n++) {
     float x = static_cast<float>(n) / static_cast<float>(kWindowTableSize - 1);
@@ -146,6 +148,12 @@ GranularEngine::setParameters(float grainSizeMs, float densityPerSec,
   if (amplitudeJitter > 1.0f) amplitudeJitter = 1.0f;
 
   grainSizeMs_ = grainSizeMs;
+  // Keep the fractional interval elapsed across a live density change.
+  // Keeping the old sample count would fire a burst of overdue grains.
+  if (densityPerSec_ != densityPerSec) {
+    schedulerPhase_ = densityPerSec_ > 0.0f && densityPerSec > 0.0f
+      ? schedulerPhase_ * densityPerSec_ / densityPerSec : 0.0f;
+  }
   densityPerSec_ = densityPerSec;
   scanPositionSeconds_ = scanPositionSeconds;
   scanJitterSeconds_ = scanJitterSeconds;
@@ -187,7 +195,7 @@ GranularEngine::findFreeOrStealGrainSlot() {
   return best;
 }
 
-void
+int
 GranularEngine::triggerGrain() {
   int bufLen = static_cast<int>(captureBuffer_.size());
 
@@ -205,73 +213,25 @@ GranularEngine::triggerGrain() {
   float scanSeconds = scanPositionSeconds_ + scatterRng_.next() * scanJitterSeconds_;
   if (scanSeconds < 0.0f) scanSeconds = 0.0f;
 
-  // A grain playing faster than real time (rate > 1) closes the distance
-  // to the live write head by (rate-1) samples every sample it plays; a
-  // lookback smaller than (rate-1)*lengthSamples lets it catch up to (and
-  // read past) the write head before its own natural end, landing on
-  // either not-yet-written silence (early in a session) or stale,
-  // pre-wrap content (once the buffer has wrapped at least once) -
-  // reported as a real symptom even at the default (gentle, +-15 cents)
-  // pitch scatter, since roughly half of all grains draw an
-  // (unclamped-negative, so clamped to exactly 0) lookback in the first
-  // place, and *any* rate above 1.0 eventually drifts past 0. Flooring
-  // lookback at this worst case makes this impossible regardless of how
-  // small scanPosition/scanJitter are configured, without needing to
-  // touch scanJitter's own distribution.
-  //
-  // kCatchUpMarginSamples covers exactly one thing: lookbackSamples below
-  // truncates scanSeconds*sampleRate to an int, which can lose just under
-  // one full sample - a single flat sample count is enough for that
-  // regardless of sample rate, grain length, or pitch scatter, since it's
-  // a one-time truncation, not an accumulated error (Grain::readPos is
-  // double specifically so that accumulating += grain.rate every sample
-  // for a grain's whole life never needs *its own* margin here, at any
-  // sample rate --samplerate can be set to - see readPos's own comment).
-  float minScanSeconds = 0.0f;
-  if (rate > 1.0f) {
-    constexpr float kCatchUpMarginSamples = 4.0f;
-    minScanSeconds = (rate - 1.0f) * static_cast<float>(lengthSamples) / static_cast<float>(getSampleRate())
-                    + kCatchUpMarginSamples / static_cast<float>(getSampleRate());
-    if (scanSeconds < minScanSeconds) scanSeconds = minScanSeconds;
+  // Bound the *whole grain* to captured history. Its relative distance
+  // from the newest sample changes by writeRate - rate per played sample.
+  // The oldest sample may be overwritten while a slow grain is reading.
+  const double writeRate = freeze_ ? 0.0 : 1.0;
+  const double drift = (static_cast<double>(rate) - writeRate) * (lengthSamples - 1);
+  const int minLookback = static_cast<int>(ceil(max(0.0, drift)));
+  const int maxLookback = min(capturedSamples_ - 1,
+                             bufLen - 1 - static_cast<int>(ceil(max(0.0, -drift))));
+  if (minLookback > maxLookback) return -1;
+
+  // Wrap over the *valid interval*, not over the entire captured history:
+  // that would undo the catch-up floor and occasionally read future data.
+  const double requested = min(static_cast<double>(scanSeconds) * getSampleRate(),
+                               static_cast<double>(bufLen - 1));
+  int lookbackSamples = minLookback;
+  if (requested > minLookback) {
+    lookbackSamples += static_cast<int>(fmod(requested - minLookback,
+                                            maxLookback - minLookback + 1.0));
   }
-
-  float maxScanSeconds = static_cast<float>(bufLen - 1) / static_cast<float>(getSampleRate());
-  if (scanSeconds > maxScanSeconds) scanSeconds = maxScanSeconds;
-
-  // Also bound to how much real history actually exists yet
-  // (capturedSamples_'s own doc comment) - otherwise, early in playback,
-  // or whenever the requested scan depth exceeds what's been captured so
-  // far, this would read from a still-zero-initialized stretch of the
-  // buffer instead of real audio. Deliberately *wrapped* (fmodf), not
-  // clamped to the single available-seconds ceiling: a hard clamp would
-  // send every grain whose draw exceeds what's captured to read from
-  // exactly the same oldest available sample - many grains piling onto
-  // one identical point sounds like a repeated echo fragment, not a
-  // cloud. Wrapping keeps different grains' draws landing at different
-  // remainders, so the cloud stays diverse even before there's a full
-  // scanPosition+scanJitter's worth of real history to draw from (which,
-  // for the default scanJitter of 0.15s, is only ever true for the first
-  // 150ms of playback).
-  //
-  // The catch-up floor above is a *safety* requirement, not an artistic
-  // one, so it must never be wrapped away by this clamp the way the
-  // caller's own requested scanSeconds can be: if even minScanSeconds
-  // exceeds what's actually been captured (only reachable in the first
-  // fraction of a second of a session, or shortly after freeze/unfreeze,
-  // and only for a rate significantly above 1.0 - default pitch scatter
-  // never gets close), this grain cannot run safely yet at all - skip it
-  // outright (no slot consumed, nothing else about this call's state
-  // touched) rather than either read unsafe territory or silently defeat
-  // the floor. The scheduler's own cadence (process()'s schedulerPhase_)
-  // is unaffected either way - only whether *this* attempt produces an
-  // audible grain.
-  float availableSeconds = static_cast<float>(capturedSamples_) / static_cast<float>(getSampleRate());
-  if (minScanSeconds > availableSeconds) return;
-
-  if (scanSeconds > availableSeconds) {
-    scanSeconds = availableSeconds > 0.0f ? fmodf(scanSeconds, availableSeconds) : 0.0f;
-  }
-  int lookbackSamples = static_cast<int>(scanSeconds * static_cast<float>(getSampleRate()));
 
   // captureWritePos_ (this method is called from process(), after the
   // current sample's capture write and increment) points to the *next*
@@ -301,9 +261,13 @@ GranularEngine::triggerGrain() {
   grain.age = 0;
   grain.rate = rate;
   grain.amplitude = amplitude;
-  grain.generation++;
+  grain.capturedAtOnset = captureCount_;
+  grain.initialLookback = lookbackSamples;
+  grain.lastOutput = 0.0f;
+  grain.releaseLeft = 0;
 
   grainsTriggeredForTest_++;
+  return slot;
 }
 
 void
@@ -312,19 +276,27 @@ GranularEngine::process(const float * monoInput, int frames) {
     if (static_cast<int>(tap.size()) != frames) tap.resize(static_cast<size_t>(frames));
   }
 
+  spans_.clear();
+  array<size_t, kMaxSimultaneousGrains> spanIndex;
+  spanIndex.fill(static_cast<size_t>(-1));
+  for (int g = 0; g < kMaxSimultaneousGrains; ++g) {
+    if (!isGrainActive(g)) continue;
+    spanIndex[static_cast<size_t>(g)] = spans_.size();
+    spans_.push_back({g, 0, frames, false});
+  }
+
   int bufLen = static_cast<int>(captureBuffer_.size());
   float samplesPerGrainStep = densityPerSec_ > 0.0f ? static_cast<float>(getSampleRate()) / densityPerSec_ : 0.0f;
 
   for (int i = 0; i < frames; i++) {
-    // Capture - skipped entirely while frozen, so the buffer's contents
-    // are held exactly as they were at the moment freeze engaged (see
-    // setFreeze()'s own doc comment for why this needs no fade on either
-    // transition).
+    // Capture stops while frozen; the validity check below handles grains
+    // already in flight if the write head stops or starts mid-grain.
     if (!freeze_) {
       captureBuffer_[static_cast<size_t>(captureWritePos_)] = monoInput[i];
       captureWritePos_++;
       if (captureWritePos_ >= bufLen) captureWritePos_ = 0;
       if (capturedSamples_ < bufLen) capturedSamples_++;
+      captureCount_++;
     }
 
     // Scheduler: a phase accumulator in samples, not seconds, so it never
@@ -335,7 +307,15 @@ GranularEngine::process(const float * monoInput, int frames) {
       schedulerPhase_ += 1.0f;
       if (schedulerPhase_ >= samplesPerGrainStep) {
         schedulerPhase_ -= samplesPerGrainStep;
-        triggerGrain();
+        const int slot = triggerGrain();
+        if (slot >= 0) {
+          auto & index = spanIndex[static_cast<size_t>(slot)];
+          // If this slot was still sounding, close its old span.
+          if (index < spans_.size() && spans_[index].end > i)
+            spans_[index].end = i;
+          index = spans_.size();
+          spans_.push_back({slot, i, frames, true});
+        }
       }
     }
 
@@ -347,40 +327,34 @@ GranularEngine::process(const float * monoInput, int frames) {
         continue;
       }
 
-      float t = grain.lengthSamples > 1 ? static_cast<float>(grain.age) / static_cast<float>(grain.lengthSamples - 1) : 1.0f;
-      float win = sampleWindow(t);
-
-      int i0 = static_cast<int>(grain.readPos);
-      float frac = static_cast<float>(grain.readPos - static_cast<double>(i0));
-      int i0m = i0 % bufLen;
-      int i1m = i0m + 1 < bufLen ? i0m + 1 : 0;
-      float s0 = captureBuffer_[static_cast<size_t>(i0m)];
-      float s1 = captureBuffer_[static_cast<size_t>(i1m)];
-      float sample = s0 + (s1 - s0) * frac;
-
-      tap[static_cast<size_t>(i)] = sample * win * grain.amplitude;
-
-      // readPos must be wrapped explicitly here, not left to grow past
-      // bufLen and rely solely on the read side's `i0 % bufLen` - that
-      // modulo keeps the array access in-bounds, but readPos itself
-      // silently drifting past bufLen falls out of sync with
-      // captureWritePos_ (which *does* wrap, exactly once per
-      // kMaxCaptureSeconds). A grain triggered with a small lookback (its
-      // startPos close to the write head) whose life happens to straddle
-      // the write head's own wrap point ends up, once its raw readPos
-      // exceeds bufLen, reading from content just ahead of the
-      // (now-wrapped) write head - the *oldest*, not-yet-overwritten data
-      // in the whole buffer, up to kMaxCaptureSeconds old - rather than
-      // continuing to track "just behind now". Wrapping readPos here
-      // keeps it crossing the same boundary in lockstep with
-      // captureWritePos_, preserving the intended lookback distance
-      // through the wrap. A single conditional subtraction (not fmodf) is
-      // enough since grain.rate is always well under bufLen per sample.
-      grain.readPos += static_cast<double>(grain.rate);
-      if (grain.readPos >= static_cast<double>(bufLen)) grain.readPos -= static_cast<double>(bufLen);
-
-      grain.age++;
-      if (grain.age >= grain.lengthSamples) grain.active = false;
+      // A freeze/unfreeze during a grain invalidates the assumptions made
+      // at onset. Never cross into uncaptured/overwritten samples: release
+      // smoothly from the last valid output instead of reading stale audio.
+      const double lookback = grain.initialLookback + static_cast<double>(captureCount_ - grain.capturedAtOnset)
+                              - static_cast<double>(grain.age) * grain.rate;
+      if (grain.releaseLeft > 0 || lookback < 0.0 || lookback > capturedSamples_ - 1) {
+        constexpr int kReleaseSamples = 32;
+        if (grain.releaseLeft == 0) grain.releaseLeft = kReleaseSamples;
+        --grain.releaseLeft;
+        tap[static_cast<size_t>(i)] = grain.lastOutput * (static_cast<float>(grain.releaseLeft) / kReleaseSamples);
+        if (grain.releaseLeft == 0) grain.active = false;
+      } else {
+        float t = grain.lengthSamples > 1 ? static_cast<float>(grain.age) / static_cast<float>(grain.lengthSamples - 1) : 1.0f;
+        float win = sampleWindow(t);
+        int i0 = static_cast<int>(grain.readPos);
+        float frac = static_cast<float>(grain.readPos - static_cast<double>(i0));
+        int i1 = i0 + 1 < bufLen ? i0 + 1 : 0;
+        float s0 = captureBuffer_[static_cast<size_t>(i0)];
+        float sample = s0;
+        if (frac > 0.0f) sample += (captureBuffer_[static_cast<size_t>(i1)] - s0) * frac;
+        grain.lastOutput = sample * win * grain.amplitude;
+        tap[static_cast<size_t>(i)] = grain.lastOutput;
+        grain.readPos += static_cast<double>(grain.rate);
+        if (grain.readPos >= static_cast<double>(bufLen)) grain.readPos -= static_cast<double>(bufLen);
+        grain.age++;
+        if (grain.age >= grain.lengthSamples) grain.active = false;
+      }
+      if (!grain.active) spans_[spanIndex[static_cast<size_t>(g)]].end = i + 1;
     }
   }
 }

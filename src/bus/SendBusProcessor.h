@@ -106,7 +106,9 @@ class SendBusProcessor {
 
   const float * fadedInput(int slot, const float * input, int frames);
   void encodeTaps(BusEffect & effect, int frames, float gain);
-  void encodeDirect(BusEffect & effect, int frames, float from, float to);
+  void encodeDirect(BusEffect & effect, int frames, float from, float to, int fadeLeft = -1);
+  void clearDirectScratch(int frames);
+  float leavingGain(int left, int frame) const { return fadeAt(std::max(0, left - frame)); }
   float fadeAt(int left) const { return static_cast<float>(left) / static_cast<float>(swap_frames_); }
 
   // Scratch buffers reused across process() calls - resize() only grows
@@ -127,7 +129,7 @@ class SendBusProcessor {
   int hold_frames_;        // kBusAudibleHoldSeconds in frames
   int hold_remaining_ = 0; // frames of audibility left, see isAudible()
   int sample_rate_;
-  long quiet_frames_ = 0; // input and output under kBusAudibleFloor this long, see process()
+  int64_t quiet_frames_ = 0; // input and output under kBusAudibleFloor this long, see process()
   bool idle_ = false;     // the effects were not run; bus_ambisonic_ holds zeros
 
   AudioBuffer bus_ambisonic_;    // always ambisonic_channels_ channels

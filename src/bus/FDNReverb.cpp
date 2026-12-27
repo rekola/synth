@@ -161,8 +161,9 @@ FDNReverb::setParameters(float size, float decayRT60Seconds, float damping, floa
 
     // gain_i = 10^(-3 * delay_i / (RT60 * fs))
     float delaySeconds = static_cast<float>(length) / static_cast<float>(getSampleRate());
-    line.feedbackGain.glideTo(powf(10.0f, -3.0f * delaySeconds / decayRT60Seconds), glide);
-    assert(line.feedbackGain.getTargetValue() < 1.0f); // must hold for any finite RT60 > 0 - see setParameters()'s clamp above
+    // A very large finite RT60 can round the calculated gain to unity.
+    const float gain = min(powf(10.0f, -3.0f * delaySeconds / decayRT60Seconds), nextafterf(1.0f, 0.0f));
+    line.feedbackGain.glideTo(gain, glide);
   }
 
   // The one-pole filter's actual coefficient is the inverse of the
@@ -195,9 +196,9 @@ FDNReverb::process(const float * input, int frames) {
   int predelayBufLen = static_cast<int>(predelayBuffer_.size());
 
   for (int i = 0; i < frames; i++) {
-    // Pre-delay.
-    float predelayed = predelay_.read(predelayBuffer_.data(), predelayBufLen, predelayWritePos_);
+    // Pre-delay: write first, so a zero-length read gives the current input.
     predelayBuffer_[static_cast<size_t>(predelayWritePos_)] = input[i];
+    float predelayed = predelay_.read(predelayBuffer_.data(), predelayBufLen, predelayWritePos_);
     predelayWritePos_++;
     if (predelayWritePos_ >= predelayBufLen) predelayWritePos_ = 0;
 
@@ -265,8 +266,6 @@ void FDNReverb::copyParameters(const BusEffect & from) {
 
 void
 FDNReverb::loadParameters(const ParameterSource & input) {
-  BusEffect::loadParameters(input); // wet/chainSend, generically
-
   auto preset_text = input.get<std::string>("preset");
   if (preset_text == "room") preset_ = FDNReverbPreset::ROOM;
   else if (preset_text == "hall") preset_ = FDNReverbPreset::HALL;
@@ -278,6 +277,7 @@ FDNReverb::loadParameters(const ParameterSource & input) {
   // FDNReverb.h for why writing it back out is still silent either way.
   else preset_ = FDNReverbPreset::DEFAULT;
 
+  BusEffect::loadParameters(input);
   PresetValues d = presetValues(preset_);
 
   setParameters(
@@ -285,15 +285,6 @@ FDNReverb::loadParameters(const ParameterSource & input) {
     input.get<float>("decay", d.decay),
     input.get<float>("damping", d.damping),
     input.get<float>("preDelay", d.preDelay));
-
-  // A preset also implies its own tuned wet level - BusEffect::loadParameters()
-  // above already applied "wet", but using this class's flat kDefaultWet as
-  // its fallback, which only coincides with d.wet for FDNReverbPreset::
-  // DEFAULT itself. Redo it here (harmless, exactly a no-op, for DEFAULT) so
-  // an explicit wet="..." attribute still wins, but an absent one falls back
-  // to the resolved preset's own wet rather than the generic default - same
-  // reasoning as GranularCloud::loadParameters().
-  setWetLevel(input.get<float>("wet", d.wet));
 }
 
 void
@@ -310,4 +301,8 @@ FDNReverb::storeParameters(ParameterSource & output) const {
   output.set("decay", getDecay(), d.decay);
   output.set("damping", getDamping(), d.damping);
   output.set("preDelay", getPreDelay(), d.preDelay);
+}
+
+float FDNReverb::defaultWetLevel() const {
+  return presetValues(preset_).wet;
 }
