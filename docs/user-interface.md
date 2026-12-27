@@ -1026,9 +1026,13 @@ group's name, with the effects that are there, and Enter or a click goes to it.
 The instrument's row says which other tracks play the same one, and the sends'
 row what the two bus effects are.
 
-A panel always has the same layout and size, whatever the size of the window.
-What does not fit is scrolled to: the columns sideways, and each column up and
-down by itself. The focus is always brought into view.
+A panel always has the same layout and size, whatever the size of the window,
+in the proportions of rack equipment: one or two rack units high (5 or 10 rows
+with its title), and the width of the rack (109 columns) or half of it. Two
+half-wide units next to each other in the chain share a slot, the left one
+first; **More** opens further rack units below a panel. What does not fit is
+scrolled to: the columns sideways, and each column up and down by itself. The
+focus is always brought into view.
 
 A whole column can be folded to a narrow one with its titles, for an overview:
 Enter on its heading, a click on the arrow, or `fold-rack-column`.

@@ -41,10 +41,19 @@ class RackPanel : public cellui::Widget {
 
   RackPanel(cellui::ChildOf parent, std::string element, const cellui::Charts & charts, float sample_rate);
 
-  // As wide as every panel is laid out; how high is each one's own.
-  static constexpr int kCols = 58, kInnerCols = kCols - 4;
-  // What the widest of its bands takes, at most kInnerCols.
-  int widestBand() const;
+  // The proportions are those of 19-inch equipment, in cells twice as high as they are wide: a full width is 109 cells
+  // and a rack unit 5 rows, the title of the unit one of them. Two halves with a cell between them are a full width.
+  static constexpr int kUnitRows = 5, kFull = 109, kHalf = 54;
+  static constexpr int kBus = kFull - 9; // beside the return level
+  struct Format {
+    int cols, units;
+  };
+  virtual Format format() const { return {kHalf, 2}; }
+  int innerCols() const { return format().cols - 2 * kSide; }
+  // The rows a height takes in whole rack units.
+  static int wholeUnits(int rows) { return (rows + kUnitRows - 1) / kUnitRows * kUnitRows; }
+  // Whether every control has the room it needs.
+  bool fits() const;
   // Puts the controls in their places, always the same ones, and gives the plane its size. Returns the rows.
   int arrange();
   // The effect's settings, and what each goes back to.
@@ -66,6 +75,8 @@ class RackPanel : public cellui::Widget {
   // The colours of a panel, the one everything else is asked of.
   virtual PanelLook look() const { return PanelLook::PLAIN; }
   virtual cellui::ControlSkin::Cap cap() const { return cellui::ControlSkin::Cap::LINE; }
+  // After every control has been given the panel's colours, for one that needs others.
+  virtual void skinned(cellui::ControlSkin) {}
   // Its graphs and what depends on more than one setting, after every change.
   virtual void refresh(const EffectValues &) {}
 
@@ -117,10 +128,14 @@ class RackPanel : public cellui::Widget {
   using Group = std::vector<Line>;
   using Band = std::vector<Group>;
   static constexpr int kSide = 2, kBetweenGroups = 2, kBetweenItems = 1;
-  // The groups of a panel's next band. They must fit in kInnerCols.
-  void band(Band band) { bands_.push_back(std::move(band)); }
+  // The groups of a panel's next band. They must fit in innerCols().
+  void band(Band band) {
+    for (auto & group : band)
+      for (auto & line : group) std::erase_if(line, [](const Item & item) { return !item.widget; });
+    bands_.push_back(std::move(band));
+  }
   // Goes to the last band where it fits there, else to a new one.
-  static void append(std::vector<Band> & bands, Group group);
+  void append(std::vector<Band> & bands, Group group) const;
   static int colsOf(const Line & line);
   static int colsOf(const Group & group);
   static int colsOf(const Band & band);
@@ -128,8 +143,12 @@ class RackPanel : public cellui::Widget {
   // A knob by the name of its setting, as large as its size takes.
   Item knobItem(const char * name, cellui::Knob::Size size = cellui::Knob::Size::SMALL);
   Item optionsItem(const char * name);
-  // The settings seldom turned, behind a button, and nothing where there are none.
-  void addMore();
+  // The button for the settings seldom turned, which show in rack units below the panel's own. No widget where there are none.
+  Item moreItem();
+  static int rowsOf(const Line & line);
+  static int rowsOf(const Group & group);
+  static int rowsOf(const Band & band);
+  int bandRows() const;
   std::vector<Band> bands_;
 
   void onResize() override { paint(); }

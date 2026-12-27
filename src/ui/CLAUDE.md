@@ -569,8 +569,11 @@ covers a command, a key, a pad and autoplay alike.
 - Only the columns in view, and the one with the focus, are kept up to the song (`Column::stale`, `bringUp()`). Folding
   is of whole columns, is not in the song, and has no equivalent for one device. The focus in a track's column makes it the current
   track, and a track chosen elsewhere takes the focus along.
-- A panel's layout never depends on the room there is: `RackPanel` puts authored bands of controls into `kCols`, and the
-  rack scrolls (`reveal()`) to what does not fit. A test checks that every panel fits.
+- A panel's layout never depends on the room there is: `RackPanel` puts authored bands of controls into its `format()`
+  (`kFull` or `kHalf` wide, 1 or 2 rack units of `kUnitRows` high, the unit's title row one of them; a bus panel is
+  `kBus` wide, beside the return fader), and the rack scrolls (`reveal()`) to what does not fit. A test checks that every
+  panel fits. The More controls and the `RouteRow`s come below in whole rack units; "Add routing" is on the title of a
+  unit with a panel. Two half-wide units in a row share a slot (`EffectsRack::arrange()`), so a unit has a `col` too.
 - A unit is a
   `RackTitle` and a `RackPanel`; it is made again only when its `Model` (kind, place, element) changes, and everything
   else is fed from the song after every version change, so undo needs nothing of its own.

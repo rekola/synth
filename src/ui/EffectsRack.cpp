@@ -34,7 +34,7 @@ using cellui::ValueScale;
 
 namespace {
 
-constexpr int kLevelCols = 9; // the return fader beside a bus unit's panel
+constexpr int kLevelCols = RackPanel::kFull - RackPanel::kBus; // the return fader beside a bus unit's panel
 constexpr int kFoldedCols = 22;
 constexpr int kPresetCols = 18;
 
@@ -111,10 +111,10 @@ RackTitle::RackTitle(cellui::ChildOf parent) : Widget(parent) {
   });
   handle<cellui::MouseMove>([this](const cellui::MouseMove & e, EventContext &) {
     if (press_row_ < 0 || !(e.buttons & 1u) || !look_.offers) return Handled::no;
-    if (!dragging_ && e.row == press_row_) return Handled::yes;
+    if (!dragging_ && e.row == press_row_ && std::abs(localCell(e.row, e.col).second - press_col_) < 4) return Handled::yes;
     dragging_ = true;
     getPlane().setMouseCursor(cellui::MouseCursor::GRABBING);
-    dragged.emit(e.row);
+    dragged.emit(e.row, e.col);
     return Handled::yes;
   });
   handle<cellui::MouseUp>([this](const cellui::MouseUp & e, EventContext &) {
@@ -122,7 +122,7 @@ RackTitle::RackTitle(cellui::ChildOf parent) : Widget(parent) {
     press_row_ = -1;
     getPlane().setMouseCursor(cellui::MouseCursor::INHERIT);
     if (std::exchange(dragging_, false))
-      dropped.emit(e.row);
+      dropped.emit(e.row, e.col);
     else if (look_.offers && press_col_ >= nameCol() && press_col_ < nameEnd())
       offer();
     return Handled::yes;
@@ -132,7 +132,7 @@ RackTitle::RackTitle(cellui::ChildOf parent) : Widget(parent) {
       dragging_ = false;
       press_row_ = -1;
       getPlane().setMouseCursor(cellui::MouseCursor::INHERIT);
-      dropped.emit(-1);
+      dropped.emit(-1, -1);
       return Handled::yes;
     }
     if (e.key != Key::Enter || e.mods.ctrl || e.mods.alt || e.mods.meta || !(look_.offers || look_.heading) || e.repeat) return Handled::no;
@@ -670,6 +670,11 @@ void EffectsRack::syncUnits(Column & column) {
   }
 }
 
+bool EffectsRack::Unit::half() const {
+  if (panel) return panel->format().cols == RackPanel::kHalf;
+  return model.kind == Kind::INSTRUMENT || !sends.empty();
+}
+
 std::unique_ptr<EffectsRack::Unit> EffectsRack::make(Column & column, Model model) {
   auto made = std::make_unique<Unit>(cellui::ChildOf(column.body), column, std::move(model));
   auto & unit = *made;
@@ -686,8 +691,8 @@ std::unique_ptr<EffectsRack::Unit> EffectsRack::make(Column & column, Model mode
     }
     offerEffects(unit, row, col);
   }));
-  keep.push_back(unit.title.dragged.connect([this, &unit](int row) { dragUnit(unit, row, false); }));
-  keep.push_back(unit.title.dropped.connect([this, &unit](int row) { dragUnit(unit, row, true); }));
+  keep.push_back(unit.title.dragged.connect([this, &unit](int row, int col) { dragUnit(unit, row, col, false); }));
+  keep.push_back(unit.title.dropped.connect([this, &unit](int row, int col) { dragUnit(unit, row, col, true); }));
   const auto place = unit.model.place;
   auto song = [this]() -> Song & { return getController().getSong(); };
   if (unit.model.kind == Kind::EFFECT) {
@@ -764,7 +769,7 @@ std::unique_ptr<EffectsRack::Unit> EffectsRack::make(Column & column, Model mode
     for (int send : {0, 1, 2}) {
       auto knob = std::make_unique<Knob>(cellui::ChildOf(unit), send == 0 ? "Main" : send == 1 ? "Send A"
                                                                                                : "Send B",
-                                         ValueScale::gain(), Knob::Size::MEDIUM);
+                                         ValueScale::gain());
       knob->setSkin(unit.skin);
       knob->setDefaultValue(send == 0 ? 1.0f : 0.0f);
       keep.push_back(knob->changed.connect([this, track, send](float level) {
@@ -897,7 +902,7 @@ void EffectsRack::arrangeColumns() {
   if (rows <= 1 || cols <= 0) return;
   int at = 0;
   for (auto & column : columns_) {
-    const int wide = column->folded ? kFoldedCols : RackPanel::kCols + (column->which == kBus ? kLevelCols : 0);
+    const int wide = column->folded ? kFoldedCols : RackPanel::kFull;
     column->left = at;
     if (column->cols != wide || column->getDim().first != rows) column->arrange = true;
     column->cols = wide;
@@ -970,9 +975,20 @@ void EffectsRack::arrange(Column & column) {
     under->fill();
   }
   const bool open = !column.folded;
-  int row = 0;
+  int row = 0, slot = 0; // the first free row, and that of the slot being filled
+  bool beside = false;   // its right half is free
   for (auto & unit : column.units) {
-    unit->row = row;
+    const bool half = open && unit->half();
+    const int cols = half ? RackPanel::kHalf : width;
+    if (half && beside) {
+      unit->col = RackPanel::kFull - RackPanel::kHalf;
+      beside = false;
+    } else {
+      unit->col = 0;
+      slot = row;
+      beside = half;
+    }
+    unit->row = slot;
     int high = 1;
     if (unit->panel) {
       unit->panel->setVisible(open);
@@ -981,51 +997,51 @@ void EffectsRack::arrange(Column & column) {
         const int panel_rows = unit->panel->arrange();
         unit->panel->place(1, 0);
         if (unit->level) {
-          unit->level->resize(std::max(4, panel_rows - 2), kLevelCols - 2);
+          unit->level->resize(panel_rows - 2, kLevelCols - 2);
           unit->level->place(2, width - kLevelCols + 1);
         }
         high += panel_rows;
       }
     }
     if (!unit->sends.empty()) {
-      const int knob_rows = Knob::rowsOf(Knob::Size::MEDIUM), knob_cols = Knob::colsOf(Knob::Size::MEDIUM);
+      const int knob_rows = Knob::rowsOf(Knob::Size::SMALL), knob_cols = Knob::colsOf(Knob::Size::SMALL);
       int col = 2;
       for (auto & knob : unit->sends) {
         knob->setVisible(open);
         knob->resize(knob_rows, knob_cols);
-        knob->place(2, col);
+        knob->place(1, col);
         col += knob_cols + 1;
       }
-      if (open) high += knob_rows + 2;
+      if (open) high += knob_rows;
     }
     for (auto & route : unit->route_rows) {
       route->setVisible(open);
       if (!open) continue;
-      route->arrange(width);
+      route->arrange(cols);
       route->place(high, 0);
-      high += RouteRow::kRows + 1;
+      high += RouteRow::kRows;
     }
     if (unit->add_route) {
       unit->add_route->setVisible(open);
-      if (open) {
-        unit->add_route->place(high, 2);
-        high += 2;
-      }
+      // On the title of a panel, which has no row to spare.
+      if (open && unit->panel) unit->add_route->place(0, cols - unit->add_route->getDim().second - 1);
+      if (open && !unit->panel) unit->add_route->place(high++, 2);
     }
+    if (open && (high > 1 || unit->model.kind == Kind::INSTRUMENT)) high = RackPanel::wholeUnits(high);
     unit->rows = high;
-    unit->resize(high, width);
-    unit->title.resize(1, width);
+    unit->resize(high, cols);
+    unit->title.resize(1, cols);
     unit->title.place(0, 0);
     if (unit->power) unit->power->place(0, RackTitle::kPowerCol);
     if (unit->preset) {
       const int at = unit->title.nameEnd() + 2;
-      unit->preset->setVisible(open && at + kPresetCols < width);
+      unit->preset->setVisible(open && at + kPresetCols < cols);
       unit->preset->resize(1, kPresetCols);
       unit->preset->place(0, at);
     }
-    row += high + (open ? 1 : 0);
+    row = std::max(row, slot + high);
   }
-  column.content_rows = std::max(0, row - (open ? 1 : 0));
+  column.content_rows = row;
   placeUnits(column);
 }
 
@@ -1041,17 +1057,18 @@ void EffectsRack::reveal() {
   const auto [row, col] = focus_->screenPosition();
   const auto [high, wide] = focus_->getDim();
   show(left_, cols, column->left, column->cols + 1); // with its scrollbar
-  show(left_, cols, column->left + col - column->screenPosition().second, std::min(wide, cols));
   if (auto unit = selected()) {
+    show(left_, cols, column->left + unit->col, unit->getDim().second);
     show(column->top, rows - 1, unit->row, unit->rows);
     show(column->top, rows - 1, unit->row + row - unit->screenPosition().first, high);
     placeUnits(*column);
   }
+  show(left_, cols, column->left + col - column->screenPosition().second, std::min(wide, cols));
 }
 
 void EffectsRack::placeUnits(Column & column) {
   column.top = std::clamp(column.top, 0, std::max(0, column.content_rows - viewRows()));
-  for (auto & unit : column.units) unit->place(unit->row - column.top, 0);
+  for (auto & unit : column.units) unit->place(unit->row - column.top, unit->col);
   drawBar(column);
   changed_ = true;
   invalidate();
@@ -1536,19 +1553,19 @@ void EffectsRack::moveUnit(bool outward) {
 }
 
 // The unit an effect dragged to a row would take the place of.
-EffectsRack::Unit * EffectsRack::dropTarget(const Unit & unit, int screen_row) const {
+EffectsRack::Unit * EffectsRack::dropTarget(const Unit & unit, int screen_row, int screen_col) const {
   if (screen_row < 0 || unit.model.kind != Kind::EFFECT) return nullptr;
-  const int row = screen_row - unit.column.body.screenPosition().first + unit.column.top;
+  const int row = screen_row - unit.column.body.screenPosition().first + unit.column.top, col = screen_col - unit.column.body.screenPosition().second;
   for (auto & other : unit.column.units) {
-    if (row < other->row || row >= other->row + other->rows) continue;
+    if (row < other->row || row >= other->row + other->rows || col < other->col || col >= other->col + other->getDim().second) continue;
     const bool takes = other->model.kind == Kind::EFFECT || (other->model.kind == Kind::EMPTY_SLOT && unit.model.place.isBus());
     return takes && other.get() != &unit ? other.get() : nullptr;
   }
   return nullptr;
 }
 
-void EffectsRack::dragUnit(Unit & unit, int screen_row, bool drop) {
-  auto target = dropTarget(unit, screen_row);
+void EffectsRack::dragUnit(Unit & unit, int screen_row, int screen_col, bool drop) {
+  auto target = dropTarget(unit, screen_row, screen_col);
   for (auto & other : unit.column.units) {
     auto look = other->title.look();
     look.target = !drop && other.get() == target;

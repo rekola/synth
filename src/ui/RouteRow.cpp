@@ -21,7 +21,7 @@ cellui::ValueScale depthScale(ParameterDescriptor::Offset offset) {
   return scale;
 }
 
-constexpr int kSourceCols = 12, kDepthCols = 14, kIndent = 2;
+constexpr int kSourceCols = 11, kDepthCols = 12, kIndent = 2;
 
 } // namespace
 

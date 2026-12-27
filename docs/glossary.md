@@ -422,6 +422,11 @@ the sound goes through them. Each is a unit: a title row and a panel with the
 effect's controls. The units of one track, of a group, of the master, of the send
 bus or the sources stand in one column.
 
+**Rack unit** (1U, 2U)
+The height a panel of the rack comes in, as in 19-inch equipment: 5 rows with
+the title for 1U and 10 for 2U, beside a full width of 109 columns. A small
+panel is half as wide, and two of them share a slot.
+
 **Realtime set** (realtime track)
 With `--render-threads`, the tracks rendered in the audio callback at the
 playhead, because live notes or monitored input reach them: the selected track,

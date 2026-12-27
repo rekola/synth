@@ -155,7 +155,8 @@ RackPanel::Item RackPanel::knobItem(const char * name, cellui::Knob::Size size) 
 
 RackPanel::Item RackPanel::optionsItem(const char * name) {
   auto & made = options(name);
-  return item(made, 1, made.preferredWidth());
+  const int cols = made.preferredWidth();
+  return item(made, 1, cols <= innerCols() ? cols : 14); // else a list
 }
 
 int RackPanel::colsOf(const Line & line) {
@@ -172,12 +173,32 @@ int RackPanel::colsOf(const Band & band) {
   return std::accumulate(band.begin(), band.end(), static_cast<int>(band.size()) * kBetweenGroups - kBetweenGroups, [](int sum, const Group & group) { return sum + colsOf(group); });
 }
 
-void RackPanel::append(std::vector<Band> & bands, Group group) {
-  if (bands.empty() || colsOf(bands.back()) + kBetweenGroups + colsOf(group) > kInnerCols) bands.emplace_back();
+int RackPanel::rowsOf(const Line & line) {
+  int rows = 0;
+  for (auto & item : line) rows = std::max(rows, item.rows);
+  return rows;
+}
+
+int RackPanel::rowsOf(const Group & group) {
+  return std::accumulate(group.begin(), group.end(), 0, [](int sum, const Line & line) { return sum + rowsOf(line); });
+}
+
+int RackPanel::rowsOf(const Band & band) {
+  int rows = 0;
+  for (auto & group : band) rows = std::max(rows, rowsOf(group));
+  return rows;
+}
+
+int RackPanel::bandRows() const {
+  return std::accumulate(bands_.begin(), bands_.end(), 0, [](int sum, const Band & band) { return sum + rowsOf(band); });
+}
+
+void RackPanel::append(std::vector<Band> & bands, Group group) const {
+  if (bands.empty() || colsOf(bands.back()) + kBetweenGroups + colsOf(group) > innerCols()) bands.emplace_back();
   bands.back().push_back(std::move(group));
 }
 
-void RackPanel::addMore() {
+RackPanel::Item RackPanel::moreItem() {
   const size_t before = widgets_.size();
   for (auto & parameter : unitParameters(element_)) {
     if (!parameter.more) continue;
@@ -186,7 +207,7 @@ void RackPanel::addMore() {
     else
       append(more_bands_, {{knobItem(parameter.name)}});
   }
-  if (more_bands_.empty()) return;
+  if (more_bands_.empty()) return {};
   for (size_t i = before; i < widgets_.size(); i++) {
     more_.push_back(widgets_[i].get());
     widgets_[i]->setVisible(false);
@@ -197,7 +218,7 @@ void RackPanel::addMore() {
     for (auto widget : more_) widget->setVisible(on);
     rearranged.emit();
   }));
-  append(bands_, {{item(button, 1, 8)}});
+  return item(button, 1, 8);
 }
 
 std::vector<cellui::Widget *> RackPanel::controls() const {
@@ -215,23 +236,14 @@ std::vector<cellui::Widget *> RackPanel::controls() const {
 }
 
 int RackPanel::arrange() {
-  auto lineRows = [](const Line & line) {
-    int rows = 0;
-    for (auto & item : line) rows = std::max(rows, item.rows);
-    return rows;
-  };
-  auto groupRows = [&](const Group & group) { return std::accumulate(group.begin(), group.end(), 0, [&](int sum, const Line & line) { return sum + lineRows(line); }); };
   auto stretches = [](const Line & line) { return std::count_if(line.begin(), line.end(), [](const Item & item) { return item.stretch; }); };
-  int row = 1;
+  int row = 0;
   auto put = [&](const Band & band) {
-    int rows = 0;
+    const int rows = rowsOf(band);
     std::ptrdiff_t stretching = 0;
     auto groupStretches = [&](const Group & group) { return std::any_of(group.begin(), group.end(), [&](const Line & line) { return stretches(line) > 0; }); };
-    for (auto & group : band) {
-      rows = std::max(rows, groupRows(group));
-      stretching += groupStretches(group);
-    }
-    int left = std::max(0, kInnerCols - colsOf(band)), col = kSide;
+    for (auto & group : band) stretching += groupStretches(group);
+    int left = std::max(0, innerCols() - colsOf(band)), col = kSide;
     for (auto & group : band) {
       int cols = colsOf(group);
       if (groupStretches(group)) {
@@ -239,11 +251,11 @@ int RackPanel::arrange() {
         left -= extra;
         cols += extra;
       }
-      int at = row + (rows - groupRows(group)) / 2;
+      int at = row + (rows - rowsOf(group)) / 2;
       for (auto & line : group) {
         int spare = cols - colsOf(line), x = col;
         auto share = stretches(line);
-        const int high = lineRows(line);
+        const int high = rowsOf(line);
         for (auto & item : line) {
           int item_cols = item.cols;
           if (item.stretch) {
@@ -259,20 +271,32 @@ int RackPanel::arrange() {
       }
       col += cols + kBetweenGroups;
     }
-    row += rows + 1;
+    row += rows;
   };
-  for (auto & band : bands_) put(band);
+  // In the middle of its height, the bands apart where there is room.
+  const int high = format().units * kUnitRows - 1, count = static_cast<int>(bands_.size());
+  const int spare = std::max(0, high - bandRows()), between = count > 1 && spare >= count - 1 ? 1 : 0;
+  row = (spare - between * std::max(0, count - 1)) / 2;
+  for (auto & band : bands_) {
+    put(band);
+    row += between;
+  }
+  row = high;
   if (more_on_)
-    for (auto & band : more_bands_) put(band);
-  resize(row, kCols);
+    for (auto & band : more_bands_) {
+      const int from = row;
+      put(band);
+      row = from + wholeUnits(row - from);
+    }
+  resize(row, format().cols);
   return row;
 }
 
-int RackPanel::widestBand() const {
-  int cols = 0;
+bool RackPanel::fits() const {
   for (auto bands : {&bands_, &more_bands_})
-    for (auto & band : *bands) cols = std::max(cols, colsOf(band));
-  return cols;
+    for (auto & band : *bands)
+      if (colsOf(band) > innerCols()) return false;
+  return bandRows() < format().units * kUnitRows;
 }
 
 void RackPanel::show(const EffectValues & values, const EffectValues & defaults) {
@@ -298,6 +322,7 @@ void RackPanel::restyle(const StyleProvider & styles) {
   skin.screen_ink = colors.screen_ink;
   skin.cap_shape = cap();
   for (auto & give : skins_) give(skin);
+  skinned(skin);
   paint();
 }
 

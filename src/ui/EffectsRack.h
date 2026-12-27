@@ -43,7 +43,7 @@ class RackTitle : public cellui::Widget {
 
   cellui::Signal<> pressed, fold_toggled;
   cellui::Signal<int, int> offer_requested, menu_requested; // at a screen cell
-  cellui::Signal<int> dragged, dropped;                     // to a screen row; -1 where the drag was given up
+  cellui::Signal<int, int> dragged, dropped;                // to a screen cell; -1 where the drag was given up
 
   cellui::SemanticInfo semantics() const override;
   cellui::ActionResult perform(const cellui::ActionRequest & request) override;
@@ -138,7 +138,8 @@ class EffectsRack : public UIElement {
     std::unique_ptr<cellui::Button> add_route;
     std::vector<std::string> route_sources; // the ids the rows were made to offer
     std::vector<cellui::Connection> route_connections;
-    int row = 0, rows = 1; // in the column
+    int row = 0, rows = 1, col = 0; // in the column
+    bool half() const;              // two of them fit side by side
     std::vector<cellui::Connection> connections;
     cellui::ControlSkin skin;
     void paint();
@@ -236,8 +237,8 @@ class EffectsRack : public UIElement {
   void afterPut(const EffectPlace & place);
   void removeUnit(Unit & unit);
   void moveUnit(bool outward);
-  Unit * dropTarget(const Unit & unit, int screen_row) const;
-  void dragUnit(Unit & unit, int screen_row, bool drop);
+  Unit * dropTarget(const Unit & unit, int screen_row, int screen_col) const;
+  void dragUnit(Unit & unit, int screen_row, int screen_col, bool drop);
 
   const cellui::Charts & charts_;
   std::vector<std::unique_ptr<Column>> columns_;
