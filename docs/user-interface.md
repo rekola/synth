@@ -1025,15 +1025,15 @@ as a rack. Each track is a column, in the order of the song, and so is each
 group, before its tracks. At the right end are the master, whose effects are
 around every track, the send bus (`docs/bus_effects.md`) and the sources
 ("Sources and routings" above). A column holds its units in the order the sound
-goes through them: a track's instrument, its effects (the innermost first), its
-sends, and where it goes on to.
+goes through them: a track's instrument, its effects (the innermost first), and
+where it goes on to. The track's own settings, such as its position and its
+sends, are not there.
 
 An effect is in one column only, that of the track or the group it is around;
 one around several tracks that are in no group has a column of its own. The
 other columns lead to it: the last row of a track in a group is **→** and the
 group's name, with the effects that are there, and Enter or a click goes to it.
-The instrument's row says which other tracks play the same one, and the sends'
-row what the two bus effects are.
+The instrument's row says which other tracks play the same one.
 
 A panel always has the same layout and size, whatever the size of the window,
 in the proportions of rack equipment: one or two rack units high (5 or 10 rows
