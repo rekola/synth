@@ -562,19 +562,25 @@ covers a command, a key, a pad and autoplay alike.
 
 ## Effects rack
 
-- `EffectsRack` is the third view: a `Column` for each track and group in the song's order (`Song::getClipColumnIds(false)`),
-  then the master, the send bus and the sources, each a heading and a stack of units with a vertical scroll of its own;
-  the columns share one horizontal scroll. An effect is in one column only, its home (`homeOf()`: what is under it
-  through single-child effects); other columns lead there with a `LINK` unit (`nextOf()`), never a second panel.
-- Only the columns in view, and the one with the focus, are kept up to the song (`Column::stale`, `bringUp()`). Folding
-  is of whole columns, is not in the song, and has no equivalent for one device. The focus in a track's column makes it the current
-  track, and a track chosen elsewhere takes the focus along.
+- `EffectsRack` is the third view: the song's own tree (`Track::getChildren()`), a unit for each instrument, effect and join,
+  then the send bus and the sources as roots of their own, with no wires (the returns are added after the whole tree, in
+  `SongState::render()`). An effect has one unit however many tracks are in it; an instrument has one on each track.
+- `RackLayout` (no widgets, no song, tested alone) turns the tree and the sizes of the units into places. It never gets the
+  size of the view. `stand()` gives where a segment is displayed as the view scrolls: a shared device slides along its
+  join bar within its subtree. `arrange()` lays out, after a change of the tree, the folding or a size; `place()` only
+  moves planes and draws the wires, and is all that scrolling does. Neither runs while a control is dragged (`turning_`).
+- The focus is brought into view at the next frame (`reveal_`), and a press cancels it: what is pressed must not move.
+- Devices out of view keep their widgets but are not fed (`Unit::stale`, `in_view`); a panel is made when it first opens.
+- Folding is the rack's, by the identity of the device (`keyOf()`) and of the hidden branch, not in the song: undo and
+  resizing leave it. A focus move never changes it; a track chosen elsewhere opens only what is `Fold::AUTO`
+  (`revealPath()`). The follow mode is a filter over it (`isHidden()`, `isFolded()`) and writes nothing.
+- The focus on something of one track makes that the current track; on something of several the current one stays if it is
+  among them.
 - A panel's layout never depends on the room there is: `RackPanel` puts authored bands of controls into its `format()`
   (`kFull` or `kHalf` wide, 1 or 2 rack units of `kUnitRows` high, the unit's title row one of them; a bus panel is
   `kBus` wide, beside the return fader), and the rack scrolls (`reveal()`) to what does not fit. A test checks that every
-  panel fits. The More controls and the `RouteRow`s come below in whole rack units; "Add routing" is on the title of a
-  unit with a panel. Half the width is only for what has no order (the sources): two of those share a slot
-  (`EffectsRack::arrange()`), so a unit has a `col` too. What the sound goes through in turn is always full width.
+  panel fits. The More controls and the `RouteRow`s come below; "Add routing" is on the title of a
+  unit with a panel. Half the width is only for the sources.
 - A unit is a
   `RackTitle` and a `RackPanel`; it is made again only when its `Model` (kind, place, element) changes, and everything
   else is fed from the song after every version change, so undo needs nothing of its own.
@@ -583,7 +589,7 @@ covers a command, a key, a pad and autoplay alike.
   (`Song::breakTypingRun()`).
 - `effects/EffectParameters.h` describes each effect's settings (range, unit, taper, choices). A new effect needs its
   parameters there; without a panel of its own it gets `GeneratedPanel`.
-- The Sources column has a panel for each of the song's sources (the same `RackPanel`, from `sourceParameters()`).
+- The sources have a panel for each of the song's sources (the same `RackPanel`, from `sourceParameters()`).
   A routing is no panel but a `RouteRow` in the unit of its destination: the instrument's unit (the instrument's own and
   the track's) or the unit of the filter around the track. `RoutingText` words them for the rack and the outline.
 - A panel (`RackPanels.cpp`) composes cellui controls and draws nothing itself; a graph is a widget fed with numbers.

@@ -51,6 +51,8 @@ EffectPlace replace(Song & song, const EffectPlace & place, const EffectCopy & e
 // Puts an effect around a track, or around everything where it is the
 // master. Returns its place, one with no effect if it could not.
 EffectPlace add(Song & song, int track_id, const EffectCopy & effect);
+// Puts an effect in an effect or a group, around all that comes together there.
+EffectPlace addInside(Song & song, int track_id, const EffectCopy & effect);
 bool remove(Song & song, const EffectPlace & place);
 EffectCopy copy(const Song & song, const EffectPlace & place);
 // Trades places with the next one inward (or slot A) or outward (slot B).

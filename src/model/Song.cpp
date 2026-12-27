@@ -659,9 +659,12 @@ int Song::wrapTrack(int track_id, std::unique_ptr<Track> wrapper) {
   return wrapper_id;
 }
 
-int Song::wrapAll(std::unique_ptr<Track> wrapper) {
+int Song::wrapContents(int track_id, std::unique_ptr<Track> wrapper) {
+  auto & master = getMasterTrack();
+  const Track * holder = track_id == master.getInternalId() ? &master : master.getChildByInternalId(track_id);
+  if (!holder) return -1;
   std::vector<int> top;
-  for (auto & child : getMasterTrack().getChildren()) top.push_back(child->getInternalId());
+  for (auto & child : holder->getChildren()) top.push_back(child->getInternalId());
   if (top.empty()) return -1;
   Edit edit(*this, "add effect");
   const int id = wrapTrack(top.front(), std::move(wrapper));

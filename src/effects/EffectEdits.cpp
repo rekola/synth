@@ -131,9 +131,15 @@ EffectPlace replace(Song & song, const EffectPlace & place, const EffectCopy & e
 }
 
 EffectPlace add(Song & song, int track_id, const EffectCopy & effect) {
+  if (track_id == song.getMasterTrack().getInternalId()) return addInside(song, track_id, effect);
   auto made = makeTrackEffect(effect);
-  if (!made) return {};
-  const int id = track_id == song.getMasterTrack().getInternalId() ? song.wrapAll(std::move(made)) : song.wrapTrack(track_id, std::move(made));
+  const int id = made ? song.wrapTrack(track_id, std::move(made)) : -1;
+  return id < 0 ? EffectPlace{} : EffectPlace::track(id);
+}
+
+EffectPlace addInside(Song & song, int track_id, const EffectCopy & effect) {
+  auto made = makeTrackEffect(effect);
+  const int id = made ? song.wrapContents(track_id, std::move(made)) : -1;
   return id < 0 ? EffectPlace{} : EffectPlace::track(id);
 }
 
