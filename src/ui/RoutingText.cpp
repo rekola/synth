@@ -17,7 +17,8 @@ std::string targetName(const Routing & routing) {
 }
 
 std::string describe(const Routing & routing, bool from_instrument) {
-  return fmt::format("{}{} {} {}, {} octaves", sourceName(routing.source), from_instrument ? " (inst)" : "", glyph::kRoutedTo, targetName(routing), float_text::format(routing.depth));
+  const auto parameter = findRoutingTarget(routing.target);
+  return fmt::format("{}{} {} {}, {} {}", sourceName(routing.source), from_instrument ? " (inst)" : "", glyph::kRoutedTo, targetName(routing), float_text::format(routing.depth), routingDepthUnit(parameter ? parameter->offset : ParameterDescriptor::Offset::OCTAVES));
 }
 
 std::string obstacle(const Song & song, int track_id, const Routing & routing) {

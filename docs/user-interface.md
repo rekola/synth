@@ -352,12 +352,19 @@ instrument. `edit-routings` shows the current track's.
 | Routing setting | |
 |---|---|
 | Source | one of the song's sources |
-| Depth | how far it moves the parameter, in octaves, signed: negative moves down from the base |
+| Depth | how far it moves the parameter, signed: negative moves down from the base. Octaves for a cutoff or an index, cents for the pitch (to 2400), decibels for the volume (to 48) |
 | Sides | from the base to the depth, or as far to the other side too |
 
 **Add routing** offers each source, or a new LFO, to each parameter of the unit:
 the cutoff of a SoundFont instrument's filter, the cutoff of a resonant filter
-(in each voice, or around the track) or an FM instrument's modulation index.
+(in each voice, or around the track), an FM instrument's modulation index, the
+pitch or the volume.
+
+Vibrato is a pitch routing that swings both ways, from an LFO with a short cycle
+(1.5 rows is about 5 Hz at 120 BPM); tremolo a volume routing. The pitch can be
+routed on an oscillator, FM, SoundFont or PadSynth instrument: additive voices
+cannot move in pitch once started, and noise has none. The volume can be routed
+on every instrument track.
 
 A routing is kept on a track or in an instrument. One in an instrument applies
 on every track that uses that instrument, and all routings to one parameter add.
@@ -380,8 +387,7 @@ stopped it runs on at the song's tempo.
 A resonant filter around a track takes routings when that track is the only one
 inside it. While routed to, the filter's resonance is at most 3.5. A filter with
 a cutoff of 0 Hz cannot be opened by a routing, and an index of 0 cannot be
-raised; the routing says so. A track with nothing to move needs a resonant
-filter around it first.
+raised; the routing says so.
 
 Where the display drags, the rows can be dragged as well: onto an effect or a group puts the track
 in it, onto another track takes that track's place, and onto the Tracks heading

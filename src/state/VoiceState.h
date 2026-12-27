@@ -241,6 +241,14 @@ class VoiceState : public TreeNode<VoiceState> {
     }
   }
 
+  // What routings add to the pitch, in cents, at the first and the last sample
+  // of the coming chunk (InstrumentVoice overrides; groups recurse).
+  virtual void setPitchOffset(double start_cents, double end_cents) {
+    for (auto & [id, child] : getChildren()) {
+      child->setPitchOffset(start_cents, end_cents);
+    }
+  }
+
   // 0Uxx/0Dxx pitch slide: the track's absolute slide position in cents at
   // the first and the last sample of the coming chunk. The voice's own
   // offset is relative to the position it was started at (InstrumentVoice

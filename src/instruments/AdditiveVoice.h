@@ -35,6 +35,7 @@ class AdditiveVoice : public InstrumentVoice {
   // move it.
   void setPitchRamp(double, double) override {}
   void setPitchGlideTarget(double) override {}
+  void setPitchOffset(double, double) override {}
 
   // Builds the bank; called once, right after playNote(), so getFrequency()
   // and velocity_ already reflect this note-on.
