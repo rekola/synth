@@ -457,17 +457,8 @@ ChordTable buildCrossTable(int list) {
 // The note that owns a chord: its root if it is an upward chord (its lowest note, whose overtones the
 // others are), its top note if it is a downward one. A major seventh is owned by its root only.
 optional<size_t> ownerOf(const Entry & entry) {
-  auto form = formOf(entry.kind);
-  if (!form) return nullopt;
-  for (auto lowest : entry.notes) {
-    if (aboveRoot(entry.notes, lowest) != form->above) continue;
-    if (form->direction == Direction::UPWARD) return lowest;
-    auto top = (ratioOf(lowest) * form->top).reduced();
-    for (auto note : entry.notes) {
-      if (ratioOf(note) == top) return note;
-    }
-  }
-  return nullopt;
+  // Both construction paths set the harmonic root/top on the entry.
+  return entry.root;
 }
 
 // The chords of the kinds the string tables do not list (7sus2, subharmonic 7sus2, subharmonic 7♯9)
@@ -620,7 +611,7 @@ ScaleChords::ScaleChords(Scale scale, Tuning tuning, int key, bool borrowed) : s
     if (note_rank == 0) continue;
     int steps = note.ratio.steps(edo);
     auto step = static_cast<size_t>(((steps % edo) + edo) % edo);
-    double off = fabs(note.ratio.cents() - steps * 1200.0 / edo);
+    double off = fabs(note.ratio.correctionCents(edo));
     if (held_[step] >= 0 && (note_rank < rank[step] || (note_rank == rank[step] && off >= error[step] - 1e-9))) continue;
     held_[step] = static_cast<int>(i);
     rank[step] = note_rank;
@@ -630,7 +621,7 @@ ScaleChords::ScaleChords(Scale scale, Tuning tuning, int key, bool borrowed) : s
 
 bool ScaleChords::isBorrowed(size_t gamut_index) const {
   auto just = justScale(scale_);
-  return borrowed_ && just && borrowedNote(*just, gamut_index);
+  return borrowed_ && just && gamut_index < gamut::kExtendedDiamond.size() && borrowedNote(*just, gamut_index);
 }
 
 optional<size_t> ScaleChords::degreeOf(int note_value) const {
@@ -641,7 +632,12 @@ optional<size_t> ScaleChords::degreeOf(int note_value) const {
 }
 
 bool ScaleChords::holds(size_t gamut_index) const {
-  return edo_ > 0 && held_[static_cast<size_t>(stepOf(gamut_index))] == static_cast<int>(gamut_index);
+  return edo_ > 0 && gamut_index < gamut::kExtendedDiamond.size() && held_[static_cast<size_t>(stepOf(gamut_index))] == static_cast<int>(gamut_index);
+}
+
+bool ScaleChords::matches(int note_value, std::size_t gamut_index) const {
+  return edo_ > 0 && note_value >= 0 && gamut_index < gamut::kExtendedDiamond.size() &&
+         ((note_value - key_) % edo_ + edo_) % edo_ == stepOf(gamut_index);
 }
 
 int ScaleChords::stepOf(size_t gamut_index) const {
@@ -690,7 +686,10 @@ static Result completeIn(const ScaleChords & scale, vector<int> given, int size,
   result.status = Status::NOT_A_DEGREE;
   if (given.empty()) return result;
   auto ratio_of = [&](int value) -> optional<size_t> {
-    if (auto it = known.find(value); it != known.end()) return it->second;
+    if (auto it = known.find(value); it != known.end()) {
+      if (scale.matches(value, it->second) && scale.holds(it->second)) return it->second;
+      return nullopt;
+    }
     return scale.degreeOf(value);
   };
   // An upward candidate is found from the lowest played note, a downward one from the highest.
@@ -875,7 +874,10 @@ static Result completeIn(const ScaleChords & scale, vector<int> given, int size,
       const bool up = direction == Direction::UPWARD;
       chord.root = *low_degree;
       chord.downward = !up;
-      chord.seventh = true;
+      chord.seventh = notes.size() >= 4;
+      chord.kind = notes.size() >= 6 ? (up ? Kind::HARMONIC_NINTH : Kind::SUBHARMONIC_HARMONIC_NINTH)
+                   : notes.size() >= 4 ? (up ? Kind::HARMONIC_SEVENTH : Kind::SUBHARMONIC_SEVENTH)
+                   : up ? Kind::MAJOR : Kind::MINOR;
       const string root = scale.noteName(*low_degree);
       const string family = up ? "harmonic" : "subharmonic";
       switch (notes.size()) {
@@ -1006,7 +1008,7 @@ static vector<vector<size_t>> keyFirstChords(const ScaleChords & scale) {
   vector<vector<size_t>> out;
   for (size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
     if (!scale.holds(i) || scale.isBorrowed(i)) continue;
-    const int value = scale.edo() * 8 + scale.stepOf(i);
+    const int value = scale.key() + scale.edo() * 8 + scale.stepOf(i);
     auto first = completeIn(scale, {value}, 4, {{value, i}});
     if (first.status == Status::OK && first.chords[0].root == i) out.push_back(chordIdentity(first.chords[0]));
   }
@@ -1036,6 +1038,13 @@ static void preferOthersFirstChords(const ScaleChords & scale, Result & result, 
 }
 
 static Result completeRaw(const ScaleChords & scale, vector<int> given, int size, const map<int, size_t> & known) {
+  if (scale.hasChords()) {
+    for (int value : given) {
+      if (auto it = known.find(value); it != known.end() && !scale.matches(value, it->second)) {
+        return Result{Status::NOT_A_DEGREE, {}, {}};
+      }
+    }
+  }
   auto result = completeIn(scale, given, size, known);
   if (result.status == Status::OK) return result;
   auto lacks = [&](const ScaleChords & s, int value) {
@@ -1067,6 +1076,28 @@ Result complete(const ScaleChords & scale, vector<int> given, int size, const ma
     }
     if (note) preferOthersFirstChords(*chosen, result, *note, size);
   }
+  // Keep the existing musical ranking unless it leaves the Tenor empty
+  // while another Alto of the same size contains an exact fifth (or its
+  // inversion). This is a joint selection, not a second unrelated ranking.
+  if (given.size() == 1 && size == kAltoColumns && result.status == Status::OK) {
+    auto degree = known.contains(given[0]) ? optional<size_t>(known.at(given[0])) : scale.noteAt(given[0]);
+    if (degree) {
+      auto has_power = [&](const Completion & chord) {
+        for (auto note : chord.ratios) {
+          const Ratio interval = (ratioOf(note) / ratioOf(*degree)).reduced();
+          if (interval == Ratio{3, 2} || interval == Ratio{4, 3}) return true;
+        }
+        return false;
+      };
+      if (!has_power(result.chords.front())) {
+        const auto count = result.chords.front().ratios.size();
+        auto better = find_if(next(result.chords.begin()), result.chords.end(), [&](const Completion & chord) {
+          return chord.ratios.size() == count && has_power(chord);
+        });
+        if (better != result.chords.end()) rotate(result.chords.begin(), better, next(better));
+      }
+    }
+  }
   return result;
 }
 
@@ -1075,7 +1106,8 @@ Result completeOver(const ScaleChords & scale, int bass, int other, int size, co
   auto result = complete(scale, {other}, size, known);
   if (result.status != Status::OK) return result;
   auto ratio_of = [&](int value) -> optional<size_t> {
-    if (auto it = known.find(value); it != known.end()) return it->second;
+    if (auto it = known.find(value); it != known.end())
+      return scale.matches(value, it->second) ? optional<size_t>(it->second) : nullopt;
     return scale.noteAt(value);
   };
   auto bass_note = ratio_of(bass);
@@ -1109,8 +1141,9 @@ Result completeOver(const ScaleChords & scale, int bass, int other, int size, co
 
 void nameOverBass(const ScaleChords & scale, Completion & chord, int bass, const map<int, size_t> & known) {
   optional<size_t> bass_note;
-  if (auto it = known.find(bass); it != known.end()) bass_note = it->second;
-  else bass_note = scale.noteAt(bass);
+  if (auto it = known.find(bass); it != known.end()) {
+    if (scale.matches(bass, it->second)) bass_note = it->second;
+  } else bass_note = scale.noteAt(bass);
   if (!bass_note) return;
   const bool same = chord.root == *bass_note || ratioOf(chord.root).reduced() == ratioOf(*bass_note).reduced();
   if (chord.downward || !same) chord.name += " / " + scale.noteName(*bass_note);
@@ -1172,7 +1205,11 @@ int stepsAbove(const ScaleChords & scale, size_t from, size_t to) {
 }
 
 optional<size_t> noteOfValue(const ScaleChords & scale, int value, const map<int, size_t> & known) {
-  if (auto it = known.find(value); it != known.end()) return it->second;
+  if (auto it = known.find(value); it != known.end()) {
+    // At a non-chord scale, the keyboard may still supply a gamut ratio.
+    if (!scale.hasChords() || scale.matches(value, it->second)) return it->second;
+    return nullopt;
+  }
   return scale.noteAt(value);
 }
 
@@ -1224,7 +1261,7 @@ bool bassIsDownward(const ScaleChords & scale, int bass, size_t bass_note, int w
 // direction (above it for an upward chord, below it, written falling, for a downward one) if the chord has it, else the
 // fourth in the same direction (the chord's own root and fifth, read from its other end), else the anchor alone. The
 // lowest note starts first.
-Tenor tenorOn(const ScaleChords & scale, int anchor, size_t note, const Completion * chord, bool after_bass) {
+Tenor tenorOn(const ScaleChords & scale, int anchor, size_t note, const Completion * chord, bool after_bass, bool allow_standalone = true) {
   Tenor out;
   const bool downward = chord && chord->downward;
   out.downward = downward;
@@ -1232,17 +1269,32 @@ Tenor tenorOn(const ScaleChords & scale, int anchor, size_t note, const Completi
   out.closing = Placed{anchor + scale.edo(), note};
   out.name = scale.noteName(note);
   out.columns.push_back(nullopt);
-  if (chord) {
-    auto & notes = chord->ratios;
-    auto find = [&](Ratio interval) -> optional<size_t> {
+  {
+    auto find = [&](Ratio interval, bool in_chord) -> optional<size_t> {
       const auto target = (ratioOf(note) * interval).reduced();
-      for (auto candidate : notes) {
-        if (ratioOf(candidate).reduced() == target) return candidate;
+      if (in_chord) {
+        for (auto candidate : chord->ratios) if (ratioOf(candidate) == target) return candidate;
+      } else {
+        for (size_t candidate = 0; candidate < gamut::kExtendedDiamond.size(); candidate++) {
+          if (scale.holds(candidate) && ratioOf(candidate) == target) return candidate;
+        }
       }
       return nullopt;
     };
-    const bool fifth = downward ? find(Ratio{2, 3}).has_value() : find(Ratio{3, 2}).has_value();
-    auto second = fifth ? find(downward ? Ratio{2, 3} : Ratio{3, 2}) : find(downward ? Ratio{3, 4} : Ratio{4, 3});
+    bool fifth = false;
+    optional<size_t> second;
+    if (chord) {
+      second = find(downward ? Ratio{2, 3} : Ratio{3, 2}, true);
+      fifth = second.has_value();
+      if (!second) second = find(downward ? Ratio{3, 4} : Ratio{4, 3}, true);
+    }
+    // A standalone exact power chord remains useful even where the scale
+    // provides no suitable complete Alto. Never substitute a tempered fifth.
+    if (!second && allow_standalone) {
+      second = find(downward ? Ratio{2, 3} : Ratio{3, 2}, false);
+      fifth = second.has_value();
+      if (!second) second = find(downward ? Ratio{3, 4} : Ratio{4, 3}, false);
+    }
     if (second) {
       out.columns[1] = downward ? Placed{anchor - stepsAbove(scale, *second, note), *second} : Placed{anchor + stepsAbove(scale, note, *second), *second};
       const string kind = downward ? " subharmonic fifth" : " harmonic fifth";
@@ -1299,13 +1351,13 @@ Tenor bassTenor(const ScaleChords & scale, int bass, const map<int, size_t> & kn
   auto note = noteOfValue(scale, bass, known);
   if (!note || scale.edo() <= 0) return {};
   auto chord = tenorChord(scale, bass, *note, width);
-  return tenorOn(scale, bass + scale.edo(), *note, chord ? &*chord : nullptr, true);
+  return tenorOn(scale, bass + scale.edo(), *note, chord ? &*chord : nullptr, true, width != kTriadWidth);
 }
 
 Tenor bassTenorUnder(const ScaleChords & scale, int bass, const Completion * chord, const map<int, size_t> & known, int width) {
   auto note = noteOfValue(scale, bass, known);
   if (!note || scale.edo() <= 0) return {};
-  if (chord && !chord->notes.empty() && isFundamental(*chord, *note)) return tenorOn(scale, bass + scale.edo(), *note, chord, true);
+  if (chord && !chord->notes.empty() && isFundamental(*chord, *note)) return tenorOn(scale, bass + scale.edo(), *note, chord, true, false);
   return bassTenor(scale, bass, known, width);
 }
 

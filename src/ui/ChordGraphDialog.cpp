@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <fmt/format.h>
 
 namespace Key = cellui::Key;
@@ -52,18 +53,13 @@ class ChordGraphModel : public cellui::GraphModel {
       colors.push_back(node.direction == chords::Direction::DOWNWARD ? 1 : 0);
     }
     colors_ = std::make_shared<const std::vector<uint8_t>>(std::move(colors));
-    // The scores of one scale lie close together, so the weights spread them over the whole range, the weakest still an edge.
-    double low = 1.0, high = 0.0;
-    for (auto & edge : edges) {
-      low = std::min(low, edge.movement.score);
-      high = std::max(high, edge.movement.score);
-    }
+    // Use the same strength scale in every context. Min/max scaling made
+    // an identical musical relationship change when unrelated nodes appeared.
     std::vector<cellui::GraphEdge> joined;
     std::vector<float> weights;
     for (auto & edge : edges) {
       joined.push_back({static_cast<uint32_t>(edge.a), static_cast<uint32_t>(edge.b)});
-      const double part = high > low ? (edge.movement.score - low) / (high - low) : 1.0;
-      weights.push_back(static_cast<float>(std::clamp(0.2 + 0.8 * part, 0.0, 1.0)));
+      weights.push_back(static_cast<float>(std::clamp(edge.movement.score, 0.0, 1.0)));
     }
     topology_ = cellui::GraphTopology::make(static_cast<uint32_t>(nodes.size()), std::move(joined), std::move(weights));
   }
@@ -175,7 +171,7 @@ void ChordGraphDialog::drawDetails() {
     for (std::size_t i = 0; i < std::min<std::size_t>(to.size(), kMovementRows); i++) {
       const auto & [other, movement] = to[i];
       plane_->putText(row + 1 + static_cast<int>(i), kMarginCols, inner,
-                      fmt::format("to {}: {} {} kept, a voice moves {} cents on average", nodes_[other].name, movement.kept, movement.kept == 1 ? "note" : "notes", std::lround(movement.cents)), kText);
+                      fmt::format("to {}: {} kept, {}¢ mean / {}¢ max, affinity {:.2f}", nodes_[other].name, movement.kept, std::lround(movement.cents), std::lround(movement.largest), movement.score), kText);
     }
   }
   cellui::dialog::ink(*plane_, quiet);
@@ -188,7 +184,9 @@ void ChordGraphDialog::sound(uint32_t node, bool held) {
   const int edo = scale_.edo(), key = std::max<int>(song.getKey(), 0);
   auto notes = chords::voicedAfter(scale_, heard_ ? &nodes_[*heard_] : nullptr, heard_notes_, nodes_[node], (kOctave + 1) * edo, key);
   controller_.chordPlayer().stopAll(); // what the keys hold gives way
-  silent_ = !controller_.chordPlayer().soundChord(song.getCurrentTrackId(), notes, held);
+  std::map<int, std::size_t> ratios;
+  for (size_t i = 0; i < notes.size(); i++) ratios[notes[i]] = nodes_[node].notes[i];
+  silent_ = !controller_.chordPlayer().soundChord(song.getCurrentTrackId(), notes, held, ratios);
   if (!silent_) {
     heard_ = node;
     heard_notes_ = std::move(notes);

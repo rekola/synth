@@ -40,7 +40,7 @@ class ChordPlayer {
   bool voiceLeading() const { return voice_leading_; }
   void setVoiceLeading(bool on) { voice_leading_ = on; }
   // Sounds a note after `seconds` with the velocity, in a column the caller keeps; cancelLater() forgets one not yet sounded.
-  void playLater(int track_id, int column, int note, int velocity, double seconds);
+  void playLater(int track_id, int column, int note, int velocity, double seconds, std::optional<double> correction = std::nullopt);
   void cancelLater(int track_id, int column);
   // The velocity a percent of the default one.
   static int velocityOf(int percent);
@@ -69,7 +69,7 @@ class ChordPlayer {
   // Sounds a chord given as its notes, all together, in place of one sounded so before: for kChordTime, or `held` until
   // releaseChord(). To hear it, nothing is written or recorded.
   // False where the track is not one that plays notes of the song's tuning (percussion, an effect, a group with no instrument).
-  bool soundChord(int track_id, std::vector<int> notes, bool held = false);
+  bool soundChord(int track_id, std::vector<int> notes, bool held = false, const std::map<int, std::size_t> & ratios = {});
   void releaseChord();
   // Ends it at once, held or not.
   void stopChord();
@@ -92,9 +92,9 @@ class ChordPlayer {
   void stopAll();
   // A note in a column of a track; on a group track, a column of its chord stack, sounded by the child that column is.
   // On a group a running take records it, unless it is only to be heard (`recorded` false).
-  void sendNote(int track_id, int column, int note, int velocity, bool recorded = true);
+  void sendNote(int track_id, int column, int note, int velocity, bool recorded = true, std::optional<double> correction = std::nullopt);
   void stopNote(int track_id, int column, bool recorded = true);
-  void glideNote(int track_id, int column, int note, int code);
+  void glideNote(int track_id, int column, int note, int code, std::optional<double> correction = std::nullopt);
   // Whether the track is a group with a chord stack.
   bool isStack(int track_id) const;
   // Whether the player sounds a note sent to the track: an instrument, percussion, or a group through its chord stack.
@@ -172,6 +172,7 @@ class ChordPlayer {
     std::vector<int> columns;                                 // on a stack, the column each one is written in
     std::vector<std::chrono::steady_clock::time_point> times; // when each is due, where they are spread; else `next` and the step
     std::vector<int> velocities;                              // each one's, with `times`
+    std::vector<std::optional<double>> corrections; // each note's selected ratio, if known
     std::chrono::steady_clock::time_point next;
   };
   struct Later {
@@ -180,12 +181,14 @@ class ChordPlayer {
     int column;
     int note;
     int velocity;
+    std::optional<double> correction;
   };
 
   int freeColumn(int track_id, int from) const;
   // The tuning a track's notes are in; none where the track is gone.
   std::optional<Tuning> tuningOf(int track_id) const;
-  void playNote(int track_id, int column, int note);
+  void playNote(int track_id, int column, int note, std::optional<double> correction = std::nullopt);
+  std::optional<double> correctionForRatio(int track_id, std::optional<std::size_t> ratio) const;
   void stopBody();
   void playTenor(Held * bass, const chords::Tenor & tenor, int track_id, int first_column);
   void playStack(Held * bass, const std::vector<chords::Column> & columns, const std::vector<chords::Spread> & spreads, int track_id, int first_column);

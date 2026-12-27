@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -34,14 +35,14 @@ TEST(chord_movement_every_note_has_the_chord_its_key_enters_and_the_others_it_is
         const ScaleChords scale(kind, tuning, 0, borrowed);
         const auto nodes = chordsOffered(scale);
         auto nodeWith = [&](const Completion & chord) {
-          auto wanted = chord.whole.empty() ? chord.ratios : chord.whole;
+          auto wanted = chord.ratios;
           std::sort(wanted.begin(), wanted.end());
           const ChordNode * found = nullptr;
           int count = 0;
           for (auto & node : nodes) {
             auto notes = node.notes;
             std::sort(notes.begin(), notes.end());
-            if (notes != wanted) continue;
+            if (notes != wanted || node.root != chord.root || (node.direction == Direction::DOWNWARD) != chord.downward) continue;
             found = &node;
             count++;
           }
@@ -137,11 +138,14 @@ TEST(chord_movement_each_chord_has_its_best_movements) {
   CHECK(bestMovements({}, 2).empty());
 }
 
-TEST(chord_movement_a_chord_has_one_direction_with_and_without_borrowed_chords) {
-  for (auto kind : {Scale::OTONAL, Scale::UTONAL}) {
-    const auto more = chordsOffered(ScaleChords(kind, Tuning::EDO53, 0, true));
-    for (auto & node : chordsOffered(ScaleChords(kind, Tuning::EDO53, 0))) CHECK(named(more, node.name).direction == node.direction);
-  }
+TEST(chord_movement_keeps_the_two_interpretations_of_a_minor_triad_separate) {
+  const auto nodes = chordsOffered(otonal());
+  const auto & upward = named(nodes, "A minor");
+  const auto & downward = named(nodes, "A minor (from E)");
+  CHECK(upward.root != downward.root);
+  CHECK(upward.direction == Direction::UPWARD);
+  CHECK(downward.direction == Direction::DOWNWARD);
+  CHECK(std::is_permutation(upward.notes.begin(), upward.notes.end(), downward.notes.begin(), downward.notes.end()));
 }
 
 // Many movements score the same: rounding, which is not the same in every build, does not choose among them.
@@ -209,5 +213,81 @@ TEST(chord_movement_a_voice_goes_as_far_as_the_movement_says) {
       before = &node;
       sounding = notes;
     }
+  }
+}
+
+TEST(chord_movement_exact_comma_variants_are_not_common_tones) {
+  auto index = [](Ratio r) {
+    for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); ++i)
+      if (gamut::kExtendedDiamond[i].ratio == r) return i;
+    return gamut::kExtendedDiamond.size();
+  };
+  const auto a = index(Ratio{15, 8}), b = index(Ratio{28, 15});
+  ChordNode x{{a}, {}, "", Direction::UPWARD, a};
+  ChordNode y{{b}, {}, "", Direction::UPWARD, b};
+  const auto m = movement(x, y);
+  CHECK(m.kept == 0);
+  CHECK_NEAR(m.cents, (Ratio{225, 224}).cents(), 1e-8);
+  CHECK_NEAR(m.largest, m.cents, 1e-8);
+  CHECK(m.smooth > 0.95);
+  CHECK(m.score < 1.0);
+}
+
+TEST(chord_movement_all_components_are_reciprocal) {
+  auto mirror = [](ChordNode node) {
+    for (auto & note : node.notes) note = gamut::kExtendedDiamond[note].mirror;
+    node.root = gamut::kExtendedDiamond[node.root].mirror;
+    node.direction = node.direction == Direction::UPWARD ? Direction::DOWNWARD : Direction::UPWARD;
+    return node;
+  };
+  const auto nodes = chordsOffered(otonal());
+  for (const auto & a : nodes) for (const auto & b : nodes) {
+    const auto up = movement(a, b), down = movement(mirror(a), mirror(b));
+    CHECK(up.kept == down.kept);
+    CHECK_NEAR(up.cents, down.cents, 1e-8);
+    CHECK_NEAR(up.largest, down.largest, 1e-8);
+    CHECK_NEAR(up.root, down.root, 1e-8);
+    CHECK_NEAR(up.structure, down.structure, 1e-8);
+    CHECK_NEAR(up.score, down.score, 1e-8);
+  }
+  const auto same_shape = movement(named(nodes, "C harmonic seventh"), named(nodes, "F harmonic seventh"));
+  CHECK_NEAR(same_shape.structure, 1.0, 1e-9);
+  CHECK_NEAR(same_shape.root, 1.0, 1e-9);
+}
+
+TEST(chord_movement_does_not_depend_on_the_song_key) {
+  const auto c = chordsOffered(otonal());
+  const ScaleChords transposed(Scale::OTONAL, Tuning::EDO53, 9);
+  const auto d = chordsOffered(transposed);
+  CHECK(c.size() == d.size());
+  for (std::size_t i = 0; i < std::min(c.size(), d.size()); ++i) {
+    CHECK(c[i].notes == d[i].notes);
+    CHECK(c[i].root == d[i].root);
+    CHECK(c[i].degrees == d[i].degrees);
+    CHECK(c[i].direction == d[i].direction);
+  }
+  const auto first = bestMovements(c, 2), second = bestMovements(d, 2);
+  CHECK(first.size() == second.size());
+  for (std::size_t i = 0; i < std::min(first.size(), second.size()); ++i) {
+    CHECK(first[i].a == second[i].a && first[i].b == second[i].b);
+    CHECK_NEAR(first[i].movement.score, second[i].movement.score, 1e-9);
+  }
+}
+
+TEST(chord_movement_preferred_chords_keep_a_connected_backbone) {
+  const auto nodes = chordsOffered(otonal());
+  const auto edges = bestMovements(nodes, 2);
+  std::set<std::size_t> reached{0};
+  for (std::size_t i = 0; i < nodes.size(); ++i) {
+    for (const auto & edge : edges) {
+      if (nodes[edge.a].degrees.empty() || nodes[edge.b].degrees.empty()) continue;
+      if (reached.contains(edge.a) || reached.contains(edge.b)) {
+        reached.insert(edge.a);
+        reached.insert(edge.b);
+      }
+    }
+  }
+  for (std::size_t i = 0; i < nodes.size(); ++i) {
+    if (!nodes[i].degrees.empty()) CHECK(reached.contains(i));
   }
 }

@@ -296,7 +296,7 @@ int main(int argc, char *argv[]) {
 #elif defined(_WIN32)
     fmt::print("Audio devices (Windows audio):\n");
 #elif defined(SYNTH_HAVE_COREAUDIO)
-    fmt::print("Audio devices (Core Audio: the default output only):\n");
+    fmt::print("Audio devices (Core Audio; recording is not supported yet):\n");
 #else
     fmt::print("Audio devices (none: this build has no sound output):\n");
 #endif

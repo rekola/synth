@@ -5,12 +5,26 @@
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
 
+#include <Block.h>
+#include <dispatch/dispatch.h>
+
 #include <algorithm>
+#include <atomic>
+#include <memory>
 #include <cstring>
 
 using namespace std;
 
 namespace coreaudio {
+
+// What a listener of the system's reaches: held by the block, so it outlives
+// the Impl and a late call finds the gate shut.
+struct Output::Shared {
+  CallbackGate gate;
+  std::atomic<bool> lost{false};
+  void (*hook)(void *) = nullptr;
+  void * context = nullptr;
+};
 
 struct Output::Impl {
   AudioComponentInstance instance = nullptr;
@@ -19,11 +33,22 @@ struct Output::Impl {
   void * self = nullptr;
   int channels = 0;
   CallbackGate gate;
+  std::shared_ptr<Shared> shared = std::make_shared<Shared>();
+  AudioObjectID watched = 0;
+  AudioObjectPropertyListenerBlock listener = nullptr;
+  AudioObjectPropertyAddress watched_address = {};
 
   ~Impl() {
     // First: a callback in progress finishes and no other starts to use what
     // `render` points at; later ones only write silence.
     gate.close();
+    if (listener) {
+      AudioObjectRemovePropertyListenerBlock(watched, &watched_address, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), listener);
+      Block_release(listener);
+    }
+    // The system may still have a call to the block in flight: it finds this
+    // shut, and the hook (the owner's, about to go) is not reached.
+    shared->gate.close();
     if (!instance) return;
     if (started) AudioOutputUnitStop(instance);
     if (initialized) AudioUnitUninitialize(instance);
@@ -69,17 +94,102 @@ u32Property(AudioObjectID object, AudioObjectPropertySelector selector, AudioObj
   return value;
 }
 
+string
+stringOf(CFStringRef value) {
+  if (!value) return string();
+  char buffer[512] = {};
+  return CFStringGetCString(value, buffer, sizeof(buffer), kCFStringEncodingUTF8) ? string(buffer) : string();
+}
+
+string
+deviceString(AudioObjectID device, AudioObjectPropertySelector selector) {
+  CFStringRef value = nullptr;
+  UInt32 size = sizeof(value);
+  auto a = address(selector);
+  string result;
+  if (AudioObjectGetPropertyData(device, &a, 0, nullptr, &size, &value) == noErr && value) {
+    result = stringOf(value);
+    CFRelease(value);
+  }
+  return result;
+}
+
+bool
+hasOutputStream(AudioObjectID device) {
+  UInt32 size = 0;
+  auto a = address(kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput);
+  return AudioObjectGetPropertyDataSize(device, &a, 0, nullptr, &size) == noErr && size > 0;
+}
+
+AudioDeviceID
+deviceForUid(const string & uid) {
+  CFStringRef key = CFStringCreateWithCString(nullptr, uid.c_str(), kCFStringEncodingUTF8);
+  if (!key) return 0;
+  AudioDeviceID id = 0;
+  UInt32 size = sizeof(id);
+  auto a = address(kAudioHardwarePropertyTranslateUIDToDevice);
+  const OSStatus s = AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, sizeof(key), &key, &size, &id);
+  CFRelease(key);
+  return s == noErr && id != kAudioObjectUnknown && hasOutputStream(id) ? id : 0;
+}
+
 } // namespace
+
+vector<Device>
+outputDevices() {
+  vector<Device> result;
+  UInt32 size = 0;
+  auto a = address(kAudioHardwarePropertyDevices);
+  if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &a, 0, nullptr, &size) != noErr) return result;
+  vector<AudioDeviceID> ids(size / sizeof(AudioDeviceID));
+  size = static_cast<UInt32>(ids.size() * sizeof(AudioDeviceID));
+  if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, 0, nullptr, &size, ids.data()) != noErr) return result;
+  for (AudioDeviceID id : ids) {
+    if (!hasOutputStream(id)) continue;
+    Device device;
+    device.uid = deviceString(id, kAudioDevicePropertyDeviceUID);
+    device.name = deviceString(id, kAudioObjectPropertyName);
+    if (device.uid.empty()) continue;
+    if (device.name.empty()) device.name = device.uid;
+    result.push_back(std::move(device));
+  }
+  return result;
+}
+
+bool
+outputDeviceExists(const string & uid) {
+  return deviceForUid(uid) != 0;
+}
+
+void
+Output::setLostHook(void (*hook)(void *), void * context) {
+  impl_->shared->hook = hook;
+  impl_->shared->context = context;
+}
+
+bool
+Output::lost() const {
+  return impl_->shared->lost.load();
+}
 
 Output::Output() : impl_(make_unique<Impl>()) { }
 
 Output::~Output() = default;
 
 unique_ptr<Output>
-Output::open(int channels, int wanted_rate, size_t wanted_buffer_frames, Config & config, string & error) {
+Output::open(const string & device_uid, int channels, int wanted_rate, bool adopt_rate, size_t wanted_buffer_frames, Config & config, string & error) {
+  AudioDeviceID chosen = 0;
+  if (!device_uid.empty()) {
+    chosen = deviceForUid(device_uid);
+    if (!chosen) {
+      error = "no output device " + device_uid;
+      return nullptr;
+    }
+  }
   AudioComponentDescription description = {};
   description.componentType = kAudioUnitType_Output;
-  description.componentSubType = kAudioUnitSubType_DefaultOutput;
+  if (chosen) description.componentSubType = kAudioUnitSubType_HALOutput;
+  else description.componentSubType = kAudioUnitSubType_DefaultOutput;
   description.componentManufacturer = kAudioUnitManufacturer_Apple;
   AudioComponent component = AudioComponentFindNext(nullptr, &description);
   if (!component) {
@@ -96,11 +206,39 @@ Output::open(int channels, int wanted_rate, size_t wanted_buffer_frames, Config 
     return nullptr;
   }
 
+  if (chosen) {
+    // A device of its own: output only, so no input is asked of it.
+    UInt32 off = 0;
+    AudioUnitSetProperty(impl.instance, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, 1, &off, sizeof(off));
+    s = AudioUnitSetProperty(impl.instance, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &chosen, sizeof(chosen));
+    if (s != noErr) {
+      error = failure("choosing the output device", s);
+      return nullptr;
+    }
+  }
+
+  if (chosen) {
+    // Unplugging stops the callbacks without any error to see: ask to be told.
+    impl.watched = chosen;
+    impl.watched_address = address(kAudioDevicePropertyDeviceIsAlive);
+    auto shared = impl.shared;
+    impl.listener = Block_copy(^(UInt32, const AudioObjectPropertyAddress *) {
+      CallbackGate::Entry entry(shared->gate);
+      if (!entry) return;
+      // A device that cannot be asked is as good as gone.
+      const bool alive = u32Property(chosen, kAudioDevicePropertyDeviceIsAlive) != 0;
+      if (alive) return;
+      shared->lost.store(true);
+      if (shared->hook) shared->hook(shared->context);
+    });
+    AudioObjectAddPropertyListenerBlock(chosen, &impl.watched_address, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), impl.listener);
+  }
+
   // The unit's output side is the hardware: its rate is the device's.
   config.rate = wanted_rate;
   AudioStreamBasicDescription device = {};
   UInt32 size = sizeof(device);
-  if (AudioUnitGetProperty(impl.instance, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &device, &size) == noErr &&
+  if (adopt_rate && AudioUnitGetProperty(impl.instance, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &device, &size) == noErr &&
       device.mSampleRate >= 8000) {
     config.rate = static_cast<int>(device.mSampleRate);
   }

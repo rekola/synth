@@ -44,8 +44,11 @@ CI builds this on every push and uploads the binary and some rendered songs.
 ## macOS
 
 The macOS build plays through Core Audio (`SYNTH_ENABLE_COREAUDIO`, on by
-default there): the default output device at the device's own rate. Choosing
-another device and recording are not there yet. MIDI is Core MIDI
+default there): the default output device at the device's own rate, or
+another output device chosen in the device picker or with
+`--playback-device "coreaudio:<uid>"` (`--list-devices` prints the values; the
+song keeps its rate and the system converts; if the device is unplugged
+playback moves to the default). Recording is not there yet. MIDI is Core MIDI
 (`SYNTH_ENABLE_COREMIDI`): a keyboard plays notes, and a Launchpad is found and
 driven through its two-way ports. ALSA is
 Linux only, so `SYNTH_ENABLE_ALSA` is off, and the audio device lists offer

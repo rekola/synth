@@ -1027,3 +1027,70 @@ TEST(a_bass_adds_only_one_slash_to_a_name) {
     }
   }
 }
+
+// A known ratio identifies a pitch class, not a way to arbitrarily name any
+// note value. The reciprocal-side comma variants at one key remain legal.
+TEST(chords_known_ratio_must_match_the_note_value) {
+  const ScaleChords scale(Scale::OTONAL, Tuning::EDO53, 9);
+  const auto tonic = gamutNote(Scale::OTONAL, "C");
+  const auto b = gamutNote(Scale::OTONAL, "B");
+  CHECK(complete(scale, {kC + 9}, 4, {{kC + 9, tonic}}).status == Status::OK);
+  CHECK(complete(scale, {kC + 9}, 4, {{kC + 9, b}}).status != Status::OK);
+  CHECK(complete(scale, {kC + 9}, 4, {{kC + 9, 99999}}).status != Status::OK);
+}
+
+TEST(complete_alto_and_tenor_share_a_power_pair_when_available) {
+  for (auto which : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
+    for (auto tuning : kPitchedTunings) {
+      for (bool borrowed : {false, true}) {
+        const ScaleChords scale(which, tuning, 9, borrowed);
+        const int base = 5 * scale.edo() + scale.key();
+        for (std::size_t d = 0; d < gamut::kExtendedDiamond.size(); ++d) {
+          if (!scale.holds(d)) continue;
+          bool fifth = false;
+          for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); ++i) {
+            if (!scale.holds(i)) continue;
+            const auto interval = (gamut::kExtendedDiamond[i].ratio / gamut::kExtendedDiamond[d].ratio).reduced();
+            fifth |= interval == Ratio{3, 2} || interval == Ratio{4, 3};
+          }
+          if (!fifth) continue;
+          const int value = base + scale.stepOf(d);
+          const auto tenor = bassTenor(scale, value, {{value, d}});
+          CHECK(tenor.columns.size() == 2 && tenor.columns[1].has_value());
+          const auto result = complete(scale, {value}, 4, {{value, d}});
+          if (!tenor.columns[1] || result.status != Status::OK) continue;
+          const auto partner = tenor.columns[1]->ratio;
+          const auto & first = result.chords.front();
+          const auto suitable = [&](const Completion & chord) {
+            if (chord.ratios.size() != first.ratios.size()) return false;
+            for (auto i : chord.ratios) {
+              const auto interval = (gamut::kExtendedDiamond[i].ratio / gamut::kExtendedDiamond[d].ratio).reduced();
+              if (interval == Ratio{3, 2} || interval == Ratio{4, 3}) return true;
+            }
+            return false;
+          };
+          if (std::any_of(result.chords.begin(), result.chords.end(), suitable))
+            CHECK(std::find(first.ratios.begin(), first.ratios.end(), partner) != first.ratios.end());
+        }
+      }
+    }
+  }
+}
+
+TEST(rational_scale_validation_distinguishes_membership_from_key_collisions) {
+  const auto o = justScale(Scale::OTONAL).value();
+  const auto u = justScale(Scale::UTONAL).value();
+  CHECK((o.contains(Ratio{15, 8}) && !o.contains(Ratio{28, 15})));
+  CHECK((u.contains(Ratio{28, 15}) && !u.contains(Ratio{15, 8})));
+  CHECK((!o.contains(Ratio{21, 16})));
+  CHECK((Ratio{15, 8} / Ratio{28, 15} == Ratio{225, 224}));
+  CHECK((Ratio{15, 8}.steps(53) == Ratio{28, 15}.steps(53)));
+  CHECK((Ratio{15, 14} / Ratio{16, 15} == Ratio{225, 224}));
+  CHECK((Ratio{15, 14}.steps(53) == Ratio{16, 15}.steps(53)));
+  CHECK(hasDistinctScaleSteps(o, 53) && hasDistinctScaleSteps(u, 53));
+  CHECK(!hasDistinctScaleSteps(o, 12) && !hasDistinctScaleSteps(u, 12));
+  CHECK(scaleSupportsTuning(Scale::OTONAL, Tuning::EDO31));
+  CHECK(!scaleSupportsTuning(Scale::OTONAL, Tuning::EDO19));
+  CHECK(!scaleSupportsTuning(Scale::DIAMOND, Tuning::EDO24));
+  CHECK(scaleSupportsTuning(Scale::DIAMOND, Tuning::EDO31));
+}

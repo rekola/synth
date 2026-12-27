@@ -632,6 +632,7 @@ private:
     int from_column = 0;
     bool audition = false;    // after the keys were released: the audition ends the notes
     std::vector<int> values;  // still to sound, rising
+    std::map<int, double> corrections; // captured with the notes, not the next key's chord
     std::vector<int> columns; // on a stack, the column each one is written in
     std::vector<int> velocities; // each one's, where they are spread (with `times`)
     std::chrono::steady_clock::time_point next;

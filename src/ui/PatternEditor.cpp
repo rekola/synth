@@ -3351,7 +3351,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
             }
 
             if (getController().isMonitoring(track_id) && !(bass_mid_pending)) {
-              getController().chordPlayer().sendNote(track_id, note_column, note.getValue(), note.getVelocity());
+              getController().chordPlayer().sendNote(track_id, note_column, note.getValue(), note.getVelocity(), true, note.hasTuningCorrection() ? std::optional<double>(note.getTuningCorrectionCents()) : std::nullopt);
             }
             if (has_hold_info) {
               active_keyboard_notes_[note_key] = {note_column, info.getAbsolutePosition(), track_id};
@@ -5412,7 +5412,7 @@ void PatternEditor::writeStack(int track_id, RowAddress row, int first_column, c
     if (monitoring && held->mid_values[i] >= 0) controller.chordPlayer().stopNote(track_id, held->mid_columns[i]);
     held->mid_columns[i] = column;
     held->mid_values[i] = values[i];
-    if (monitoring && values[i] >= 0) controller.chordPlayer().playLater(track_id, column, values[i], velocity * used[i].percent / 100, used[i].seconds);
+    if (monitoring && values[i] >= 0) controller.chordPlayer().playLater(track_id, column, values[i], velocity * used[i].percent / 100, used[i].seconds, ratioCorrectionCents(song.getTuning(), song.getScale(), columns[i]->ratio));
   }
 }
 
@@ -5625,6 +5625,9 @@ void PatternEditor::applyChordCompletion(bool released) {
   arpeggio_.track_id = s.track_id;
   arpeggio_.from_column = s.column + first_column;
   arpeggio_.audition = released;
+  for (const auto & column : upper) {
+    if (column) arpeggio_.corrections[column->value] = ratioCorrectionCents(song.getTuning(), song.getScale(), column->ratio);
+  }
   const auto row_time = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(row_seconds));
   auto last_time = now;
   if (rows <= 1 && !levels.spread.empty()) {
@@ -5690,7 +5693,9 @@ void PatternEditor::playArpeggio(std::chrono::steady_clock::time_point now) {
   while (!arpeggio_.values.empty() && now >= (arpeggio_.times.empty() ? arpeggio_.next : arpeggio_.times.front())) {
     int column = freeVoiceColumn(arpeggio_.track_id, arpeggio_.columns.empty() ? arpeggio_.from_column : arpeggio_.columns.front());
     if (!arpeggio_.columns.empty()) arpeggio_.columns.erase(arpeggio_.columns.begin());
-    controller.chordPlayer().sendNote(arpeggio_.track_id, column, arpeggio_.values.front(), arpeggio_.velocities.empty() ? constants::DEFAULT_NOTE_ON_VELOCITY : arpeggio_.velocities.front());
+    const auto at = arpeggio_.corrections.find(arpeggio_.values.front());
+    controller.chordPlayer().sendNote(arpeggio_.track_id, column, arpeggio_.values.front(), arpeggio_.velocities.empty() ? constants::DEFAULT_NOTE_ON_VELOCITY : arpeggio_.velocities.front(), true,
+                                      at == arpeggio_.corrections.end() ? std::nullopt : std::optional<double>(at->second));
     (arpeggio_.audition ? audition_.columns : chord_entry_.added_voices).push_back(column);
     arpeggio_.values.erase(arpeggio_.values.begin());
     if (!arpeggio_.times.empty()) {
@@ -5919,13 +5924,19 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
     if (owed > 0) source_->moveCursor(limitToSelectionPattern(owed));
   }
 
-  // What is heard.
+  // What is heard uses the very same selected ratio as the written cell.
+  auto correctionAt = [&](int value) -> std::optional<double> {
+    for (const auto & aim : result.columns) {
+      if (aim && aim->value == value) return ratioCorrectionCents(song.getTuning(), song.getScale(), aim->ratio);
+    }
+    return std::nullopt;
+  };
   const bool monitoring = controller.isMonitoring(line.track_id);
   auto & player = controller.chordPlayer();
   for (size_t i = 0; i < moves.size(); i++) {
     auto & slot = line.slots[i];
     if (moves[i].glides()) {
-      if (monitoring && slot.live >= 0) player.glideNote(line.track_id, slot.live, moves[i].to.value_or(0), code.value_or(1));
+      if (monitoring && slot.live >= 0) player.glideNote(line.track_id, slot.live, moves[i].to.value_or(0), code.value_or(1), correctionAt(*moves[i].to));
       slot.value = moves[i].to;
     } else if (moves[i].ends()) {
       if (slot.live >= 0) {
@@ -5945,7 +5956,7 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
       };
       int column = freeVoiceColumn(line.track_id, std::max(slot.written, 0));
       while (taken(column)) column = freeVoiceColumn(line.track_id, column + player.voiceStep(line.track_id));
-      player.sendNote(line.track_id, column, moves[i].to.value_or(0), constants::DEFAULT_NOTE_ON_VELOCITY);
+      player.sendNote(line.track_id, column, moves[i].to.value_or(0), constants::DEFAULT_NOTE_ON_VELOCITY, true, correctionAt(*moves[i].to));
       slot.live = column;
     }
   }
@@ -6347,7 +6358,7 @@ void PatternEditor::writePaletteChord() {
   audition_.track_id = palette.track_id;
   for (size_t i = 0; i < chord.notes.size(); i++) {
     int column = freeVoiceColumn(palette.track_id, palette.column);
-    controller.chordPlayer().sendNote(palette.track_id, column, chord.notes[i], constants::DEFAULT_NOTE_ON_VELOCITY);
+    controller.chordPlayer().sendNote(palette.track_id, column, chord.notes[i], constants::DEFAULT_NOTE_ON_VELOCITY, true, ratioCorrectionCents(song.getTuning(), song.getScale(), chord.ratios[i]));
     audition_.columns.push_back(column);
   }
   audition_.until = getController().now() + kAuditionTime;

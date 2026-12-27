@@ -3601,3 +3601,29 @@ TEST(chord_graph_brings_a_keys_chord_into_a_zoomed_view) {
     CHECK(out_of_view > 0);
   });
 }
+
+TEST(chord_audition_keeps_the_explicit_ratio_on_a_shared_key) {
+  StackFixture f(2);
+  auto & song = f.controller->getSong();
+  song.setScale(Scale::OTONAL);
+  const Ratio alternate{28, 15};
+  std::size_t ratio = 0;
+  for (; ratio < gamut::kExtendedDiamond.size(); ++ratio) {
+    if (gamut::kExtendedDiamond[ratio].ratio == alternate) break;
+  }
+  CHECK(ratio < gamut::kExtendedDiamond.size());
+  auto & queue = f.controller->getPlaybackEventQueue();
+  while (queue.hasEvents()) queue.pop();
+  int note = kC + alternate.steps(53);
+  CHECK(f.controller->chordPlayer().soundChord(f.stack_id, {note}, false, {{note, ratio}}));
+  int struck = 0;
+  while (queue.hasEvents()) {
+    auto event = queue.pop();
+    if (event->getType() != PlaybackControlEvent::PLAY_NOTE) continue;
+    ++struck;
+    CHECK(event->getParameter3() == note);
+    CHECK(event->getTuningCorrection().has_value());
+    CHECK_NEAR(event->getTuningCorrection().value_or(0.0), alternate.correctionCents(53), 1e-9);
+  }
+  CHECK(struck == 1);
+}

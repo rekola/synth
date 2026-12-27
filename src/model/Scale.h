@@ -233,8 +233,16 @@ inline constexpr std::array<Ratio, 7> kMinorRatios = {Ratio{1, 1}, Ratio{9, 8}, 
 // The 7-limit tonality diamond: every ratio between two of 1, 3, 5 and 7, by
 // ascending ratio. The two seven-note cores (otonal's 1/1 7/6 5/4 4/3 3/2 5/3
 // 7/4 and utonal's mirror) and the two tritones.
-inline constexpr std::array<Ratio, 13> kDiamondRatios = {Ratio{1, 1}, Ratio{8, 7}, Ratio{7, 6}, Ratio{6, 5}, Ratio{5, 4}, Ratio{4, 3}, Ratio{7, 5},
-                                                         Ratio{10, 7}, Ratio{3, 2}, Ratio{8, 5}, Ratio{5, 3}, Ratio{12, 7}, Ratio{7, 4}};
+inline constexpr auto kDiamondRatios = [] {
+  constexpr std::array<int, 4> harmonics = {1, 3, 5, 7};
+  std::array<Ratio, 13> out{};
+  std::size_t i = 1; // 1/1 once; twelve distinct ordered pairs
+  for (int a : harmonics) for (int b : harmonics) {
+    if (a != b) out[i++] = Ratio{a, b}.reduced();
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}();
 
 // Every ratio of `only` must be a note of the gamut it selects from: a typo
 // would otherwise just drop that note from the scale.
@@ -265,10 +273,17 @@ struct JustScale {
   // allInGamut() checks them against the gamut.
   std::span<const Ratio> only = {};
 
-  bool contains(const GamutNote & note) const {
-    if (!only.empty()) return std::find(only.begin(), only.end(), note.ratio) != only.end();
-    return !side || note.side == GamutSide::BOTH || note.side == *side;
+  // Membership is an exact ratio, independent of spelling, step or a
+  // caller's GamutSide annotation. Look up the canonical note first.
+  constexpr bool contains(Ratio ratio) const {
+    for (const auto & note : gamut) {
+      if (note.ratio != ratio) continue;
+      if (!only.empty()) return std::find(only.begin(), only.end(), ratio) != only.end();
+      return !side || note.side == GamutSide::BOTH || note.side == *side;
+    }
+    return false;
   }
+  constexpr bool contains(const GamutNote & note) const { return contains(note.ratio); }
 };
 
 static inline bool isBabylonianMode(Scale scale) {
@@ -285,13 +300,6 @@ static inline bool isBabylonianMode(Scale scale) {
     default:
       return false;
   }
-}
-
-// Whether a scale's notes mean what it says under a tuning. The Pythagorean
-// gamut has 3-limit ratios no spelling reaches in 31-EDO (81/64 lies between
-// its steps 10 and 11), so its scale is for 53-EDO alone.
-static inline bool scaleSupportsTuning(Scale scale, Tuning tuning) {
-  return !isBabylonianMode(scale) || tuning == Tuning::EDO53;
 }
 
 static inline std::optional<JustScale> justScale(Scale scale) {
@@ -326,6 +334,28 @@ static inline std::optional<JustScale> justScale(Scale scale) {
       break;
   }
   return std::nullopt;
+}
+
+// Exact scale identities must occupy distinct pitch-class keys for a tuning
+// to represent the complete scale with one fixed ratio on each key.
+inline bool hasDistinctScaleSteps(const JustScale & scale, int edo) {
+  if (edo <= 0) return false;
+  std::vector<bool> used(static_cast<std::size_t>(edo), false);
+  for (const auto & note : scale.gamut) {
+    if (!scale.contains(note)) continue;
+    const auto step = static_cast<std::size_t>(note.ratio.steps(edo) % edo);
+    if (used[step]) return false;
+    used[step] = true;
+  }
+  return true;
+}
+
+// The historic modes specifically require 53-EDO's Pythagorean notation.
+// Other rational scales require distinct keys; the gamut itself may collide.
+static inline bool scaleSupportsTuning(Scale scale, Tuning tuning) {
+  if (isBabylonianMode(scale) && tuning != Tuning::EDO53) return false;
+  if (auto just = justScale(scale)) return hasDistinctScaleSteps(*just, edoStepsFor(tuning));
+  return true;
 }
 
 // The scale's gamut; empty when it has none (the song is tempered).

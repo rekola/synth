@@ -15,6 +15,7 @@
 
 #include "../src/instruments/Oscillator.h"
 #include "../src/model/Clip.h"
+#include "../src/model/ChordMovement.h"
 #include "../src/model/DefaultSong.h"
 #include "../src/model/Group.h"
 #include "../src/instruments/FM.h"
@@ -264,7 +265,8 @@ TEST(terminal_ui_clip_grid_sends_highlight_follows_the_cursor) {
   }
 }
 
-// set-song-scale lists the scales, choosing Otonal says so on the status line,
+// set-song-scale lists scales that the tuning can represent without
+// collisions. Choosing Otonal in a supported tuning says so on the status line,
 // and saving writes it to the song file.
 TEST(terminal_ui_set_song_scale_lists_scales_and_saves_the_choice) {
   namespace fs = std::filesystem;
@@ -279,6 +281,23 @@ TEST(terminal_ui_set_song_scale_lists_scales_and_saves_the_choice) {
   CHECK(read().find("scale=\"") == std::string::npos);
 
   DriverUI f(song.string(), UI::View::ARRANGEMENT);
+  CHECK(f.controller->getSong().getTuning() == Tuning::EDO12);
+  bool listed_12 = false;
+  f.inModal([&] {
+    f.step();
+    listed_12 = true;
+    const auto dialog = f.driver.modal();
+    CHECK(f.driver.findPart(dialog, cellui::Role::ListItem, "Major").valid());
+    CHECK(!f.driver.findPart(dialog, cellui::Role::ListItem, "Otonal").valid());
+    CHECK(!f.driver.findPart(dialog, cellui::Role::ListItem, "Utonal").valid());
+    f.press(cellui::Key::Escape);
+  });
+  f.execute("set-song-scale");
+  CHECK(listed_12);
+  CHECK(f.controller->getSong().getScale() == Scale::NONE);
+
+  f.controller->getSong().setTuning(Tuning::EDO53);
+  f.step();
   f.inModal([&] {
     f.step();
     const auto dialog = f.driver.modal();
@@ -1392,7 +1411,24 @@ TEST(terminal_ui_chord_graph_shows_and_sounds_the_scales_chords) {
     // Its chords have found their places, named with the degrees that play them.
     for (int frame = 0; frame < 300; frame++) f.step();
     CHECK(f.text().find("C harmonic seventh (C)") != std::string::npos);
-    CHECK(f.text().find("F harmonic seventh (") != std::string::npos);
+    // The denser layout can hide unselected labels to prevent overlaps.
+    // Visit F using the graph's sequential navigation rather than assuming
+    // its label has room in the initial viewport, and check its details.
+    const auto & song = f.controller->getSong();
+    const chords::ScaleChords scale(song.getScale(), song.getTuning(), song.getKey(), song.getBorrowedChords());
+    const auto count = chords::chordsOffered(scale).size();
+    f.press(cellui::Key::Home);
+    bool found_f = false;
+    for (std::size_t node = 0; node < count; ++node) {
+      if (cursor().rfind("F harmonic seventh (", 0) == 0) {
+        found_f = true;
+        CHECK(f.text().find("F harmonic seventh:") != std::string::npos);
+        break;
+      }
+      f.press(cellui::Key::PageDown);
+    }
+    CHECK(found_f);
+    f.press(cellui::Key::Home);
     const auto first = cursor();
     f.press(cellui::Key::End); // looking at another chord sounds nothing
     CHECK(cursor() != first);

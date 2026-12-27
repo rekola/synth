@@ -44,6 +44,9 @@ struct Ratio {
   // Nearest step of an equal division of the octave.
   int steps(int edo) const { return static_cast<int>(std::lround(cents() * edo / 1200.0)); }
 
+  // Deviation from the nearest (unwrapped) EDO step in cents.
+  double correctionCents(int edo) const { return cents() - steps(edo) * 1200.0 / edo; }
+
   friend constexpr Ratio operator*(Ratio a, Ratio b) {
     return Ratio{std::int64_t{a.num} * b.num, std::int64_t{a.den} * b.den};
   }
