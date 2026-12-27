@@ -122,12 +122,13 @@ class InteractiveUI : public UI {
   // A chord is still sounding out (arpeggio, audition, hammer-back wait): the control clock runs tighter.
   bool musicalTimersActive() const;
 
+  // Connects a Launchpad's gestures to the widgets; UI::start() calls it for the program's.
+  void wireLaunchpad(LaunchpadManager & launchpad_manager) override;
+
  protected:
-  friend struct UILoopAccess;  // a test runs the real loop
   void startUI(AudioAPI & audio, MidiInput & midi, LaunchpadIO & launchpad_io) override;
   int launchpadEditStepSize() const override;
   bool executeLaunchpadCommand(std::string_view name) override { return executeCommand(name); }
-  void wireLaunchpad(LaunchpadManager & launchpad_manager) override;
   void viewChanged() override;
   bool readInput();
   // Which widget takes the keys, by name (for a test backend's frames).
@@ -199,9 +200,13 @@ class InteractiveUI : public UI {
   bool redraw_requested_ = false;
   // Audio/visualization changes are coalesced until the autonomous frame is due.
   bool audio_redraw_requested_ = false;
-  bool frame_loop_running_ = false;
   void requestAutonomousFrame();
   cellui::SurfacePlane & root_plane_;
+
+  // Installs the application's turn hooks (initialize() calls it).
+  void installTurnHooks();
+  struct Turn;
+  std::unique_ptr<Turn> turn_;
 
   std::shared_ptr<TerminalMenu> menu_;
   // The visualization thread publishes the meter through one of these slots

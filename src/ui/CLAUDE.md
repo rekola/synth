@@ -18,8 +18,8 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
   setup; `InteractiveUI` draws on a plane of its own over the root plane and
   runs the application's loop (`Application::run()` from `startUI()`), which
   reads the display, waits for its deadlines (a held Escape, a frame the pacer
-  held back) and echoes "ESC-". `InteractiveUI` adds its own sources (stderr,
-  MIDI, Launchpad) to the loop before it runs, and hooks: `setBeforeTurn()`
+  held back) and echoes "ESC-". `initialize()` installs the turn's hooks, so
+  `run()`, `step()` and `settle()` take the same turn: `setBeforeTurn()`
   (statistics and the next musical/control tick),
   `setAfterTurn()` (quit, controller deadlines, explicit input and idle probes)
   and `setFrameHook()` (`renderComponents()`; a frame with nothing new is not
@@ -28,8 +28,10 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
   coalesces them and applies its backend cadence or transport pacer.
   Unannounced state changes are probed at most every 100 ms on ordinary
   wakes (a probe may find nothing to draw). Musical/control timers tick
-  independently of presentation. Tests drive it with `step()` instead
-  (`readInput()`, control tick, then a frame). `HeadlessUI` is the one with no screen (headless, dumb and line: on a `cellui::Application` over `NoScreenBackend`, which handles the shutdown signals, and on dumb and line the command prompt (a pipe's lines included), whose commands are `Controller::commandCompletions()` through an `Application::CommandSource`; `hasCommandPrompt()` is what tells them from headless). `UI::View` (`ARRANGEMENT`/`LIVE`) is UI state independent
+  independently of presentation. `startUI()` adds only the program's own
+  sources (stderr, MIDI, Launchpad) before it runs. Most tests drive the UI with
+  `InteractiveUI::step()` instead (`readInput()`, control tick, then a frame);
+  the loop tests use the application's `step()`/`run()`. `HeadlessUI` is the one with no screen (headless, dumb and line: on a `cellui::Application` over `NoScreenBackend`, which handles the shutdown signals, and on dumb and line the command prompt (a pipe's lines included), whose commands are `Controller::commandCompletions()` through an `Application::CommandSource`; `hasCommandPrompt()` is what tells them from headless). `UI::View` (`ARRANGEMENT`/`LIVE`) is UI state independent
   of which buffer is active; a buffer is a `Buffer` (`src/Buffer.h`) of a kind: a `SongBuffer`, or the one `MessagesBuffer`
   (`*Messages*`: the history of every `UI::setStatus()` message, `Controller::messageLog()`, 1000 entries).
   `Controller` keeps them all in `buffers_` and one is active (`getActiveBufferName()`/`getActiveBufferKind()`);
