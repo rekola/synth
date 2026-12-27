@@ -1,7 +1,9 @@
 #include "MultiTapDelay.h"
 #include "../state/ParameterSource.h"
 
+#include <algorithm>
 #include <cmath>
+#include <utility>
 
 using namespace std;
 
@@ -9,6 +11,9 @@ namespace {
 // Keeps the feedback loop stable regardless of what a song file's
 // delayFeedback value asks for - see setParameters().
 constexpr float kMaxFeedbackGain = 0.95f;
+
+// What is sent is taken for silence below this (-60 dB).
+constexpr float kQuietInput = 0.001f;
 
 // Defaults - shared by the constructor (so a standalone MultiTapDelay
 // already sounds sensible before any loadParameters() call) and
@@ -95,6 +100,7 @@ MultiTapDelay::setParameters(float baseRows, float feedbackGain, float damping, 
     azimuth_[kFeedbackTap] = kFeedbackAzimuth;
     elevation_[kFeedbackTap] = 0.0f;
     feedbackGainMul_.glideTo(1.0f, glide);
+    restart_ = false;
   }
   pattern_ = pattern;
   patternSpeed_ = patternSpeed;
@@ -141,10 +147,15 @@ MultiTapDelay::advancePass() {
     break;
   }
   case DelayPattern::Recede: {
+    if (exchange(restart_, false)) {
+      feedbackGainMul_.glideTo(1.0f, getSampleRate() / 500);
+      elevation_[kFeedbackTap] = 0.0f;
+      break;
+    }
     float gainMul = 1.0f - patternSpeed_ / 100.0f;
     if (gainMul < 0.0f) gainMul = 0.0f;
     if (gainMul > 1.0f) gainMul = 1.0f;
-    feedbackGainMul_.snapTo(feedbackGainMul_.getTargetValue() * gainMul);
+    feedbackGainMul_.snapTo(max(feedbackGainMul_.getTargetValue() * gainMul, kRecedeFloor));
 
     float elev = elevation_[kFeedbackTap] - patternSpeed_ / 4.0f;
     if (elev < -90.0f) elev = -90.0f;
@@ -161,10 +172,24 @@ MultiTapDelay::process(const float * input, int frames) {
     if (static_cast<int>(tap.size()) != frames) tap.resize(static_cast<size_t>(frames));
   }
 
+  const bool started = running_;
   running_ = true;
   int bufLen = static_cast<int>(buffer_.size());
 
+  if (!started) quiet_frames_ = length_[kFeedbackTap].length();
+
   for (int i = 0; i < frames; i++) {
+    if (fabsf(input[i]) < kQuietInput) {
+      quiet_frames_ = min(quiet_frames_ + 1, bufLen);
+    } else {
+      if (pattern_ == DelayPattern::Recede && quiet_frames_ >= length_[kFeedbackTap].length()) {
+        // The pass ends as this sound comes out of the last tap.
+        restart_ = true;
+        passCounter_ = 0;
+      }
+      quiet_frames_ = 0;
+    }
+
     // Read every tap *before* this sample's write, so they reflect this
     // block's genuine buffer state, not next sample's - same ordering
     // FDNReverb's lines use.

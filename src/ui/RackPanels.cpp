@@ -109,26 +109,36 @@ class DelayPanel : public RackPanel {
   void refresh(const EffectValues &) override {
     const auto pattern = text("pattern");
     speed_->setEnabled(pattern == "orbit" || pattern == "recede");
-    // Where each tap is heard, the later the farther, and the last one's repeats going out.
-    static const std::array<float, MultiTapDelay::kNumTaps> azimuths = [] {
+    constexpr int kTaps = MultiTapDelay::kNumTaps;
+    static const std::array<float, kTaps> azimuths = [] {
       MultiTapDelay delay(44100);
-      std::array<float, MultiTapDelay::kNumTaps> out{};
-      for (int i = 0; i < MultiTapDelay::kNumTaps; i++) out[static_cast<size_t>(i)] = delay.getTapDirection(i).azimuth;
+      std::array<float, kTaps> out{};
+      for (int i = 0; i < kTaps; i++) out[static_cast<size_t>(i)] = delay.getTapDirection(i).azimuth;
       return out;
     }();
-    std::vector<PolarMark> marks;
-    const int taps = MultiTapDelay::kNumTaps;
-    for (int i = 0; i < taps; i++) marks.push_back({azimuths[static_cast<size_t>(i)], 0.3f + 0.15f * static_cast<float>(i), 1.0f - 0.12f * static_cast<float>(i), 1.0f, std::to_string(1 << i)});
-    const float feedback = number("feedback"), speed = number("patternSpeed");
-    float azimuth = azimuths[static_cast<size_t>(taps - 1)], strength = feedback, distance = 0.75f;
-    for (int repeat = 0; repeat < 6 && strength > 0.05f; repeat++) {
-      if (pattern == "pingpong") azimuth = -azimuth;
-      if (pattern == "orbit") azimuth += speed;
-      if (pattern == "recede") strength *= std::max(0.0f, 1.0f - speed / 100.0f);
-      distance = std::min(1.0f, distance + 0.05f);
-      marks.push_back({azimuth, distance, 0.5f, strength, ""});
-      strength *= feedback;
+    // Where each echo is heard, the later the farther: a doubling of the time is the same step anywhere, from a sixteenth
+    // of a row to 16 rows. Each pass brings all four again, weaker by the feedback and duller by the damping.
+    auto distance = [](float rows) { return std::clamp(0.25f + 0.75f * std::log2(rows * 16.0f) / 8.0f, 0.25f, 1.0f); };
+    const float rows = number("baseRows"), kept = number("feedback") * (1.0f - 0.5f * number("damping")), speed = number("patternSpeed");
+    std::vector<PolarMark> echoes, repeats;
+    float strength = 1.0f, moving = azimuths[kTaps - 1], receding = 1.0f;
+    for (int pass = 0; pass < 6 && strength > 0.05f; pass++) {
+      for (int i = 0; i < kTaps; i++) {
+        const bool last = i == kTaps - 1;
+        const float gain = MultiTapDelay::tapGain(i), late = static_cast<float>((1 << i) + pass * (1 << (kTaps - 1)));
+        PolarMark mark{last ? moving : azimuths[static_cast<size_t>(i)], distance(rows * late), 0.6f + 0.4f * gain, gain * strength * (last ? receding : 1.0f), ""};
+        if (pass == 0) mark.label = std::to_string(1 << i);
+        else mark.size *= 0.5f;
+        (pass == 0 ? echoes : repeats).push_back(std::move(mark));
+      }
+      if (pattern == "pingpong") moving = -moving;
+      if (pattern == "orbit") moving += speed;
+      if (pattern == "recede") receding = std::max(receding * (1.0f - speed / 100.0f), MultiTapDelay::kRecedeFloor);
+      strength *= kept;
     }
+    // The first four are drawn over the repeats.
+    std::vector<PolarMark> marks = std::move(repeats);
+    marks.insert(marks.end(), echoes.begin(), echoes.end());
     echoes_->setMarks(std::move(marks));
   }
 
