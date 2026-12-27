@@ -25,7 +25,7 @@ class CurveSpec {
  public:
   void add(const CurveTerm & term) {
     if (!terms_) terms_ = std::make_shared<std::vector<CurveTerm>>();
-    else if (!terms_.unique()) terms_ = std::make_shared<std::vector<CurveTerm>>(*terms_);
+    else if (terms_.use_count() != 1) terms_ = std::make_shared<std::vector<CurveTerm>>(*terms_);
     terms_->push_back(term);
   }
   std::span<const CurveTerm> terms() const {
