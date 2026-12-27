@@ -4,7 +4,7 @@ Toolkit-agnostic plumbing plus the one concrete backend, `InteractiveUI`.
 Widgets are built on cellui (cellui's CLAUDE.md); what stays here is what
 knows the song or the controller: `PatternEditor`, `ClipGrid`,
 `ArrangementGrid`, `OutlineView`, `InfoLine`, `PatternScroll`,
-`TerminalMenu` on `MenuBar`, the pixel charts. Many `ui/*.h` are forwarding
+`TerminalMenu` on `MenuBarWidget`, the pixel charts. Many `ui/*.h` are forwarding
 headers for what moved to cellui. The UI sources are the `synth_ui` library.
 
 ## Structure
@@ -477,7 +477,7 @@ covers a command, a key, a pad and autoplay alike.
   paste, delete) and an empty one (paste, stop button, arm); the pattern editor the selection (cut, copy, paste,
   transpose; with no selection the cursor first goes to the cell) and, on its heading, the track (monitor, mute, solo,
   arm, collapse); the outline what its row can do (add an effect, open an effect's settings, move, delete; a library row's add, target and preview). New outline actions go in that menu; a key is only for a standard shortcut (Delete, Alt+Up/Down, Shift+F10 for the menu itself). An item that is an application action carries its `cellui::Command` (`ContextMenuItem::named()`): the popup runs it through the application, as the palette does, once it has closed, and shows its binding. Only an item that depends on what the menu was opened on (launch the slot, delete that clip) keeps a local `action`, which `showContextMenu()` runs when the item has no command.
-- **The menu bar**: `TerminalMenu` gives `cellui::MenuBar` each item's `cellui::Command` and nothing else; the bar shows the command's binding from `Application::bindingFor()` (`CommandSource::binding`, so the focused widget's first) and runs it through the application after the menu has closed, the same path as the palette. The Buffers section's items are `switch-to-buffer:<full name>`.
+- **The menu bar**: `TerminalMenu`, a `cellui::MenuBarWidget`, gives its `MenuBar` each item's `cellui::Command` and nothing else; the bar shows the command's binding from `Application::bindingFor()` (`CommandSource::binding`, so the focused widget's first) and runs it through the application after the menu has closed, the same path as the palette. The Buffers section's items are `switch-to-buffer:<full name>`.
 - **Scrolling and the mouse**: the wheel scrolls the widget under the mouse
   without moving focus, and its view, never its cursor (so never the
   transport); Shift or the sideways wheel scrolls tracks, and the next cursor

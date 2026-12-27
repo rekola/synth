@@ -10,7 +10,7 @@
 #include "../playback/InputEvent.h"
 #include "../Controller.h"
 #include "PerformanceProfile.h"
-#include <cellui/UIMenu.h>
+#include <cellui/MenuBarWidget.h>
 #include "CommandDescriptions.h"
 #include <cellui/HeatmapChart.h>
 #include "InfoLine.h"
@@ -316,20 +316,21 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
   return spec;
 }
 
-// The menu bar: menuSpec()'s sections on a MenuBar in a plane of its own
-// over the whole screen. An item's command runs through the application, as
-// the palette's does, once the menu has closed.
-class TerminalMenu : public cellui::UIMenu {
+// The menu bar: menuSpec()'s sections on a MenuBarWidget across the top of the
+// parent. An item's command runs through the application, as the palette's does,
+// once the menu has closed.
+class TerminalMenu : public cellui::MenuBarWidget {
  public:
-  TerminalMenu(cellui::Plane & parent, vector<string> buffer_names, vector<string> buffer_display_names, string active_buffer_name)
-      : parent_(parent), plane_(parent.createChild()), bar_(*plane_), buffer_names_(std::move(buffer_names)), buffer_display_names_(std::move(buffer_display_names)), active_buffer_name_(std::move(active_buffer_name)) {
-    // The plane spans the tallest section; below the bar and an open
-    // section the screen shows through.
-    plane_->makeTransparent();
+  TerminalMenu(cellui::Widget & parent, vector<string> buffer_names, vector<string> buffer_display_names, string active_buffer_name)
+      : MenuBarWidget(cellui::ChildOf(parent)), buffer_names_(std::move(buffer_names)), buffer_display_names_(std::move(buffer_display_names)), active_buffer_name_(std::move(active_buffer_name)) {
+    setAccessibleName("Menu bar");
+    // The plane spans the tallest section while one is open; below the bar and
+    // the section the screen shows through.
+    getPlane().makeTransparent();
     rebuild();
   }
 
-  void applyStyles(const cellui::StyleProvider & styles) override {
+  void applyStyles(const cellui::StyleProvider & styles) {
     cellui::MenuBar::Colors colors;
     colors.header_fg = styles.menu_fg_color;
     colors.header_bg = styles.menu_bg_color;
@@ -337,42 +338,26 @@ class TerminalMenu : public cellui::UIMenu {
     colors.section_bg = styles.menu_section_bg_color;
     colors.selected_fg = styles.highlight_fg_color;
     colors.selected_bg = styles.highlight_bg_color;
-    bar_.setColors(colors);
-    bar_.draw();
+    setColors(colors);
   }
 
   void refreshBuffers(const vector<string> & buffer_names, const vector<string> & buffer_display_names,
-		       const string & active_buffer_name) override {
+		       const string & active_buffer_name) {
     buffer_names_ = buffer_names;
     buffer_display_names_ = buffer_display_names;
     active_buffer_name_ = active_buffer_name;
     rebuild();
   }
 
-  bool mouseUp(int screen_y, int screen_x) override { return bar_.mouseUp(screen_y, screen_x); }
-  bool keyDown(const cellui::KeyDown & e) override { return bar_.keyDown(e); }
-  bool wheel(bool up) override { return bar_.wheel(up); }
-
-  // Every item has a command, which the bar runs itself: nothing is left to report.
-  std::string takeActivatedCommand() override { return {}; }
-
-  // Also follows the screen's width, which a resize changes.
-  void raiseToTop() override {
-    if (parent_.getDim().second != cols_) {
-      cols_ = parent_.getDim().second;
-      bar_.layout(cols_);
-    }
-    plane_->moveToTop();
-  }
-
-  bool isOpen() const override { return bar_.isOpen(); }
+  bool isOpen() const { return bar().isOpen(); }
 
   // Opens the first section, or closes the open one.
   void toggle() {
-    if (bar_.isOpen())
-      bar_.close();
+    if (bar().isOpen())
+      bar().close();
     else
-      bar_.open(0);
+      bar().open(0);
+    invalidate();
   }
 
 private:
@@ -410,15 +395,9 @@ private:
       }
       sections.push_back(std::move(out));
     }
-    bar_.setSections(std::move(sections));
-    cols_ = parent_.getDim().second;
-    bar_.layout(cols_);
+    setSections(std::move(sections));
   }
 
-  cellui::Plane & parent_;
-  unique_ptr<cellui::Plane> plane_;
-  cellui::MenuBar bar_;
-  int cols_ = 0;
   vector<string> buffer_names_;
   vector<string> buffer_display_names_;
   string active_buffer_name_;
@@ -557,15 +536,6 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   setBgColor(styles_.window_bg_color);
   fill();
 
-  {
-    auto buffer_names = controller->getBufferNames();
-    vector<string> buffer_display_names;
-    buffer_display_names.reserve(buffer_names.size());
-    for (auto & name : buffer_names) buffer_display_names.push_back(controller->getBufferDisplayName(name));
-    menu_ = make_shared<TerminalMenu>(getPlane(), buffer_names, std::move(buffer_display_names), controller->getCurrentSongName());
-    menu_->applyStyles(styles_);
-  }
-
   // Each scope is a panel: a title bar and the scope under it on one plane, so they move, resize and hide together.
   spectrum_panel_ = std::make_shared<ScopePanel>(getPlane(), "Spectrum");
   heatmap_panel_ = std::make_shared<ScopePanel>(getPlane(), "DirAC");
@@ -606,7 +576,7 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
 // section floats at the overlay elevation over everything but a modal
 // dialog).
 void InteractiveUI::raiseOverlays() {
-  menu_->raiseToTop();
+  menu_->moveToTop();
   // An info dialog takes no clicks: the terminal selects its text instead
   // (the blurred screen behind it has none to select). The messages buffer
   // selects and copies by itself, so the menu and the mouse stay ours there.
@@ -837,6 +807,8 @@ InteractiveUI::initializeWidgets() {
 
   // The layers above the widgets are capture handlers on the root: they see
   // an event first, and the dispatcher sends the rest to the focused widget.
+  // They run in the order installed, and the menu bar installs its own when it
+  // is built, so it sits between the layers before and after it.
   // While a modal layer or the menu is open the pointer is theirs, and must
   // not reach the widgets underneath. An open menu owns the mouse: its
   // dropdown is drawn over the widgets, and a click on an item must not also
@@ -870,24 +842,48 @@ InteractiveUI::initializeWidgets() {
     return yes(anyModalOpen() || menu_->isOpen());
   },
                                                    cellui::Phase::capture));
-  key_connections_.push_back(on<cellui::MouseUp>([this, yes](const cellui::MouseUp & e, cellui::EventContext &) {
+  key_connections_.push_back(on<cellui::MouseUp>([this](const cellui::MouseUp & e, cellui::EventContext &) {
     if (activeModal()) return Handled::no;
     if (anyModalOpen()) {
       outline_view_->mouseUp(e.row, e.col);
       return Handled::yes;
     }
-    bool open = menu_->isOpen();
-    return yes((e.button == 1 && menu_->mouseUp(e.row, e.col)) || open);
+    // Read before the menu takes the release: one that closes it is still the menu's.
+    menu_was_open_ = menu_->isOpen();
+    return Handled::no;
   },
                                                  cellui::Phase::capture));
-  key_connections_.push_back(on<cellui::Wheel>([this, yes](const cellui::Wheel & e, cellui::EventContext &) {
+  key_connections_.push_back(on<cellui::Wheel>([this](const cellui::Wheel & e, cellui::EventContext &) {
+    if (activeModal() || !anyModalOpen()) return Handled::no;
+    outline_view_->wheel(e);
+    return Handled::yes;
+  },
+                                               cellui::Phase::capture));
+
+  {
+    auto buffer_names = getController().getBufferNames();
+    vector<string> buffer_display_names;
+    buffer_display_names.reserve(buffer_names.size());
+    for (auto & name : buffer_names) buffer_display_names.push_back(getController().getBufferDisplayName(name));
+    menu_ = make_shared<TerminalMenu>(*this, buffer_names, std::move(buffer_display_names), getController().getCurrentSongName());
+    menu_->applyStyles(styles_);
+  }
+
+  // What the menu bar did not take: the status line's keys, and the rest of the
+  // pointer while a section is open.
+  key_connections_.push_back(on<cellui::KeyDown>([this, yes](const cellui::KeyDown & e, cellui::EventContext &) {
     if (activeModal()) return Handled::no;
-    if (anyModalOpen()) {
-      outline_view_->wheel(e);
-      return Handled::yes;
-    }
-    bool open = menu_->isOpen();
-    return yes((e.dy != 0 && menu_->wheel(e.dy > 0)) || open);
+    return yes(status_line_->keyDown(e));
+  },
+                                                 cellui::Phase::capture));
+  key_connections_.push_back(on<cellui::MouseUp>([this, yes](const cellui::MouseUp &, cellui::EventContext &) {
+    if (activeModal()) return Handled::no;
+    return yes(menu_was_open_);
+  },
+                                                 cellui::Phase::capture));
+  key_connections_.push_back(on<cellui::Wheel>([this, yes](const cellui::Wheel &, cellui::EventContext &) {
+    if (activeModal()) return Handled::no;
+    return yes(menu_->isOpen());
   },
                                                cellui::Phase::capture));
   // A fresh left press makes the widget under it the active one, and ends
@@ -1683,8 +1679,8 @@ bool InteractiveUI::offerModalKeyUp(const cellui::KeyUp & e) {
   return true;
 }
 
-// What sees a key before the focused widget: the octave editor, the commands
-// bound on the active widget and the app, the menu, the status line.
+// What sees a key before the menu bar: the octave editor and the commands
+// bound on the active widget and the app. The status line comes after the menu.
 bool InteractiveUI::offerKeyLayers(const cellui::KeyDown & e) {
   if (octave_control_->isEditing() && octave_control_->key(e)) return true;
   // A command (undo, save, ...) must see a half-typed velocity or delay.
@@ -1699,8 +1695,7 @@ bool InteractiveUI::offerKeyLayers(const cellui::KeyDown & e) {
   bool clip_workspace = getView() == View::LIVE && !messagesShown() &&
                         (active == clip_grid_ || active == pattern_editor_);
   if (!reader_active && (!resize_shortcut || clip_workspace) && app_.offerKey(e)) return true;
-  if (menu_->keyDown(e)) return true;
-  return status_line_->keyDown(e);
+  return false;
 }
 
 bool InteractiveUI::offerKeyLayersUp(const cellui::KeyUp & e) {
