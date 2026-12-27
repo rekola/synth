@@ -147,7 +147,8 @@ Pattern modes: **static** leaves the longest tap's position fixed;
 **pingpong** flips its left/right side every pass; **orbit** rotates it
 continuously around the listener by `patternSpeed` degrees per pass;
 **recede** shrinks its gain and drops its elevation every pass, so it
-sinks away into the distance.
+sinks away into the distance. It levels off at a quarter of its level, and a
+sound that comes after a silence at least one pass long starts it again.
 
 Presets (several are named after, and tuned to showcase, one of the
 pattern modes above - not just that mode left at the flat defaults):

@@ -48,7 +48,8 @@ static inline const std::string to_string(MultiTapDelayPreset preset) {
 // The 4 taps' *directions* are fixed forever except the feedback tap's,
 // which is what a DelayPattern mode actually animates: Static leaves it
 // untouched, PingPong flips its azimuth sign, Orbit rotates it, Recede
-// shrinks its gain and drops its elevation - once per detected feedback
+// shrinks its gain (to kRecedeFloor) and drops its elevation, from the start
+// again for a sound after a silence - once per detected feedback
 // pass (a pass = one full lap of the feedback tap's own delay length),
 // not per-sample (see advancePass() in MultiTapDelay.cpp). SendBusProcessor
 // re-derives ambisonic gains from getTapDirection() every block and uses a
@@ -104,6 +105,11 @@ class MultiTapDelay : public BusEffect {
   SphericalPosition getTapDirection(int i) const override {
     return SphericalPosition{ azimuth_[static_cast<size_t>(i)], elevation_[static_cast<size_t>(i)], 1.0f };
   }
+
+  // How loud a tap's first echo is, the shortest being 1.
+  static constexpr float tapGain(int i) { return kTapGain[i]; }
+  // What Recede leaves of the last tap at least, so that a part with no silence in it keeps the echo.
+  static constexpr float kRecedeFloor = 0.25f;
 
   // The feedback tap's own extra gain multiplier (Recede mode only - stays
   // 1.0 in every other mode), on top of its fixed kTapGain - exposed
@@ -179,6 +185,10 @@ class MultiTapDelay : public BusEffect {
   // wrapping back down) every time it reaches the feedback tap's own
   // current length.
   int passCounter_ = 0;
+
+  // Recede starts again for a sound that comes after a pass of silence: from the pass in which its echo is heard.
+  int quiet_frames_ = 0;
+  bool restart_ = false;
 
   std::array<std::vector<float>, kNumTaps> taps_;
 };
