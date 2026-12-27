@@ -338,3 +338,84 @@ TEST(granular_engine_read_position_stays_synchronized_at_extreme_settings) {
     }
   }
 }
+
+TEST(granular_engine_frozen_grains_stay_inside_captured_history) {
+  constexpr int rate = 48000;
+  GranularEngine live(rate), frozen(rate);
+  vector<float> input(static_cast<size_t>(rate / 2), 1.0f);
+  for (auto * engine : {&live, &frozen}) {
+    engine->setParameters(60.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    engine->process(input.data(), static_cast<int>(input.size()));
+    engine->setParameters(60.0f, 100.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+  }
+  frozen.setFreeze(true);
+  live.process(input.data(), static_cast<int>(input.size()));
+  frozen.process(input.data(), static_cast<int>(input.size()));
+  float maxDifference = 0.0f;
+  for (int g = 0; g < GranularEngine::kMaxSimultaneousGrains; ++g)
+    for (size_t i = 0; i < input.size(); ++i)
+      maxDifference = max(maxDifference, fabsf(live.getTap(g)[i] - frozen.getTap(g)[i]));
+  CHECK_NEAR(maxDifference, 0.0f, 1e-6f);
+}
+
+TEST(granular_engine_partial_capture_wrap_preserves_each_grain_window) {
+  // Constant nonzero capture makes an invalid, not-yet-written read
+  // apparent as a hole in the window. Large scatter exercises catch-up.
+  constexpr int rate = 48000, frames = rate * 2;
+  GranularEngine engine(rate);
+  engine.setParameters(200.0f, 100.0f, 2.0f, 1.0f, 2400.0f, 0.0f);
+  vector<float> input(frames, 1.0f);
+  engine.process(input.data(), frames);
+  const int length = static_cast<int>(engine.getGrainSizeMs() * 0.001f * rate);
+  float worst = 0.0f;
+  int count = 0;
+  for (const auto & span : engine.getSpans()) {
+    if (!span.onset) continue;
+    for (int i = span.begin; i < span.end; ++i) {
+      const float t = static_cast<float>(i - span.begin) / static_cast<float>(length - 1);
+      float expected = 1.0f;
+      if (t < 0.25f) expected = 0.5f * (1.0f - cosf(4.0f * static_cast<float>(M_PI) * t));
+      else if (t > 0.75f) expected = 0.5f * (1.0f - cosf(4.0f * static_cast<float>(M_PI) * (1.0f - t)));
+      worst = max(worst, fabsf(engine.getTap(span.slot)[i] - expected));
+      ++count;
+    }
+  }
+  CHECK(count > rate);
+  CHECK(worst < 1e-4f);
+}
+
+TEST(granular_engine_oldest_history_is_not_overwritten_during_slow_grain) {
+  constexpr int rate = 8000, frames = rate * 7;
+  GranularEngine engine(rate);
+  engine.setParameters(200.0f, 100.0f, 5.0f, 0.0f, 2400.0f, 0.0f);
+  vector<float> ramp(frames);
+  for (int i = 0; i < frames; ++i) ramp[static_cast<size_t>(i)] = 1.0f + static_cast<float>(i) / rate;
+  engine.process(ramp.data(), frames);
+  const int length = static_cast<int>(engine.getGrainSizeMs() * 0.001f * rate);
+  float largestJump = 0.0f;
+  int checked = 0;
+  for (const auto & span : engine.getSpans()) {
+    if (!span.onset || span.begin < 5 * rate) continue;
+    const auto * tap = engine.getTap(span.slot);
+    // The Tukey plateau has no amplitude modulation; the captured ramp
+    // must remain smooth even while the write cursor wraps/overwrites.
+    for (int i = span.begin + length / 4 + 2; i < min(span.end, span.begin + 3 * length / 4 - 2); ++i) {
+      largestJump = max(largestJump, fabsf(tap[i] - tap[i - 1]));
+      ++checked;
+    }
+  }
+  CHECK(checked > rate);
+  CHECK(largestJump < 0.001f);
+}
+
+TEST(granular_engine_density_change_preserves_scheduler_phase) {
+  constexpr int rate = 48000;
+  GranularEngine engine(rate);
+  engine.setParameters(200.0f, 12.5f, 0.0f, 0.0f, 0.0f, 0.0f);
+  vector<float> input(3792, 1.0f); // 79ms, just before the first 80ms onset
+  engine.process(input.data(), static_cast<int>(input.size()));
+  CHECK(engine.getGrainsTriggeredForTest() == 0);
+  engine.setParameters(200.0f, 100.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+  engine.process(input.data(), 240); // 5ms: crosses exactly one 10ms onset
+  CHECK(engine.getGrainsTriggeredForTest() == 1);
+}

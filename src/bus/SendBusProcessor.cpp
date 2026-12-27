@@ -7,10 +7,10 @@
 using namespace std;
 
 SendBusProcessor::SendBusProcessor(const ChannelConfiguration & config)
-    : ambisonic_channels_(config.numberOfChannels()),
+    : swap_frames_(static_cast<int>(kBusSwapSeconds * static_cast<float>(config.getAudioOutSampleRate())) + 1),
+      ambisonic_channels_(config.numberOfChannels()),
       hold_frames_(static_cast<int>(kBusAudibleHoldSeconds * static_cast<float>(config.getAudioOutSampleRate()))),
-      sample_rate_(config.getAudioOutSampleRate()),
-      swap_frames_(static_cast<int>(kBusSwapSeconds * static_cast<float>(config.getAudioOutSampleRate())) + 1) {
+      sample_rate_(config.getAudioOutSampleRate()) {
   // Safe, silent defaults until SongState::initialize() installs the
   // song's real slot configuration - see slots_'s own doc comment.
   slots_[kSlotA] = make_unique<NullBusEffect>(config.getAudioOutSampleRate());
@@ -52,33 +52,30 @@ SendBusProcessor::fadedInput(int slot, const float * input, int frames) {
 
 // The effect's taps at its wet level; the encoders ramp to a new gain by themselves.
 void SendBusProcessor::encodeTaps(BusEffect & effect, int frames, float gain) {
-  const int n = effect.getNumTaps();
-  const float wet = effect.getPlayingWetLevel() * gain;
-  for (int t = 0; t < n; t++) {
-    auto gains = computeAmbisonicGains(effect.getTapDirection(t));
-    for (auto & g : gains) g *= wet;
-    effect.getTapEncoder(t).encodeBlock(bus_ambisonic_, effect.getTap(t), frames, gains);
-  }
+  effect.encodeTaps(bus_ambisonic_, frames, effect.getPlayingWetLevel() * gain);
 }
 
-void SendBusProcessor::encodeDirect(BusEffect & effect, int frames, float from, float to) {
-  if (from == 1.0f && to == 1.0f) {
+void SendBusProcessor::clearDirectScratch(int frames) {
+  if (direct_scratch_.numberOfFrames() != frames || direct_scratch_.numberOfChannels() != ambisonic_channels_)
+    direct_scratch_ = AudioBuffer(static_cast<short>(ambisonic_channels_), frames);
+  direct_scratch_.zero();
+}
+
+void SendBusProcessor::encodeDirect(BusEffect & effect, int frames, float from, float to, int fadeLeft) {
+  if (from == 1.0f && to == 1.0f && fadeLeft < 0) {
     effect.encodeDirect(bus_ambisonic_, frames);
     return;
   }
-  if (direct_scratch_.numberOfFrames() != frames || direct_scratch_.numberOfChannels() != ambisonic_channels_) {
-    direct_scratch_ = AudioBuffer(static_cast<short>(ambisonic_channels_), frames);
-  }
-  direct_scratch_.zero();
+  clearDirectScratch(frames);
   effect.encodeDirect(direct_scratch_, frames);
   const float step = (to - from) / static_cast<float>(frames);
   for (int c = 0; c < ambisonic_channels_; c++) {
     auto src = direct_scratch_.getChannelData(c);
     auto dst = bus_ambisonic_.getChannelData(c);
-    if (from == to)
-      for (int i = 0; i < frames; i++) dst[i] += src[i] * to;
-    else
-      for (int i = 0; i < frames; i++) dst[i] += src[i] * (from + step * static_cast<float>(i + 1));
+    for (int i = 0; i < frames; i++) {
+      const float fade = fadeLeft < 0 ? 1.0f : leavingGain(fadeLeft, i);
+      dst[i] += src[i] * (from + step * static_cast<float>(i + 1)) * fade;
+    }
   }
 }
 
@@ -91,14 +88,13 @@ SendBusProcessor::process(const AudioBuffer & aux_a_mono, const AudioBuffer & au
   // sample, so what is left inside is below the floor too.
   float input_peak = std::max(dsp::maxAbs(aux_a_mono.getChannelData(0), frames), dsp::maxAbs(aux_b_mono.getChannelData(0), frames));
   double idle_after = std::max(slot_a.idleAfterSeconds(), slot_b.idleAfterSeconds());
-  if (input_peak < kBusAudibleFloor && static_cast<double>(quiet_frames_) >= idle_after * sample_rate_) {
+  if (!leaving_[kSlotA].effect && !leaving_[kSlotB].effect &&
+      input_peak < kBusAudibleFloor && static_cast<double>(quiet_frames_) >= idle_after * sample_rate_) {
     hold_remaining_ = 0;
     bool sized = bus_ambisonic_.numberOfFrames() == frames && bus_ambisonic_.numberOfChannels() == ambisonic_channels_;
     if (!sized) bus_ambisonic_ = AudioBuffer(static_cast<short>(ambisonic_channels_), frames);
     if (!idle_ || !sized) bus_ambisonic_.zero();
     idle_ = true;
-    for (auto & leaving : leaving_)
-      if (leaving.effect) retire::later(std::move(leaving.effect));
     return;
   }
   idle_ = false;
@@ -121,8 +117,6 @@ SendBusProcessor::process(const AudioBuffer & aux_a_mono, const AudioBuffer & au
       for (int i = 0; i < frames; i++) combined_a_input_[static_cast<size_t>(i)] += chain_scratch_[static_cast<size_t>(i)] * (from + step * static_cast<float>(i + 1));
     }
   };
-  // How loud an effect that is on its way out is at the start and end of this block.
-  auto leavingGains = [&](const Leaving & leaving) { return std::pair(fadeAt(leaving.left), fadeAt(std::max(0, leaving.left - frames))); };
 
   slot_b.getChainSendSum(chain_scratch_.data(), frames);
   float slot_b_output_peak = dsp::maxAbs(chain_scratch_.data(), frames);
@@ -134,8 +128,9 @@ SendBusProcessor::process(const AudioBuffer & aux_a_mono, const AudioBuffer & au
   if (auto & leaving = leaving_[kSlotB]; leaving.effect) {
     leaving.effect->process(b_in, frames);
     leaving.effect->getChainSendSum(chain_scratch_.data(), frames);
-    auto [from, to] = leavingGains(leaving);
-    addToA(from * leaving.effect->getChainSendLevel(), to * leaving.effect->getChainSendLevel());
+    const float chain = leaving.effect->getChainSendLevel();
+    for (int i = 0; i < min(frames, leaving.left); ++i)
+      combined_a_input_[static_cast<size_t>(i)] += chain_scratch_[static_cast<size_t>(i)] * chain * leavingGain(leaving.left, i);
   }
 
   if (auto & leaving = leaving_[kSlotA]; leaving.effect) leaving.effect->process(combined_a_input_.data(), frames);
@@ -156,9 +151,18 @@ SendBusProcessor::process(const AudioBuffer & aux_a_mono, const AudioBuffer & au
   for (size_t i = 0; i < slots_.size(); i++) {
     auto & leaving = leaving_[i];
     if (!leaving.effect) continue;
-    auto [from, to] = leavingGains(leaving);
-    encodeTaps(*leaving.effect, frames, levels[i] * to);
-    encodeDirect(*leaving.effect, frames, returns_[i] * from, levels[i] * to);
+    // Fade exactly over the remaining samples even if this block extends
+    // past the end of the swap. A block-wide ramp stretches short swaps.
+    leaving.effect->advanceWetLevel(frames);
+    clearDirectScratch(frames);
+    leaving.effect->encodeTaps(direct_scratch_, frames, leaving.effect->getPlayingWetLevel() * levels[i]);
+    for (int c = 0; c < ambisonic_channels_; ++c) {
+      auto * dst = bus_ambisonic_.getChannelData(c);
+      const auto * src = direct_scratch_.getChannelData(c);
+      for (int f = 0; f < min(frames, leaving.left); ++f)
+        dst[f] += src[f] * leavingGain(leaving.left, f);
+    }
+    encodeDirect(*leaving.effect, frames, returns_[i], levels[i], leaving.left);
     leaving.left -= frames;
     if (leaving.left <= 0) retire::later(std::move(leaving.effect));
   }
@@ -174,5 +178,16 @@ SendBusProcessor::process(const AudioBuffer & aux_a_mono, const AudioBuffer & au
   // returns scale it: a muted return hides a tail, it does not end it.
   slot_a.getChainSendSum(chain_scratch_.data(), frames);
   float output_peak = std::max({peak, dsp::maxAbs(chain_scratch_.data(), frames), slot_b_output_peak});
+  // Point-source taps can cancel in the mono chain sum while still
+  // carrying audible spatial information (even with a muted return).
+  if (output_peak < kBusAudibleFloor) {
+    for (const auto & slot : slots_) {
+      for (int t = 0; t < slot->getNumTaps(); ++t) {
+        output_peak = max(output_peak, dsp::maxAbs(slot->getTap(t), frames));
+        if (output_peak >= kBusAudibleFloor) break;
+      }
+      if (output_peak >= kBusAudibleFloor) break;
+    }
+  }
   quiet_frames_ = input_peak < kBusAudibleFloor && output_peak < kBusAudibleFloor ? quiet_frames_ + frames : 0;
 }

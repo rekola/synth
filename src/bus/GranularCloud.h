@@ -43,12 +43,7 @@ static inline const std::string to_string(GranularPreset preset) {
 // engine's grain voices point," plus the BusEffect/XML integration
 // (wet/chainSend, presets) below.
 //
-// Up to kMaxSimultaneousGrains grains sound at once, each pinned to a
-// fixed tap index (getTap(i)/getTapDirection(i)) for its entire lifetime -
-// SendBusProcessor's per-tap AmbisonicVoiceEncoder array (one per index)
-// therefore only ever interpolates across a grain's onset/decay, never a
-// direction *change* mid-grain (a grain's direction, unlike
-// MultiTapDelay's feedback tap, never moves once triggered).
+// Each grain keeps its own direction even when a slot is reused in one block.
 class GranularCloud : public BusEffect {
  public:
   explicit GranularCloud(int sampleRate);
@@ -104,15 +99,12 @@ class GranularCloud : public BusEffect {
   // preset (or, absent one, this constructor's own tuned defaults - see
   // GranularCloud.cpp's presetValues()) implies - wet/chainSend are
   // handled generically by BusEffect::loadParameters()/storeParameters(),
-  // called first.
+  // with the preset resolved.
   void loadParameters(const ParameterSource & input) override;
   void storeParameters(ParameterSource & output) const override;
 
-  // Processes `frames` samples of mono input (this slot's send sum)
-  // through the engine, then assigns a direction to any grain the engine
-  // (re)triggered this block (detected via getGrainGeneration() - see
-  // dsp/GranularEngine.h).
   void process(const float * monoInput, int frames) override;
+  void encodeTaps(AudioBuffer & out, int frames, float wet) override;
 
   int getNumTaps() const override { return kMaxSimultaneousGrains; }
   // The capture buffer and a grain read from its end; never while frozen.
@@ -131,18 +123,14 @@ class GranularCloud : public BusEffect {
   int getCaptureBufferSizeForTest() const { return engine_.getCaptureBufferSizeForTest(); }
 
  private:
+  float defaultWetLevel() const override;
   SphericalPosition computeDirection();
 
   GranularEngine engine_;
 
   std::array<SphericalPosition, kMaxSimultaneousGrains> directions_ {};
-  // Last generation (dsp::GranularEngine::getGrainGeneration()) seen for
-  // each slot - a mismatch against the engine's current value means that
-  // slot was (re)triggered since process() last looked, so it needs a
-  // freshly computed direction. Initialized to 0 to match Grain's own
-  // initial generation, so the very first real trigger on a slot (which
-  // bumps it to 1) is always detected as new.
-  std::array<int, kMaxSimultaneousGrains> lastSeenGeneration_ {};
+  std::vector<AmbisonicGains> spanGains_;
+  float previousWet_ = -1.0f;
 
   // Seeded once, with a fixed constant, not from a per-note NoteCoordinate
   // (this is a shared bus effect, constructed once per song, not per

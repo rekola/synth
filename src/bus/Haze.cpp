@@ -56,11 +56,14 @@ float applyShape(float x, SaturatorShape shape, float bias) {
     // Triangle wavefold: reflect repeatedly into [-1,1] - non-monotonic
     // by construction, which is why `fold` needs 8x oversampling instead
     // of 4x (see the oversampling-factor selection below).
-    float y = biased;
-    while (y > 1.0f || y < -1.0f) {
-      if (y > 1.0f) y = 2.0f - y;
-      else if (y < -1.0f) y = -2.0f - y;
-    }
+    if (biased >= -1.0f && biased <= 1.0f) return biased;
+    // Reduce first, then reflect at most once. The repeated-reflection
+    // loop can take unbounded time (or fail to make progress for large floats).
+    float y = fmodf(biased, 4.0f);
+    if (y > 1.0f && y <= 3.0f) return 2.0f - y;
+    if (y < -1.0f && y >= -3.0f) return -2.0f - y;
+    if (y > 3.0f) return y - 4.0f;
+    if (y < -3.0f) return y + 4.0f;
     return y;
   }
   }
@@ -235,12 +238,13 @@ Haze::setParameters(float driveDb, SaturatorShape shape, float bias, float hpfHz
   if (shape != shape_) warm_ = false;
   shape_ = shape;
   oversampleStages_ = oversampleStagesForShape(shape_);
-  rawDriveDb_ = driveDb;
+  rawDriveDb_ = clamp(driveDb, 0.0f, 36.0f);
   rawBias_ = clamp(bias, 0.0f, 1.0f);
-  rawHpfHz_ = max(hpfHz, 1.0f);
-  rawLpfHz_ = min(lpfHz, static_cast<float>(getSampleRate()) * 0.49f);
-  rawTiltDb_ = tiltDb;
-  rawTrimDb_ = trimDb;
+  const float maxFrequency = static_cast<float>(getSampleRate()) * 0.49f;
+  rawHpfHz_ = clamp(hpfHz, 1.0f, maxFrequency);
+  rawLpfHz_ = clamp(lpfHz, 1.0f, maxFrequency);
+  rawTiltDb_ = clamp(tiltDb, -12.0f, 12.0f);
+  rawTrimDb_ = clamp(trimDb, -12.0f, 12.0f);
   diffusion_ = clamp(diffusion, 0.0f, 1.0f);
 
   Tone tone;
@@ -249,7 +253,7 @@ Haze::setParameters(float driveDb, SaturatorShape shape, float bias, float hpfHz
   tone.hpfHz = rawHpfHz_;
   tone.lpfHz = rawLpfHz_;
   tone.tiltDb = rawTiltDb_;
-  tone.postGain = interpolateCompensation(shape_, driveDb, rawBias_) * dbToLinear(trimDb);
+  tone.postGain = interpolateCompensation(shape_, rawDriveDb_, rawBias_) * dbToLinear(rawTrimDb_);
   wanted_ = tone;
   if (!warm_) {
     glide_left_ = 0;
@@ -291,18 +295,14 @@ void Haze::beginGlide() {
   glide_left_ = glide_total_ = glideFrames();
 }
 
-// Settles the whole chain on silence before any real audio reaches it. With
-// bias > 0 silence is a nonzero steady DC term inside the shaper, and every
-// piece of state behind it (the halfband filters, the DC blocker) starts at
-// zero; left to settle against real audio it is a click at the start.
-// kWarmUpFrames is well past the filters' settling and the longest pre-delay,
-// so the pre-delay line has been filled past that click too.
+// Settle the filters and fill the pre-delay before real audio reaches it.
+// Account for pre-delay separately so higher sample rates also warm up.
 void Haze::prepare() {
   if (warm_) return;
   warm_ = true;
-  constexpr int kWarmUpFrames = 4096;
-  std::vector<float> silence(static_cast<size_t>(kWarmUpFrames), 0.0f);
-  process(silence.data(), kWarmUpFrames);
+  const int warmUpFrames = 4096 + predelaySamples_;
+  std::vector<float> silence(static_cast<size_t>(warmUpFrames), 0.0f);
+  process(silence.data(), warmUpFrames);
 }
 
 void
@@ -412,10 +412,14 @@ void Haze::processPiece(const float * input, float * output, int frames, float f
   // Waveshape in place on the final (most-oversampled) buffer.
   float * shaped = oversampled_[static_cast<size_t>(oversampleStages_ - 1)].data();
   if (from_bias == bias_) {
-    for (int i = 0; i < upFrames; i++) shaped[i] = applyShape(shaped[i], shape_, bias_);
+    const float dc = applyShape(0.0f, shape_, bias_);
+    for (int i = 0; i < upFrames; i++) shaped[i] = applyShape(shaped[i], shape_, bias_) - dc;
   } else {
     const float step = (bias_ - from_bias) / static_cast<float>(upFrames);
-    for (int i = 0; i < upFrames; i++) shaped[i] = applyShape(shaped[i], shape_, from_bias + step * static_cast<float>(i));
+    for (int i = 0; i < upFrames; i++) {
+      const float b = from_bias + step * static_cast<float>(i);
+      shaped[i] = applyShape(shaped[i], shape_, b) - applyShape(0.0f, shape_, b);
+    }
   }
 
   // Decimate back down - stage s reads from the current rate and writes
@@ -435,31 +439,14 @@ void Haze::processPiece(const float * input, float * output, int frames, float f
 
   for (int i = 0; i < frames; i++) {
     float x = bandpassed_[static_cast<size_t>(i)];
-    float blocked = x - dcBlockX1_ + kDcBlockR * dcBlockY1_;
-    // Snap to exact 0 once decay has brought it this close - a one-pole
-    // decay only asymptotes toward 0 and, in float32, can end up pinned
-    // at some tiny nonzero value forever (the same real, confirmed bug
-    // DiracAnalyzer.cpp's own grid smoothing already documents and
-    // guards against - see that file for the fuller explanation).
-    // Without this, whenever bias > 0 a silent (or momentarily silent)
-    // input leaves this stuck-forever residual reaching the ambisonic
-    // bus at every sample for the rest of the song - inaudible on its
-    // own, but a genuine, persistent, spuriously "diffuse" signal a
-    // directional analyzer like DiracAnalyzer picks up as real content
-    // with no actual source. 1e-4f, not DiracAnalyzer's own 1e-6f: this
-    // recursion's actual stuck point, measured directly against this
-    // effect's real oversample/shape/decimate chain (not an isolated
-    // model of it), sits close enough to 1e-6 that DiracAnalyzer's own
-    // threshold sometimes misses it depending on unrelated codegen
-    // details (build flags, surrounding code) that shift exactly where
-    // float32 rounding stalls the decay - a threshold two full orders of
-    // magnitude higher was confirmed (by direct, repeated measurement)
-    // to reliably clear it regardless, while still being far below any
-    // audible or analytically meaningful level.
-    if (fabsf(blocked) < 1e-4f) blocked = 0.0f;
+    // Remove signal-dependent DC as well as the static offset subtracted
+    // before decimation. Double state avoids cancellation and a denormal
+    // guard must not turn quiet, valid audio into a noise gate.
+    double blocked = static_cast<double>(x) - dcBlockX1_ + kDcBlockR * dcBlockY1_;
+    if (fabs(blocked) < 1e-20) blocked = 0.0;
     dcBlockX1_ = x;
     dcBlockY1_ = blocked;
-    output[i] = blocked;
+    output[i] = static_cast<float>(blocked);
   }
 
   filter(&Filters::tiltLow, &Filters::tiltHigh, output);

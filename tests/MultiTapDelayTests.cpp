@@ -352,3 +352,28 @@ TEST(multi_tap_delay_preset_plus_override_round_trips_both) {
   CHECK(!output.has("pattern"));
   CHECK(!output.has("patternSpeed"));
 }
+
+TEST(multi_tap_delay_preset_wet_override_round_trips) {
+  MultiTapDelay effect(44100), restored(44100);
+  const float defaultWet = effect.getWetLevel();
+  MemoryParameterSource input, output;
+  input.set("preset", string("slapback"));
+  input.set("wet", defaultWet);
+  effect.loadParameters(input);
+  effect.storeParameters(output);
+  restored.loadParameters(output);
+  CHECK_NEAR(restored.getWetLevel(), defaultWet, 1e-6f);
+}
+
+TEST(multi_tap_delay_recede_does_not_attenuate_fresh_input_after_silence) {
+  constexpr int rate = 48000;
+  MultiTapDelay delay(rate);
+  delay.setParameters(1.0f, 0.0f, 0.0f, DelayPattern::Recede, 20.0f);
+  delay.setRowDuration(0.01f);
+  const int lap = 3840;
+  vector<float> input(static_cast<size_t>(lap * 32), 0.0f);
+  delay.process(input.data(), static_cast<int>(input.size()));
+  auto taps = renderImpulse(delay, lap * 3);
+  const auto & feedbackTap = taps.back();
+  CHECK_NEAR(feedbackTap[static_cast<size_t>(lap)], 0.40f, 1e-6f);
+}

@@ -223,3 +223,15 @@ TEST(granular_cloud_preset_plus_override_round_trips_both) {
   CHECK(!output.has("grainSize"));
   CHECK(!output.has("scanJitter"));
 }
+
+TEST(granular_cloud_preset_wet_override_round_trips) {
+  GranularCloud effect(44100), restored(44100);
+  const float defaultWet = effect.getWetLevel();
+  MemoryParameterSource input, output;
+  input.set("preset", string("cloud"));
+  input.set("wet", defaultWet);
+  effect.loadParameters(input);
+  effect.storeParameters(output);
+  restored.loadParameters(output);
+  CHECK_NEAR(restored.getWetLevel(), defaultWet, 1e-6f);
+}

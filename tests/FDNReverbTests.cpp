@@ -329,3 +329,31 @@ TEST(fdn_reverb_preset_plus_override_round_trips_both) {
   CHECK(!output.has("size"));
   CHECK(!output.has("damping"));
 }
+
+TEST(fdn_reverb_zero_predelay_really_starts_at_zero) {
+  constexpr int rate = 48000;
+  FDNReverb immediate(rate), delayed(rate);
+  immediate.setParameters(1.0f, 1.8f, 0.1f, 0.0f);
+  delayed.setParameters(1.0f, 1.8f, 0.1f, 0.025f);
+  auto a = renderImpulse(immediate, rate / 2);
+  auto b = renderImpulse(delayed, rate / 2);
+  auto onset = [](const std::vector<float> & tap) {
+    for (size_t i = 0; i < tap.size(); ++i)
+      if (fabsf(tap[i]) > 1e-6f) return static_cast<int>(i);
+    return -1;
+  };
+  CHECK(onset(a[0]) > 0);
+  CHECK(onset(b[0]) - onset(a[0]) == rate / 40);
+}
+
+TEST(fdn_reverb_preset_wet_override_round_trips) {
+  FDNReverb effect(44100), restored(44100);
+  const float defaultWet = effect.getWetLevel();
+  MemoryParameterSource input, output;
+  input.set("preset", std::string("hall"));
+  input.set("wet", defaultWet);
+  effect.loadParameters(input);
+  effect.storeParameters(output);
+  restored.loadParameters(output);
+  CHECK_NEAR(restored.getWetLevel(), defaultWet, 1e-6f);
+}

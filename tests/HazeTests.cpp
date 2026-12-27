@@ -449,3 +449,21 @@ TEST(haze_trim_always_defaults_to_zero_regardless_of_preset) {
   sat.storeParameters(output);
   CHECK(!output.has("trim"));
 }
+
+TEST(haze_does_not_gate_quiet_audio) {
+  Haze haze(kSampleRate);
+  haze.setParameters(0.0f, SaturatorShape::Tanh, 0.0f, 20.0f, 16000.0f,
+                     0.0f, 0.0f, HazePreDelayDivision::OneOver128, 1.0f);
+  auto quiet = run(haze, makeSine(kWindow * 2, kCyclesPerSample, 1e-5f));
+  CHECK(rms(quiet, kWindow) > 1e-6);
+}
+
+TEST(haze_wavefold_is_bounded_even_for_large_finite_input) {
+  for (float x : {1e8f, -1e8f, 1e30f, -1e30f}) {
+    float y = Haze::transfer(x, SaturatorShape::Fold, 0.0f);
+    CHECK(std::isfinite(y));
+    CHECK(fabsf(y) <= 1.0f);
+  }
+  CHECK_NEAR(Haze::transfer(2.5f, SaturatorShape::Fold, 0.0f), -0.5f, 1e-6f);
+  CHECK_NEAR(Haze::transfer(-3.5f, SaturatorShape::Fold, 0.0f), 0.5f, 1e-6f);
+}
