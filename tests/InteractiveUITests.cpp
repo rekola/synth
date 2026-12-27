@@ -10,6 +10,7 @@
 #include "../src/ui/LevelMeter.h"
 #include "../src/ui/TrackStatus.h"
 
+#include "DriverUIFixture.h"
 #include "InteractiveUIFixture.h"
 
 #include "../src/instruments/Oscillator.h"
@@ -37,23 +38,23 @@ TEST(terminal_ui_presents_a_frame_with_its_focus_and_planes) {
 }
 
 TEST(terminal_ui_tab_switches_view_and_moves_focus) {
-  UIFixture f;
-  CHECK(f.terminal.text().find("File  Edit  Track") != std::string::npos);
-  size_t before = f.terminal.frameCount();
+  DriverUI f;
+  CHECK(f.text().find("File  Edit  Track") != std::string::npos);
+  CHECK(f.ui->getView() == UI::View::LIVE);
   f.press('\t');
-  CHECK(f.terminal.frameCount() > before);
-  CHECK(f.terminal.text().find(" master") != std::string::npos);
-  CHECK(f.terminal.text().find("00 │") != std::string::npos);
-  if (f.terminal.info().focus != "pattern-editor") f.otherWindow();
-  CHECK(f.terminal.info().focus == "pattern-editor");
+  CHECK(f.ui->getView() == UI::View::ARRANGEMENT);
+  CHECK(f.text().find(" master") != std::string::npos);
+  CHECK(f.text().find("00 │") != std::string::npos);
+  if (f.focus() != "pattern-editor") f.otherWindow();
+  CHECK(f.focus() == "pattern-editor");
 }
 
 TEST(terminal_ui_follows_a_resize) {
-  UIFixture f;
-  f.terminal.resize(30, 90);
-  f.ui->step();
-  CHECK(f.terminal.frame().rows() == 30);
-  CHECK(f.terminal.frame().cols() == 90);
+  DriverUI f;
+  f.resize(30, 90);
+  CHECK(f.driver.app().rows() == 30);
+  CHECK(f.driver.app().cols() == 90);
+  CHECK(!f.text().empty());
 }
 
 // A scope's title is on the scope's own plane, so a resize leaves exactly one of each.
@@ -64,11 +65,10 @@ TEST(terminal_ui_scope_titles_survive_resizes) {
     return n;
   };
   for (auto view : {UI::View::LIVE, UI::View::ARRANGEMENT}) {
-    UIFixture f(fixture("center_note.xml"), view);
+    DriverUI f(fixture("center_note.xml"), view);
     for (auto [rows, cols] : {std::pair{46, 130}, std::pair{40, 125}, std::pair{50, 150}}) {
-      f.terminal.resize(rows, cols);
-      f.ui->step();
-      auto text = f.terminal.text();
+      f.resize(rows, cols);
+      auto text = f.text();
       CHECK(count(text, "Spectrum") == 1);
       CHECK(count(text, "DirAC") == 1);
       if (view == UI::View::ARRANGEMENT) CHECK(count(text, "Level") == 1);
@@ -81,7 +81,7 @@ TEST(terminal_ui_scope_titles_survive_resizes) {
 // there.
 TEST(terminal_ui_scrolls_only_within_the_margin_of_the_bottom) {
   constexpr int kMargin = 3;
-  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  DriverUI f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
   f.otherWindow();  // the pattern editor
   auto rows = patternRows(f);
   size_t visible = rows.size();
@@ -101,11 +101,10 @@ TEST(terminal_ui_scrolls_only_within_the_margin_of_the_bottom) {
 // kill-region on an empty clip slot removes its stop button, a second press
 // has nothing left, and toggle-stop-button brings it back.
 TEST(terminal_ui_clip_grid_stop_button_is_removed_and_restored) {
-  UIFixture f(fixture("terminal_ui_live.xml"), UI::View::LIVE);
+  DriverUI f(fixture("terminal_ui_live.xml"), UI::View::LIVE);
   // The clip grid's first slot: columns after the 30-column outline panel.
   auto has_stop = [&] {
-    std::string slot;
-    for (int c = 30; c < 48; c++) slot += f.terminal.frame().at(2, c).text;
+    const std::string slot = f.columns(2, 30, 48);
     return slot.find(glyph::kStop) != std::string::npos;
   };
   CHECK(has_stop());
@@ -125,7 +124,7 @@ TEST(terminal_ui_clip_grid_status_shows_the_monitored_input) {
     for (size_t at = text.find(symbol); at != std::string::npos; at = text.find(symbol, at + 1)) n++;
     return n;
   };
-  UIFixture notes(fixture("terminal_ui_live.xml"), UI::View::LIVE);
+  DriverUI notes(fixture("terminal_ui_live.xml"), UI::View::LIVE);
   notes.press(cellui::Key::Down); // selects the track, which live notes then play
   CHECK(count(notes.text(), glyph::kKeyboard) == 1);
   CHECK(count(notes.text(), glyph::kMicrophone) == 0);
@@ -133,7 +132,7 @@ TEST(terminal_ui_clip_grid_status_shows_the_monitored_input) {
   CHECK(count(notes.text(), glyph::kKeyboard) == 0);
 
   // Auto on an audio track waits for it to be armed; In always hears the input.
-  UIFixture audio(fixture("sample_track_clip.xml"), UI::View::LIVE);
+  DriverUI audio(fixture("sample_track_clip.xml"), UI::View::LIVE);
   CHECK(count(audio.text(), glyph::kMicrophone) == 0);
   audio.press('i');
   CHECK(count(audio.text(), glyph::kMicrophone) == 1);
@@ -206,7 +205,7 @@ TEST(clip_progress_of_a_loop_counts_its_passes_and_of_a_one_shot_the_time_left) 
 
 // The row between the clip slots and the Sends says how far each track's clip is.
 TEST(terminal_ui_clip_grid_track_status_follows_the_playing_clip) {
-  UIFixture f(fixture("terminal_ui_live.xml"), UI::View::LIVE);
+  DriverUI f(fixture("terminal_ui_live.xml"), UI::View::LIVE);
   auto & song = f.controller->getSong();
   const auto track_id = song.getPlayableTrackIds()[0];
   auto shows = [&](const std::string & what) { return f.text().find(what) != std::string::npos; };
@@ -223,7 +222,7 @@ TEST(terminal_ui_clip_grid_track_status_follows_the_playing_clip) {
     info.setLiveTracks({{track_id, live}});
     info.setLiveClock(clock);
     f.controller->setPlaybackInfo(info);
-    f.ui->step();
+    f.step();
   };
   CHECK(!shows("◔") && !shows("◑"));
   play(9, true); // the second row of the second pass of eight rows
@@ -279,13 +278,15 @@ TEST(terminal_ui_set_song_scale_lists_scales_and_saves_the_choice) {
   };
   CHECK(read().find("scale=\"") == std::string::npos);
 
-  UIFixture f(song.string(), UI::View::ARRANGEMENT);
+  DriverUI f(song.string(), UI::View::ARRANGEMENT);
   f.inModal([&] {
-    f.ui->step();
+    f.step();
+    const auto dialog = f.driver.modal();
     for (const char * name : {"None (chromatic)", "Major", "Minor", "Otonal", "Utonal"}) {
-      CHECK(f.text().find(name) != std::string::npos);
+      CHECK(f.driver.findPart(dialog, cellui::Role::ListItem, name).valid());
     }
     // The list starts on the scale in use, None.
+    CHECK(f.driver.read(f.driver.findPart(dialog, cellui::Role::ListItem, "None (chromatic)")).state.selected);
     for (int i = 0; i < 3; i++) f.press(cellui::Key::Down);
     f.press(cellui::Key::Enter);
   });
@@ -395,17 +396,19 @@ TEST(terminal_ui_note_cursor_is_a_cell_border_where_the_display_draws_borders) {
 // the release of the Enter that ran the command after the dialog is open; it
 // must not close it.
 TEST(terminal_ui_info_dialog_ignores_key_releases) {
-  UIFixture f;
+  DriverUI f;
   f.inModal([&] {
-    f.terminal.pushKey(cellui::Key::Enter, 0, cellui::Input::Kind::RELEASE);
-    f.terminal.pushKey('q', 0, cellui::Input::Kind::RELEASE);
-    f.ui->step();
-    CHECK(f.terminal.info().focus == "info-dialog");
-    f.terminal.pushKey(cellui::Key::Enter, 0, cellui::Input::Kind::PRESS);
-    f.ui->step();
+    const cellui::Input releases[] = {cellui::keyInput(cellui::Key::Enter, 0, cellui::Input::Kind::RELEASE),
+                                      cellui::keyInput('q', 0, cellui::Input::Kind::RELEASE)};
+    f.driver.sendKeys(releases);
+    f.step();
+    CHECK(f.focus() == "info-dialog");
+    const cellui::Input enter[] = {cellui::keyInput(cellui::Key::Enter, 0, cellui::Input::Kind::PRESS)};
+    f.driver.sendKeys(enter);
+    f.step();
   });
   f.execute("about");
-  CHECK(f.terminal.info().focus != "info-dialog");
+  CHECK(f.focus() != "info-dialog");
 }
 
 // The about dialog leaves the mouse to the terminal, to select its text with,
@@ -427,26 +430,30 @@ TEST(terminal_ui_info_dialog_leaves_the_mouse_to_the_terminal) {
 
 // A choice dialog's entries show over its raised box.
 TEST(terminal_ui_choice_dialog_entries_show_over_the_raised_box) {
-  UIFixture f;
+  DriverUI f;
   f.inModal([&] {
-    f.ui->step();
-    CHECK(f.terminal.text().find("Pick one") != std::string::npos);
-    CHECK(f.terminal.text().find("Alpha entry") != std::string::npos);
-    CHECK(f.terminal.text().find("Beta entry") != std::string::npos);
+    f.step();
+    const auto dialog = f.driver.find(cellui::Role::Dialog, "Pick one");
+    CHECK(f.driver.findPart(dialog, cellui::Role::ListItem, "Alpha entry").valid());
+    CHECK(f.driver.findPart(dialog, cellui::Role::ListItem, "Beta entry").valid());
+    // Drawn over the box, not only there.
+    CHECK(f.text().find("Pick one") != std::string::npos);
+    CHECK(f.text().find("Alpha entry") != std::string::npos);
+    CHECK(f.text().find("Beta entry") != std::string::npos);
   });
   f.ui->showChoiceDialog("Pick one", {"Alpha entry", "Beta entry"}, 0, [](int) {});
 }
 
 TEST(terminal_ui_ctrl_keypad_operators_change_the_track_instrument) {
-  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  DriverUI f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
   f.controller->getSong().addInstrument(std::make_unique<Oscillator>(WaveformType::SINE));
   auto instrument_id = [&] {
     auto & song = f.controller->getSong();
     auto track = song.getMasterTrack().getChildren().front();
     return dynamic_cast<const InstrumentTrack &>(*track).getInstrumentId();
   };
-  if (f.terminal.info().focus != "pattern-editor") f.otherWindow();
-  CHECK(f.terminal.info().focus == "pattern-editor");
+  if (f.focus() != "pattern-editor") f.otherWindow();
+  CHECK(f.focus() == "pattern-editor");
   int before = instrument_id();
   f.press(cellui::Key::KpMultiply, kModCtrl);
   CHECK(instrument_id() == before + 1);
@@ -455,13 +462,13 @@ TEST(terminal_ui_ctrl_keypad_operators_change_the_track_instrument) {
 }
 
 TEST(terminal_ui_next_and_previous_instrument_commands_change_the_track_instrument) {
-  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  DriverUI f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
   f.controller->getSong().addInstrument(std::make_unique<Oscillator>(WaveformType::SINE));
   auto instrument_id = [&] {
     auto track = f.controller->getSong().getMasterTrack().getChildren().front();
     return dynamic_cast<const InstrumentTrack &>(*track).getInstrumentId();
   };
-  if (f.terminal.info().focus != "pattern-editor") f.otherWindow();
+  if (f.focus() != "pattern-editor") f.otherWindow();
   int before = instrument_id();
   f.execute("next-instrument");
   CHECK(instrument_id() == before + 1);
@@ -474,18 +481,18 @@ TEST(terminal_ui_next_and_previous_instrument_commands_change_the_track_instrume
 // A song file with no tracks still opens, draws in both views and takes keys.
 TEST(terminal_ui_song_without_tracks_does_not_crash) {
   for (auto view : {UI::View::LIVE, UI::View::ARRANGEMENT}) {
-    UIFixture f(fixture("terminal_ui_no_tracks.xml"), view);
+    DriverUI f(fixture("terminal_ui_no_tracks.xml"), view);
     for (int key : {cellui::Key::Down, cellui::Key::Up, cellui::Key::Right, cellui::Key::Left, static_cast<int>('c'), cellui::Key::Enter}) f.press(key);
     f.press('\t');
     f.otherWindow();
     for (int key : {cellui::Key::Down, cellui::Key::Right, static_cast<int>('c'), cellui::Key::Delete}) f.press(key);
-    CHECK(f.terminal.frameCount() >= 1);
+    CHECK(!f.text().empty());
   }
 }
 
 // delete-track keeps the last track.
 TEST(terminal_ui_delete_track_keeps_the_last_track) {
-  UIFixture f;
+  DriverUI f;
   f.execute("delete-track");
   f.execute("delete-track");
   CHECK(f.controller->getSong().getPlayableTrackIds().size() == 1);
@@ -494,8 +501,8 @@ TEST(terminal_ui_delete_track_keeps_the_last_track) {
 // Switching away from Live View hides the clip grid and switching back shows
 // it again.
 TEST(terminal_ui_clip_grid_is_hidden_in_arrangement_view_and_back_in_live_view) {
-  UIFixture f;
-  auto sendsShown = [&]() { return f.terminal.text().find("Sends") != std::string::npos; };
+  DriverUI f;
+  auto sendsShown = [&]() { return f.text().find("Sends") != std::string::npos; };
   CHECK(sendsShown());
   f.press('\t');
   CHECK(!sendsShown());
@@ -717,7 +724,7 @@ TEST(level_meter_step_hold_keeps_a_step_through_a_ripple_and_follows_a_real_move
 }
 
 TEST(info_line_shows_the_tempo_and_signature_after_the_position_and_follows_the_arrangement) {
-  UIFixture f;
+  DriverUI f;
   {
     auto & song = f.controller->getSong();
     Song::Edit edit(song, "set up");
@@ -726,7 +733,7 @@ TEST(info_line_shows_the_tempo_and_signature_after_the_position_and_follows_the_
     song.setTempoChange(16, 80);
     song.setSignatureChange(16, {12, 8});
   }
-  f.ui->step();
+  f.step();
   auto info_line = [&]() {
     for (const auto & line : f.lines())
       if (line.find("voices:") != std::string::npos) return line;
@@ -736,7 +743,7 @@ TEST(info_line_shows_the_tempo_and_signature_after_the_position_and_follows_the_
   CHECK(line.find("1.1.1 \xE2\x99\xA9"
                   "100 2/4") != std::string::npos);
   f.controller->setEditPosition(16);
-  f.ui->step();
+  f.step();
   CHECK(info_line().find("\xE2\x99\xA9"
                          "80 12/8") != std::string::npos);
 }
@@ -744,15 +751,14 @@ TEST(info_line_shows_the_tempo_and_signature_after_the_position_and_follows_the_
 // The track-name reader on the clip grid's header shows what is typed (it
 // once sat under the grid's own header plane).
 TEST(terminal_ui_clip_grid_track_rename_shows_the_typed_name) {
-  UIFixture f(fixture("terminal_ui_live.xml"), UI::View::LIVE);
+  DriverUI f(fixture("terminal_ui_live.xml"), UI::View::LIVE);
   f.execute("rename-track");
   f.type("abc");
   f.press(cellui::Key::Enter);
   // Editing a name leaves no copy of the old one under the field.
   f.execute("rename-track");
   f.type("Qz");
-  std::string row;
-  for (int c = 30; c < 70; c++) row += f.terminal.frame().at(1, c).text;
+  const std::string row = f.columns(1, 30, 70);
   CHECK(row.find("abcQz") != std::string::npos);
   CHECK(row.find("abc") == row.rfind("abc"));
   CHECK(row.find("...") == std::string::npos && row.find("\xE2\x80\xA6") == std::string::npos); // the number is not ellipsized
@@ -762,7 +768,7 @@ TEST(terminal_ui_clip_grid_track_rename_shows_the_typed_name) {
 // The pattern editor's heading shares the clip grid's track-name field: what is
 // typed shows, and the old name is not left under it.
 TEST(terminal_ui_pattern_editor_track_rename_shows_the_typed_name) {
-  UIFixture f(fixture("terminal_ui_live.xml"), UI::View::LIVE);
+  DriverUI f(fixture("terminal_ui_live.xml"), UI::View::LIVE);
   f.otherWindow();
   f.execute("rename-track");
   f.type("abc");
@@ -778,13 +784,18 @@ TEST(terminal_ui_pattern_editor_track_rename_shows_the_typed_name) {
 // The settings page shows every song-wide setting; a choice field steps with the arrows and Enter applies what differs, in
 // one edit, saying what changed.
 TEST(terminal_ui_song_settings_shows_every_setting_and_applies_the_choices) {
-  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  DriverUI f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
   auto & song = f.controller->getSong();
   CHECK(song.getScale() == Scale::NONE);
   f.inModal([&] {
-    f.ui->step();
-    for (const char * label : {"Song settings", "Key", "Scale", "Tuning system", "Time signature", "Launch quantization", "Tempo"})
+    f.step();
+    const auto dialog = f.driver.find(cellui::Role::Dialog, "Song settings");
+    std::vector<std::string> fields;
+    for (const auto & part : f.driver.parts(dialog)) fields.push_back(part.name);
+    for (const char * label : {"Key", "Scale", "Tuning system", "Time signature", "Launch quantization", "Tempo"}) {
+      CHECK(std::find(fields.begin(), fields.end(), label) != fields.end());
       CHECK(f.text().find(label) != std::string::npos);
+    }
     f.press(cellui::Key::Tab); // the scale
     f.press(cellui::Key::Right);
     f.press(cellui::Key::Enter);
@@ -796,14 +807,14 @@ TEST(terminal_ui_song_settings_shows_every_setting_and_applies_the_choices) {
 
 // The key is a wheel: a song with no key of its own is in C, and the arrows turn it to the names of the song's tuning.
 TEST(terminal_ui_song_settings_key_wheel_turns_from_c) {
-  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  DriverUI f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
   auto & song = f.controller->getSong();
   CHECK(Note::keyToString(song.getTuning(), song.getKey()) == "C");
   CHECK(Note::keyToString(Song().getTuning(), Song().getKey()) == "C");
   const auto names = songsettings::keyNames(song.getTuning());
   CHECK(names.size() > 2 && names[0] == "C");
   f.inModal([&] {
-    f.ui->step();
+    f.step();
     CHECK(f.text().find(names[1]) != std::string::npos); // the neighbours show
     f.press(cellui::Key::Right);
     f.press(cellui::Key::Right);
@@ -815,12 +826,12 @@ TEST(terminal_ui_song_settings_key_wheel_turns_from_c) {
 
 // A drop-down opened near the dialog's lower edge is not cut off by it: the list reaches past the dialog's rim.
 TEST(terminal_ui_song_settings_drop_down_may_cross_the_dialog_boundary) {
-  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  DriverUI f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
   auto fields = songsettings::fieldsFor(f.controller->getSong());
   const auto & scales = fields[songsettings::SCALE].options;
   CHECK(scales.size() > 4);
   f.inModal([&] {
-    f.ui->step();
+    f.step();
     auto row_of = [&](const std::string & text) {
       auto lines = f.lines();
       for (size_t y = 0; y < lines.size(); y++)
@@ -833,8 +844,10 @@ TEST(terminal_ui_song_settings_drop_down_may_cross_the_dialog_boundary) {
     // The list is a loop of its own inside the key that opens it: look at it there.
     std::string listed;
     int last_row = -1;
+    // It opens on the key below, so the script waits out the turn that delivers the key.
+    f.driver.nextTurn([] {});
     f.inModal([&] {
-      f.ui->step();
+      f.step();
       listed = f.text();
       last_row = row_of(scales.back());
     });
@@ -866,10 +879,10 @@ TEST(terminal_ui_song_settings_clicks_leave_the_focus_under_the_dialog) {
 }
 
 TEST(terminal_ui_song_settings_cancel_changes_nothing) {
-  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  DriverUI f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
   auto & song = f.controller->getSong();
   f.inModal([&] {
-    f.ui->step();
+    f.step();
     f.press(cellui::Key::Tab);
     f.press(cellui::Key::Right);
     f.press(cellui::Key::Escape);
@@ -879,7 +892,7 @@ TEST(terminal_ui_song_settings_cancel_changes_nothing) {
 }
 
 TEST(song_settings_check_and_apply_the_fields_together) {
-  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  DriverUI f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
   auto & song = f.controller->getSong();
   auto values = [&] {
     std::vector<std::string> out;
@@ -939,7 +952,7 @@ TEST(song_settings_check_and_apply_the_fields_together) {
 
 // set-song-key sets the key from its argument, in the song's tuning.
 TEST(terminal_ui_set_song_key_takes_a_note_name) {
-  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  DriverUI f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
   f.execute("set-song-key");
   f.press('a', kModCtrl); // the prompt starts with the key in use
   f.press('k', kModCtrl);
@@ -1009,19 +1022,17 @@ TEST(terminal_ui_right_click_in_the_clip_grid_offers_the_track_on_its_header_and
 }
 
 TEST(messages_buffer_shows_the_status_history_and_is_left_with_q) {
-  UIFixture f;
+  DriverUI f;
   f.controller->log("First message");
   f.controller->log("Second message\nwith two lines");
-  f.ui->step();
+  f.step();
   CHECK(f.controller->messageLog().entries().size() >= 2);
   auto song = f.controller->getCurrentSongName();
 
   CHECK(f.controller->sendCommand("view-echo-area-messages"));
-  f.ui->step();
+  f.step();
   CHECK((f.controller->getActiveBufferKind() == Buffer::Kind::MESSAGES));
-  CHECK(f.terminal.info().focus == "messages");
-  // The buffer selects and copies by itself, so the mouse stays the application's (the menu works).
-  CHECK(!f.terminal.nativeSelection());
+  CHECK(f.focus() == "messages");
   CHECK(f.text().find("First message") != std::string::npos);
   CHECK(f.text().find("with two lines") != std::string::npos);
   CHECK(f.text().find("*Messages*") != std::string::npos);
@@ -1029,15 +1040,24 @@ TEST(messages_buffer_shows_the_status_history_and_is_left_with_q) {
   CHECK(f.controller->getCurrentSongName() == song);
   // A new message shows at the end.
   f.controller->log("Third message");
-  f.ui->step();
+  f.step();
   CHECK(f.text().find("Third message") != std::string::npos);
 
   f.press('q');
   CHECK(!(f.controller->getActiveBufferKind() == Buffer::Kind::MESSAGES));
-  CHECK(f.terminal.info().focus != "messages");
-  CHECK(!f.terminal.nativeSelection());
+  CHECK(f.focus() != "messages");
   CHECK(f.text().find("First message") == std::string::npos);
   CHECK(f.controller->getCurrentSongName() == song);
+}
+
+// The buffer selects and copies by itself, so the mouse stays the application's (the menu works), and after it too.
+TEST(messages_buffer_leaves_the_mouse_to_the_application) {
+  UIFixture f;
+  CHECK(f.controller->sendCommand("view-echo-area-messages"));
+  f.ui->step();
+  CHECK(!f.terminal.nativeSelection());
+  f.press('q');
+  CHECK(!f.terminal.nativeSelection());
 }
 
 // Finds the screen row and column where a message's text starts in the buffer (the row that starts with a time).
@@ -1125,7 +1145,7 @@ TEST(messages_buffer_leaves_the_menu_working) {
 }
 
 TEST(messages_buffer_is_a_buffer_to_switch_among) {
-  UIFixture f;
+  DriverUI f;
   auto names = f.controller->getBufferNames();
   CHECK(std::find(names.begin(), names.end(), "*Messages*") != names.end());
   // Only the song counts as a buffer that kill-buffer may not close.
@@ -1209,7 +1229,7 @@ TEST(caps_lock_in_the_pattern_editor_has_the_display_release_the_lock) {
 // With a group track selected, both launch commands act on the scene the cursor is in.
 TEST(terminal_ui_launch_from_a_group_uses_the_cursor_scene) {
   for (const char * command : {"launch-scene", "launch-clip"}) {
-    UIFixture f;
+    DriverUI f;
     auto & song = f.controller->getSong();
     song.setScale(Scale::OTONAL);
     auto group = std::make_unique<Group>();
@@ -1224,9 +1244,9 @@ TEST(terminal_ui_launch_from_a_group_uses_the_cursor_scene) {
         song.addClip(std::move(clip));
       }
     }
-    f.ui->step();
+    f.step();
     f.otherWindow(); // to the pattern editor, or the outline
-    for (int i = 0; i < 3 && f.terminal.info().focus != "pattern-editor"; i++) f.otherWindow();
+    for (int i = 0; i < 3 && f.focus() != "pattern-editor"; i++) f.otherWindow();
     for (auto id : parts) f.controller->focusUndoneClip(id, 1, 0);
     for (int i = 0; i < 6 && song.getCurrentTrackId() != stack; i++) f.press(cellui::Key::Left, kModCtrl);
     CHECK(song.getCurrentTrackId() == stack);
@@ -1239,17 +1259,17 @@ TEST(terminal_ui_launch_from_a_group_uses_the_cursor_scene) {
 }
 
 TEST(terminal_ui_quit_asks_before_leaving_unsaved_changes) {
-  UIFixture clean;
-  clean.app->execute("quit");
+  DriverUI clean;
+  clean.driver.command("quit");
   CHECK(clean.ui->shouldClose());
 
-  UIFixture dirty;
+  DriverUI dirty;
   {
     Song::Edit edit(dirty.controller->getSong(), "set time signature");
     dirty.controller->getSong().setTimeSignature(TimeSignature::parse("3/4").value_or(TimeSignature()));
   }
   CHECK(dirty.controller->hasAnyUnsavedChanges());
-  dirty.app->execute("quit");
+  dirty.driver.command("quit");
   CHECK(!dirty.ui->shouldClose());
 }
 
@@ -1289,19 +1309,59 @@ struct EqualizerFixture : RackFixture {
   cellui::Widget * curve() const { return control("Response", cellui::Role::Group); }
 };
 
+// The same on the driver, its controls found by role and name.
+struct DriverRack : DriverUI {
+  explicit DriverRack(const std::string & song = "") : DriverUI(song, UI::View::RACK) {}
+  Song & song() const { return controller->getSong(); }
+  // Two units may each have a knob of one name: the first in rack order, which is bus A's.
+  cellui::testing::Target control(const std::string & name, cellui::Role role = cellui::Role::SpinButton) {
+    for (auto & target : driver.findAll(role))
+      if (target.name == name && driver.read(target).state.visible) return target;
+    return {};
+  }
+  bool set(const std::string & name, double value, cellui::Role role = cellui::Role::SpinButton) {
+    const auto result = driver.act(control(name, role), cellui::Action::SetValue, value);
+    step();
+    return result == cellui::ActionResult::Applied;
+  }
+  double shownValue(const std::string & name) { return std::get<cellui::RangeValue>(driver.read(control(name)).value).value; }
+  bool focusOn(const cellui::testing::Target & target) {
+    const auto result = driver.act(target, cellui::Action::Focus);
+    step();
+    return result == cellui::ActionResult::Applied;
+  }
+  // A unit's title answers Press, Expand and Collapse but not Focus, so its focus is set on the widget.
+  void focusTitle(const std::string & name) {
+    auto * title = findControl(*ui, name, cellui::Role::Button);
+    CHECK(title != nullptr);
+    if (title) driver.app().input().setFocus(title);
+    step();
+  }
+  std::string value(const EffectPlace & place, const std::string & name) const {
+    auto values = effectedit::values(song(), place);
+    auto it = values.find(name);
+    return it == values.end() ? "" : it->second;
+  }
+};
+
+struct DriverEqualizer : DriverRack {
+  DriverEqualizer() : DriverRack(fixture("equalizer_flat.xml")) { execute("edit-equalizer"); }
+  Equalizer::Band band(int i) const { return dynamic_cast<const Equalizer &>(song().getMasterTrack().getChild(0)).getBand(i); }
+};
+
 } // namespace
 
 TEST(terminal_ui_equalizer_opens_in_the_rack_with_the_focus_on_it) {
-  EqualizerFixture f;
+  DriverEqualizer f;
   CHECK(f.ui->getView() == UI::View::RACK);
   CHECK(f.text().find("Equalizer") != std::string::npos);
-  CHECK(f.control("Equalizer", cellui::Role::Button) != nullptr);
-  CHECK(f.curve() != nullptr);
+  CHECK(f.control("Equalizer", cellui::Role::Button).valid());
+  CHECK(f.control("Response", cellui::Role::Group).valid());
 }
 
 // The chord graph shows the scale's chords, moves among them and sounds them on the current track.
 TEST(terminal_ui_chord_graph_shows_and_sounds_the_scales_chords) {
-  UIFixture f;
+  DriverUI f;
   f.controller->getSong().setScale(Scale::OTONAL);
   std::chrono::steady_clock::time_point now{};
   f.controller->setClock([&now] { return now; });
@@ -1318,31 +1378,35 @@ TEST(terminal_ui_chord_graph_shows_and_sounds_the_scales_chords) {
   bool shown = false;
   f.inModal([&] {
     shown = true;
-    f.ui->step();
+    f.step();
     struck();
     CHECK(f.text().find("Chords of the Otonal scale") != std::string::npos);
     CHECK(f.text().find("C harmonic seventh") != std::string::npos);
-    auto * dialog = f.ui->activeModal();
-    CHECK(dialog != nullptr);
-    if (!dialog) return;
+    const auto dialog = f.driver.modal();
+    CHECK(dialog.valid());
+    // The chord under the cursor is the dialog's first part.
+    auto cursor = [&] {
+      const auto parts = f.driver.parts(dialog);
+      return parts.empty() ? std::string() : parts.front().name;
+    };
     // Its chords have found their places, named with the degrees that play them.
-    for (int frame = 0; frame < 300; frame++) f.ui->step();
+    for (int frame = 0; frame < 300; frame++) f.step();
     CHECK(f.text().find("C harmonic seventh (C)") != std::string::npos);
     CHECK(f.text().find("F harmonic seventh (") != std::string::npos);
-    const auto first = dialog->semanticParts().front().name;
+    const auto first = cursor();
     f.press(cellui::Key::End); // looking at another chord sounds nothing
-    CHECK(dialog->semanticParts().front().name != first);
+    CHECK(cursor() != first);
     CHECK(struck().empty());
     f.press(cellui::Key::Enter);
     now += std::chrono::seconds(1);
     f.controller->chordPlayer().tick();
     CHECK(struck().size() >= 3); // the whole chord, or triad
     // Following an edge sounds the chord at its other end, whichever way that lies.
-    const auto heard = dialog->semanticParts().front().name;
+    const auto heard = cursor();
     for (int key : {cellui::Key::Left, cellui::Key::Right, cellui::Key::Up, cellui::Key::Down}) {
-      if (dialog->semanticParts().front().name == heard) f.press(key, cellui::kModShift);
+      if (cursor() == heard) f.press(key, cellui::kModShift);
     }
-    CHECK(dialog->semanticParts().front().name != heard);
+    CHECK(cursor() != heard);
     now += std::chrono::seconds(1);
     f.controller->chordPlayer().tick();
     CHECK(struck().size() >= 3); // the whole chord, or triad
@@ -1352,7 +1416,7 @@ TEST(terminal_ui_chord_graph_shows_and_sounds_the_scales_chords) {
 }
 
 TEST(terminal_ui_chord_graph_of_a_scale_without_chords_says_so) {
-  UIFixture f;
+  DriverUI f;
   f.controller->getSong().setScale(Scale::MAJOR);
   bool shown = false;
   f.inModal([&] { shown = true; });
@@ -1362,13 +1426,11 @@ TEST(terminal_ui_chord_graph_of_a_scale_without_chords_says_so) {
 }
 
 TEST(rack_equalizer_curve_edits_a_band_and_undo_takes_it_back) {
-  EqualizerFixture f;
-  auto curve = f.curve();
-  CHECK(curve != nullptr);
-  if (!curve) return;
+  DriverEqualizer f;
+  const auto curve = f.control("Response", cellui::Role::Group);
+  CHECK(curve.valid());
   const auto before = f.band(3);
-  f.app->input().setFocus(curve);
-  f.ui->step();
+  CHECK(f.focusOn(curve));
   f.press(cellui::Key::Up);
   int changed = 0;
   for (int i = 0; i < Equalizer::kBands; i++) changed += f.band(i).gain_db != 0.0f;
@@ -1379,33 +1441,28 @@ TEST(rack_equalizer_curve_edits_a_band_and_undo_takes_it_back) {
 }
 
 TEST(rack_edits_a_bus_effect_and_undo_shows_in_the_panel) {
-  RackFixture f;
+  DriverRack f;
   const auto place = EffectPlace::bus(0);
   CHECK(effectedit::element(f.song(), place) != "");
   effectedit::replace(f.song(), place, {"reverb", {}});
-  f.ui->step();
+  f.step();
   const auto before = f.value(place, "damping");
   CHECK(f.set("Damping", 0.9));
   CHECK_NEAR(float_text::parse(f.value(place, "damping")), 0.9f, 1e-4f);
-  auto shown = [&] {
-    auto info = f.control("Damping")->semantics();
-    return std::get<cellui::RangeValue>(info.value).value;
-  };
-  CHECK_NEAR(shown(), 0.9, 1e-4);
+  CHECK_NEAR(f.shownValue("Damping"), 0.9, 1e-4);
   f.execute("undo");
   CHECK(f.value(place, "damping") == before);
-  CHECK(shown() < 0.89);
+  CHECK(f.shownValue("Damping") < 0.89);
 }
 
 TEST(rack_power_button_turns_an_effect_off_without_taking_it_away) {
-  EqualizerFixture f;
+  DriverEqualizer f;
   auto power = f.control("Equalizer on", cellui::Role::CheckBox);
-  CHECK(power != nullptr);
-  if (!power) return;
+  CHECK(power.valid());
   const auto place = EffectPlace::track(f.song().getMasterTrack().getChild(0).getInternalId());
   CHECK(effectedit::isEnabled(f.song(), place));
-  CHECK(power->perform({cellui::Action::Toggle}) == cellui::ActionResult::Applied);
-  f.ui->step();
+  CHECK(f.driver.act(power, cellui::Action::Toggle) == cellui::ActionResult::Applied);
+  f.step();
   CHECK(!effectedit::isEnabled(f.song(), place));
   CHECK(effectedit::element(f.song(), place) == "equalizer");
   f.execute("undo");
@@ -1413,15 +1470,11 @@ TEST(rack_power_button_turns_an_effect_off_without_taking_it_away) {
 }
 
 TEST(rack_kills_yanks_and_moves_effects) {
-  RackFixture f;
+  DriverRack f;
   effectedit::replace(f.song(), EffectPlace::bus(0), {"reverb", {}});
   effectedit::replace(f.song(), EffectPlace::bus(1), {"delay", {}});
-  f.ui->step();
-  auto reverb = f.control("A  Reverb", cellui::Role::Button);
-  CHECK(reverb != nullptr);
-  if (!reverb) return;
-  f.app->input().setFocus(reverb);
-  f.ui->step();
+  f.step();
+  f.focusTitle("A  Reverb");
   f.execute("kill-region");
   CHECK(effectedit::element(f.song(), EffectPlace::bus(0)).empty());
   CHECK(effectedit::element(f.song(), EffectPlace::bus(1)) == "delay");
@@ -1459,18 +1512,14 @@ TEST(rack_effect_cut_during_a_drag_leaves_undo_working) {
 }
 
 TEST(rack_choose_effect_preset_offers_the_presets) {
-  RackFixture f;
+  DriverRack f;
   const auto place = EffectPlace::bus(0);
   effectedit::replace(f.song(), place, {"reverb", {}});
-  f.ui->step();
-  auto title = f.control("A  Reverb", cellui::Role::Button);
-  CHECK(title != nullptr);
-  if (!title) return;
-  f.app->input().setFocus(title);
-  f.ui->step();
+  f.step();
+  f.focusTitle("A  Reverb");
   f.inModal([&] {
-    f.ui->step();
-    CHECK(f.text().find("Cathedral") != std::string::npos);
+    f.step();
+    CHECK(f.driver.findPart(f.driver.modal(), cellui::Role::MenuItem, "Cathedral").valid());
     f.press(cellui::Key::Down);
     f.press(cellui::Key::Enter);
   });
@@ -1480,11 +1529,11 @@ TEST(rack_choose_effect_preset_offers_the_presets) {
 
 // The mark says that choosing the preset again would change something, and is on the preset that is chosen.
 TEST(rack_marks_a_changed_preset) {
-  RackFixture f;
+  DriverRack f;
   const auto place = EffectPlace::bus(1);
   effectedit::replace(f.song(), place, {"delay", {}});
   auto shown = [&] {
-    f.ui->step();
+    f.step();
     for (auto & line : f.lines())
       if (auto at = line.find("B  Delay"); at != std::string::npos) return line.substr(at);
     return std::string();
@@ -1534,13 +1583,13 @@ TEST(rack_units_are_dragged_by_the_title) {
 }
 
 TEST(tab_goes_round_the_three_views) {
-  UIFixture f;
+  DriverUI f;
   CHECK(f.ui->getView() == UI::View::LIVE);
   f.press(cellui::Key::Tab);
   CHECK(f.ui->getView() == UI::View::ARRANGEMENT);
   f.press(cellui::Key::Tab);
   CHECK(f.ui->getView() == UI::View::RACK);
-  CHECK(f.terminal.info().focus == "effects-rack");
+  CHECK(f.focus() == "effects-rack");
   f.press(cellui::Key::Tab, cellui::kModShift);
   CHECK(f.ui->getView() == UI::View::ARRANGEMENT);
   f.press(cellui::Key::Tab);
@@ -1549,7 +1598,7 @@ TEST(tab_goes_round_the_three_views) {
 }
 
 TEST(terminal_ui_edit_equalizer_says_when_the_track_has_none) {
-  UIFixture f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
+  DriverUI f(fixture("center_note.xml"), UI::View::ARRANGEMENT);
   f.execute("edit-equalizer");
   CHECK(f.ui->getView() == UI::View::ARRANGEMENT);
   CHECK(f.text().find("no equalizer on the current track") != std::string::npos);
@@ -1558,7 +1607,7 @@ TEST(terminal_ui_edit_equalizer_says_when_the_track_has_none) {
 // A group has a Live View column of its own, before its tracks': its slots launch theirs together, and what needs one
 // track's clips is refused.
 TEST(terminal_ui_clip_grid_group_column_stands_for_its_tracks) {
-  UIFixture f;
+  DriverUI f;
   auto & song = f.controller->getSong();
   song.setScale(Scale::OTONAL);
   auto group = std::make_unique<Group>();
@@ -1576,8 +1625,8 @@ TEST(terminal_ui_clip_grid_group_column_stands_for_its_tracks) {
   CHECK(columns.size() == 5);
   CHECK(columns[2] == stack && columns[3] == parts[0] && columns[4] == parts[1]);
 
-  f.ui->step();
-  for (int i = 0; i < 4 && f.terminal.info().focus != "clip-grid"; i++) f.otherWindow();
+  f.step();
+  for (int i = 0; i < 4 && f.focus() != "clip-grid"; i++) f.otherWindow();
   for (int i = 0; i < 4; i++) f.press(cellui::Key::Left);
   for (int i = 0; i < 2; i++) f.press(cellui::Key::Right);
   CHECK(song.getCurrentTrackId() == stack);
