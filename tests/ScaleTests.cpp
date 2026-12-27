@@ -81,21 +81,26 @@ TEST(scale_otonal_utonal_53edo) {
   CHECK(song.getScaleDegreesWindow(0, 19) == (vector<int>{0, 2, 5, 8, 10, 14, 15, 22, 24, 27, 31, 34, 36, 37, 41, 44, 48, 51, 53}));
 }
 
-// 12- and 19-EDO have no keys of their own for most of them; each ratio takes
-// its nearest step and several degrees share a key. Where a spelling would land
-// elsewhere the ratio wins: G𝄪 (49/30) is 8 in 12-EDO, F𝄫 (60/49) 4, and D𝄪
-// (49/40) is 6 in 19-EDO, the key of 5/4.
+// 12- and 19-EDO cannot represent every exact degree of either scale.
+// A song loaded or assigned such a combination still has a useful step grid:
+// each occupied tempered key is visited once, including the tonic across
+// the octave boundary. Scale identity itself remains rational, not tempered.
 TEST(scale_otonal_utonal_12edo_19edo) {
   Song song12(Tuning::EDO12, -1);
-  song12.setScale(Scale::OTONAL);
-  CHECK(song12.getScaleDegreesWindow(0, 18) == (vector<int>{0, 0, 1, 2, 3, 4, 4, 4, 5, 6, 7, 7, 8, 9, 10, 10, 11, 12}));
-  song12.setScale(Scale::UTONAL);
-  CHECK(song12.getScaleDegreesWindow(0, 18) == (vector<int>{0, 0, 1, 2, 2, 3, 4, 5, 5, 6, 7, 8, 8, 8, 9, 10, 11, 12}));
+  for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
+    CHECK(!scaleSupportsTuning(scale, Tuning::EDO12));
+    CHECK(!scaleSupportsTuning(scale, Tuning::EDO19));
+    CHECK(scaleSupportsTuning(scale, Tuning::EDO31));
+    CHECK(scaleSupportsTuning(scale, Tuning::EDO53));
+    song12.setScale(scale);
+    CHECK(song12.getScaleDegreesWindow(0, 18) == (vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17}));
+    CHECK(song12.getScaleDegreesWindow(-1, 3) == (vector<int>{-1, 0, 1}));
+  }
   Song song19(Tuning::EDO19, -1);
   song19.setScale(Scale::OTONAL);
-  CHECK(song19.getScaleDegreesWindow(0, 18) == (vector<int>{0, 1, 2, 3, 4, 6, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18}));
+  CHECK(song19.getScaleDegreesWindow(0, 18) == (vector<int>{0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19}));
   song19.setScale(Scale::UTONAL);
-  CHECK(song19.getScaleDegreesWindow(0, 18) == (vector<int>{0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 13, 15, 16, 17, 18}));
+  CHECK(song19.getScaleDegreesWindow(0, 18) == (vector<int>{0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19}));
 }
 
 // 53-EDO's natural notes are the just major scale, so major and minor come
