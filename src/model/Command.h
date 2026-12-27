@@ -107,7 +107,7 @@ class Command {
     if (values_[1] == '-' || values_[2] == '-' || values_[3] == '-') return false;
     if (values_[0] == 'Z') return isPatternBreak() || (isTempoSet() && getTempoBpm() > 0);
     if (values_[0] == 'Y') return std::string_view("MABZLRUD").find(values_[1]) != std::string_view::npos;
-    return values_[0] == '0' && std::string_view("UDGHRPWL").find(values_[1]) != std::string_view::npos;
+    return values_[0] == '0' && std::string_view("UDGHRPWLVT").find(values_[1]) != std::string_view::npos;
   }
 
   // ZBxx ("Z" being the group every native/global command not tied to a
@@ -200,6 +200,14 @@ class Command {
   bool isOvertoneGlide() const { return values_[0] == '0' && values_[1] == 'H'; }
   int getOvertoneGlideCode() const { return getPitchGlideCode(); }
   bool isOvertoneGlideInstant() const { return getOvertoneGlideCode() == 0xFF; }
+
+  // 0Vxy vibrato, 0Txy tremolo: `x` cycles in 16 rows, `y` the depth. A 0 in
+  // either keeps what the run of rows had before. They act only on rows that
+  // carry them.
+  bool isVibrato() const { return values_[0] == '0' && values_[1] == 'V'; }
+  bool isTremolo() const { return values_[0] == '0' && values_[1] == 'T'; }
+  int getWobbleSpeed() const { auto d = digit(values_[2], 16); return d < 0 ? 0 : d; }
+  int getWobbleDepth() const { auto d = digit(values_[3], 16); return d < 0 ? 0 : d; }
 
   // 0Rxy - retrigger the track's most recently played note every `y` ticks
   // (constants::TICKS_PER_ROW per row) for the rest of this row, changing

@@ -57,6 +57,8 @@
                           slide_epoch_ = context.getTransportEpoch();
                           for (auto & [column, rate] : glide_rates_) rate.frames_left = 0; // voices hold the pitch they have
                           for (auto & [column, rate] : overtone_rates_) rate.frames_left = 0; // and the profile
+                          vibrato_.stop();
+                          tremolo_.stop();
                           if (!pitch_slides_.empty()) {
                             completed_slide_cents_ = slidePosition(0);
                             pitch_slides_.clear();
@@ -80,6 +82,7 @@
                           auto & pending_azimuth = context.getPendingAzimuthTicks(getTrackId());
                           auto & pending_slides = context.getPendingPitchSlides(getTrackId());
                           auto & pending_glides = context.getPendingPitchGlides(getTrackId());
+                          auto & pending_wobbles = context.getPendingWobbles(getTrackId());
                           auto & pending_overtones = context.getPendingOvertoneGlides(getTrackId());
 
                           for (int i = 0; i < frames;) {
@@ -185,6 +188,15 @@
                               }
                               if (it != pending_overtones.end() && it->first - i < render_size) render_size = it->first - i;
                             }
+                            if (!pending_wobbles.empty()) {
+                              auto it = pending_wobbles.begin();
+                              assert(i <= it->first);
+                              if (i == it->first) {
+                                for (auto & wobble : it->second) (wobble.tremolo ? tremolo_ : vibrato_).start(wobble);
+                                it = pending_wobbles.erase(it);
+                              }
+                              if (it != pending_wobbles.end() && it->first - i < render_size) render_size = it->first - i;
+                            }
                             for (auto * rates : {&glide_rates_, &overtone_rates_})
                               for (auto & [column, rate] : *rates)
                                 if (rate.frames_left > 0) render_size = std::min(render_size, rate.frames_left);
@@ -195,7 +207,11 @@
                             render_size = context.nextGlobalPitchBreak(i, i + render_size) - i;
                             // A routed pitch bends by straight lines over a chunk, so keep them short.
                             const float * pitch = modulation[kPitchCurve];
-                            if (pitch) render_size = std::min(render_size, kPitchChunk);
+                            const float * volume = modulation[kVolumeCurve];
+                            for (auto * wobble : {&vibrato_, &tremolo_})
+                              if (wobble->framesLeft() > 0) render_size = std::min(render_size, wobble->framesLeft());
+                            const bool bent = pitch || vibrato_.active(), shaken = tremolo_.active();
+                            if (bent || shaken) render_size = std::min(render_size, kPitchChunk);
 
                             advancePitchSlides(render_size, global_cents_, context.globalPitchCents(i + render_size));
                             advancePitchGlides(render_size);
@@ -206,13 +222,27 @@
                               for (auto & [column, voices] : voices_)
                                 for (auto & voice : voices) voice->setModulation(voiceCurveTarget(static_cast<int>(c)), modulation[c] ? modulation[c] + i : nullptr);
                             }
-                            if (pitch || modulating_[kPitchCurve]) {
-                              const double start = pitch ? pitch[i] : 0.0, end = pitch ? pitch[std::min(i + render_size, frames - 1)] : 0.0;
+                            if (bent || pitch_offset_set_) {
+                              double start = pitch ? pitch[i] : 0.0, end = pitch ? pitch[std::min(i + render_size, frames - 1)] : 0.0;
+                              if (vibrato_.active()) {
+                                const int sample_rate = getChannelConfiguration().getAudioOutSampleRate();
+                                start += vibrato_.value();
+                                for (int k = 0; k < render_size; k++) vibrato_.next(sample_rate);
+                                end += vibrato_.value();
+                              }
+                              pitch_offset_set_ = bent;
                               for (auto & [column, voices] : voices_)
                                 for (auto & voice : voices) voice->setPitchOffset(start, end);
                             }
                             chunks.emplace_back(i, renderVoices(render_size));
-                            if (const float * volume = modulation[kVolumeCurve]) scaleByDecibels(chunks.back().second, volume + i, render_size);
+                            if (shaken) {
+                              const int sample_rate = getChannelConfiguration().getAudioOutSampleRate();
+                              std::array<float, kPitchChunk> level;
+                              for (int k = 0; k < render_size; k++) level[static_cast<size_t>(k)] = tremolo_.next(sample_rate) + (volume ? volume[i + k] : 0.0f);
+                              scaleByDecibels(chunks.back().second, level.data(), render_size);
+                            } else if (volume) {
+                              scaleByDecibels(chunks.back().second, volume + i, render_size);
+                            }
                             i += render_size;
                           }
                           for (size_t c = 0; c < curves_.size(); c++) modulating_[c] = modulation[c] != nullptr;
@@ -657,6 +687,9 @@
 
                       int instrument_id_;
                       SpatialMode spatial_mode_ = SpatialMode::AUTO;
+                      // The row's 0Vxy and 0Txy, and whether the voices hold a pitch offset.
+                      WobbleState vibrato_, tremolo_;
+                      bool pitch_offset_set_ = false;
                       // The parameters its routings move, and which voices were last given a curve.
                       std::array<ModulationCurve, kVoiceCurves> curves_;
                       uint64_t routing_generation_ = 0;
