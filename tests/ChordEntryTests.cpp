@@ -1,3 +1,4 @@
+#include "../src/launchpad/PressureFloor.h"
 #include "TestFramework.h"
 
 #include "DriverUIFixture.h"
@@ -3626,4 +3627,20 @@ TEST(chord_audition_keeps_the_explicit_ratio_on_a_shared_key) {
     CHECK_NEAR(event->getTuningCorrection().value_or(0.0), alternate.correctionCents(53), 1e-9);
   }
   CHECK(struck == 1);
+}
+
+// A pad has one sensor: what it reads just after the strike is the strike.
+TEST(pad_pressure_is_what_is_added_above_the_strike) {
+  PressureFloor hard(100);
+  for (int i = 0; i < 20; i++) CHECK(hard.feed(100) == 0);
+  int pushed = 0;
+  for (int i = 0; i < 20; i++) pushed = hard.feed(127);
+  CHECK(pushed == 127);
+  // Easing off lowers the floor, so pushing again from there counts from it.
+  for (int i = 0; i < 40; i++) CHECK(hard.feed(60) == 0);
+  for (int i = 0; i < 40; i++) pushed = hard.feed(100);
+  CHECK(pushed > 70 && pushed < 80); // 40 of the 67 above the floor
+
+  PressureFloor at_the_top(127);
+  for (int i = 0; i < 20; i++) CHECK(at_the_top.feed(127) == 0);
 }
