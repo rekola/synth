@@ -673,12 +673,36 @@ const string kSine = "<oscillator id=\"i1\" type=\"sine\"/>";
 TEST(a_routing_to_the_pitch_is_counted_in_cents) {
   // A square on one side: an octave up for the first half of the cycle.
   const auto plain = render(makeSong(kSine, track("")));
-  for (auto instrument : {kSine, string("<fm id=\"i1\" index=\"0\"/>"), string("<padsynth id=\"i1\"/>")}) {
+  for (auto instrument : {kSine, string("<fm id=\"i1\" index=\"0\"/>")}) {
     const auto x = render(makeSong(instrument, track(routing("note.pitch", "depth=\"1200\""))));
-    if (instrument.find("padsynth") != string::npos) continue; // many partials: only that it renders
     CHECK_NEAR(frequency(x, 0.2, 0.8) / frequency(plain, 0.2, 0.8), 2.0, 0.01);
     CHECK_NEAR(frequency(x, 1.2, 1.8) / frequency(plain, 1.2, 1.8), 1.0, 0.01);
   }
+}
+
+TEST(a_routing_to_the_pitch_moves_a_soundfont_note) {
+  const string font = scratch("modulation_pitch.sf2");
+  constexpr int kPeriod = 100;
+  vector<int16_t> pcm;
+  for (int i = 0; i < kPeriod * 400; i++) pcm.push_back(static_cast<int16_t>(lround(16000.0 * sin(2.0 * M_PI * (i % kPeriod) / kPeriod))));
+  pcm.insert(pcm.end(), 46, 0);
+  constexpr uint32_t kLength = kPeriod * 400;
+  sf2fixture::writeMinimalSf2(font, {sf2fixture::PresetSpec{"Sine", 0, {sf2fixture::GenSpec{54, 1}}, {}}}, pcm, {{0, kLength, kPeriod, kLength - kPeriod}});
+  InstrumentProvider provider;
+  provider.loadSoundFont(font);
+  auto renderWith = [&](const string & routings) {
+    const string path = scratch("modulation_pitch.xml");
+    ofstream(path) << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song temperament=\"12edo\" tempo=\"120\">"
+                   << "<sources>" << source() << "</sources><instruments><instrument id=\"i1\" from=\"native:Sine\"/></instruments>"
+                   << "<tracks>" << track(routings) << "</tracks>"
+                   << "<arrangement><pattern track=\"0\"><note row=\"0\" velocity=\"161\" value=\"C-4\"/><note row=\"31\" value=\"OFF\"/></pattern></arrangement></song>\n";
+    Song song;
+    CHECK(song.open(path, provider));
+    return render(song);
+  };
+  const auto plain = renderWith(""), x = renderWith(routing("note.pitch", "depth=\"1200\""));
+  CHECK_NEAR(frequency(x, 0.2, 0.8) / frequency(plain, 0.2, 0.8), 2.0, 0.01);
+  CHECK_NEAR(frequency(x, 1.2, 1.8) / frequency(plain, 1.2, 1.8), 1.0, 0.01);
 }
 
 TEST(a_routing_to_the_volume_is_counted_in_decibels) {

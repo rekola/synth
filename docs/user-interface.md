@@ -364,7 +364,7 @@ Vibrato is a pitch routing that swings both ways, from an LFO with a short cycle
 (1.5 rows is about 5 Hz at 120 BPM); tremolo a volume routing. The pitch can be
 routed on an oscillator, FM, SoundFont or PadSynth instrument: additive voices
 cannot move in pitch once started, and noise has none. The volume can be routed
-on every instrument track.
+on every instrument track (the percussion track takes no routings).
 
 A routing is kept on a track or in an instrument. One in an instrument applies
 on every track that uses that instrument, and all routings to one parameter add.
