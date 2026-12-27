@@ -29,7 +29,7 @@
                      public:
                       explicit InstrumentTrackState(const ChannelConfiguration & channel_config, bool solo, bool muted, int track_id, int instrument_id, const SphericalPosition & position, const SendLevels & sends)
                           : LeafTrackState(channel_config, solo, muted, track_id, position, sends), instrument_id_(instrument_id),
-                            curves_{ModulationCurve(channel_config.getAudioOutSampleRate()), ModulationCurve(channel_config.getAudioOutSampleRate()), ModulationCurve(channel_config.getAudioOutSampleRate())} {}
+                            curves_{ModulationCurve(channel_config.getAudioOutSampleRate()), ModulationCurve(channel_config.getAudioOutSampleRate()), ModulationCurve(channel_config.getAudioOutSampleRate()), ModulationCurve(channel_config.getAudioOutSampleRate()), ModulationCurve(channel_config.getAudioOutSampleRate())} {}
 
                       // Which Track this state's notes should play through - resolved once per
                       // render()/live note-on call (Player.cpp's PLAY_NOTE/NOTE_PRESSURE
@@ -193,17 +193,26 @@
                             // there: the voices interpolate over a whole chunk.
                             for (auto & slide : pitch_slides_) render_size = std::min(render_size, slide.length - slide.elapsed);
                             render_size = context.nextGlobalPitchBreak(i, i + render_size) - i;
+                            // A routed pitch bends by straight lines over a chunk, so keep them short.
+                            const float * pitch = modulation[kPitchCurve];
+                            if (pitch) render_size = std::min(render_size, kPitchChunk);
 
                             advancePitchSlides(render_size, global_cents_, context.globalPitchCents(i + render_size));
                             advancePitchGlides(render_size);
                             advanceOvertoneGlides(render_size);
                             // Told also when it has just ended, so no voice keeps an old curve.
                             for (size_t c = 0; c < curves_.size(); c++) {
-                              if (!modulation[c] && !modulating_[c]) continue;
+                              if (c == kPitchCurve || c == kVolumeCurve || (!modulation[c] && !modulating_[c])) continue;
                               for (auto & [column, voices] : voices_)
                                 for (auto & voice : voices) voice->setModulation(voiceCurveTarget(static_cast<int>(c)), modulation[c] ? modulation[c] + i : nullptr);
                             }
+                            if (pitch || modulating_[kPitchCurve]) {
+                              const double start = pitch ? pitch[i] : 0.0, end = pitch ? pitch[std::min(i + render_size, frames - 1)] : 0.0;
+                              for (auto & [column, voices] : voices_)
+                                for (auto & voice : voices) voice->setPitchOffset(start, end);
+                            }
                             chunks.emplace_back(i, renderVoices(render_size));
+                            if (const float * volume = modulation[kVolumeCurve]) scaleByDecibels(chunks.back().second, volume + i, render_size);
                             i += render_size;
                           }
                           for (size_t c = 0; c < curves_.size(); c++) modulating_[c] = modulation[c] != nullptr;
@@ -235,6 +244,19 @@
                         // Where a note auditioned before the next block starts.
                         global_cents_ = context.globalPitchCents(frames);
                         return data;
+                      }
+
+                      static constexpr size_t kPitchCurve = static_cast<size_t>(voiceCurveOf(ModulationTarget::PITCH));
+                      static constexpr size_t kVolumeCurve = static_cast<size_t>(voiceCurveOf(ModulationTarget::VOLUME));
+                      static constexpr int kPitchChunk = 128;
+
+                      static void scaleByDecibels(AudioBuffer & buffer, const float * decibels, int frames) {
+                        const int channels = buffer.numberOfChannels();
+                        constexpr float kOctavesPerDecibel = 0.16609640474f; // log2(10) / 20
+                        for (int k = 0; k < frames; k++) {
+                          const float gain = std::exp2(decibels[k] * kOctavesPerDecibel);
+                          for (int c = 0; c < channels; c++) buffer.getChannelData(c)[k] *= gain;
+                        }
                       }
 
                       // The track's routings as the song has them now.

@@ -1853,7 +1853,10 @@ public:
   SoundFontInstrument(std::shared_ptr<SoundFontFile> sf, size_t preset) : sf_(sf), preset_(preset) { }
 
   const char * getElementName() const override { return "soundFontInstrument"; }
-  std::span<const ParameterDescriptor> getModulatableParameters() const override { return {&kSoundFontCutoff, 1}; }
+  std::span<const ParameterDescriptor> getModulatableParameters() const override {
+    static const ParameterDescriptor parameters[] = {kSoundFontCutoff, kNotePitch};
+    return parameters;
+  }
 
   // A private copy of this instrument, sharing the same underlying font
   // data (sf_/preset_ - cheap, just a shared_ptr copy and an index, not a
