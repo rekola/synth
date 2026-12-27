@@ -42,7 +42,8 @@ struct DriverUI {
     return o;
   }
 
-  explicit DriverUI(const std::string & song = "", UI::View view = UI::View::LIVE, cellui::DisplayInfo display = {})
+  explicit DriverUI(const std::string & song = "", UI::View view = UI::View::LIVE, cellui::DisplayInfo display = {},
+                    std::optional<cellui::KeymapProfile> keymap = {})
       : driver(cellui::testing::Options{40, 120, std::move(display)}, options()) {
     if (song.empty())
       controller->switchToBuffer(controller->freshBufferName());
@@ -52,6 +53,7 @@ struct DriverUI {
     ui->setTheme("dark");
     ui->setReducedMotion(true); // states change at once, so a test sees exact frames
     ui->setInitialView(view);
+    if (keymap) ui->setKeymapProfile(*keymap);
     ui->initialize(controller);
     step();
   }
@@ -60,9 +62,15 @@ struct DriverUI {
   // What to do while the dialog the next command() opens is up; the dialog ends afterwards if it still is.
   void inModal(std::function<void()> body) {
     driver.nextTurn([this, body = std::move(body)] {
+      CHECK(driver.modal().valid());
       body();
       driver.app().backend().eventLoop().quit();
     });
+  }
+  // The same for a dialog that the next single key or character opens: the script waits out the turn that delivers it.
+  void inModalOnKey(std::function<void()> body) {
+    driver.nextTurn([] {});
+    inModal(std::move(body));
   }
   void press(int key, unsigned mods = 0) {
     driver.key(key, mods);
