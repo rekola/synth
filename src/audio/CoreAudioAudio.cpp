@@ -77,11 +77,15 @@ CoreAudioAudio::initialize(Logger & logger, const DeviceSettings & devices) {
   failed_ = failure_logged_ = false;
   block_frames_ = max<size_t>(request_.period_frames, 1);
   playback_name_ = "default";
+  preferred_.clear();
+  frames_since_search_ = 0;
   string uid;
   if (!isDefaultDevice(devices.playback)) {
     if (!parseCoreAudioSpec(devices.playback, uid) || !coreaudio::outputDeviceExists(uid)) {
       logger.log("WARNING: Playback device '" + devices.playback + "' is not available; using the default");
       uid.clear();
+      string ignored;
+      if (parseCoreAudioSpec(devices.playback, ignored)) preferred_ = devices.playback;
     } else {
       playback_name_ = devices.playback;
     }
@@ -89,6 +93,7 @@ CoreAudioAudio::initialize(Logger & logger, const DeviceSettings & devices) {
   if (!open(uid, true, logger)) {
     // A named device that will not open: the default, before giving up.
     playback_name_ = "default";
+    if (!uid.empty()) preferred_ = devices.playback;
     if (uid.empty() || !open(string(), true, logger)) failed_ = true;
   }
 
@@ -138,6 +143,7 @@ void
 CoreAudioAudio::play(const AudioBuffer & data, Logger & logger) {
   const auto frames = static_cast<size_t>(data.size());
   if (unit_ && unit_->lost()) recoverFromLoss(logger);
+  if (!preferred_.empty()) returnToPreferred(frames, logger);
   if (failed_ || !ring_) {
     // No device: pace the caller as a device would.
     if (!failure_logged_) logger.log("ERROR. There is no audio output; playing nothing.");
@@ -153,11 +159,28 @@ CoreAudioAudio::play(const AudioBuffer & data, Logger & logger) {
 void
 CoreAudioAudio::recoverFromLoss(Logger & logger) {
   logger.log("WARNING: Playback device " + playback_name_ + " is gone; using the default");
+  if (playback_name_ != "default") preferred_ = playback_name_;
+  frames_since_search_ = 0;
   playback_name_ = "default";
   // open() puts the new output in place of the lost one only once it runs.
   if (open(string(), false, logger)) return;
   close();
   failed_ = true;
+}
+
+void
+CoreAudioAudio::returnToPreferred(size_t frames, Logger & logger) {
+  frames_since_search_ += frames;
+  if (frames_since_search_ < static_cast<size_t>(max(getFrequency(), 1))) return;
+  frames_since_search_ = 0;
+  string uid;
+  if (!parseCoreAudioSpec(preferred_, uid) || !coreaudio::outputDeviceExists(uid)) return;
+  logger.log("Playback device " + preferred_ + " is back");
+  // A failed open leaves what plays in place; the next second tries again.
+  if (open(uid, false, logger)) {
+    playback_name_ = preferred_;
+    preferred_.clear();
+  }
 }
 
 bool
@@ -271,10 +294,14 @@ CoreAudioAudio::setPlaybackDevice(const string & name, Logger & logger) {
     return false;
   }
   const string wanted = is_default ? "default" : name;
-  if (wanted == playback_name_ && ring_) return true;
+  if (wanted == playback_name_ && ring_) {
+    preferred_.clear();
+    return true;
+  }
   // The rate is the song's; the system converts to the device's.
   if (!open(uid, false, logger)) return false;
   playback_name_ = wanted;
+  preferred_.clear();
   return true;
 }
 

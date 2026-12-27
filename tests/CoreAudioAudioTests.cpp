@@ -490,6 +490,60 @@ TEST(core_audio_a_lost_device_wakes_a_wait_with_no_timeout_and_play_moves_to_the
   CHECK(!rig.audio->wait(wake, false, 0).woken);
 }
 
+TEST(core_audio_returns_to_the_chosen_device_once_it_reappears) {
+  auto & c = coreaudio::control();
+  Rig rig(2, 256, coreAudioSpec("usb"));
+  unplug();
+  c.devices.erase("usb");
+  for (int i = 0; i < 400; i++) rig.play(256);
+  CHECK(rig.audio->getPlaybackDeviceName() == "default");
+  CHECK(c.live == 1);
+  c.devices.insert("usb");
+  for (int i = 0; i < 400; i++) rig.play(256);
+  CHECK(rig.audio->getPlaybackDeviceName() == coreAudioSpec("usb"));
+  CHECK(c.opened.back() == "usb");
+  CHECK(c.live == 1);
+  CHECK(rig.log.has("is back"));
+  // Back on it: no more searching.
+  const size_t opens = c.opened.size();
+  for (int i = 0; i < 400; i++) rig.play(256);
+  CHECK(c.opened.size() == opens);
+}
+
+TEST(core_audio_returns_to_a_saved_device_that_was_missing_at_start) {
+  auto & c = coreaudio::control();
+  Rig rig(2, 256, coreAudioSpec("late"));
+  CHECK(rig.audio->getPlaybackDeviceName() == "default");
+  c.devices.insert("late");
+  for (int i = 0; i < 400; i++) rig.play(256);
+  CHECK(rig.audio->getPlaybackDeviceName() == coreAudioSpec("late"));
+  c.devices.erase("late");
+}
+
+TEST(core_audio_a_device_picked_after_a_loss_ends_the_search_for_the_old_one) {
+  auto & c = coreaudio::control();
+  Rig rig(2, 256, coreAudioSpec("usb"));
+  unplug();
+  c.devices.erase("usb");
+  rig.play(256);
+  CHECK(rig.audio->setPlaybackDevice(coreAudioSpec("built-in"), rig.log));
+  c.devices.insert("usb");
+  for (int i = 0; i < 400; i++) rig.play(256);
+  CHECK(rig.audio->getPlaybackDeviceName() == coreAudioSpec("built-in"));
+}
+
+TEST(core_audio_choosing_the_default_after_a_loss_does_not_bring_the_old_device_back) {
+  auto & c = coreaudio::control();
+  Rig rig(2, 256, coreAudioSpec("usb"));
+  unplug();
+  c.devices.erase("usb");
+  rig.play(256);
+  CHECK(rig.audio->setPlaybackDevice("", rig.log));
+  c.devices.insert("usb");
+  for (int i = 0; i < 400; i++) rig.play(256);
+  CHECK(rig.audio->getPlaybackDeviceName() == "default");
+}
+
 TEST(core_audio_a_lost_device_with_no_default_to_fall_back_on_leaves_the_caller_paced) {
   auto & c = coreaudio::control();
   Rig rig(2, 256, coreAudioSpec("usb"));

@@ -25,7 +25,9 @@ count carried over; a switch that fails keeps what plays. A chosen device that
 is unplugged is noticed by a `DeviceIsAlive` listener (a block on a global queue
 that holds a `shared_ptr` to its own gate, so a late call after the output is gone
 reaches nothing); it wakes `wait()` through the room notifier and `play()` moves to
-the default for the rest of the run (the saved choice is kept). The default
+the default; about once a second of playback `returnToPreferred()` asks whether
+the chosen device is back (also one missing at start) and switches to it, until
+the user picks a device (the saved choice is kept). The default
 output never reports a loss: the system moves it. A saved device
 missing at start falls back to the default. The callback is given its ring, not
 the object. `CoreAudioAudio` is unit tested on Linux against a stand-in for
