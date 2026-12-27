@@ -35,7 +35,6 @@ class Backend;
 class StatusLine;
 }
 
-#include <cellui/UIMenu.h>
 #include "ScopePanel.h"
 #include <cellui/LineChart.h>
 #include <cellui/HeatmapChart.h>
@@ -139,7 +138,7 @@ class InteractiveUI : public UI {
 
   // Constructs every widget (menu_ through octave_control_ below) and
   // defines every UI-level command/keybinding - called once from
-  // initialize(), after the backend-specific widgets (menu_/chart_/
+  // initialize(), after the backend-specific widgets (chart_/
   // volume_meter_/heatmap_) it also depends on are already in place.
   void initializeWidgets();
 
@@ -209,6 +208,7 @@ class InteractiveUI : public UI {
   std::unique_ptr<Turn> turn_;
 
   std::shared_ptr<TerminalMenu> menu_;
+  bool menu_was_open_ = false; // at the pointer release being delivered
   // The visualization thread publishes the meter through one of these slots
   // (MeterSlotSink.h), according to the display's geometry.
   cellui::ImageSlot meter_slot_;
