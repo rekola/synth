@@ -92,6 +92,7 @@ std::vector<RoutingTarget> routingTargets(const Track & master, int track_id, co
   if (auto instrument = pool.getByIndex(track->getInstrumentId())) addInstrument(targets, *instrument);
   for (auto it = path.rbegin(); it != path.rend(); ++it)
     if (soleTrackUnder(**it) == track) add(targets, **it, true);
+  targets.push_back({&kTrackVolume, false, {track}});
   return targets;
 }
 

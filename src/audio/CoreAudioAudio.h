@@ -17,10 +17,10 @@
 // OutputRing joins that to the pull model of wait()/play(). The device's
 // buffer is set to the period asked for (as near as it goes) and the ring is
 // sized from what it really asks for, so a low-latency request stays one.
-// The output runs at the default device's rate (adopted, as the ALSA backend
-// adopts its negotiated rate); the unit converts the channel count. Only the
-// default device is used and there is no capture yet (hasCaptureDevice() is
-// false).
+// The output starts at its device's rate (adopted, as the ALSA backend adopts
+// its negotiated rate); a device chosen later keeps that rate and the system
+// converts. The default device is followed when it changes; another is named
+// "coreaudio:<uid>". There is no capture yet (hasCaptureDevice() is false).
 class CoreAudioAudio : public AudioAPI {
  public:
   CoreAudioAudio(int _freq, short _channels, BufferRequest request = BufferRequest());
@@ -34,7 +34,7 @@ class CoreAudioAudio : public AudioAPI {
   AudioBuffer record(Logger & logger) override;
   size_t getFrameCount() const override { return block_frames_; }
   size_t getBufferFrames() const override { return ring_ ? ring_->capacity() : 0; }
-  uint64_t xrunCount() const override { return ring_ ? ring_->underruns() : 0; }
+  uint64_t xrunCount() const override { return xrun_base_ + (ring_ ? ring_->underruns() : 0); }
   void startRecording() override { }
   void stopRecording() override { }
 
@@ -49,9 +49,13 @@ class CoreAudioAudio : public AudioAPI {
   bool setPlaybackDevice(const std::string & name, Logger & logger) override;
 
  private:
-  static void render(void * self, float * out, size_t frames) { static_cast<CoreAudioAudio *>(self)->ring_->render(out, frames); }
+  // The callback is given its ring, not this object, so a switch of device
+  // never has a callback reading a member that is being replaced.
+  static void render(void * ring, float * out, size_t frames) { static_cast<OutputRing *>(ring)->render(out, frames); }
   static void roomFreed(void * notifier) { static_cast<Notifier *>(notifier)->signal(); }
   void close();
+  // Opens `uid` ("" the default) and, once it runs, replaces what was open.
+  bool open(const std::string & uid, bool adopt_rate, Logger & logger);
 
   BufferRequest request_;
   size_t block_frames_ = 0;
@@ -61,6 +65,8 @@ class CoreAudioAudio : public AudioAPI {
   // it comes last.
   std::unique_ptr<OutputRing> ring_;
   std::unique_ptr<coreaudio::Output> unit_;
+  // Underruns of the rings that were replaced, so the count only grows.
+  uint64_t xrun_base_ = 0;
   bool failed_ = false, failure_logged_ = false;
   std::string playback_name_;
 };

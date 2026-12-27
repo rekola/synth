@@ -41,7 +41,7 @@ class CurveSpec {
 };
 
 // A voice's parameters that move, each with a curve of its own.
-constexpr int kVoiceCurves = 3;
+constexpr int kVoiceCurves = 5;
 constexpr int voiceCurveOf(ModulationTarget target) { return static_cast<int>(target) - 1; }
 constexpr ModulationTarget voiceCurveTarget(int curve) { return static_cast<ModulationTarget>(curve + 1); }
 

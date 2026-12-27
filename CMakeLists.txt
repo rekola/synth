@@ -319,7 +319,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG 325bd5edb884a97de9982eb6852a357a9ab35baf)
+  GIT_TAG f043e88a0faab8e4599ee290f1e8a9ef2727f746)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
@@ -456,7 +456,7 @@ if(SYNTH_BUILD_INTERACTIVE)
         target_link_libraries(synth_ui PUBLIC "-framework CoreMIDI" "-framework CoreFoundation")
       endif()
       if(SYNTH_ENABLE_COREAUDIO)
-        # Output on the default device only: no capture, device lists or MIDI yet.
+        # Output on any device; no capture yet.
         target_compile_definitions(synth_engine PUBLIC SYNTH_HAVE_COREAUDIO)
         target_sources(synth_ui PRIVATE src/audio/CoreAudioAudio.cpp src/audio/CoreAudioOutput.cpp)
         target_link_libraries(synth_ui PUBLIC "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation")

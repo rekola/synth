@@ -1,5 +1,6 @@
 #include "TestFramework.h"
 
+#include "DriverUIFixture.h"
 #include "InteractiveUIFixture.h"
 
 #include <set>
@@ -55,36 +56,62 @@ int keyFor(const char * name, Scale scale = Scale::OTONAL) {
   return 0;
 }
 
+// What the chord fixtures need of the UI under them. The tests run on the driver; the ones that read cells or
+// push a pointer run on the test terminal.
+struct DriverHost : DriverUI {
+  using DriverUI::DriverUI;
+  cellui::Application & application() { return driver.app(); }
+  std::string focused() const { return focus(); }
+  // A key event as the display delivers it; the UI's turn follows.
+  void send(const cellui::Input & input) { driver.sendKeys({&input, 1}); }
+  void elapse(std::chrono::milliseconds time) {
+    driver.advance(time);
+    step();
+  }
+};
+struct TerminalHost : UIFixture {
+  TerminalHost(const std::string & song, UI::View view, cellui::DisplayInfo display, std::optional<cellui::KeymapProfile> keymap)
+      : UIFixture(song, view, std::move(display), keymap) {
+    pass(std::chrono::milliseconds(0)); // time moves only when a test says so
+  }
+  cellui::Application & application() { return *app; }
+  std::string focused() const { return terminal.info().focus; }
+  void send(const cellui::Input & input) { terminal.push(cellui::BackendEvent::makeInput(input)); }
+  void elapse(std::chrono::milliseconds time) { pass(time); }
+};
+
 // The pattern editor of a fresh song in the arrangement, on its first track.
-struct ChordFixture : UIFixture {
-  explicit ChordFixture(Scale scale = Scale::OTONAL, std::optional<cellui::KeymapProfile> keymap = {}, bool armed = true, cellui::DisplayInfo display = {})
-      : UIFixture("", UI::View::ARRANGEMENT, std::move(display), keymap) {
+template <class Host>
+struct ChordFixtureOn : Host {
+  using Host::application;
+  using Host::controller;
+  using Host::execute;
+  using Host::focused;
+  using Host::send;
+  using Host::text;
+  using Host::ui;
+
+  explicit ChordFixtureOn(Scale scale = Scale::OTONAL, std::optional<cellui::KeymapProfile> keymap = {}, bool armed = true, cellui::DisplayInfo display = {})
+      : Host("", UI::View::ARRANGEMENT, std::move(display), keymap) {
     // By name: the key for it is the terminal keymap's.
-    for (int i = 0; i < 4 && terminal.info().focus != "pattern-editor"; i++) {
+    for (int i = 0; i < 4 && focused() != "pattern-editor"; i++) {
       controller->sendCommand("other-window");
       ui->step();
     }
-    CHECK(terminal.info().focus == "pattern-editor");
+    CHECK(focused() == "pattern-editor");
     controller->getSong().setScale(scale);
     // New songs offer the borrowed chords; the tests of the rest of chord entry are of the scales' own.
     controller->getSong().setBorrowedChords(false);
     ui->step();
     track_id = controller->getSong().getCurrentTrackId();
-    fakeClock();
     if (armed) arm(); // notes are only written armed
   }
   int track_id = -1;
-  // The key reader's clock, for the Escape deadline.
-  // The one clock of the fixture: the key reader's, the keys' timestamps and the editor's timers. It moves only
-  // when a test says so, so nothing waits in real time.
-  std::shared_ptr<cellui::ManualClock> clock = std::make_shared<cellui::ManualClock>();
-  void fakeClock() { app->setClock(clock); }
-  void advance(std::chrono::milliseconds time) {
-    clock->advance(time);
-    ui->step();
-  }
+  // The key reader's clock stamps the keys and runs the editor's timers. It moves only when a test says so, so
+  // nothing waits in real time.
+  void advance(std::chrono::milliseconds time) { this->elapse(time); }
   // As cellui::keyInput(), stamped with the fixture's time as the display stamps a key when it reads it.
-  cellui::Input stamped(int key, unsigned mods, cellui::Input::Kind kind) const {
+  cellui::Input stamped(int key, unsigned mods, cellui::Input::Kind kind) {
     bool shift = mods & cellui::kModShift;
     bool ctrl = mods & cellui::kModCtrl;
     int id = key;
@@ -92,9 +119,10 @@ struct ChordFixture : UIFixture {
       id += 'a' - 'A';
       if (!ctrl) shift = true;
     }
-    return cellui::Input(id, -1, -1, mods & cellui::kModAlt, shift, ctrl, mods & (cellui::kModMeta | cellui::kModSuper), kind, key, clock->now());
+    return cellui::Input(id, -1, -1, mods & cellui::kModAlt, shift, ctrl, mods & (cellui::kModMeta | cellui::kModSuper), kind, key, now());
   }
-  void pushStamped(int key, unsigned mods, cellui::Input::Kind kind) { terminal.push(cellui::BackendEvent::makeInput(stamped(key, mods, kind))); }
+  auto now() { return application().now(); }
+  void pushStamped(int key, unsigned mods, cellui::Input::Kind kind) { send(stamped(key, mods, kind)); }
   void arm() {
     controller->sendCommand("toggle-edit-arm");
     ui->step();
@@ -106,10 +134,7 @@ struct ChordFixture : UIFixture {
     return true;
   }
   // Long enough for a pending Escape to stand alone.
-  void settleEscape() {
-    clock->advance(std::chrono::milliseconds(1000));
-    ui->step();
-  }
+  void settleEscape() { advance(std::chrono::milliseconds(1000)); }
 
   // A chord key written with Shift (its Alto) is what most tests are about; plain ones say `plain()` or pass false.
   bool chord_keys_shifted = true;
@@ -159,7 +184,7 @@ struct ChordFixture : UIFixture {
   void pushShifted(int shifted, int base, cellui::Input::Kind kind) {
     auto input = stamped(shifted, cellui::kModShift, kind);
     if (base > 0) input.withBaseId(base);
-    terminal.push(cellui::BackendEvent::makeInput(input));
+    send(input);
     ui->step();
   }
   // Longer than the interval that groups keys into one entry.
@@ -204,8 +229,9 @@ struct ChordFixture : UIFixture {
     auto track = dynamic_cast<const LeafTrack *>(controller->getSong().getMasterTrack().getChildByInternalId(track_id));
     return track ? track->getMinNoteColumns() : 0;
   }
-  bool shows(const char * text) const { return this->text().find(text) != std::string::npos; }
+  bool shows(const char * shown) const { return text().find(shown) != std::string::npos; }
 };
+using ChordFixture = ChordFixtureOn<DriverHost>;
 
 using V = std::vector<int>;
 
@@ -910,13 +936,66 @@ TEST(chord_entry_sounds_the_written_notes) {
 // was pressed on.
 namespace {
 // The screen row of the palette's list line `k`, found from its title line.
-int chordPaletteLine(ChordFixture & f, int k) {
+template <class Fixture>
+int chordPaletteLine(Fixture & f, int k) {
   auto lines = f.lines();
   for (std::size_t i = 0; i < lines.size(); i++)
     if (lines[i].find("Chord: 3 notes") != std::string::npos) return static_cast<int>(i) - 8 + k;  // eight lines for the three notes
   return -1;
 }
 }  // namespace
+
+TEST(chord_palette_pages_with_the_paging_keys_and_stops_at_the_ends) {
+  ChordFixture f;
+  f.down('q');
+  f.up('q');
+  f.meta('/');
+  f.press(cellui::Key::Left, kModCtrl | cellui::kModShift);
+  CHECK(f.shows("Chord: 3 notes"));
+  const auto first = f.row(0);
+  CHECK(first == V({C, E, G}));
+  // Don't pin the harmony library's candidate count or the viewport size.
+  f.press(cellui::Key::PageDown);
+  CHECK(f.row(0) != first);
+  for (int i = 0; i < 32; ++i) f.press(cellui::Key::PageDown);
+  const auto last = f.row(0);
+  CHECK(last != first);
+  f.press(cellui::Key::PageDown);
+  CHECK(f.row(0) == last);
+  for (int i = 0; i < 32; ++i) f.press(cellui::Key::PageUp);
+  CHECK(f.row(0) == first);
+  f.press(cellui::Key::PageUp);
+  CHECK(f.row(0) == first);
+}
+
+TEST(chord_palette_wheel_browses_without_choosing_and_a_line_is_chosen_on_release) {
+  ChordFixtureOn<TerminalHost> f;
+  f.down('q');
+  f.up('q');
+  f.meta('/');
+  f.press(cellui::Key::Left, kModCtrl | cellui::kModShift);
+  const auto first_chord = f.row(0);
+  const int first = chordPaletteLine(f, 0);
+  CHECK(first > 0);
+  if (first <= 0) return;
+  f.wheel(first + 2, 10);
+  f.wheel(first + 2, 10, false);
+  CHECK(f.shows("Chord: 3 notes"));
+  CHECK(f.row(0) == first_chord);
+  f.terminal.pushMouse(first + 3, 10, cellui::Key::Button1, 0, cellui::Input::Kind::PRESS);
+  f.ui->step();
+  f.terminal.pushMouse(first + 8, 10, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+  f.ui->step();
+  CHECK(f.shows("Chord: 3 notes"));
+  CHECK(f.row(0) == first_chord);
+  f.terminal.pushMouse(first + 1, 10, cellui::Key::Button1, 0, cellui::Input::Kind::PRESS);
+  f.ui->step();
+  CHECK(f.row(0) == first_chord);
+  f.terminal.pushMouse(first + 1, 10, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+  f.ui->step();
+  CHECK(!f.shows("Chord: 3 notes"));
+  CHECK(f.row(0) != first_chord);
+}
 
 // The setting "borrowed chords" is switched in the chord palette: Tab moves the focus to its check box and
 // Space toggles it, and the candidates change at once.
@@ -1098,7 +1177,7 @@ TEST(a_chord_with_a_cursor_of_several_rows_is_an_arpeggio_inside_the_cursor) {
 
 // A click on the check box toggles it, and the palette stays open.
 TEST(borrowed_chords_check_box_is_toggled_by_a_click) {
-  ChordFixture f;
+  ChordFixtureOn<TerminalHost> f;
   f.group();
   f.down('e');
   f.wait();
@@ -1159,9 +1238,9 @@ TEST(escape_then_a_letter_is_meta_and_takes_the_arming_back) {
   ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
   f.press(cellui::Key::Escape);
   f.press('x');
-  CHECK(f.app->commandPaletteOpen());
+  CHECK(f.application().commandPaletteOpen());
   f.press(cellui::Key::Escape); // closes the palette
-  CHECK(!f.app->commandPaletteOpen());
+  CHECK(!f.application().commandPaletteOpen());
   f.down('q');
   f.up('q');
   CHECK(f.blank(0));
@@ -1606,10 +1685,10 @@ TEST(there_is_no_root_octave_offset) {
   ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
   f.meta('x');
   f.type("root-octave");
-  CHECK(f.app->commandPaletteOpen());
+  CHECK(f.application().commandPaletteOpen());
   CHECK(!f.shows("root-octave-up") && !f.shows("root-octave-down") && !f.shows("root keys"));
   f.press(cellui::Key::Escape);
-  CHECK(!f.app->commandPaletteOpen());
+  CHECK(!f.application().commandPaletteOpen());
 }
 
 // A track holds sixteen note columns.
@@ -2302,10 +2381,10 @@ TEST(while_recording_a_hammer_is_written_on_the_transport_rows) {
 TEST(without_key_releases_nothing_is_hammered) {
   ChordFixture f;
   f.group();
-  f.terminal.pushKey('Q', 0, cellui::Input::Kind::UNKNOWN);
+  f.pushStamped('Q', 0, cellui::Input::Kind::UNKNOWN);
   f.ui->step();
   f.wait();
-  f.terminal.pushKey('R', 0, cellui::Input::Kind::UNKNOWN);
+  f.pushStamped('R', 0, cellui::Input::Kind::UNKNOWN);
   f.ui->step();
   f.wait();
   CHECK(f.alto(0) == (V{C, E, G, Asu}));
@@ -2486,10 +2565,22 @@ namespace {
 
 // The fresh song's track, then a group of `count` instrument tracks (a percussion track before the last, with `drums`), the
 // cursor on the group.
-struct StackFixture : ChordFixture {
-  explicit StackFixture(int count = 2, bool drums = false, Scale scale = Scale::OTONAL, bool armed = true, cellui::DisplayInfo display = {},
-                        const std::string & layout = "")
-      : ChordFixture(scale, {}, armed, std::move(display)) {
+template <class Host>
+struct StackFixtureOn : ChordFixtureOn<Host> {
+  using Base = ChordFixtureOn<Host>;
+  using Base::chord_keys_shifted;
+  using Base::controller;
+  using Base::downPlain;
+  using Base::downShift;
+  using Base::press;
+  using Base::ui;
+  using Base::upPlain;
+  using Base::upShift;
+  using Base::wait;
+
+  explicit StackFixtureOn(int count = 2, bool drums = false, Scale scale = Scale::OTONAL, bool armed = true, cellui::DisplayInfo display = {},
+                          const std::string & layout = "")
+      : Base(scale, {}, armed, std::move(display)) {
     chord_keys_shifted = false;
     auto group = std::make_unique<Group>();
     // A layout names the children in order: I an instrument, D a drum track, N a nested group with an instrument of its own.
@@ -2517,7 +2608,7 @@ struct StackFixture : ChordFixture {
   int nested = -1;
   std::vector<int> parts;
 
-  static StackFixture withLayout(const std::string & layout, bool armed = true) { return StackFixture(0, false, Scale::OTONAL, armed, {}, layout); }
+  static StackFixtureOn withLayout(const std::string & layout, bool armed = true) { return StackFixtureOn(0, false, Scale::OTONAL, armed, {}, layout); }
   void put(int id, int r, int column, int value) {
     Song::Edit edit(controller->getSong(), "test note", Song::Edit::Kind::CONTENT);
     auto target = resolveEditTarget(controller->getSong(), id, r);
@@ -2586,6 +2677,8 @@ struct StackFixture : ChordFixture {
     return out;
   }
 };
+
+using StackFixture = StackFixtureOn<DriverHost>;
 
 } // namespace
 
@@ -2780,7 +2873,7 @@ TEST(chord_stack_in_the_default_song) {
 TEST(chord_stack_cursor_extent) {
   cellui::DisplayInfo display;
   display.cell_borders = true;
-  StackFixture f(2, false, Scale::OTONAL, true, display);
+  StackFixtureOn<TerminalHost> f(2, false, Scale::OTONAL, true, display);
   f.execute("edit-step-increase");
   auto box = [&]() {
     std::set<int> rows, cols;
@@ -2991,7 +3084,7 @@ struct Pads {
   LaunchpadManager manager;
   Controller & controller;
   Pads(ChordFixture & f) : controller(*f.controller) {
-    UILoopAccess::wire(*f.ui, manager);
+    f.ui->wireLaunchpad(manager);
     manager.handleRawButton(96, 0, controller);
   }
   void pad(LaunchpadPadEvent::Kind kind, int velocity = 100) {
@@ -3206,7 +3299,7 @@ TEST(group_track_has_a_shortcut_on_both_keymaps) {
 
 // The chord graph: an entry for a chord by its id, a click and an edge followed each sound one on the current track.
 TEST(chord_graph_sounds_chords_by_id_and_by_click) {
-  StackFixture f(3);
+  StackFixtureOn<TerminalHost> f(3);
   auto & queue = f.controller->getPlaybackEventQueue();
   const auto struck = [&] {
     int count = 0;
@@ -3272,8 +3365,17 @@ TEST(chord_graph_sounds_chords_by_id_and_by_click) {
 namespace {
 
 // The chord graph open over a stack (or a lone instrument track), with what it strikes, glides and stops.
-struct GraphFixture : StackFixture {
-  explicit GraphFixture(Scale scale = Scale::OTONAL) : StackFixture(3, false, scale) {}
+template <class Host>
+struct GraphFixtureOn : StackFixtureOn<Host> {
+  using Base = StackFixtureOn<Host>;
+  using Base::advance;
+  using Base::controller;
+  using Base::execute;
+  using Base::inModal;
+  using Base::pushStamped;
+  using Base::ui;
+
+  explicit GraphFixtureOn(Scale scale = Scale::OTONAL) : Base(3, false, scale) {}
   cellui::Graph * graph = nullptr;
   int on = 0, off = 0, glides = 0;
   std::set<std::pair<int, int>> sounding; // (track, column)
@@ -3330,6 +3432,8 @@ struct GraphFixture : StackFixture {
   }
   bool named(const std::string & chord) { return label().rfind(chord, 0) == 0; }
 };
+
+using GraphFixture = GraphFixtureOn<DriverHost>;
 
 } // namespace
 
@@ -3481,7 +3585,7 @@ TEST(chord_graph_note_keys_hammer_on_and_off) {
 }
 
 TEST(chord_graph_button_takes_over_from_the_keys) {
-  GraphFixture f;
+  GraphFixtureOn<TerminalHost> f;
   f.open([&] {
     f.hold('z');
     f.hold('t');

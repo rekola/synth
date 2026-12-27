@@ -19,7 +19,7 @@
 class RouteRow : public cellui::Widget {
  public:
   // `sources`: what can be chosen, by the names shown.
-  RouteRow(cellui::ChildOf parent, std::vector<std::string> sources);
+  RouteRow(cellui::ChildOf parent, std::vector<std::string> sources, ParameterDescriptor::Offset offset);
 
   static constexpr int kRows = 2;
 

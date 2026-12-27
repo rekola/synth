@@ -340,8 +340,8 @@ seventh is named by its lowest note, a subharmonic seventh by its top note, its
 
 **Modulation**
 Moving a parameter by something other than an edit of it: what is stored stays
-the *base* value, and each routing adds an *offset* to it, in octaves for the
-parameters a routing can move.
+the *base* value, and each routing adds an *offset* to it, in octaves for a
+cutoff or an index, cents for the pitch and decibels for the volume.
 
 **Parameter**
 A setting of an instrument or effect with a name, a unit and a range. A routing

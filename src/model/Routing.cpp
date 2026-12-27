@@ -5,7 +5,7 @@
 #include <array>
 
 const ParameterDescriptor * findRoutingTarget(std::string_view name) {
-  static const std::array<const ParameterDescriptor *, 3> targets = {&kSoundFontCutoff, &kResonantFilterCutoff, &kFmIndex};
+  static const std::array<const ParameterDescriptor *, 5> targets = {&kSoundFontCutoff, &kResonantFilterCutoff, &kFmIndex, &kNotePitch, &kTrackVolume};
   for (auto * parameter : targets)
     if (name == parameter->name) return parameter;
   return nullptr;
@@ -18,7 +18,9 @@ void Routing::loadParameters(const ParameterSource & input) {
   depth = input.get<float>("depth", 0.0f);
   two_sided = input.get<std::string>("sides") == "two";
   // A song file is edited by hand: what is no number moves nothing.
-  if (!(depth >= -16.0f && depth <= 16.0f)) depth = 0.0f;
+  const auto parameter = findRoutingTarget(target);
+  const float limit = maxRoutingDepth(parameter ? parameter->offset : ParameterDescriptor::Offset::CENTS);
+  if (!(depth >= -limit && depth <= limit)) depth = 0.0f;
 }
 
 void Routing::storeParameters(ParameterSource & output) const {
