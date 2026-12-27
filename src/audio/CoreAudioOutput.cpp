@@ -1,9 +1,7 @@
 #include "CoreAudioOutput.h"
 
+#include "CoreAudioHal.h"
 #include "../util/CallbackGate.h"
-
-#include <AudioToolbox/AudioToolbox.h>
-#include <CoreAudio/CoreAudio.h>
 
 #include <Block.h>
 #include <dispatch/dispatch.h>
@@ -14,6 +12,7 @@
 #include <cstring>
 
 using namespace std;
+using namespace coreaudio::hal;
 
 namespace coreaudio {
 
@@ -76,89 +75,16 @@ callback(void * ref, AudioUnitRenderActionFlags *, const AudioTimeStamp *, UInt3
   return noErr;
 }
 
-string
-failure(const char * what, OSStatus s) {
-  return string(what) + " (" + to_string(static_cast<int>(s)) + ")";
-}
-
-AudioObjectPropertyAddress
-address(AudioObjectPropertySelector selector, AudioObjectPropertyScope scope = kAudioObjectPropertyScopeGlobal) {
-  return {selector, scope, kAudioObjectPropertyElementMain};
-}
-
-UInt32
-u32Property(AudioObjectID object, AudioObjectPropertySelector selector, AudioObjectPropertyScope scope = kAudioObjectPropertyScopeGlobal) {
-  UInt32 value = 0, size = sizeof(value);
-  auto a = address(selector, scope);
-  if (!object || AudioObjectGetPropertyData(object, &a, 0, nullptr, &size, &value) != noErr) return 0;
-  return value;
-}
-
-string
-stringOf(CFStringRef value) {
-  if (!value) return string();
-  char buffer[512] = {};
-  return CFStringGetCString(value, buffer, sizeof(buffer), kCFStringEncodingUTF8) ? string(buffer) : string();
-}
-
-string
-deviceString(AudioObjectID device, AudioObjectPropertySelector selector) {
-  CFStringRef value = nullptr;
-  UInt32 size = sizeof(value);
-  auto a = address(selector);
-  string result;
-  if (AudioObjectGetPropertyData(device, &a, 0, nullptr, &size, &value) == noErr && value) {
-    result = stringOf(value);
-    CFRelease(value);
-  }
-  return result;
-}
-
-bool
-hasOutputStream(AudioObjectID device) {
-  UInt32 size = 0;
-  auto a = address(kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput);
-  return AudioObjectGetPropertyDataSize(device, &a, 0, nullptr, &size) == noErr && size > 0;
-}
-
-AudioDeviceID
-deviceForUid(const string & uid) {
-  CFStringRef key = CFStringCreateWithCString(nullptr, uid.c_str(), kCFStringEncodingUTF8);
-  if (!key) return 0;
-  AudioDeviceID id = 0;
-  UInt32 size = sizeof(id);
-  auto a = address(kAudioHardwarePropertyTranslateUIDToDevice);
-  const OSStatus s = AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, sizeof(key), &key, &size, &id);
-  CFRelease(key);
-  return s == noErr && id != kAudioObjectUnknown && hasOutputStream(id) ? id : 0;
-}
-
 } // namespace
 
 vector<Device>
 outputDevices() {
-  vector<Device> result;
-  UInt32 size = 0;
-  auto a = address(kAudioHardwarePropertyDevices);
-  if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &a, 0, nullptr, &size) != noErr) return result;
-  vector<AudioDeviceID> ids(size / sizeof(AudioDeviceID));
-  size = static_cast<UInt32>(ids.size() * sizeof(AudioDeviceID));
-  if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, 0, nullptr, &size, ids.data()) != noErr) return result;
-  for (AudioDeviceID id : ids) {
-    if (!hasOutputStream(id)) continue;
-    Device device;
-    device.uid = deviceString(id, kAudioDevicePropertyDeviceUID);
-    device.name = deviceString(id, kAudioObjectPropertyName);
-    if (device.uid.empty()) continue;
-    if (device.name.empty()) device.name = device.uid;
-    result.push_back(std::move(device));
-  }
-  return result;
+  return hal::devices(kAudioObjectPropertyScopeOutput);
 }
 
 bool
 outputDeviceExists(const string & uid) {
-  return deviceForUid(uid) != 0;
+  return hal::deviceForUid(uid, kAudioObjectPropertyScopeOutput) != 0;
 }
 
 void
@@ -180,7 +106,7 @@ unique_ptr<Output>
 Output::open(const string & device_uid, int channels, int wanted_rate, bool adopt_rate, size_t wanted_buffer_frames, Config & config, string & error) {
   AudioDeviceID chosen = 0;
   if (!device_uid.empty()) {
-    chosen = deviceForUid(device_uid);
+    chosen = deviceForUid(device_uid, kAudioObjectPropertyScopeOutput);
     if (!chosen) {
       error = "no output device " + device_uid;
       return nullptr;

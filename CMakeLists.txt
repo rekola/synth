@@ -181,6 +181,9 @@ add_library(synth_engine STATIC
 	src/audio/OfflineRenderer.cpp
 	src/audio/NullAudio.cpp
 	src/audio/OutputRing.cpp
+	src/audio/InputRing.cpp
+	src/audio/CaptureSink.cpp
+	src/dsp/StreamResampler.cpp
 	src/midi/MidiInbox.cpp
 	src/audio/SampleFileLoader.cpp
 	src/audio/TimeStretcher.cpp
@@ -319,7 +322,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG 3e498ddbac69c7cd07761e9394c1dd6c740e9cf3)
+  GIT_TAG 475d58b43213b09ea28e8c34a473e5b1abb4ad24)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
@@ -456,9 +459,9 @@ if(SYNTH_BUILD_INTERACTIVE)
         target_link_libraries(synth_ui PUBLIC "-framework CoreMIDI" "-framework CoreFoundation")
       endif()
       if(SYNTH_ENABLE_COREAUDIO)
-        # Output on any device; no capture yet.
+        # Output and input on any device.
         target_compile_definitions(synth_engine PUBLIC SYNTH_HAVE_COREAUDIO)
-        target_sources(synth_ui PRIVATE src/audio/CoreAudioAudio.cpp src/audio/CoreAudioOutput.cpp)
+        target_sources(synth_ui PRIVATE src/audio/CoreAudioAudio.cpp src/audio/CoreAudioOutput.cpp src/audio/CoreAudioInput.cpp)
         target_link_libraries(synth_ui PUBLIC "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation")
       endif()
     endif()

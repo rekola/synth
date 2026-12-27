@@ -1854,6 +1854,8 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   // CUSTOM has nothing built for it yet.
   if (grid_mode == GridMode::CUSTOM) return;
 
+  if (ev.getKind() == LaunchpadPadEvent::PRESS) pressure_floors_.insert_or_assign(std::make_tuple(static_cast<int>(device_id), ev.getX(), ev.getY()), PressureFloor(ev.getVelocity()));
+
   // A pad the pattern editor took goes on to it: its release ends the note, and nothing else uses its pressure.
   auto editor_pad = std::make_tuple(static_cast<int>(device_id), ev.getX(), ev.getY());
   if (ev.getKind() != LaunchpadPadEvent::PRESS && editor_pads_.count(editor_pad)) {
@@ -1861,7 +1863,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
       editor_pads_.erase(editor_pad);
       if (editor_note_input_) editor_note_input_(0, 0, false, chordPadKey(static_cast<int>(device_id), ev), std::nullopt, false);
     } else if (editor_pad_pressure_ && LaunchpadProtocol::getModelInfo(ev.getModel()).poly_aftertouch) {
-      editor_pad_pressure_(chordPadKey(static_cast<int>(device_id), ev), ev.getVelocity());
+      editor_pad_pressure_(chordPadKey(static_cast<int>(device_id), ev), padPressure(ev));
     }
     return;
   }
@@ -1871,7 +1873,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
       chord_pads_.erase(editor_pad);
       controller.chordPlayer().release(chordPadKey(static_cast<int>(device_id), ev));
     } else if (LaunchpadProtocol::getModelInfo(ev.getModel()).poly_aftertouch) {
-      chordPadPressure(controller, chordPadKey(static_cast<int>(device_id), ev), ev.getVelocity());
+      chordPadPressure(controller, chordPadKey(static_cast<int>(device_id), ev), padPressure(ev));
     }
     return;
   }
@@ -2173,6 +2175,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     auto held_ptr = findActiveNotes(device_id, ev.getX(), ev.getY());
     if (!held_ptr || held_ptr->empty()) return; // no held note(s) to modulate
 
+    const auto raised = static_cast<short>(velocity::from7(padPressure(ev)));
     bool take_held = false;
     for (auto & held : *held_ptr) take_held = take_held || controller.isClipRecording(held.track_id);
     bool write_pressure = controller.isArrangementRecordArmed() || take_held;
@@ -2241,7 +2244,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
       // and plays the same row average that gets recorded.
       Song::Edit edit(song, "note pressure");
       if (!write_pressure) edit.discard();
-      auto pressure = controller.notePressure(row, held_track, column, static_cast<short>(velocity::from7(ev.getVelocity())), delay, write_row, current_row);
+      auto pressure = controller.notePressure(row, held_track, column, raised, delay, write_row, current_row);
       event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::NOTE_PRESSURE, controller.getCurrentSongName(), held_track, column, note_value, pressure));
     }
   }
@@ -2486,6 +2489,11 @@ LaunchpadManager::triggerAuditionStep(const Song & song, int track_id, Controlle
       event_queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller.getCurrentSongName(), track_id, column, note.getValue(), note.getVelocity()));
     }
   }
+}
+
+int LaunchpadManager::padPressure(const LaunchpadPadEvent & ev) {
+  auto found = pressure_floors_.find(std::make_tuple(ev.getDeviceIndex(), ev.getX(), ev.getY()));
+  return found == pressure_floors_.end() ? ev.getVelocity() : found->second.feed(ev.getVelocity());
 }
 
 void LaunchpadManager::chordPadPressure(Controller & controller, int key, int velocity) {

@@ -352,7 +352,7 @@ to a later phase.
 - **Smoothing.** It arrives as steps and is applied as steps today.
 - **A resting value of 0.** Per-note pressure rests at 1 now because the resonant filter and the tremolo use it as a factor.
   Those two keep their rule until they are destinations themselves.
-- **The Launchpad's pressure floor** (`plans/launchpad-pressure-floor.md`), not built yet. A hard strike reads as
+- **The Launchpad's pressure floor**, now built. A hard strike reads as
   high pressure at once, which is why the built-in brightness rule was turned off.
 
 It should be a visible setting on the track, off until chosen. Pressure that a SoundFont file asks for stays in the
@@ -536,7 +536,10 @@ documents.
 **Phase 2, afterwards:** routings on a group, which replace "a group's LFO"; percussion tracks; the `biquadFilter`; hertz;
 restart with each note.
 
-**Phase 3: pitch, volume and aftertouch.** Pitch and volume as destinations, then `-Vxy` and `-Txy`; the pressure floor, then
+**Phase 3: pitch, volume and aftertouch.** The pressure floor is built (`launchpad/PressureFloor.h`), to be tuned on
+hardware; aftertouch as a source is what remains.
+
+**Phase 3 as planned: pitch, volume and aftertouch.** Pitch and volume as destinations, then `-Vxy` and `-Txy`; the pressure floor, then
 aftertouch as a built-in source. Phase 3 was taken up before the rest of phase 2.
 
 The two destinations are built. A pitch routing counts in cents (to 2400), a volume routing in decibels (to 48).

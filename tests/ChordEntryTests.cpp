@@ -1,3 +1,4 @@
+#include "../src/launchpad/PressureFloor.h"
 #include "TestFramework.h"
 
 #include "DriverUIFixture.h"
@@ -8,6 +9,7 @@
 #include "../src/model/ArrangementOps.h"
 #include "../src/model/ChordMovement.h"
 #include "../src/model/ChordStack.h"
+#include "../src/effects/Amplifier.h"
 #include "../src/model/DefaultSong.h"
 #include "../src/model/Group.h"
 #include "../src/model/PercussionTrack.h"
@@ -935,13 +937,66 @@ TEST(chord_entry_sounds_the_written_notes) {
 // was pressed on.
 namespace {
 // The screen row of the palette's list line `k`, found from its title line.
-int chordPaletteLine(ChordFixture & f, int k) {
+template <class Fixture>
+int chordPaletteLine(Fixture & f, int k) {
   auto lines = f.lines();
   for (std::size_t i = 0; i < lines.size(); i++)
     if (lines[i].find("Chord: 3 notes") != std::string::npos) return static_cast<int>(i) - 8 + k;  // eight lines for the three notes
   return -1;
 }
 }  // namespace
+
+TEST(chord_palette_pages_with_the_paging_keys_and_stops_at_the_ends) {
+  ChordFixture f;
+  f.down('q');
+  f.up('q');
+  f.meta('/');
+  f.press(cellui::Key::Left, kModCtrl | cellui::kModShift);
+  CHECK(f.shows("Chord: 3 notes"));
+  const auto first = f.row(0);
+  CHECK(first == V({C, E, G}));
+  // Don't pin the harmony library's candidate count or the viewport size.
+  f.press(cellui::Key::PageDown);
+  CHECK(f.row(0) != first);
+  for (int i = 0; i < 32; ++i) f.press(cellui::Key::PageDown);
+  const auto last = f.row(0);
+  CHECK(last != first);
+  f.press(cellui::Key::PageDown);
+  CHECK(f.row(0) == last);
+  for (int i = 0; i < 32; ++i) f.press(cellui::Key::PageUp);
+  CHECK(f.row(0) == first);
+  f.press(cellui::Key::PageUp);
+  CHECK(f.row(0) == first);
+}
+
+TEST(chord_palette_wheel_browses_without_choosing_and_a_line_is_chosen_on_release) {
+  ChordFixtureOn<TerminalHost> f;
+  f.down('q');
+  f.up('q');
+  f.meta('/');
+  f.press(cellui::Key::Left, kModCtrl | cellui::kModShift);
+  const auto first_chord = f.row(0);
+  const int first = chordPaletteLine(f, 0);
+  CHECK(first > 0);
+  if (first <= 0) return;
+  f.wheel(first + 2, 10);
+  f.wheel(first + 2, 10, false);
+  CHECK(f.shows("Chord: 3 notes"));
+  CHECK(f.row(0) == first_chord);
+  f.terminal.pushMouse(first + 3, 10, cellui::Key::Button1, 0, cellui::Input::Kind::PRESS);
+  f.ui->step();
+  f.terminal.pushMouse(first + 8, 10, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+  f.ui->step();
+  CHECK(f.shows("Chord: 3 notes"));
+  CHECK(f.row(0) == first_chord);
+  f.terminal.pushMouse(first + 1, 10, cellui::Key::Button1, 0, cellui::Input::Kind::PRESS);
+  f.ui->step();
+  CHECK(f.row(0) == first_chord);
+  f.terminal.pushMouse(first + 1, 10, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+  f.ui->step();
+  CHECK(!f.shows("Chord: 3 notes"));
+  CHECK(f.row(0) != first_chord);
+}
 
 // The setting "borrowed chords" is switched in the chord palette: Tab moves the focus to its check box and
 // Space toggles it, and the candidates change at once.
@@ -2636,6 +2691,26 @@ TEST(chord_stack_registers_are_shared_by_the_number_of_tracks) {
   }
 }
 
+TEST(chord_stack_effect_wrappers_preserve_registers_and_note_entry) {
+  StackFixture f(2);
+  auto & song = f.controller->getSong();
+  const int wrapper = song.wrapTrack(f.parts[0], std::make_unique<Amplifier>());
+  CHECK(wrapper >= 0);
+  CHECK(song.wrapTrack(wrapper, std::make_unique<Amplifier>()) >= 0);
+  CHECK(song.wrapTrack(f.parts[1], std::make_unique<Amplifier>()) >= 0);
+  f.ui->step();
+  CHECK(ChordStack::isGrouped(song, f.parts[0]));
+  CHECK(ChordStack::isGrouped(song, f.parts[1]));
+  CHECK(ChordStack::registersIn(song, f.parts[0]) == "B");
+  CHECK(ChordStack::registersIn(song, f.parts[1]) == "T A S");
+  CHECK(ChordStack::leadOf(song, f.stack_id) == f.parts[0]);
+  CHECK(ChordStack::holds(song, f.stack_id, f.parts[1]));
+  f.tap('z');
+  CHECK(f.rowOf(f.parts[0], 0) == V({-106}));
+  f.tapShifted('z');
+  CHECK(f.rowOf(f.parts[1], 1) == V({-53, -22, 0}));
+}
+
 TEST(chord_stack_split_follows_a_track_added_to_the_group) {
   StackFixture f(2);
   auto added = f.controller->getSong().addTrack(std::make_unique<InstrumentTrack>(0), f.parts.back()).getInternalId();
@@ -3626,4 +3701,22 @@ TEST(chord_audition_keeps_the_explicit_ratio_on_a_shared_key) {
     CHECK_NEAR(event->getTuningCorrection().value_or(0.0), alternate.correctionCents(53), 1e-9);
   }
   CHECK(struck == 1);
+}
+
+// A pad has one sensor: what it reads just after the strike is the strike.
+TEST(pad_pressure_is_what_is_added_above_the_strike) {
+  PressureFloor hard(100);
+  for (int i = 0; i < 20; i++) CHECK(hard.feed(100) == 0);
+  int pushed = 0;
+  for (int i = 0; i < 20; i++) pushed = hard.feed(127);
+  CHECK(pushed == 127);
+  // Easing off lowers the floor, so pushing again from there counts from it.
+  int eased = 127;
+  for (int i = 0; i < 40; i++) eased = hard.feed(60);
+  CHECK(eased == 0);
+  for (int i = 0; i < 40; i++) pushed = hard.feed(100);
+  CHECK(pushed > 70 && pushed < 80); // 40 of the 67 above the floor
+
+  PressureFloor at_the_top(127);
+  for (int i = 0; i < 20; i++) CHECK(at_the_top.feed(127) == 0);
 }

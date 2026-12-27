@@ -6,12 +6,22 @@
 
 #include <algorithm>
 
+// Effects around a single track do not change its role in the group. A
+// shared effect (or an inner group) is not a single pitched instrument.
+static const Track & unwrapSingleEffects(const Track & track) {
+  const Track * leaf = &track;
+  while (leaf->getType() == TrackType::EFFECT && leaf->getChildren().size() == 1)
+    leaf = leaf->getChildren().front().get();
+  return *leaf;
+}
+
 std::optional<ChordStack> ChordStack::of(const Song & song, int track_id) {
   auto track = song.getMasterTrack().getChildByInternalId(track_id);
   if (!track || track->getType() != TrackType::GROUP) return std::nullopt;
   ChordStack stack;
   for (auto & child : track->getChildren()) {
-    if (child->getType() == TrackType::INSTRUMENT_CONTROL && static_cast<int>(stack.children_.size()) < kRegisters) stack.children_.push_back(child->getInternalId());
+    const auto & leaf = unwrapSingleEffects(*child);
+    if (leaf.getType() == TrackType::INSTRUMENT_CONTROL && static_cast<int>(stack.children_.size()) < kRegisters) stack.children_.push_back(leaf.getInternalId());
   }
   if (stack.children_.empty()) return std::nullopt;
   // The registers each child takes, going up from the Bass.
@@ -37,7 +47,7 @@ bool ChordStack::holds(const Song & song, int group_id, int child_id) {
 
 static const Track * parentGroup(const Track & track, int track_id) {
   for (auto & child : track.getChildren()) {
-    if (child->getInternalId() == track_id) return track.getType() == TrackType::GROUP ? &track : nullptr;
+    if (track.getType() == TrackType::GROUP && unwrapSingleEffects(*child).getInternalId() == track_id) return &track;
     if (auto found = parentGroup(*child, track_id)) return found;
   }
   return nullptr;

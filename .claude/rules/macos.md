@@ -19,7 +19,7 @@ libstdc++ cannot link. Clang does not search `/opt/homebrew`, so set
 Core Audio output only (`CoreAudioAudio`, on `SYNTH_ENABLE_COREAUDIO`): the
 default device (the unit follows it) or one named `coreaudio:<uid>` (the
 system's UID string, `DeviceSettings.h`; an AUHAL unit with that device, output
-only), no capture. A switch opens the new unit and ring first and only then
+only). A switch opens the new unit and ring first and only then
 lets the old go, with the song's rate kept (the system converts) and the xrun
 count carried over; a switch that fails keeps what plays. A chosen device that
 is unplugged is noticed by a `DeviceIsAlive` listener (a block on a global queue
@@ -39,7 +39,26 @@ timed polling. Latency is the queued frames plus the device's, stream's, safety
 offset and buffer, read from the system each time; xruns are the callbacks that
 found less than they asked for. `CallbackGate` makes teardown safe: the
 output's destructor closes the gate (waiting for a callback inside) before the
-unit is stopped and before the ring goes. MIDI is Core MIDI (`SYNTH_ENABLE_COREMIDI`): a source is chosen
+unit is stopped and before the ring goes.
+
+Capture (`CoreAudioInput.cpp`, an AUHAL unit with input enabled and output off;
+what both Apple files read from the system is `CoreAudioHal.h`): the unit is
+opened at start but runs only between `startRecording()` and `stopRecording()`,
+so the microphone permission is asked at the first take, not at launch. Its
+callback renders the device's first channel into preallocated buffers and calls
+`CaptureSink::feed()`, which brings it to the song's rate with
+`dsp::StreamResampler` (windowed sinc, a whole-number position so the result
+does not depend on the callback sizes; AUHAL input cannot convert a rate) and
+writes the portable `InputRing`, which wakes `wait()` once a block is queued and
+counts input it had no room for (`captureOverrunCount()`). `stopRecording()`
+discards what was queued. `setCaptureDevice()` opens the new unit first and
+replaces the old only on success, carrying a running take on; an input that is
+unplugged moves to the default at the next `record()`, or leaves recording
+unavailable if there is none. No input device (the CI runner has none) is
+`hasCaptureDevice() == false`, not a failure. Tested on Linux against a
+stand-in for `coreaudio::Input`.
+
+MIDI is Core MIDI (`SYNTH_ENABLE_COREMIDI`): a source is chosen
 by `coremidi:<unique id>` (`DeviceSettings.h`), not its name; `CoreMidiInput.cpp` follows
 it with `MidiSourceFollower` and `CoreMidiPorts.cpp` is the Launchpad's port
 backend (a port is a device's entity with a source and a destination).

@@ -48,7 +48,7 @@ default there): the default output device at the device's own rate, or
 another output device chosen in the device picker or with
 `--playback-device "coreaudio:<uid>"` (`--list-devices` prints the values; the
 song keeps its rate and the system converts; if the device is unplugged
-playback moves to the default). Recording is not there yet. MIDI is Core MIDI
+playback moves to the default). Recording is one channel of an input device (the default, or one chosen with `--capture-device "coreaudio:<uid>"`), brought to the song's rate; the first take asks for microphone permission. MIDI is Core MIDI
 (`SYNTH_ENABLE_COREMIDI`): a keyboard plays notes, and a Launchpad is found and
 driven through its two-way ports. ALSA is
 Linux only, so `SYNTH_ENABLE_ALSA` is off, and the audio device lists offer

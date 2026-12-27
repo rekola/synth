@@ -177,7 +177,10 @@ class ResonantFilterTrackState : public LiveEffectState<ResonantFilter, Resonant
       }
       curve_.set(aimed ? &found->second.spec : nullptr);
     }
-    return curve_.render(frames, context, track_id_);
+    // The children have already rendered; this effect consumes the
+    // offsets before the next track effect runs on this thread.
+    static thread_local ModulationScratch scratch;
+    return curve_.render(frames, context, track_id_, scratch);
   }
 
  private:

@@ -3,7 +3,9 @@
 #include "ui/Glyphs.h"
 #include "TestFramework.h"
 #include "../src/effects/Equalizer.h"
+#include "../src/effects/EffectEdits.h"
 #include "../src/util/FloatText.h"
+#include "../src/ui/RackPanel.h"
 #include <cellui/Semantics.h>
 #include "../src/ui/PerformanceProfile.h"
 #include "../src/ui/ScopeRefresh.h"
@@ -1314,6 +1316,13 @@ struct RackFixture : UIFixture {
     ui->step();
     return result == cellui::ActionResult::Applied;
   }
+  // The heading of a column.
+  void goTo(const std::string & column) {
+    auto head = control(column, cellui::Role::Button);
+    CHECK(head != nullptr);
+    if (head) app->input().setFocus(head);
+    ui->step();
+  }
   std::string value(const EffectPlace & place, const std::string & name) const {
     auto values = effectedit::values(song(), place);
     auto it = values.find(name);
@@ -1481,7 +1490,7 @@ TEST(rack_edits_a_bus_effect_and_undo_shows_in_the_panel) {
   const auto place = EffectPlace::bus(0);
   CHECK(effectedit::element(f.song(), place) != "");
   effectedit::replace(f.song(), place, {"reverb", {}});
-  f.step();
+  f.focusTitle("Send Bus");
   const auto before = f.value(place, "damping");
   CHECK(f.set("Damping", 0.9));
   CHECK_NEAR(float_text::parse(f.value(place, "damping")), 0.9f, 1e-4f);
@@ -1509,7 +1518,7 @@ TEST(rack_kills_yanks_and_moves_effects) {
   DriverRack f;
   effectedit::replace(f.song(), EffectPlace::bus(0), {"reverb", {}});
   effectedit::replace(f.song(), EffectPlace::bus(1), {"delay", {}});
-  f.step();
+  f.focusTitle("Send Bus");
   f.focusTitle("A  Reverb");
   f.execute("kill-region");
   CHECK(effectedit::element(f.song(), EffectPlace::bus(0)).empty());
@@ -1523,7 +1532,7 @@ TEST(rack_effect_cut_during_a_drag_leaves_undo_working) {
   RackFixture f;
   const auto place = EffectPlace::bus(0);
   effectedit::replace(f.song(), place, {"reverb", {}});
-  f.ui->step();
+  f.goTo("Send Bus");
   const auto before = f.value(place, "damping");
   auto knob = f.control("Damping");
   CHECK(knob != nullptr);
@@ -1551,7 +1560,7 @@ TEST(rack_choose_effect_preset_offers_the_presets) {
   DriverRack f;
   const auto place = EffectPlace::bus(0);
   effectedit::replace(f.song(), place, {"reverb", {}});
-  f.step();
+  f.focusTitle("Send Bus");
   f.focusTitle("A  Reverb");
   f.inModal([&] {
     f.step();
@@ -1568,6 +1577,7 @@ TEST(rack_marks_a_changed_preset) {
   DriverRack f;
   const auto place = EffectPlace::bus(1);
   effectedit::replace(f.song(), place, {"delay", {}});
+  f.focusTitle("Send Bus");
   auto shown = [&] {
     f.step();
     for (auto & line : f.lines())
@@ -1593,7 +1603,7 @@ TEST(rack_units_are_dragged_by_the_title) {
   RackFixture f;
   effectedit::replace(f.song(), EffectPlace::bus(0), {"reverb", {}});
   effectedit::replace(f.song(), EffectPlace::bus(1), {"delay", {}});
-  f.ui->step();
+  f.goTo("Send Bus");
   auto drag = [&](bool escape) {
     auto from = f.control("A  Reverb", cellui::Role::Button), to = f.control("B  Delay", cellui::Role::Button);
     CHECK(from && to);
@@ -1616,6 +1626,170 @@ TEST(rack_units_are_dragged_by_the_title) {
   CHECK(effectedit::element(f.song(), EffectPlace::bus(1)) == "reverb");
   f.execute("undo");
   CHECK(effectedit::element(f.song(), EffectPlace::bus(0)) == "reverb");
+}
+
+// A song with a group of two tracks, an effect around the group and one around its first track.
+struct RackColumns : DriverRack {
+  int group, first, second;
+  EffectPlace around_group, around_first;
+  RackColumns() : around_group(EffectPlace::track(0)), around_first(EffectPlace::track(0)) {
+    auto made = std::make_unique<Group>();
+    made->setName("Strings");
+    first = made->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId();
+    second = made->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId();
+    auto & song = controller->getSong();
+    group = song.addTrack(std::move(made)).getInternalId();
+    around_group = effectedit::add(song, group, {"chorus", {}});
+    around_first = effectedit::add(song, first, {"phaser", {}});
+    song.setCurrentTrackId(first);
+    step();
+  }
+  int count(const std::string & name) {
+    int out = 0;
+    for (auto & target : driver.findAll(cellui::Role::Button)) out += target.name == name;
+    return out;
+  }
+  std::string focused() {
+    for (auto & target : driver.findAll(cellui::Role::Button))
+      if (driver.read(target).state.focused) return target.name;
+    return {};
+  }
+};
+
+TEST(rack_shows_an_effect_once_in_the_column_of_what_it_is_around) {
+  RackColumns f;
+  f.driver.resize(60, 400);
+  f.step();
+  CHECK(f.count("Chorus") == 1);
+  CHECK(f.count("Phaser") == 1);
+  // Both tracks lead to the group, which leads to the master as the other tracks do.
+  CHECK(f.count("→ Strings") == 2);
+  f.focusTitle("→ Strings");
+  f.press(cellui::Key::Enter);
+  CHECK(f.focused() == "Strings");
+  CHECK(f.song().getCurrentTrackId() == f.first);
+}
+
+TEST(rack_column_with_the_focus_is_the_current_track) {
+  RackColumns f;
+  f.press(cellui::Key::Right, cellui::kModCtrl);
+  CHECK(f.song().getCurrentTrackId() == f.second);
+  f.press(cellui::Key::Left, cellui::kModCtrl);
+  CHECK(f.song().getCurrentTrackId() == f.first);
+  // The track chosen elsewhere takes the focus along.
+  f.song().setCurrentTrackId(f.second);
+  f.step();
+  f.press(cellui::Key::Left, cellui::kModCtrl);
+  CHECK(f.song().getCurrentTrackId() == f.first);
+}
+
+TEST(rack_left_and_right_reach_every_column) {
+  RackColumns f;
+  f.focusTitle("Master");
+  for (int i = 0; i < 200 && f.focused() != "Sources"; i++) f.press(cellui::Key::Right);
+  CHECK(f.focused() == "Sources");
+  for (int i = 0; i < 400 && f.focused() != "Strings"; i++) {
+    f.press(cellui::Key::Left);
+    // What has the focus is always in view.
+    const auto at = f.driver.app().input().focused();
+    CHECK(at != nullptr);
+    if (!at) break;
+    const auto [row, col] = at->screenPosition();
+    CHECK(row >= 0 && row < 40 && col >= 0 && col < 120);
+  }
+  CHECK(f.focused() == "Strings");
+}
+
+TEST(rack_folded_column_shows_its_titles_and_opens_at_one) {
+  RackColumns f;
+  f.focusTitle("Phaser");
+  CHECK(f.control("Stages").valid());
+  f.execute("fold-rack-column");
+  CHECK(!f.control("Stages").valid());
+  CHECK(f.control("Phaser", cellui::Role::Button).valid());
+  f.focusTitle("Phaser");
+  f.press(cellui::Key::Enter);
+  CHECK(f.control("Stages").valid());
+  CHECK(f.focused() == "Phaser");
+}
+
+TEST(rack_column_that_goes_gives_its_focus_to_another) {
+  RackColumns f;
+  f.focusTitle("Phaser");
+  f.execute("delete-track");
+  f.step();
+  CHECK(f.song().getMasterTrack().getChildByInternalId(f.first) == nullptr);
+  CHECK(!f.focused().empty());
+  f.execute("undo");
+  f.focusTitle("Phaser");
+  f.execute("remove-effect");
+  CHECK(f.count("Phaser") == 0);
+  CHECK(!f.focused().empty());
+}
+
+// The wheel over a column, and its scrollbar, move that column alone.
+TEST(rack_columns_scroll_each_by_itself) {
+  RackFixture f;
+  effectedit::replace(f.song(), EffectPlace::bus(0), {"reverb", {}});
+  effectedit::replace(f.song(), EffectPlace::bus(1), {"delay", {}});
+  f.terminal.resize(20, 140);
+  f.goTo("Send Bus");
+  auto rowOf = [&](const std::string & name) {
+    auto title = f.control(name, cellui::Role::Button);
+    return title ? title->screenPosition().first : -1000;
+  };
+  const auto [top, left] = f.control("Send Bus", cellui::Role::Button)->screenPosition();
+  const int start = rowOf("B  Delay"), beside = rowOf("Add effect");
+  f.terminal.pushMouse(top + 2, left, cellui::Key::Button5);
+  f.ui->step();
+  CHECK(rowOf("B  Delay") < start);
+  CHECK(rowOf("Add effect") == beside);
+  CHECK(rowOf("Send Bus") == top);
+  const int bar = left + f.control("Send Bus", cellui::Role::Button)->getDim().second;
+  f.terminal.pushMouse(top + 1, bar, cellui::Key::Button1);
+  f.terminal.pushMotion(top + 1, bar);
+  f.terminal.pushMouse(top + 1, bar, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+  f.ui->step();
+  CHECK(rowOf("B  Delay") == start);
+}
+
+TEST(rack_effects_are_one_below_another_and_sources_side_by_side) {
+  RackFixture f;
+  auto & song = f.song();
+  {
+    Song::Edit edit(song, "sources");
+    song.addSource("lfo");
+    song.addSource("lfo");
+  }
+  const int id = song.getCurrentTrackId();
+  effectedit::add(song, id, {"chorus", {}});
+  effectedit::add(song, id, {"tremolo", {}});
+  f.terminal.resize(50, 140);
+  f.ui->step();
+  auto at = [&](const std::string & name) { return f.control(name, cellui::Role::Button)->screenPosition(); };
+  // The sound goes through the tremolo first.
+  CHECK(at("Tremolo").first < at("Chorus").first);
+  CHECK(at("Tremolo").second == at("Chorus").second);
+  // On a screen that holds one source the focus brings the other in.
+  f.terminal.resize(24, 60);
+  f.goTo("Sources"); // only the columns in view are kept up to the song
+  f.goTo("LFO 1");
+  const auto first = at("LFO 1");
+  CHECK(first.first == at("LFO 2").first && first.second < at("LFO 2").second);
+  f.press(cellui::Key::Down);
+  f.ui->step();
+  CHECK(at("LFO 2").second < 10);
+}
+
+// Every panel has room for its controls in the rack units it is given.
+TEST(rack_panels_fit_their_rack_units) {
+  RackFixture f;
+  for (const bool bus : {false, true})
+    for (auto & [name, effect] : effectedit::available(bus)) {
+      if (effectParameters(effect.element).empty()) continue;
+      auto panel = RackPanel::make(cellui::ChildOf(*f.ui), effect.element, f.app->charts(), 44100.0f, true);
+      CHECK(panel->fits());
+    }
 }
 
 TEST(tab_goes_round_the_three_views) {

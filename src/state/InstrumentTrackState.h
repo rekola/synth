@@ -76,8 +76,11 @@
                         followRoutings(context);
                         auto instrument = getInstrumentSource(instruments);
                         if (instrument) {
+                          // Leaf renders on this thread are sequential; all voice curves
+                          // must survive until its voices finish the block.
+                          static thread_local std::array<ModulationScratch, kVoiceCurves> scratch;
                           std::array<const float *, kVoiceCurves> modulation;
-                          for (size_t c = 0; c < curves_.size(); c++) modulation[c] = curves_[c].render(frames, context, getTrackId());
+                          for (size_t c = 0; c < curves_.size(); c++) modulation[c] = curves_[c].render(frames, context, getTrackId(), scratch[c]);
                           auto & pending_events = context.getPendingEvents(getTrackId());
                           auto & pending_azimuth = context.getPendingAzimuthTicks(getTrackId());
                           auto & pending_slides = context.getPendingPitchSlides(getTrackId());

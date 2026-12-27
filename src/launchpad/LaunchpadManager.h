@@ -1,6 +1,7 @@
 #ifndef _LAUNCHPADMANAGER_H_
 #define _LAUNCHPADMANAGER_H_
 
+#include "PressureFloor.h"
 #include "../doc/Document.h"
 #include "../model/Tuning.h"
 #include "../model/Color.h"
@@ -1286,6 +1287,10 @@ class LaunchpadManager {
   std::function<void(int pad_id, int velocity)> editor_pad_pressure_;
   // Sends pressure to what the chord player sounds under a pad's key.
   void chordPadPressure(Controller & controller, int key, int velocity);
+  // By pad (device, x, y), from its last press.
+  std::map<std::tuple<int, int, int>, PressureFloor> pressure_floors_;
+  // An aftertouch event's pressure above that pad's floor.
+  int padPressure(const LaunchpadPadEvent & ev);
   std::set<std::tuple<int, int, int>> editor_pads_;
   std::set<std::tuple<int, int, int>> chord_pads_; // pads the chord player holds, until their release
 };

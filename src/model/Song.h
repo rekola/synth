@@ -700,7 +700,8 @@ class Song : public SongObject {
   // exists for the same reason.
   std::vector<int> getPlayableTrackIds() const;
   // Live View's columns: the playable tracks, each group before the ones it holds.
-  std::vector<int> getClipColumnIds() const;
+  // The tracks of a group folded in the grid are left out, unless asked for.
+  std::vector<int> getClipColumnIds(bool leave_out_folded = true) const;
   bool isGroupTrack(int track_id) const;
   // The playable tracks of a group; a playable track itself.
   std::vector<int> getPlayableTrackIdsUnder(int track_id) const;
