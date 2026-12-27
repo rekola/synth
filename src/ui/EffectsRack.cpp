@@ -28,7 +28,6 @@
 
 using cellui::EventContext;
 using cellui::Handled;
-using cellui::Knob;
 using cellui::Phase;
 using cellui::ValueScale;
 
@@ -437,7 +436,6 @@ bool EffectsRack::render(const StyleProvider & styles, bool refresh, bool focuse
         unit->title.restyle(styles);
         unit->skin = skinOf(styles.panel(PanelLook::PLAIN));
         if (unit->preset) unit->preset->setSkin(unit->skin);
-        for (auto & knob : unit->sends) knob->setSkin(unit->skin);
         for (auto & row : unit->route_rows) row->restyle(unit->skin, styles.panel(PanelLook::PLAIN).quiet);
         if (unit->panel) {
           unit->panel->restyle(styles);
@@ -622,12 +620,11 @@ std::vector<EffectsRack::Model> EffectsRack::models(int which) const {
     }
     return out;
   }
-  // As the sound goes: what makes it, the effects from the innermost out, where it is sent and what it goes on to.
+  // As the sound goes: what makes it, the effects from the innermost out, and what it goes on to.
   const auto place = EffectPlace::track(which);
   if (isTrack(which)) out.push_back({Kind::INSTRUMENT, place, ""});
   for (int id : effectsIn(which)) out.push_back({Kind::EFFECT, EffectPlace::track(id), effectedit::element(song(), EffectPlace::track(id))});
   out.push_back({Kind::ADD, place, ""});
-  if (isTrack(which)) out.push_back({Kind::SENDS, place, ""});
   if (!isMaster(which)) out.push_back({Kind::LINK, place, ""});
   return out;
 }
@@ -761,29 +758,6 @@ std::unique_ptr<EffectsRack::Unit> EffectsRack::make(Column & column, Model mode
     keep.push_back(unit.panel->menu_requested.connect([this](cellui::Widget * control, int row, int col) { controlMenu(control, row, col); }));
     for (auto child : unit.panel->children()) watchFocus(keep, *child);
   }
-  if (unit.model.kind == Kind::SENDS) {
-    const int track = place.track_id;
-    for (int send : {0, 1, 2}) {
-      auto knob = std::make_unique<Knob>(cellui::ChildOf(unit), send == 0 ? "Main" : send == 1 ? "Send A"
-                                                                                               : "Send B",
-                                         ValueScale::gain());
-      knob->setSkin(unit.skin);
-      knob->setDefaultValue(send == 0 ? 1.0f : 0.0f);
-      keep.push_back(knob->changed.connect([this, track, send](float level) {
-        const float db = sendLinearToDb(level);
-        if (send == 0)
-          getController().setTrackSendMain(track, db);
-        else if (send == 1)
-          getController().setTrackSendA(track, db);
-        else
-          getController().setTrackSendB(track, db);
-      }));
-      keep.push_back(knob->turn_began.connect([this, &unit] { beginTurn(unit, "set send"); }));
-      keep.push_back(knob->turn_ended.connect([this] { endTurn(); }));
-      watchFocus(keep, *knob);
-      unit.sends.push_back(std::move(knob));
-    }
-  }
   watchFocus(keep, unit.title);
   return made;
 }
@@ -808,18 +782,6 @@ void EffectsRack::feed(Unit & unit) {
       look.name = std::string(glyph::kRoutedTo) + " " + nameOf(next);
       look.offers = look.link = true;
       for (int id : effectsIn(next)) look.note += (look.note.empty() ? "" : ", ") + effectedit::name(song, EffectPlace::track(id));
-      break;
-    }
-    case Kind::SENDS: {
-      look.name = "Sends";
-      auto track = song.getMasterTrack().getChildByInternalId(place.track_id);
-      if (!track) break;
-      const auto sends = track->getSends();
-      const float levels[] = {sends.main, sends.a, sends.b};
-      for (size_t i = 0; i < unit.sends.size(); i++)
-        if (!unit.sends[i]->turning()) unit.sends[i]->setValue(levels[i]);
-      for (int slot : {0, 1})
-        if (!effectedit::element(song, EffectPlace::bus(slot)).empty()) look.note += std::string(look.note.empty() ? "" : ", ") + slotName(slot) + " " + effectedit::name(song, EffectPlace::bus(slot));
       break;
     }
     case Kind::ADD_SOURCE:
@@ -1000,17 +962,6 @@ void EffectsRack::arrange(Column & column) {
         high += panel_rows;
       }
     }
-    if (!unit->sends.empty()) {
-      const int knob_rows = Knob::rowsOf(Knob::Size::SMALL), knob_cols = Knob::colsOf(Knob::Size::SMALL);
-      int col = 2;
-      for (auto & knob : unit->sends) {
-        knob->setVisible(open);
-        knob->resize(knob_rows, knob_cols);
-        knob->place(1, col);
-        col += knob_cols + 1;
-      }
-      if (open) high += knob_rows;
-    }
     for (auto & route : unit->route_rows) {
       route->setVisible(open);
       if (!open) continue;
@@ -1088,7 +1039,6 @@ std::vector<cellui::Widget *> EffectsRack::stops(const Unit & unit) const {
   if (u.column.folded) return {&u.title};
   if (u.panel)
     for (auto control : u.panel->controls()) out.push_back(control);
-  for (auto & knob : u.sends) out.push_back(knob.get());
   if (u.level) out.push_back(u.level.get());
   for (auto & route : u.route_rows)
     for (auto control : route->controls()) out.push_back(control);
@@ -1263,7 +1213,7 @@ void EffectsRack::afterPut(const EffectPlace & place) {
 void EffectsRack::offerEffects(Unit & unit, int row, int col) {
   if (unit.model.kind == Kind::ADD_SOURCE) return addSource();
   if (unit.model.kind == Kind::LINK) return goTo(nextOf(unit.model.place.track_id));
-  if (unit.model.kind == Kind::INSTRUMENT || unit.model.kind == Kind::SENDS || unit.model.kind == Kind::SOURCE) return;
+  if (unit.model.kind == Kind::INSTRUMENT || unit.model.kind == Kind::SOURCE) return;
   auto alive = unit.life();
   const auto offered = effectedit::available(unit.model.place.isBus());
   std::vector<std::string> names;

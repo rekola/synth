@@ -98,7 +98,6 @@ class EffectsRack : public UIElement {
                     EMPTY_SLOT,
                     ADD,
                     INSTRUMENT,
-                    SENDS,
                     LINK,
                     SOURCE,
                     ADD_SOURCE };
@@ -129,7 +128,6 @@ class EffectsRack : public UIElement {
     std::unique_ptr<cellui::SegmentedControl> preset;
     std::unique_ptr<cellui::Fader> level; // a bus effect's return
     std::unique_ptr<RackPanel> panel;
-    std::vector<std::unique_ptr<cellui::Knob>> sends;
     std::string preset_mark; // which preset has the mark of a changed one, as its label shows it
     EffectValues defaults;
     std::optional<std::string> defaults_of; // the preset they are of
