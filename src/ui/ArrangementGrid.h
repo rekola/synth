@@ -215,7 +215,7 @@ class ArrangementGrid : public UIElement {
   std::tuple<int, int, int, int> laid_out_{-1, -1, -1, -1};
   bool current_smooth_playhead_ = false;
   int current_scroll_row_ = -1;
-  std::chrono::steady_clock::time_point last_tick_ = std::chrono::steady_clock::now();
+  std::chrono::steady_clock::time_point last_tick_; // UI time
   bool current_focused_ = false;
   float focus_ = 0.0f;
   cellui::Fades fades_;
