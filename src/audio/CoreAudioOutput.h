@@ -35,6 +35,7 @@ bool outputDeviceExists(const std::string & uid);
 class Output {
  public:
   struct Impl;
+  struct Shared;
   // Stops the unit and waits for a callback in progress before anything the
   // callback used can go.
   ~Output();
@@ -47,6 +48,14 @@ class Output {
   // for is the latency had. Not running yet. Null with `error` set if it cannot.
   static std::unique_ptr<Output> open(const std::string & device_uid, int channels, int rate, bool adopt_rate, size_t wanted_buffer_frames, Config & config,
                                       std::string & error);
+
+  // Called from a thread of the system's when the device chosen by uid is gone
+  // (unplugged, or its driver quit): `hook(context)` only wakes someone, and
+  // lost() then says why. Set before start(); never fires for the default
+  // output, which the system moves to another device itself. The hook is not
+  // called after this object is destroyed.
+  void setLostHook(void (*hook)(void *), void * context);
+  bool lost() const;
 
   // Starts calling `render`, which must stay valid until this is destroyed.
   bool start(RenderFn render, void * self, std::string & error);
