@@ -456,7 +456,7 @@ if(SYNTH_BUILD_INTERACTIVE)
         target_link_libraries(synth_ui PUBLIC "-framework CoreMIDI" "-framework CoreFoundation")
       endif()
       if(SYNTH_ENABLE_COREAUDIO)
-        # Output on the default device only: no capture, device lists or MIDI yet.
+        # Output on any device; no capture yet.
         target_compile_definitions(synth_engine PUBLIC SYNTH_HAVE_COREAUDIO)
         target_sources(synth_ui PRIVATE src/audio/CoreAudioAudio.cpp src/audio/CoreAudioOutput.cpp)
         target_link_libraries(synth_ui PUBLIC "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation")

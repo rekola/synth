@@ -450,3 +450,12 @@ TEST(core_midi_source_specs_name_the_id_and_nothing_else) {
   CHECK(!parseCoreMidiSpec("Keystation 49", id));
   CHECK(!parseCoreMidiSpec("", id));
 }
+
+TEST(core_audio_device_specs_name_the_uid_and_nothing_else) {
+  CHECK(coreAudioSpec("AppleUSBAudioEngine:Foo:Bar:1") == "coreaudio:AppleUSBAudioEngine:Foo:Bar:1");
+  string uid;
+  CHECK(parseCoreAudioSpec("coreaudio:AppleUSBAudioEngine:Foo:Bar:1", uid) && uid == "AppleUSBAudioEngine:Foo:Bar:1");
+  CHECK(!parseCoreAudioSpec("coreaudio:", uid));
+  CHECK(!parseCoreAudioSpec("pw:node", uid));
+  CHECK(!parseCoreAudioSpec("", uid));
+}
