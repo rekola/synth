@@ -146,6 +146,17 @@ std::map<std::string, long> threadCpuTicks() { return {}; }
 }
 using namespace fmt;
 
+struct InteractiveUI::Turn {
+  std::chrono::steady_clock::time_point last_frame = std::chrono::steady_clock::now();
+  std::chrono::steady_clock::time_point next_controls = std::chrono::steady_clock::now();
+  // Input, MIDI, Launchpad or stderr woke the loop, not just a posted event.
+  bool other_wake = false;
+  // SYNTH_UI_STATS only.
+  std::chrono::steady_clock::time_point stats_since;
+  timespec stats_cpu_since{};
+  std::map<std::string, long> stats_thread_ticks;
+};
+
 static inline long long now() {
   struct timeval tv;
   int r = gettimeofday(&tv, 0);
@@ -475,6 +486,10 @@ InteractiveUI::InteractiveUI(cellui::Application & app)
 }
 
 InteractiveUI::~InteractiveUI() {
+  // The application outlives this object.
+  app_.setFrameHook(nullptr);
+  app_.setBeforeTurn(nullptr);
+  app_.setAfterTurn(nullptr);
 }
 
 void
@@ -599,6 +614,7 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   else layout();
 
   render();
+  installTurnHooks();
 }
 
 // Every other widget was created after menu_, and layout() can raise a
@@ -1817,7 +1833,7 @@ void
 InteractiveUI::showStatus(const cellui::StyledLine & line) {
   if (status_line_) {
     status_line_->setMessage(line);
-    if (frame_loop_running_) {
+    if (eventLoop().depth() > 0) {
       redraw_requested_ = true;
       backend_.requestFrame();
     } else {
@@ -2303,44 +2319,16 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   tickControls();
   renderComponents(true);
 
+  // The turn itself (hooks and pacing) is installed by initialize(); a source here
+  // only marks it as woken by the program's own input.
   string waiting_stderr;
-  // Only the backend decides when autonomous and input-driven frames run.
-  // Request another opportunity while a visual animation is still active.
-  using Clock = std::chrono::steady_clock;
-  auto last_frame = Clock::now();
-  auto next_controls = Clock::now();
-  // The control clock is independent of the screen. The idle probe checks
-  // for unannounced state changes, but never forces a presentation.
-  constexpr auto kControlInterval = std::chrono::milliseconds(20);
-  auto controlInterval = [&]() {
-    // The chord players have 6 ms arpeggio steps. An active musical
-    // timer needs a tighter bound than ordinary control bookkeeping.
-    return musicalTimersActive() ? std::chrono::milliseconds(5) : kControlInterval;
-  };
-  constexpr auto kIdleProbeInterval = std::chrono::milliseconds(100);
-
-  // SYNTH_UI_STATS=<file>: once a second, what woke the UI thread and what it
-  // drew, to find where idle CPU goes.
-  const char * stats_path = getenv("SYNTH_UI_STATS");
-  g_ui_stats_on = stats_path != nullptr;
-  auto stats_since = std::chrono::steady_clock::now();
-  timespec stats_cpu_since {};
-  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &stats_cpu_since);
-  auto stats_thread_ticks = stats_path ? threadCpuTicks() : std::map<std::string, long>{};
-  auto count = [](const std::string & what) { statCount(what); };
-
-  // A turn: what the handlers below and the input hook set, then the frame
-  // logic in the after hook. The loop is the application's (app_.run()),
-  // which reads the display, asks for a frame when the display reported
-  // something, and settles a held Escape and the "ESC-" echo.
-  bool other_wake = false; // input, MIDI, Launchpad or stderr woke the loop, not just a posted event
   auto & loop = backend_.eventLoop();
   auto add_source = [&](WaitSet::Group group, cellui::EventLoop::Handler handler) {
     addWaitGroup(loop, waits, group, std::move(handler));
   };
   add_source(stderr_group, [&] {
-    count("fd" + std::to_string(stderr_group));
-    other_wake = true;
+    statCount("fd" + std::to_string(stderr_group));
+    turn_->other_wake = true;
 #ifdef _WIN32
     // Already mirrored to the caller's stderr by the capture.
     waiting_stderr += stderr_capture.take();
@@ -2375,58 +2363,85 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     }
   });
   add_source(midi_group, [&] {
-    count("fd" + std::to_string(midi_group));
-    other_wake = true;
+    statCount("fd" + std::to_string(midi_group));
+    turn_->other_wake = true;
     auto evs = midi.readEvents();
     // setStatus("got midi events: " + to_string(evs.size()));
 
     for (auto & ev : evs) deliver(ev);
   });
   add_source(launchpad_group, [&] {
-    count("fd" + std::to_string(launchpad_group));
-    other_wake = true;
+    statCount("fd" + std::to_string(launchpad_group));
+    turn_->other_wake = true;
     auto evs = launchpad_io.pollEvents();
 
     for (auto & ev : evs) deliver(ev);
   });
 
+  if (!shouldClose()) app_.run();
+}
+
+// One turn of the application's loop, whoever drives it (run(), step(), settle()):
+// the control clock, the frame logic and the idle probe.
+void InteractiveUI::installTurnHooks() {
+  // Only the backend decides when autonomous and input-driven frames run.
+  // Request another opportunity while a visual animation is still active.
+  using Clock = std::chrono::steady_clock;
+  turn_ = std::make_unique<Turn>();
+  // The control clock is independent of the screen. The idle probe checks
+  // for unannounced state changes, but never forces a presentation.
+  static constexpr auto kControlInterval = std::chrono::milliseconds(20);
+  auto controlInterval = [this]() {
+    // The chord players have 6 ms arpeggio steps. An active musical
+    // timer needs a tighter bound than ordinary control bookkeeping.
+    return musicalTimersActive() ? std::chrono::milliseconds(5) : kControlInterval;
+  };
+  static constexpr auto kIdleProbeInterval = std::chrono::milliseconds(100);
+
+  // SYNTH_UI_STATS=<file>: once a second, what woke the UI thread and what it
+  // drew, to find where idle CPU goes.
+  const char * stats_path = getenv("SYNTH_UI_STATS");
+  g_ui_stats_on = stats_path != nullptr;
+  turn_->stats_since = Clock::now();
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &turn_->stats_cpu_since);
+  if (stats_path) turn_->stats_thread_ticks = threadCpuTicks();
+
   // When the display lets a frame start: draws what changed, and shows the
   // frame only when something did.
-  frame_loop_running_ = true;
-  app_.setFrameHook([&]() {
-    last_frame = Clock::now();
+  app_.setFrameHook([this, stats_path]() {
+    turn_->last_frame = Clock::now();
     bool render_pending = redraw_requested_ || audio_redraw_requested_;
     redraw_requested_ = audio_redraw_requested_ = false;
     auto t2 = std::chrono::steady_clock::now();
     bool components = renderComponents();
     if (stats_path) g_ui_stats["us:renderComponents"] += static_cast<int>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t2).count());
-    count("frame");
-    if (components) count("frame:components-asked-redraw");
+    statCount("frame");
+    if (components) statCount("frame:components-asked-redraw");
     render_pending |= components;
     // The meter's picture published since the last frame.
     render_pending |= scopePictureFresh();
     if (animating()) app_.requestAutonomousFrame();
     if (!render_pending) return false;
-    count("present");
+    statCount("present");
     return true;
   });
 
-  app_.setBeforeTurn([&]() -> int {
+  app_.setBeforeTurn([this, stats_path]() -> int {
     input_arrived_ = false;
-    other_wake = false;
-    if (stats_path && std::chrono::steady_clock::now() - stats_since >= std::chrono::seconds(1)) {
+    turn_->other_wake = false;
+    if (stats_path && std::chrono::steady_clock::now() - turn_->stats_since >= std::chrono::seconds(1)) {
       timespec cpu_now{};
       clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_now);
-      g_ui_stats["cpu_us"] = static_cast<int>((cpu_now.tv_sec - stats_cpu_since.tv_sec) * 1000000L + (cpu_now.tv_nsec - stats_cpu_since.tv_nsec) / 1000L);
-      stats_cpu_since = cpu_now;
+      g_ui_stats["cpu_us"] = static_cast<int>((cpu_now.tv_sec - turn_->stats_cpu_since.tv_sec) * 1000000L + (cpu_now.tv_nsec - turn_->stats_cpu_since.tv_nsec) / 1000L);
+      turn_->stats_cpu_since = cpu_now;
 #ifndef _WIN32
       // Every thread's share of a CPU over the second, in percent.
       auto thread_ticks = threadCpuTicks();
       for (auto & [name, t] : thread_ticks) {
-        auto it = stats_thread_ticks.find(name);
-        if (it != stats_thread_ticks.end()) g_ui_stats["cpu%:" + name] = static_cast<int>(100 * (t - it->second) / std::max(1L, sysconf(_SC_CLK_TCK)));
+        auto it = turn_->stats_thread_ticks.find(name);
+        if (it != turn_->stats_thread_ticks.end()) g_ui_stats["cpu%:" + name] = static_cast<int>(100 * (t - it->second) / std::max(1L, sysconf(_SC_CLK_TCK)));
       }
-      stats_thread_ticks = std::move(thread_ticks);
+      turn_->stats_thread_ticks = std::move(thread_ticks);
 #endif
       if (FILE * f = fopen(stats_path, "a")) {
         for (auto & [what, n] : g_ui_stats) fprintf(f, "%s=%d ", what.c_str(), n);
@@ -2434,15 +2449,15 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
         fclose(f);
       }
       g_ui_stats.clear();
-      stats_since = std::chrono::steady_clock::now();
+      turn_->stats_since = std::chrono::steady_clock::now();
     }
 
     // Wake for musical/control deadlines even if no frame can be shown.
-    auto wait = std::chrono::ceil<std::chrono::milliseconds>(next_controls - Clock::now());
+    auto wait = std::chrono::ceil<std::chrono::milliseconds>(turn_->next_controls - Clock::now());
     return static_cast<int>(std::clamp(wait, std::chrono::milliseconds(0), kControlInterval).count());
   });
 
-  app_.setAfterTurn([&](bool woken) {
+  app_.setAfterTurn([this, controlInterval](bool woken) {
     if (shouldClose()) {
       app_.quit();
       return;
@@ -2450,33 +2465,26 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     // The display's input (the application's own source, or a held key it
     // settled when its grace ran out).
     if (input_arrived_) {
-      count("input");
-      other_wake = true;
+      statCount("input");
+      turn_->other_wake = true;
       woken = true;
     }
-    count(woken ? "wake" : "timeout");
+    statCount(woken ? "wake" : "timeout");
 
     auto now = Clock::now();
-    if (other_wake || now >= next_controls) {
+    if (turn_->other_wake || now >= turn_->next_controls) {
       tickControls();
-      next_controls = Clock::now() + controlInterval();
+      turn_->next_controls = Clock::now() + controlInterval();
     }
-    if (other_wake) {
+    if (turn_->other_wake) {
       // MIDI/Launchpad/stderr changes are just as urgent as display input.
       backend_.requestFrame();
-    } else if (woken && now - last_frame >= kIdleProbeInterval) {
+    } else if (woken && now - turn_->last_frame >= kIdleProbeInterval) {
       // Only a probe: the frame hook may find nothing to show. The backend
       // coalesces it with any pending producer work and enforces cadence.
       app_.requestAutonomousFrame();
     }
   });
-
-  if (!shouldClose()) app_.run();
-  // The hooks hold this function's state.
-  app_.setFrameHook(nullptr);
-  app_.setBeforeTurn(nullptr);
-  app_.setAfterTurn(nullptr);
-  frame_loop_running_ = false;
 }
 
 bool InteractiveUI::musicalTimersActive() const {

@@ -2970,7 +2970,7 @@ struct Pads {
   LaunchpadManager manager;
   Controller & controller;
   Pads(ChordFixture & f) : controller(*f.controller) {
-    UILoopAccess::wire(*f.ui, manager);
+    f.ui->wireLaunchpad(manager);
     manager.handleRawButton(96, 0, controller);
   }
   void pad(LaunchpadPadEvent::Kind kind, int velocity = 100) {

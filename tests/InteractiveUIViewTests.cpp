@@ -17,12 +17,6 @@
 #include "../src/ui/SpectrumSlotSink.h"
 #include "../src/ui/WaveformSlotSink.h"
 #include "../src/ui/HeatmapSlotSink.h"
-#ifndef _WIN32
-#include <unistd.h>
-#endif
-#include "../src/audio/NullAudio.h"
-#include "../src/launchpad/LaunchpadIO.h"
-#include "../src/midi/MidiInput.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -2265,14 +2259,6 @@ size_t placedPictures(UIFixture & f) {
   return n;
 }
 
-// A MIDI input that never has events, for a test that runs the real loop.
-class SilentMidiInput : public MidiInput {
- public:
-  void setSource(const std::string &, Logger &) override { }
-  std::vector<MidiEvent> readEvents() override { return {}; }
-  void addTo(WaitSet &, WaitSet::Group) override { }
-};
-
 // One frame composed: a picture a sink published is taken, and its writer is wanted again.
 void consumeFrame(UIFixture & f) {
   f.terminal.eventLoop().iterate(false);
@@ -3528,54 +3514,53 @@ TEST(a_scope_writer_under_a_paused_slot_draws_nothing_and_once_after_the_resume)
 TEST(musical_control_and_input_do_not_wait_for_a_slow_graphical_cadence) {
   UIFixture f;
   f.modal_turns.disconnect();
-  f.terminal.eventLoop().setBefore(nullptr);
   cellui::LinkStatus status;
   status.cadence = cellui::graphicalCadence(50, cellui::RefreshSource::MODE, 100);
   f.terminal.setLinkStatus(status);
+  f.app->settle();
 
   using Clock = std::chrono::steady_clock;
-  std::optional<Clock::time_point> started;
-  bool injected = false, completed = false;
-  size_t before = 0, before_input = 0;
-  auto probe = f.terminal.eventLoop().onFrame([&] {
-    auto now = Clock::now();
-    if (!started) {
-      started = now;
-      before = f.terminal.frameCount();
-      auto & controller = *f.controller;
-      controller.chordPlayer().playLater(controller.getSong().getCurrentTrackId(), 0, 48, 100, 0.05);
-      CHECK(controller.chordPlayer().active());
-      // An autonomous producer is waiting for the two-second cadence.
-      f.app->requestAutonomousFrame();
-    } else if (!injected && now - *started >= std::chrono::milliseconds(200)) {
-      CHECK(!f.controller->chordPlayer().active());
-      CHECK(f.terminal.frameCount() == before);
-      before_input = f.terminal.frameCount();
-      f.terminal.pushKey(Key::Right);
-      injected = true;
-    } else if (injected && f.terminal.frameCount() > before_input) {
-      completed = true;
-      f.terminal.eventLoop().quit();
+  // Turns of the application's loop, in real time, until `done` or a second has gone.
+  auto turnsUntil = [&](auto done) {
+    const auto begin = Clock::now();
+    while (!done() && Clock::now() - begin < std::chrono::seconds(1)) {
+      f.app->step();
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    if (started && now - *started >= std::chrono::seconds(1)) f.terminal.eventLoop().quit();
+    return done();
+  };
+  auto & controller = *f.controller;
+  auto playLater = [&] {
+    controller.chordPlayer().playLater(controller.getSong().getCurrentTrackId(), 0, 48, 100, 0.05);
+    CHECK(controller.chordPlayer().active());
+  };
+
+  const size_t before = f.terminal.frameCount();
+  playLater();
+  // An autonomous producer is waiting for the two-second cadence.
+  f.app->requestAutonomousFrame();
+  CHECK(turnsUntil([&] { return !controller.chordPlayer().active(); }));
+  CHECK(f.terminal.frameCount() == before);
+  f.terminal.pushKey(Key::Right);
+  CHECK(turnsUntil([&] { return f.terminal.frameCount() > before; }));
+
+  // step() never waits; run() does, and must wake for the deadline with nothing else to wake it.
+  playLater();
+  const auto begin = Clock::now();
+  auto probe = f.terminal.eventLoop().onFrame([&] {
+    if (!controller.chordPlayer().active() || Clock::now() - begin >= std::chrono::seconds(1)) f.app->quit();
   });
-  const int saved_stderr = dup(STDERR_FILENO);
-  NullAudio audio(44100, 2);
-  SilentMidiInput midi;
-  LaunchpadIO launchpad(nullptr);
-  UILoopAccess::start(*f.ui, audio, midi, launchpad);
-  dup2(saved_stderr, STDERR_FILENO);
-  close(saved_stderr);
-  CHECK(completed);
+  f.app->run();
+  CHECK(!controller.chordPlayer().active());
+  CHECK(Clock::now() - begin < std::chrono::seconds(1));
 }
 
-// The real loop (startUI()) on a 240 Hz display with divisor 16: three writers fed flat out get one frame each per presented frame, and the
+// The real loop (Application::run(), with the turn initialize() installs) on a 240 Hz display with divisor 16: three writers fed flat out get one frame each per presented frame, and the
 // display is shown at most 15 a second. A publish asks for a frame through the frame requester, so this is what shows the
 // frame hook and the pacer, not the writers, hold the cap.
 TEST(the_real_loop_obeys_graphical_divisor_for_three_writers_fed_flat_out) {
   UIFixture f("", UI::View::ARRANGEMENT, pictureDisplay());
   f.modal_turns.disconnect();
-  f.terminal.eventLoop().setBefore(nullptr);
   // Native cadence must limit worker requests even at full picture quality.
   cellui::LinkStatus status;
   status.cadence = cellui::graphicalCadence(240, cellui::RefreshSource::MODE, 16);
@@ -3608,16 +3593,9 @@ TEST(the_real_loop_obeys_graphical_divisor_for_three_writers_fed_flat_out) {
   const size_t frames_before = f.terminal.frameCount();
   const auto m0 = meter.drawn(), s0 = spectrum.drawn(), h0 = heatmap.drawn();
   auto stopper = f.terminal.eventLoop().onFrame([&] {
-    if (std::chrono::steady_clock::now() - begin >= kRun) f.terminal.eventLoop().quit();
+    if (std::chrono::steady_clock::now() - begin >= kRun) f.app->quit();
   });
-  // startUI() puts the program's stderr behind a pipe: put it back.
-  const int saved_stderr = dup(STDERR_FILENO);
-  NullAudio audio(44100, 2);
-  SilentMidiInput midi;
-  LaunchpadIO launchpad(nullptr);
-  UILoopAccess::start(*f.ui, audio, midi, launchpad);
-  dup2(saved_stderr, STDERR_FILENO);
-  close(saved_stderr);
+  f.app->run();
   const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
   stop = true;
   a.join();
