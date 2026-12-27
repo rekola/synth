@@ -45,6 +45,7 @@ ArrangementGrid::ArrangementGrid(cellui::Plane & parent) : UIElement(parent) {
   setName("arrangement-grid");
   getPlane().setDebugLabel("arrangement-grid");  // existing visual diagnostics
   getPlane().setMouseCursor(cellui::MouseCursor::POINTER);
+  last_tick_ = uiNow();
   // Deliberate no-ops, not left undefined: a Launchpad's CC91/92 ("move-
   // row-up"/"move-row-down") reach here via UI::executeCommand()'s
   // active-element-first dispatch while this widget has focus - without
