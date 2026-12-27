@@ -361,6 +361,8 @@ class TerminalMenu : public cellui::MenuBarWidget {
   }
 
   bool isOpen() const { return bar().isOpen(); }
+  bool animating() const { return bar().animating(); }
+  void tick() { bar().tick(); }
 
   // Opens the first section, or closes the open one.
   void toggle() {
@@ -623,7 +625,7 @@ bool
 InteractiveUI::animating() {
   return (getView() == View::LIVE && (clip_grid_->scrolling() || clip_grid_->isAnimating() || outline_view_->animating())) ||
     arrangement_grid_->animating() || arrangement_grid_->isAnimating() || pattern_editor_->isAnimating() ||
-    (activeModal() && activeModal()->animating()) || octave_control_->animating();
+    (activeModal() && activeModal()->animating()) || (menu_ && menu_->animating()) || octave_control_->animating();
 }
 
 void
@@ -1477,6 +1479,11 @@ InteractiveUI::renderComponents(bool refresh) {
   track_meter_intervals_.present();
   // A dialog moving (a list scrolling) redraws itself each frame.
   if (auto modal = activeModal(); modal && modal->animating()) render = true;
+  // A menu section opening or closing moves along with each frame.
+  if (menu_ && menu_->animating()) {
+    menu_->tick();
+    render = true;
+  }
   auto active = active_element_.lock();
   auto & song = getController().getSong();
   // The shared/global track selection - Song's own, not any one widget's
