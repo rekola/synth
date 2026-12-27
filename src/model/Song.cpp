@@ -2143,12 +2143,12 @@ Song::getPlayableTrackIds() const {
   return ids;
 }
 
-static void collectClipColumns(const Track & track, const std::vector<int> & playable, std::vector<int> & out) {
+static void collectClipColumns(const Track & track, const std::vector<int> & playable, bool leave_out_folded, std::vector<int> & out) {
   const size_t before = out.size();
   const bool is_playable = std::find(playable.begin(), playable.end(), track.getInternalId()) != playable.end();
-  for (auto & child : track.getChildren()) collectClipColumns(*child, playable, out);
+  for (auto & child : track.getChildren()) collectClipColumns(*child, playable, leave_out_folded, out);
   const bool has_tracks = out.size() > before;
-  if (track.getType() == TrackType::GROUP && track.isCollapsed()) out.resize(before); // folded: the group's column alone
+  if (leave_out_folded && track.getType() == TrackType::GROUP && track.isCollapsed()) out.resize(before); // folded: the group's column alone
   if (is_playable)
     out.push_back(track.getInternalId());
   else if (track.getType() == TrackType::GROUP && has_tracks)
@@ -2156,9 +2156,9 @@ static void collectClipColumns(const Track & track, const std::vector<int> & pla
 }
 
 vector<int>
-Song::getClipColumnIds() const {
+Song::getClipColumnIds(bool leave_out_folded) const {
   vector<int> ids;
-  collectClipColumns(getMasterTrack(), getPlayableTrackIds(), ids);
+  collectClipColumns(getMasterTrack(), getPlayableTrackIds(), leave_out_folded, ids);
   return ids;
 }
 
