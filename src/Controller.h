@@ -515,7 +515,7 @@ class Controller {
   std::optional<int> getTakeGroup() const;
   // A note (or an off) a track of a group take has just played, into its clip where the live clock is.
   // `column` is the one it sounds in (ChordStack::locate()); a voice past the last note column is not recorded.
-  void recordTakeNote(int track_id, int column, int value, int velocity);
+  void recordTakeNote(int track_id, int column, int value, int velocity, std::optional<double> correction = std::nullopt);
   void recordTakeOff(int track_id, int column);
   // Pressure on such a note: stored in the take's rows after it. Returns what to sound.
   short recordTakePressure(int track_id, int column, short pressure);

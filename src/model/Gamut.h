@@ -132,6 +132,16 @@ constexpr bool mirrorsAreConsistent(std::span<const GamutNote> table) {
   }
   return true;
 }
+constexpr bool hasDistinctNormalizedRatios(std::span<const GamutNote> table) {
+  for (std::size_t i = 0; i < table.size(); ++i) {
+    if (table[i].ratio != table[i].ratio.reduced()) return false;
+    for (std::size_t j = 0; j < i; ++j) if (table[i].ratio == table[j].ratio) return false;
+  }
+  return true;
+}
+static_assert(hasDistinctNormalizedRatios(kExtendedDiamond));
+static_assert(hasDistinctNormalizedRatios(kPythagorean));
+static_assert(hasDistinctNormalizedRatios(kDuodene));
 static_assert(mirrorsAreConsistent(kExtendedDiamond));
 static_assert(mirrorsAreConsistent(kPythagorean));
 

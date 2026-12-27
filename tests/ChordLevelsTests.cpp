@@ -691,10 +691,10 @@ TEST(the_tenor_follows_the_chord_of_its_key) {
   CHECK(tenorShown(u, "F𝄫") == "F𝄫3 A♭↑3 | A♭↑ harmonic fifth from F𝄫");
   CHECK(tenorShown(u, "G♯") == "G♯3 D♯3 | D♯ subharmonic fifth from G♯ (borrowed)");
   CHECK(tenorShown(d, "E♭") == "E♭3 A♭3 | A♭ harmonic fifth from E♭");
-  // Neither: the anchor alone.
+  // No available exact power partner: the anchor alone.
   CHECK(tenorShown(o, "B♭") == "B♭3 – | B♭");
   CHECK(tenorShown(o, "F♯↑") == "F♯↑3 – | F♯↑");
-  CHECK(tenorShown(d, "B𝄫") == "B𝄫3 – | B𝄫");
+  CHECK(tenorShown(d, "B𝄫") == "B𝄫3 E𝄫3 | B𝄫 subharmonic fifth");
   // Without borrowed chords F♭ has no partner.
   Keys plain(Scale::OTONAL, false);
   CHECK(plain.tenor("F♭").columns[1] == std::nullopt);

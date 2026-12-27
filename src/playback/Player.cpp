@@ -175,8 +175,15 @@ void Player::reportRenderLateness(CallbackStats & stats, size_t block_frames) {
 
 void Player::refreshDirectory() { directory_ = controller_->acquireBufferDirectory(); }
 
+namespace {
+std::optional<double> liveCorrection(const just_intonation::ScaleCorrections & scale, int note, std::optional<double> explicit_cents) {
+  const auto cents = explicit_cents ? explicit_cents : scale.forNote(note);
+  return cents ? Note::quantizeTuningCorrection(*cents) : std::nullopt;
+}
+}
+
 void
-Player::startPreviewNote(const Track * instrument, Tuning tuning, int note_value, int velocity) {
+Player::startPreviewNote(const Track * instrument, Tuning tuning, int note_value, int velocity, double cents) {
   Note note(note_value, velocity);
   // Whatever was already occupying this slot gets its own natural
   // stopNote() release and moved into preview_voices_ to finish its own
@@ -191,7 +198,7 @@ Player::startPreviewNote(const Track * instrument, Tuning tuning, int note_value
     preview_note_voice_->stopNote();
     preview_voices_.push_back(std::move(preview_note_voice_));
   }
-  preview_note_voice_ = instrument->playNote(channel_config_, SphericalPosition{}, SpatialMode::AUTO, tuning, 1.0f,
+  preview_note_voice_ = instrument->playNote(channel_config_, SphericalPosition{}, SpatialMode::AUTO, tuning, static_cast<float>(std::exp2(cents / 1200.0)),
                                               note.getVelocityAsFloat(), note.getValue(), SendLevels{},
                                               NoteCoordinate(-1, live_note_counter_++, 0));
 }
@@ -246,7 +253,11 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
       if (!instrument) instrument = provider.resolvePath(ev.getBufferName());
       auto * song = songNamed(activeBufferName());
       const Tuning tuning = isKitPath(ev.getBufferName()) ? Tuning::PERCUSSION : song ? song->readContent()->scalars.tuning : Tuning::EDO31;
-      if (instrument && song) startPreviewNote(instrument.get(), tuning, ev.getParameter1(), ev.getParameter2());
+      if (instrument && song) {
+        const auto content = song->readContent();
+        const double cents = tuning == Tuning::PERCUSSION ? 0.0 : liveCorrection(content->scalars.scale_corrections, ev.getParameter1(), ev.getTuningCorrection()).value_or(0.0);
+        startPreviewNote(instrument.get(), tuning, ev.getParameter1(), ev.getParameter2(), cents);
+      }
     }
     return;
 
@@ -264,14 +275,17 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
         preview_columns_.erase(it);
       }
       Note note(ev.getParameter1(), ev.getParameter2());
-      const auto tuning = song->readContent()->scalars.tuning;
-      auto voice = instrument->playNote(channel_config_, SphericalPosition{}, SpatialMode::AUTO, tuning, 1.0f,
+      const auto content = song->readContent();
+      const auto tuning = content->scalars.tuning;
+      const double cents = liveCorrection(content->scalars.scale_corrections, note.getValue(), ev.getTuningCorrection()).value_or(0.0);
+      auto voice = instrument->playNote(channel_config_, SphericalPosition{}, SpatialMode::AUTO, tuning, static_cast<float>(std::exp2(cents / 1200.0)),
                                         note.getVelocityAsFloat(), note.getValue(), SendLevels{}, NoteCoordinate(-1, live_note_counter_++, ev.getParameter3()));
       if (voice) {
         PreviewColumn column;
         column.voice = std::move(voice);
         column.note = note.getValue();
         column.tuning = tuning;
+        column.correction_cents = cents;
         preview_columns_[ev.getParameter3()] = std::move(column);
       }
     }
@@ -285,7 +299,9 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
       auto * song = songNamed(activeBufferName());
       const int edo = edoStepsFor(column.tuning);
       const int row_samples = song ? channel_config_.getSampleInterval(song->readContent()->scalars.tempo) : 0;
-      const double cents = 1200.0 * std::log2(static_cast<double>(getFrequencyFor(column.tuning, ev.getParameter2())) / static_cast<double>(getFrequencyFor(column.tuning, column.note)));
+      const double target_correction = song ? liveCorrection(song->readContent()->scalars.scale_corrections, ev.getParameter2(), ev.getTuningCorrection()).value_or(0.0) : 0.0;
+      const double cents = 1200.0 * std::log2(static_cast<double>(getFrequencyFor(column.tuning, ev.getParameter2())) / static_cast<double>(getFrequencyFor(column.tuning, column.note))) +
+                           target_correction - column.correction_cents;
       column.voice->setPitchGlideTarget(cents);
       if (code == 0xFF) {
         column.voice->jumpPitchGlide();
@@ -316,7 +332,10 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
       if (!song) return;
       auto content = song->readContent();
       auto instrument = content->tracks->pool->getByIndex(ev.getParameter1());
-      if (instrument) startPreviewNote(instrument, content->scalars.tuning, ev.getParameter2(), ev.getParameter3());
+      if (instrument) {
+        const double cents = liveCorrection(content->scalars.scale_corrections, ev.getParameter2(), ev.getTuningCorrection()).value_or(0.0);
+        startPreviewNote(instrument, content->scalars.tuning, ev.getParameter2(), ev.getParameter3(), cents);
+      }
     }
     return;
 
@@ -512,11 +531,9 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
         note_override.live = true;
         if (is_note_on && tuning != Tuning::PERCUSSION) {
           // The correction a recorded note would be written with.
-          if (auto cents = content->scalars.scale_corrections.forNote(note.getValue())) {
-            if (auto written = Note::quantizeTuningCorrection(*cents)) {
-              note_override.has_detune = true;
-              note_override.detune_cents = static_cast<float>(*written);
-            }
+          if (auto written = liveCorrection(content->scalars.scale_corrections, note.getValue(), ev.getTuningCorrection())) {
+            note_override.has_detune = true;
+            note_override.detune_cents = static_cast<float>(*written);
           }
         }
         // A track that is not in the realtime set joins it, so the next note is not a lead late.
@@ -552,11 +569,9 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
         Note note(midi_note, midi_velocity);
         NoteOverride note_override;
         note_override.live = true;
-        if (auto cents = content->scalars.scale_corrections.forNote(note.getValue())) {
-          if (auto written = Note::quantizeTuningCorrection(*cents)) {
-            note_override.has_detune = true;
-            note_override.detune_cents = static_cast<float>(*written);
-          }
+        if (auto written = liveCorrection(content->scalars.scale_corrections, note.getValue(), ev.getTuningCorrection())) {
+          note_override.has_detune = true;
+          note_override.detune_cents = static_cast<float>(*written);
         }
         NoteOverride glide = note_override;
         const int edo = edoStepsFor(tuning);

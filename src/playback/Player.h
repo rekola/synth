@@ -238,7 +238,7 @@ private:
   // pool-slot Track) but otherwise start/retrigger preview_note_voice_
   // identically, including the fastRelease()-into-preview_voices_
   // retrigger handling preview_note_voice_'s own doc comment describes.
-  void startPreviewNote(const Track * instrument, Tuning tuning, int note_value, int velocity);
+  void startPreviewNote(const Track * instrument, Tuning tuning, int note_value, int velocity, double cents);
 
   ChannelConfiguration channel_config_;
   // Totals the buffered tracks' late chunks over every live buffer into the
@@ -410,6 +410,7 @@ private:
     std::unique_ptr<VoiceState> voice;
     int note = 0;                 // the note it started at: a glide's target is in cents from it
     Tuning tuning = Tuning::EDO31;
+    double correction_cents = 0.0; // the correction of the attack, not of its latest glide target
     double cents_per_frame = 0.0; // the glide's rate while frames_left lasts
     int frames_left = 0;
   };

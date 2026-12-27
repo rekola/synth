@@ -104,7 +104,7 @@ std::vector<ChordNode> chordsOffered(const ScaleChords & scale) {
   std::vector<Completion> others;
   for (auto degree : scaleGamutIndices(scale.lists())) {
     // An octave high enough for a chord to hang from the note.
-    const int value = 5 * scale.edo() + scale.stepOf(degree);
+    const int value = scale.key() + 5 * scale.edo() + scale.stepOf(degree);
     auto result = complete(scale, {value}, kAltoColumns, {{value, degree}});
     if (result.status != Status::OK) continue;
     out[nodeOf(result.chords.front())].degrees.push_back(degree);

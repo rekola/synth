@@ -264,7 +264,8 @@ TEST(terminal_ui_clip_grid_sends_highlight_follows_the_cursor) {
   }
 }
 
-// set-song-scale lists the scales, choosing Otonal says so on the status line,
+// set-song-scale lists scales that the tuning can represent without
+// collisions. Choosing Otonal in a supported tuning says so on the status line,
 // and saving writes it to the song file.
 TEST(terminal_ui_set_song_scale_lists_scales_and_saves_the_choice) {
   namespace fs = std::filesystem;
@@ -279,6 +280,23 @@ TEST(terminal_ui_set_song_scale_lists_scales_and_saves_the_choice) {
   CHECK(read().find("scale=\"") == std::string::npos);
 
   DriverUI f(song.string(), UI::View::ARRANGEMENT);
+  CHECK(f.controller->getSong().getTuning() == Tuning::EDO12);
+  bool listed_12 = false;
+  f.inModal([&] {
+    f.step();
+    listed_12 = true;
+    const auto dialog = f.driver.modal();
+    CHECK(f.driver.findPart(dialog, cellui::Role::ListItem, "Major").valid());
+    CHECK(!f.driver.findPart(dialog, cellui::Role::ListItem, "Otonal").valid());
+    CHECK(!f.driver.findPart(dialog, cellui::Role::ListItem, "Utonal").valid());
+    f.press(cellui::Key::Escape);
+  });
+  f.execute("set-song-scale");
+  CHECK(listed_12);
+  CHECK(f.controller->getSong().getScale() == Scale::NONE);
+
+  f.controller->getSong().setTuning(Tuning::EDO53);
+  f.step();
   f.inModal([&] {
     f.step();
     const auto dialog = f.driver.modal();
