@@ -54,6 +54,11 @@ void compileTrack(CompiledTracks & tracks, const InstrumentTrack & track) {
   auto add = [&](const Routing & routing) {
     const auto target = findTarget(targets, routing);
     if (!target || routing.depth == 0.0f) return;
+    if (routing.source == kAftertouchSource) {
+      // A filter around the track is one for all its notes, so no note's pressure can move it.
+      if (!target->around_track) tracks.curves[track_id].pressure[static_cast<size_t>(voiceCurveOf(target->parameter->target))] += routing.depth;
+      return;
+    }
     for (auto & source : tracks.sources) {
       if (source.id() != routing.source) continue;
       const CurveTerm term{source.settings, routing.depth, routing.two_sided};
@@ -109,5 +114,5 @@ const Track * soleTrackUnder(const Track & effect) {
 }
 
 void compileCurves(CompiledTracks & tracks) {
-  if (tracks.master && tracks.pool && !tracks.sources.empty()) compileNodes(tracks, *tracks.master);
+  if (tracks.master && tracks.pool) compileNodes(tracks, *tracks.master);
 }

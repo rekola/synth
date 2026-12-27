@@ -93,6 +93,10 @@ public:
   // itself) so the two can't be mistaken for one hiding the other. Both
   // InstrumentTrackState::render() and SampleTrackState::render() call this
   // by unqualified name once per pending-event sub-chunk.
+  // Around each voice's render() of a chunk, for what differs from voice to voice.
+  virtual void prepareVoice(VoiceState &, int) {}
+  virtual void finishVoice(AudioBuffer &) {}
+
   AudioBuffer renderVoices(int frames) {
     render_profile::Scope timed(false);
     // Advance this chunk's own share of any in-flight Send Main/A/B/
@@ -113,7 +117,9 @@ public:
     for (auto & [ column, voices ] : voices_) {
       for (auto & voice : voices) {
 	if (voice->isActive()) {
+          prepareVoice(*voice, frames);
 	  auto s = voice->render(frames);
+          finishVoice(s);
 	  is_active = true;
           if (!isMuted()) rendered.push_back(inOwnShape(std::move(s), column));
         }

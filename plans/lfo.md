@@ -536,8 +536,8 @@ documents.
 **Phase 2, afterwards:** routings on a group, which replace "a group's LFO"; percussion tracks; the `biquadFilter`; hertz;
 restart with each note.
 
-**Phase 3: pitch, volume and aftertouch.** The pressure floor is built (`launchpad/PressureFloor.h`), to be tuned on
-hardware; aftertouch as a source is what remains.
+**Phase 3: pitch, volume and aftertouch.** Built. Aftertouch reaches each note's own parameters; a filter around a
+track does not take it. The pressure floor is still to be tuned on hardware.
 
 **Phase 3 as planned: pitch, volume and aftertouch.** Pitch and volume as destinations, then `-Vxy` and `-Txy`; the pressure floor, then
 aftertouch as a built-in source. Phase 3 was taken up before the rest of phase 2.

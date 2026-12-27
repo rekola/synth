@@ -34,7 +34,8 @@ still completes the pads held together to a chord, which is named and played and
 mode nor where the notes go follows the window's focus. `toggle-edit-arm` arms and disarms it.
 
 On a Launchpad X or Pro MK3, pressing harder on a held pad is heard in the notes it sounds, those of a chord and of a
-group track's stack included. Where the pattern editor wrote the notes and the transport runs in the arrangement, the
+group track's stack included. To have pressure move a filter, the pitch or the volume, route aftertouch to it
+(user-interface.md, Sources and routings). Where the pattern editor wrote the notes and the transport runs in the arrangement, the
 pressure is also stored after them, in the same columns. The Mini MK3 senses no pressure.
 
 A pad has one sensor for both the strike and the pressure, so what counts as pressure is what you add after the

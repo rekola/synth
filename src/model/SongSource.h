@@ -20,6 +20,10 @@ using SourceSettings = std::variant<dsp::LfoSettings>;
 // The value in -1..1 at `rows` rows from where the source counts from.
 float sourceValue(const SourceSettings & settings, double rows, double rows_per_second);
 
+// The pressure on a held note, 0 to 1 and 0 at rest: a source every song has,
+// named by a routing and in no list. Each note has its own.
+constexpr std::string_view kAftertouchSource = "aftertouch";
+
 // A source in the song's list.
 struct SongSource {
   int number = 1; // among those of its kind

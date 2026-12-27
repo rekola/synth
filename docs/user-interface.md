@@ -351,7 +351,7 @@ instrument. `edit-routings` shows the current track's.
 
 | Routing setting | |
 |---|---|
-| Source | one of the song's sources |
+| Source | one of the song's sources, or aftertouch |
 | Depth | how far it moves the parameter, signed: negative moves down from the base. Octaves for a cutoff or an index, cents for the pitch (to 2400), decibels for the volume (to 48) |
 | Sides | from the base to the depth, or as far to the other side too |
 
@@ -365,6 +365,15 @@ Vibrato is a pitch routing that swings both ways, from an LFO with a short cycle
 routed on an oscillator, FM, SoundFont or PadSynth instrument: additive voices
 cannot move in pitch once started, and noise has none. The volume can be routed
 on every instrument track (the percussion track takes no routings).
+
+**Aftertouch**, the pressure on a held note, is a source every song has. Nothing
+follows it until it is routed. Each note has its own: it is 0 until the note is
+pressed, so a routing only adds (its depth is what full pressure does, and it
+has no sides), and it adds to what other sources do to the same parameter. It
+comes from a pad or keyboard as it is played and from the velocities stored on
+rows under a held note. A note keeps its last pressure through its release. A
+filter around a track is one for all the track's notes and does not take it.
+What a SoundFont's own file does with pressure happens as well.
 
 A routing is kept on a track or in an instrument. One in an instrument applies
 on every track that uses that instrument, and all routings to one parameter add.

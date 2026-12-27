@@ -52,6 +52,8 @@ string routing(const string & target, const string & rest = "depth=\"-4\"", cons
   return "<routing source=\"" + id + "\" target=\"" + target + "\" " + rest + "/>";
 }
 
+string pressed(const string & target, const string & depth) { return routing(target, "depth=\"" + depth + "\"", "aftertouch"); }
+
 // One note held through 32 rows. `tracks` is what <tracks> holds, with the
 // track of id 0 somewhere in it.
 Song makeSong(const string & instrument, const string & tracks, const string & sources = source()) {
@@ -545,7 +547,8 @@ TEST(an_active_lfo_allocates_nothing_on_the_audio_thread) {
     const string fm = with_lfo ? routing("fm.index", "depth=\"-3\"") : "";
     const string around = with_lfo ? routing("resonantFilter.cutoff", "on=\"track\" depth=\"-3\"") : "";
     const string voice = with_lfo ? routing("resonantFilter.cutoff", "depth=\"-3\"") +
-                                        (variant == 2 ? routing("note.pitch", "depth=\"40\" sides=\"two\"") + routing("track.volume", "depth=\"-6\"") : "") : "";
+                                        (variant == 2 ? routing("note.pitch", "depth=\"40\" sides=\"two\"") + routing("track.volume", "depth=\"-6\"") : "") +
+                                        (variant == 3 ? pressed("resonantFilter.cutoff", "2") + pressed("note.pitch", "100") + pressed("track.volume", "6") : "") : "";
     auto song = makeSong(kFilteredSaw + "<fm id=\"i2\" index=\"4\"/><oscillator id=\"i3\" type=\"saw\"/>",
                          "<track id=\"0\" instrument=\"i1\">" + voice + "</track><track id=\"1\" instrument=\"i2\">" + fm + "</track>" +
                              "<resonantFilter cut=\"3000\"><track id=\"2\" instrument=\"i3\">" + around + "</track></resonantFilter>",
@@ -582,6 +585,9 @@ TEST(an_active_lfo_allocates_nothing_on_the_audio_thread) {
   const auto bent = counted(2);
   CHECK(bent.misses == 0);
   CHECK(bent.foreign_frees == 0);
+  const auto pressed_by_hand = counted(3);
+  CHECK(pressed_by_hand.misses == 0);
+  CHECK(pressed_by_hand.foreign_frees == 0);
 }
 
 // The widest square on the SoundFont filter: a 110 Hz sine, two octaves either
@@ -801,4 +807,66 @@ TEST(a_modulated_filter_is_held_below_ringing) {
   };
   CHECK(sound("4", "-2") == sound("3.5", "-2"));
   CHECK(sound("4", "0") != sound("3.5", "0"));
+}
+
+namespace {
+
+// A held sine with full pressure from row 8 (one second) on, and the note off at row 31.
+Song pressedSong(const string & routings, const string & instrument = kSine, const string & sources = "") {
+  static int counter = 0;
+  const string path = scratch("modulation_pressed" + to_string(counter++) + ".xml");
+  ofstream(path) << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song temperament=\"12edo\" tempo=\"120\">"
+                 << "<sources>" << sources << "</sources><instruments>" << instrument << "</instruments><tracks>" << track(routings) << "</tracks>"
+                 << "<arrangement><pattern track=\"0\"><note row=\"0\" velocity=\"161\" value=\"C-4\"/><note row=\"8\" velocity=\"255\"/>"
+                 << "<note row=\"31\" value=\"OFF\"/></pattern></arrangement></song>\n";
+  return loadFrom(path);
+}
+
+} // namespace
+
+TEST(aftertouch_is_a_source_that_rests_at_nothing) {
+  const auto plain = render(pressedSong(""));
+  const auto quieter = render(pressedSong(pressed("track.volume", "-12")));
+  CHECK_NEAR(level(quieter, 0.2, 0.8) - level(plain, 0.2, 0.8), 0.0, 0.1);
+  CHECK_NEAR(level(quieter, 1.2, 1.8) - level(plain, 1.2, 1.8), -12.0, 0.2);
+  // It adds to what a source of the list moves, on the same parameter.
+  const string square = routing("track.volume", "depth=\"-6\"");
+  const auto both = render(pressedSong(square + pressed("track.volume", "-6"), kSine, source("shape=\"square\" rows=\"64\"")));
+  CHECK_NEAR(level(both, 0.2, 0.8) - level(plain, 0.2, 0.8), -6.0, 0.2);
+  CHECK_NEAR(level(both, 1.2, 1.8) - level(plain, 1.2, 1.8), -12.0, 0.2);
+}
+
+TEST(aftertouch_moves_a_filter_the_same_at_any_block_size) {
+  const auto dull = render(pressedSong("", kFilteredSaw));
+  const auto song = pressedSong(pressed("resonantFilter.cutoff", "3"), kFilteredSaw);
+  const auto a = render(song, 1024), b = render(song, 171);
+  CHECK_NEAR(brightness(a, 0.2, 0.8), brightness(dull, 0.2, 0.8), 0.01 * brightness(dull, 0.2, 0.8));
+  CHECK(brightness(a, 1.2, 1.8) > 1.5 * brightness(dull, 1.2, 1.8));
+  float worst = 0.0f;
+  for (size_t i = 0; i < min(a.size(), b.size()); i++) worst = max(worst, fabsf(a[i] - b[i]));
+  // The filter steps its coefficients from where a block starts.
+  CHECK(worst < 5e-3f);
+}
+
+TEST(aftertouch_moves_the_pitch) {
+  const auto plain = render(pressedSong(""));
+  const auto raised = render(pressedSong(pressed("note.pitch", "1200")));
+  // An octave up crosses zero twice as often.
+  auto crossings = [](const vector<float> & x, double from, double to) {
+    int count = 0;
+    for (auto i = static_cast<size_t>(from * kRate); i < static_cast<size_t>(to * kRate) && i + 1 < x.size(); i++)
+      if ((x[i] < 0.0f) != (x[i + 1] < 0.0f)) count++;
+    return static_cast<double>(count);
+  };
+  CHECK_NEAR(crossings(raised, 0.2, 0.8) / crossings(plain, 0.2, 0.8), 1.0, 0.02);
+  CHECK_NEAR(crossings(raised, 1.2, 1.8) / crossings(plain, 1.2, 1.8), 2.0, 0.02);
+}
+
+TEST(aftertouch_does_not_move_a_filter_around_the_track) {
+  const string around = "<resonantFilter cut=\"500\" res=\"1\">" + track("") + "</resonantFilter>";
+  const string routed = "<resonantFilter cut=\"500\" res=\"1\">" + track(routing("resonantFilter.cutoff", "on=\"track\" depth=\"4\"", "aftertouch")) + "</resonantFilter>";
+  CHECK(render(makeSong(kSaw, routed)) == render(makeSong(kSaw, around)));
+  auto song = makeSong(kSaw, routed);
+  const Routing aimed{"aftertouch", "resonantFilter.cutoff", true, 4.0f, false};
+  CHECK(!routingtext::obstacle(song, firstTrack(song), aimed).empty());
 }

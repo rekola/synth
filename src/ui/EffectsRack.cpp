@@ -1097,6 +1097,8 @@ void EffectsRack::feedRoutes(Unit & unit) {
     sources.push_back(source.id());
     names.push_back(source.name());
   }
+  sources.emplace_back(kAftertouchSource);
+  names.push_back(sourceName(kAftertouchSource));
   // A source that is not in the list is still shown by its name.
   for (auto & route : routes)
     if (std::find(sources.begin(), sources.end(), route.routing.source) == sources.end()) {
@@ -1218,6 +1220,7 @@ void EffectsRack::offerRoutes(Unit & unit, int row, int col) {
       std::vector<std::pair<std::string, std::string>> sources;
       for (auto & source : song.getSources()) sources.emplace_back(source.id(), source.name());
       sources.emplace_back("", "New LFO");
+      if (!target.around_track) sources.emplace_back(kAftertouchSource, sourceName(kAftertouchSource));
       for (auto & [id, name] : sources) {
         offers.push_back({owner, id, target.parameter->name, target.around_track});
         names.push_back(name + " " + glyph::kRoutedTo + " " + target.parameter->label + where);
@@ -1234,8 +1237,14 @@ void EffectsRack::offerRoutes(Unit & unit, int row, int col) {
   // A vibrato swings both ways; the others go down from the value.
   const auto offset = offsetOf(offer.target);
   const bool swings = offset == ParameterDescriptor::Offset::CENTS;
-  const float depth = swings ? 20.0f : offset == ParameterDescriptor::Offset::DECIBELS ? -6.0f : -2.0f;
-  routings.push_back({offer.source, offer.target, offer.around_track, depth, swings});
+  float depth = swings ? 20.0f : offset == ParameterDescriptor::Offset::DECIBELS ? -6.0f : -2.0f;
+  bool two_sided = swings;
+  // Pressure starts from nothing and adds: up, and from one side.
+  if (offer.source == kAftertouchSource) {
+    depth = swings ? 100.0f : std::fabs(depth);
+    two_sided = false;
+  }
+  routings.push_back({offer.source, offer.target, offer.around_track, depth, two_sided});
   song.setRoutings(offer.owner, routings);
 }
 

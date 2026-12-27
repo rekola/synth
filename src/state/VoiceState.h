@@ -190,6 +190,18 @@ class VoiceState : public TreeNode<VoiceState> {
 
   float getAftertouch() const { return aftertouch_; }
 
+  // The pressure as a routing's source, apart from the value above, which rests
+  // at 1. Set on a track's own voices, not passed to their children. Frozen when
+  // the note is let go, so that a later note's pressure leaves it alone.
+  void setSourcePressure(float pressure) {
+    if (!pressure_frozen_) pressure_target_ = pressure;
+  }
+  void freezeSourcePressure() { pressure_frozen_ = true; }
+  float getSourcePressure() const { return pressure_; }
+  float getSourcePressureTarget() const { return pressure_target_; }
+  // `left`: the share of the way to the target still to go after these frames.
+  void advanceSourcePressure(float left) { pressure_ = pressure_target_ + (pressure_ - pressure_target_) * left; }
+
   // Per-track-derived channel pressure (see InstrumentTrackState::
   // broadcastChannelPressure()) - separate from applyAftertouch/
   // getAftertouch above (which default to 1.0f and are read as a gain
@@ -382,6 +394,8 @@ class VoiceState : public TreeNode<VoiceState> {
   }
 
  private:
+  float pressure_ = 0.0f, pressure_target_ = 0.0f;
+  bool pressure_frozen_ = false;
   float aftertouch_ = 1.0f;
   bool live_ = false;
 };

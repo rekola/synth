@@ -35,6 +35,8 @@ constexpr ModulationTarget voiceCurveTarget(int curve) { return static_cast<Modu
 
 struct TrackCurves {
   std::array<CurveSpec, kVoiceCurves> voice;
+  // How far full pressure moves each, in the parameter's offset unit.
+  std::array<float, kVoiceCurves> pressure{};
 };
 
 // The filter around a track, and the track whose position its curve follows.
