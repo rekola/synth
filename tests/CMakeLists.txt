@@ -113,6 +113,7 @@ add_executable(synth_tests
 	PlayerMultiBufferTests.cpp
 	NullAudioTests.cpp
 	PlatformAudioMidiTests.cpp
+	CaptureTests.cpp
 	PathsTests.cpp
 	WindowsBackendTests.cpp
 	WaitSetTests.cpp
