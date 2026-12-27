@@ -180,6 +180,12 @@ song-wide at playback without changing the pattern data. Here,
 "groove" means timing feel only, and for now that is just swing. The
 Library's drum patterns are not grooves in this sense; see Rhythm.
 
+**Join bar**
+In the effects rack, the row where branches come together: the tracks and
+effects whose sum a group, an effect around several tracks or the master gets.
+A *branch* is all that leads into one side of it, and the *path* of a track is
+its way from its instrument through every join to the master.
+
 **Just intonation**
 Tuning notes to simple whole-number frequency ratios (3/2 for a fifth, 5/4
 for a major third) instead of equal steps. Intervals tuned that way sound
@@ -418,10 +424,9 @@ the song is heard that much later than it is scheduled, and a track that is
 slow to render has that long to catch up before the listener hears a gap.
 
 **Rack, unit, panel**
-The effects rack is the view that shows effects as devices stacked in the order
-the sound goes through them. Each is a unit: a title row and a panel with the
-effect's controls. The units of one track, of a group, of the master, of the send
-bus or the sources stand in one column.
+The effects rack is the view that shows the song's devices as its processing
+tree, from the tracks at the top to the master at the bottom. Each device is a
+unit: a title row and a panel with its controls.
 
 **Rack unit** (1U, 2U)
 The height a panel of the rack comes in, as in 19-inch equipment: 5 rows with

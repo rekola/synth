@@ -56,8 +56,8 @@ drive="4"`, bitcrusher `<distortion type="bitcrush" param="8">`, compressor
 tape reduces what is in it to mono and places the result itself, so it takes
 over the position of the track it is put around.
 
-The effects rack (`docs/user-interface.md`) shows the effects around a track as units with their
-controls, and adds, replaces, moves and removes them. A track's effect follows edits while the song
+The effects rack (`docs/user-interface.md`) shows the effects around the tracks as a tree of
+devices with their controls, one around several tracks once, and adds, replaces, moves and removes them. A track's effect follows edits while the song
 plays, and a held note goes on sounding through all of them. Every effect takes `enabled="false"`,
 which turns it off without taking it out. One inside an instrument takes edits from the next note, and off it is as if it were not there.
 

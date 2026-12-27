@@ -1021,35 +1021,53 @@ the other way round, is refused.
 
 The third view (Tab goes round Live View, the arrangement and the rack,
 Shift+Tab the other way; `rack-view`, `--view rack`) shows the song's devices
-as a rack. Each track is a column, in the order of the song, and so is each
-group, before its tracks. At the right end are the master, whose effects are
-around every track, the send bus (`docs/bus_effects.md`) and the sources
-("Sources and routings" above). A column holds its units in the order the sound
-goes through them: a track's instrument, its effects (the innermost first), and
-where it goes on to. The track's own settings, such as its position and its
-sends, are not there.
+as the tree the sound goes through, from the top down. At the top are the
+tracks side by side, each with its instrument and then its effects, the
+innermost first. Where several tracks go into one effect, or stand in a group,
+their wires come together in a **join bar**, and what processes them together
+is below it, once. At the bottom is the master. A track's own settings, such as
+its position and its sends, are not there.
 
-An effect is in one column only, that of the track or the group it is around;
-one around several tracks that are in no group has a column of its own. The
-other columns lead to it: the last row of a track in a group is **→** and the
-group's name, with the effects that are there, and Enter or a click goes to it.
-The instrument's row says which other tracks play the same one.
+To the right of the tree, behind a rule, are the send bus
+(`docs/bus_effects.md`) and the sources ("Sources and routings" above). No wire
+leads to them. The returns of the bus are added after the whole tree, so no
+effect in it processes them, not even one around everything: the row of the
+master says which returns it adds, and Enter on it goes to the bus.
 
-A panel always has the same layout and size, whatever the size of the window,
-in the proportions of rack equipment: one or two rack units high (5 or 10 rows
-with its title), and as wide as the rack (109 columns). The sound goes through
-the units from the top down. Only sources, which have no order, are half as
-wide and stand two side by side. **More** opens further rack units below a
-panel. What does not fit is scrolled to: the columns sideways, and each column
-up and down by itself. The focus is always brought into view.
+An instrument that several tracks play has a unit on each of them, marked
+"shared with" and their names: each track sounds by itself. An effect around
+several tracks is one device that gets their sum.
 
-A whole column can be folded to a narrow one with its titles, for an overview:
-Enter on its heading, a click on the arrow, or `fold-rack-column`.
-`fold-other-rack-columns` folds all but the one with the focus, and opens them
-again. Enter or a click on a title in a folded column opens it there.
+The tree is one surface that scrolls both ways. A device several branches share
+moves along its join bar and stays in view as long as one of them is; its wires
+follow. A device keeps its layout and its size whatever the size of the window.
+**More** opens further rows below a panel. The focus is brought into view when
+it moves by a key; what is pressed with the pointer stays where it is.
 
-The column with the focus is the current track, here and in the other views,
-and has a coloured heading.
+### Folding
+
+Anything with an arrow in its title can be folded, with the arrow, Alt+Up and
+Alt+Down (M-Up, M-Down) or its menu:
+
+- a device, to its title;
+- on the heading of a track, the bus or the sources, all the devices beside it
+  up to the next join;
+- on a join bar, the branches above it: they are hidden, and the bar names them.
+
+`focus-rack-path` hides every branch that is not on the current track's way to
+the master and opens the devices on it: one chain, which fits a narrow terminal
+best. `open-rack` shows and opens everything, `fold-rack` folds every device.
+
+A song is first shown with the devices of the current track open and those of
+other branches folded. After that nothing is folded by itself: moving the focus
+changes no folding, and choosing another track elsewhere only opens the way to
+it, leaving folded what was folded by hand. `toggle-rack-follow` is a mode for
+the opposite: it always shows the current track's path and nothing else, until
+it is turned off, when the folding is as it was. Folding is not saved in the
+song.
+
+The focus on something of one track makes that the current track, here and in
+the other views. Its heading and its way through the tree are coloured.
 
 Each unit has a title row and the panel of its effect. The title row has the
 power button, the effect's name and its preset where it has presets (`*` when
@@ -1063,13 +1081,15 @@ turned off, added, moved or taken away.
 
 | Key | Does |
 |---|---|
-| Left / Right | the control before / after, going on into the next column |
-| Ctrl+Left / Ctrl+Right (C-Left / C-Right) | the column before / after |
-| Page Up / Page Down | the unit before / after in the column |
+| Left / Right | the control before / after, going on into the next unit |
+| Ctrl+Left / Ctrl+Right (C-Left / C-Right) | the branch before / after; after the last the send bus and the sources |
+| Page Up / Page Down | the unit before / after along the signal: from a branch into the join, from a join into the branch of the current track |
+| Alt+Up / Alt+Down (M-Up / M-Down) | fold / open the device, all of a track's, or the branches of a join |
+| Shift+F10 | the menu of the unit |
 | Up / Down | turn the control (Shift: fine steps); on a title, the unit before / after |
 | digits, `-`, `.` | type a value; Enter takes it, Escape does not |
 | Delete, Backspace | on a control its default; on a title, remove the effect |
-| Enter | on a column's heading, fold or open it; on a name, choose another effect for this place; on a button, press it; on a graph, a form with its values |
+| Enter | on a heading, a join bar or a folded device, fold or open it; on a name, choose another effect for this place; on a button, press it; on a graph, a form with its values |
 | Home / End | the ends of a control's range; on a curve, the point before / after |
 | Ctrl+Up / Ctrl+Down (C-Up / C-Down) | move the effect up / down |
 | Ctrl+X, Ctrl+C, Ctrl+V (C-w, M-w, C-y) | cut, copy, paste the effect with its settings |
@@ -1078,13 +1098,18 @@ With the pointer: drag a control up or down (Shift: finer), wheel over it to
 step it, double-click it for its default, right-click for its menu. Drag the
 points of a curve. Drag a title onto another unit to move the effect there. A
 right-click on a title has all that can be done with the unit. The wheel beside
-the controls scrolls the column under it, with Shift the columns sideways. The
+the controls scrolls the tree, with Shift sideways. The
 note keys play the current track, to hear what is being turned.
+
+`add-effect` puts the new effect directly after the unit with the focus, and on
+the join bar of an effect between the two. Each branch ends in a row that adds
+one there. An effect is moved only between two joins: past one it would process
+other tracks.
 
 `toggle-effect`, `switch-effect`, `add-effect`, `remove-effect`,
 `move-effect-up`, `move-effect-down`, `choose-effect-preset`,
-`next-rack-column` and `previous-rack-column`
-are the same as commands (M-x). Switching to another effect starts from that
+`next-rack-branch`, `previous-rack-branch`, `fold-in-rack`, `open-in-rack`,
+`fold-rack-branch`, `fold-rack-upstream` and `rack-context-menu` are the same as commands (M-x). Switching to another effect starts from that
 effect's own settings.
 
 The equalizer's graph shows the combined response from 20 Hz to 20 kHz, +-24

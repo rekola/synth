@@ -416,6 +416,7 @@ if(SYNTH_BUILD_INTERACTIVE)
       src/ui/ChordGraphDialog.cpp
       src/ui/ClipProperties.cpp
       src/ui/EffectsRack.cpp
+      src/ui/RackLayout.cpp
       src/ui/RackPanel.cpp
       src/ui/RackPanels.cpp
       src/ui/InteractiveUI.cpp

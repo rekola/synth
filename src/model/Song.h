@@ -627,8 +627,8 @@ class Song : public SongObject {
   // the track's position. One undo step. Returns the wrapper's internal id, or
   // -1, doing nothing, if `track_id` names no track or the master.
   int wrapTrack(int track_id, std::unique_ptr<Track> wrapper);
-  // The same around everything in the song.
-  int wrapAll(std::unique_ptr<Track> wrapper);
+  // The same around everything directly in an effect, a group or the master.
+  int wrapContents(int track_id, std::unique_ptr<Track> wrapper);
   // Removes a group or an effect and leaves its sub-tracks in its place. One
   // undo step; false, doing nothing, for any other track.
   bool unwrapTrack(int track_id);

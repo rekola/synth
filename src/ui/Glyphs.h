@@ -17,6 +17,10 @@ namespace glyph {
   // A track heading's toggle.
   inline constexpr const char * kCollapsed = "▸";
   inline constexpr const char * kExpanded = "◂";
+  // Where the branches of the rack come together.
+  inline constexpr const char * kJoinLeft = "└";
+  inline constexpr const char * kJoin = "┴";
+  inline constexpr const char * kJoinRight = "┘";
   // A unit of the rack that is open, and a name that offers others.
   inline constexpr const char * kOpen = "▾";
   inline constexpr const char * kOffers = "▾";
