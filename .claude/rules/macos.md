@@ -17,7 +17,14 @@ and Homebrew's `fmt`/`sound-touch` are built against libc++, which GCC's
 libstdc++ cannot link. Clang does not search `/opt/homebrew`, so set
 `CPATH=/opt/homebrew/include` and `LIBRARY_PATH=/opt/homebrew/lib`. Sound is
 Core Audio output only (`CoreAudioAudio`, on `SYNTH_ENABLE_COREAUDIO`): the
-default device, no capture. The device's buffer is set to the period asked for
+default device (the unit follows it) or one named `coreaudio:<uid>` (the
+system's UID string, `DeviceSettings.h`; an AUHAL unit with that device, output
+only), no capture. A switch opens the new unit and ring first and only then
+lets the old go, with the song's rate kept (the system converts) and the xrun
+count carried over; a switch that fails keeps what plays. A saved device
+missing at start falls back to the default. The callback is given its ring, not
+the object. `CoreAudioAudio` is unit tested on Linux against a stand-in for
+`coreaudio::Output` (`tests/CoreAudioAudioTests.cpp`). The device's buffer is set to the period asked for
 and read back, and `OutputRing` (portable, tested) is sized from what the
 device really asks for (`capacityFor()`), so a callback larger than the period
 does not underrun and a small period stays a small latency. The render callback

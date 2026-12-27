@@ -114,9 +114,10 @@ of an instrument:
 
 `shape` is `sine` (default), `triangle`, `sawUp`, `sawDown` or `square`; `rows`
 the cycle (16); `phase` in degrees (0). `target` is `resonantFilter.cutoff`,
-`soundfont.cutoff` or `fm.index`. `on="track"` means the filter around the track,
-not the one in each voice, and is only for a routing on a track. `depth` is in
-octaves, signed (0: nothing happens); `sides` `one` (default) or `two`. A routing
+`soundfont.cutoff`, `fm.index`, `note.pitch` or `track.volume`. `on="track"` means the filter around the track,
+not the one in each voice, and is only for a routing on a track. `depth` is
+signed, in octaves, cents for `note.pitch` or decibels for `track.volume` (0:
+nothing happens); `sides` `one` (default) or `two`. A routing
 whose source is not in the list is kept and does nothing.
 
 ## Position, sends, and other track-only attributes

@@ -71,6 +71,11 @@ const SongSource * findSource(const Song & song, const std::string & id) {
   return nullptr;
 }
 
+ParameterDescriptor::Offset offsetOf(const std::string & target) {
+  const auto parameter = findRoutingTarget(target);
+  return parameter ? parameter->offset : ParameterDescriptor::Offset::OCTAVES;
+}
+
 std::string counted(int count, const char * what) { return std::to_string(count) + " " + what + (count == 1 ? "" : "s"); }
 
 } // namespace
@@ -1098,7 +1103,7 @@ void EffectsRack::feedRoutes(Unit & unit) {
       sources.push_back(route.routing.source);
       names.push_back(sourceName(route.routing.source) + " (missing)");
     }
-  auto same = [](const Route & a, const Route & b) { return a.owner == b.owner && a.index == b.index; };
+  auto same = [](const Route & a, const Route & b) { return a.owner == b.owner && a.index == b.index && a.routing.target == b.routing.target; };
   const bool keep = sources == unit.route_sources && routes.size() == unit.routes.size() && std::equal(routes.begin(), routes.end(), unit.routes.begin(), same) && offers == static_cast<bool>(unit.add_route);
   unit.routes = std::move(routes);
   if (!keep) {
@@ -1119,7 +1124,7 @@ void EffectsRack::feedRoutes(Unit & unit) {
     if (unit.add_route) drop(std::move(unit.add_route));
     unit.route_sources = sources;
     for (size_t at = 0; at < unit.routes.size(); at++) {
-      unit.route_rows.push_back(std::make_unique<RouteRow>(cellui::ChildOf(unit), names));
+      unit.route_rows.push_back(std::make_unique<RouteRow>(cellui::ChildOf(unit), names, offsetOf(unit.routes[at].routing.target)));
       makeRouteRow(unit, at);
     }
     if (offers) {
@@ -1226,7 +1231,11 @@ void EffectsRack::offerRoutes(Unit & unit, int row, int col) {
   Song::Edit scope(song, "add routing");
   if (offer.source.empty()) offer.source = song.addSource("lfo");
   auto routings = song.getRoutings(offer.owner);
-  routings.push_back({offer.source, offer.target, offer.around_track, -2.0f, false});
+  // A vibrato swings both ways; the others go down from the value.
+  const auto offset = offsetOf(offer.target);
+  const bool swings = offset == ParameterDescriptor::Offset::CENTS;
+  const float depth = swings ? 20.0f : offset == ParameterDescriptor::Offset::DECIBELS ? -6.0f : -2.0f;
+  routings.push_back({offer.source, offer.target, offer.around_track, depth, swings});
   song.setRoutings(offer.owner, routings);
 }
 

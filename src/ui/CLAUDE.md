@@ -4,7 +4,7 @@ Toolkit-agnostic plumbing plus the one concrete backend, `InteractiveUI`.
 Widgets are built on cellui (cellui's CLAUDE.md); what stays here is what
 knows the song or the controller: `PatternEditor`, `ClipGrid`,
 `ArrangementGrid`, `OutlineView`, `InfoLine`, `PatternScroll`,
-`TerminalMenu` on `MenuBar`, the pixel charts. Many `ui/*.h` are forwarding
+`TerminalMenu` on `MenuBarWidget`, the pixel charts. Many `ui/*.h` are forwarding
 headers for what moved to cellui. The UI sources are the `synth_ui` library.
 
 ## Structure
@@ -18,8 +18,8 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
   setup; `InteractiveUI` draws on a plane of its own over the root plane and
   runs the application's loop (`Application::run()` from `startUI()`), which
   reads the display, waits for its deadlines (a held Escape, a frame the pacer
-  held back) and echoes "ESC-". `InteractiveUI` adds its own sources (stderr,
-  MIDI, Launchpad) to the loop before it runs, and hooks: `setBeforeTurn()`
+  held back) and echoes "ESC-". `initialize()` installs the turn's hooks, so
+  `run()`, `step()` and `settle()` take the same turn: `setBeforeTurn()`
   (statistics and the next musical/control tick),
   `setAfterTurn()` (quit, controller deadlines, explicit input and idle probes)
   and `setFrameHook()` (`renderComponents()`; a frame with nothing new is not
@@ -28,8 +28,10 @@ headers for what moved to cellui. The UI sources are the `synth_ui` library.
   coalesces them and applies its backend cadence or transport pacer.
   Unannounced state changes are probed at most every 100 ms on ordinary
   wakes (a probe may find nothing to draw). Musical/control timers tick
-  independently of presentation. Tests drive it with `step()` instead
-  (`readInput()`, control tick, then a frame). `HeadlessUI` is the one with no screen (headless, dumb and line: on a `cellui::Application` over `NoScreenBackend`, which handles the shutdown signals, and on dumb and line the command prompt (a pipe's lines included), whose commands are `Controller::commandCompletions()` through an `Application::CommandSource`; `hasCommandPrompt()` is what tells them from headless). `UI::View` (`ARRANGEMENT`/`LIVE`) is UI state independent
+  independently of presentation. `startUI()` adds only the program's own
+  sources (stderr, MIDI, Launchpad) before it runs. Most tests drive the UI with
+  `InteractiveUI::step()` instead (`readInput()`, control tick, then a frame);
+  the loop tests use the application's `step()`/`run()`. `HeadlessUI` is the one with no screen (headless, dumb and line: on a `cellui::Application` over `NoScreenBackend`, which handles the shutdown signals, and on dumb and line the command prompt (a pipe's lines included), whose commands are `Controller::commandCompletions()` through an `Application::CommandSource`; `hasCommandPrompt()` is what tells them from headless). `UI::View` (`ARRANGEMENT`/`LIVE`) is UI state independent
   of which buffer is active; a buffer is a `Buffer` (`src/Buffer.h`) of a kind: a `SongBuffer`, or the one `MessagesBuffer`
   (`*Messages*`: the history of every `UI::setStatus()` message, `Controller::messageLog()`, 1000 entries).
   `Controller` keeps them all in `buffers_` and one is active (`getActiveBufferName()`/`getActiveBufferKind()`);
@@ -477,7 +479,7 @@ covers a command, a key, a pad and autoplay alike.
   paste, delete) and an empty one (paste, stop button, arm); the pattern editor the selection (cut, copy, paste,
   transpose; with no selection the cursor first goes to the cell) and, on its heading, the track (monitor, mute, solo,
   arm, collapse); the outline what its row can do (add an effect, open an effect's settings, move, delete; a library row's add, target and preview). New outline actions go in that menu; a key is only for a standard shortcut (Delete, Alt+Up/Down, Shift+F10 for the menu itself). An item that is an application action carries its `cellui::Command` (`ContextMenuItem::named()`): the popup runs it through the application, as the palette does, once it has closed, and shows its binding. Only an item that depends on what the menu was opened on (launch the slot, delete that clip) keeps a local `action`, which `showContextMenu()` runs when the item has no command.
-- **The menu bar**: `TerminalMenu` gives `cellui::MenuBar` each item's `cellui::Command` and nothing else; the bar shows the command's binding from `Application::bindingFor()` (`CommandSource::binding`, so the focused widget's first) and runs it through the application after the menu has closed, the same path as the palette. The Buffers section's items are `switch-to-buffer:<full name>`.
+- **The menu bar**: `TerminalMenu`, a `cellui::MenuBarWidget`, gives its `MenuBar` each item's `cellui::Command` and nothing else; the bar shows the command's binding from `Application::bindingFor()` (`CommandSource::binding`, so the focused widget's first) and runs it through the application after the menu has closed, the same path as the palette. The Buffers section's items are `switch-to-buffer:<full name>`.
 - **Scrolling and the mouse**: the wheel scrolls the widget under the mouse
   without moving focus, and its view, never its cursor (so never the
   transport); Shift or the sideways wheel scrolls tracks, and the next cursor

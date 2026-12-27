@@ -241,10 +241,12 @@ TEST(what_a_routing_can_move_is_what_the_track_has) {
       out.push_back(string(target.parameter->name) + (target.around_track ? " around" : ""));
     return out;
   };
-  CHECK(names(makeSong(kSaw, track(""))).empty());
-  CHECK(names(makeSong(kFilteredSaw, track(""))) == vector<string>{"resonantFilter.cutoff"});
-  CHECK(names(makeSong("<envelope id=\"i1\"><fm index=\"2\"/></envelope>", track(""))) == vector<string>{"fm.index"});
-  CHECK(names(makeSong(kSaw, "<resonantFilter cut=\"500\">" + track("") + "</resonantFilter>")) == vector<string>{"resonantFilter.cutoff around"});
+  CHECK((names(makeSong(kSaw, track(""))) == vector<string>{"note.pitch", "track.volume"}));
+  CHECK((names(makeSong(kFilteredSaw, track(""))) == vector<string>{"resonantFilter.cutoff", "note.pitch", "track.volume"}));
+  CHECK((names(makeSong("<envelope id=\"i1\"><fm index=\"2\"/></envelope>", track(""))) == vector<string>{"fm.index", "note.pitch", "track.volume"}));
+  CHECK((names(makeSong(kSaw, "<resonantFilter cut=\"500\">" + track("") + "</resonantFilter>")) == vector<string>{"note.pitch", "resonantFilter.cutoff around", "track.volume"}));
+  // Noise has no pitch to move.
+  CHECK((names(makeSong("<noise id=\"i1\"/>", track(""))) == vector<string>{"track.volume"}));
 }
 
 TEST(a_routing_in_an_instrument_applies_on_every_track_that_uses_it_and_adds_to_the_tracks_own) {
@@ -527,10 +529,12 @@ TEST(an_lfo_after_a_jump_is_where_playing_from_the_start_would_have_it) {
 // no more than the same song without.
 TEST(an_active_lfo_allocates_nothing_on_the_audio_thread) {
   rt_heap::initialize();
-  auto counted = [](bool with_lfo) {
+  auto counted = [](int variant) {
+    const bool with_lfo = variant > 0;
     const string fm = with_lfo ? routing("fm.index", "depth=\"-3\"") : "";
     const string around = with_lfo ? routing("resonantFilter.cutoff", "on=\"track\" depth=\"-3\"") : "";
-    const string voice = with_lfo ? routing("resonantFilter.cutoff", "depth=\"-3\"") : "";
+    const string voice = with_lfo ? routing("resonantFilter.cutoff", "depth=\"-3\"") +
+                                        (variant == 2 ? routing("note.pitch", "depth=\"40\" sides=\"two\"") + routing("track.volume", "depth=\"-6\"") : "") : "";
     auto song = makeSong(kFilteredSaw + "<fm id=\"i2\" index=\"4\"/><oscillator id=\"i3\" type=\"saw\"/>",
                          "<track id=\"0\" instrument=\"i1\">" + voice + "</track><track id=\"1\" instrument=\"i2\">" + fm + "</track>" +
                              "<resonantFilter cut=\"3000\"><track id=\"2\" instrument=\"i3\">" + around + "</track></resonantFilter>",
@@ -559,10 +563,14 @@ TEST(an_active_lfo_allocates_nothing_on_the_audio_thread) {
     }).join();
     return stats;
   };
-  const auto without = counted(false), with = counted(true);
+  const auto without = counted(0), with = counted(1);
   CHECK(with.misses == 0);
   CHECK(with.foreign_frees == 0);
   CHECK(with.pool_allocations == without.pool_allocations);
+  // A routed pitch renders in shorter chunks, each with a buffer of its own.
+  const auto bent = counted(2);
+  CHECK(bent.misses == 0);
+  CHECK(bent.foreign_frees == 0);
 }
 
 // The widest square on the SoundFont filter: a 110 Hz sine, two octaves either
@@ -635,6 +643,83 @@ TEST(a_routing_says_what_keeps_it_from_being_heard) {
   CHECK(says(told("<resonantFilter id=\"i1\" cut=\"2000\" res=\"4\"><oscillator type=\"saw\"/></resonantFilter>", filter), "held at 3.5"));
 }
 #endif
+
+namespace {
+
+// Cycles a second between two times, from the rising zero crossings.
+double frequency(const vector<float> & x, double from, double to) {
+  double first = -1.0, last = -1.0;
+  int cycles = 0;
+  for (auto i = static_cast<size_t>(from * kRate) + 1; i < static_cast<size_t>(to * kRate) && i < x.size(); i++) {
+    if (x[i - 1] >= 0.0f || x[i] < 0.0f) continue;
+    const double at = static_cast<double>(i - 1) + static_cast<double>(x[i - 1]) / static_cast<double>(x[i - 1] - x[i]);
+    if (first < 0.0) first = at;
+    else cycles++;
+    last = at;
+  }
+  return cycles ? cycles * kRate / (last - first) : 0.0;
+}
+
+double level(const vector<float> & x, double from, double to) {
+  double energy = 1e-20;
+  for (auto i = static_cast<size_t>(from * kRate); i < static_cast<size_t>(to * kRate) && i < x.size(); i++) energy += static_cast<double>(x[i]) * static_cast<double>(x[i]);
+  return 10.0 * log10(energy);
+}
+
+const string kSine = "<oscillator id=\"i1\" type=\"sine\"/>";
+
+} // namespace
+
+TEST(a_routing_to_the_pitch_is_counted_in_cents) {
+  // A square on one side: an octave up for the first half of the cycle.
+  const auto plain = render(makeSong(kSine, track("")));
+  for (auto instrument : {kSine, string("<fm id=\"i1\" index=\"0\"/>")}) {
+    const auto x = render(makeSong(instrument, track(routing("note.pitch", "depth=\"1200\""))));
+    CHECK_NEAR(frequency(x, 0.2, 0.8) / frequency(plain, 0.2, 0.8), 2.0, 0.01);
+    CHECK_NEAR(frequency(x, 1.2, 1.8) / frequency(plain, 1.2, 1.8), 1.0, 0.01);
+  }
+}
+
+TEST(a_routing_to_the_pitch_moves_a_soundfont_note) {
+  const string font = scratch("modulation_pitch.sf2");
+  constexpr int kPeriod = 100;
+  vector<int16_t> pcm;
+  for (int i = 0; i < kPeriod * 400; i++) pcm.push_back(static_cast<int16_t>(lround(16000.0 * sin(2.0 * M_PI * (i % kPeriod) / kPeriod))));
+  pcm.insert(pcm.end(), 46, 0);
+  constexpr uint32_t kLength = kPeriod * 400;
+  sf2fixture::writeMinimalSf2(font, {sf2fixture::PresetSpec{"Sine", 0, {sf2fixture::GenSpec{54, 1}}, {}}}, pcm, {{0, kLength, kPeriod, kLength - kPeriod}});
+  InstrumentProvider provider;
+  provider.loadSoundFont(font);
+  auto renderWith = [&](const string & routings) {
+    const string path = scratch("modulation_pitch.xml");
+    ofstream(path) << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song temperament=\"12edo\" tempo=\"120\">"
+                   << "<sources>" << source() << "</sources><instruments><instrument id=\"i1\" from=\"native:Sine\"/></instruments>"
+                   << "<tracks>" << track(routings) << "</tracks>"
+                   << "<arrangement><pattern track=\"0\"><note row=\"0\" velocity=\"161\" value=\"C-4\"/><note row=\"31\" value=\"OFF\"/></pattern></arrangement></song>\n";
+    Song song;
+    CHECK(song.open(path, provider));
+    return render(song);
+  };
+  const auto plain = renderWith(""), x = renderWith(routing("note.pitch", "depth=\"1200\""));
+  CHECK_NEAR(frequency(x, 0.2, 0.8) / frequency(plain, 0.2, 0.8), 2.0, 0.01);
+  CHECK_NEAR(frequency(x, 1.2, 1.8) / frequency(plain, 1.2, 1.8), 1.0, 0.01);
+}
+
+TEST(a_routing_to_the_volume_is_counted_in_decibels) {
+  const auto plain = render(makeSong(kSine, track("")));
+  const auto x = render(makeSong(kSine, track(routing("track.volume", "depth=\"-12\""))));
+  CHECK_NEAR(level(x, 0.2, 0.8) - level(plain, 0.2, 0.8), -12.0, 0.2);
+  CHECK_NEAR(level(x, 1.2, 1.8) - level(plain, 1.2, 1.8), 0.0, 0.2);
+}
+
+TEST(pitch_and_volume_routings_do_not_depend_on_the_block_size) {
+  const auto song = makeSong(kSine, track(routing("note.pitch", "depth=\"50\" sides=\"two\"") + routing("track.volume", "depth=\"-9\"")),
+                             source("shape=\"sine\" rows=\"1.5\""));
+  const auto a = render(song, 1024), b = render(song, 171);
+  float worst = 0.0f;
+  for (size_t i = 0; i < min(a.size(), b.size()); i++) worst = max(worst, fabsf(a[i] - b[i]));
+  CHECK(worst < 0.01f);
+}
 
 // A filter set past 3.5 is modulated as one at 3.5.
 TEST(a_modulated_filter_is_held_below_ringing) {
