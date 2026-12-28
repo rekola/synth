@@ -39,6 +39,37 @@ string readFile(const string & path) {
 
 } // namespace
 
+// Two ratios on one key of 53-EDO: each note's own correction is saved, so both come back as they were in a scale whose
+// key has only one of them.
+TEST(both_ratios_of_a_shared_key_are_saved) {
+  namespace fs = std::filesystem;
+  auto scratch_path = (fs::path(TESTS_SCRATCH_DIR) / "song_shared_key_scratch.xml").string();
+  const Ratio ratios[] = {{15, 8}, {28, 15}, {15, 14}, {16, 15}};
+  const int c5 = 5 * 53;
+  Song song(Tuning::EDO53, c5);
+  song.setScale(Scale::OTONAL);
+  auto track_id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  std::vector<std::string> written;
+  for (int i = 0; i < 4; i++) {
+    Note note(c5 + ratios[i].steps(53), 100);
+    note.setTuningCorrection(ratios[i].correctionCents(53));
+    written.emplace_back(note.getFx());
+    song.getArrangement().setNote(0, track_id, i, note);
+  }
+  song.save(scratch_path);
+  CHECK(readFile(scratch_path).find("orrowed") == string::npos); // borrowing is no setting of a song
+
+  InstrumentProvider provider;
+  Song reloaded(Tuning::EDO53);
+  CHECK(reloaded.open(scratch_path, provider));
+  auto notes = reloaded.getArrangement()->getNotes(0, reloaded.getPlayableTrackIds()[0]);
+  CHECK(notes.size() == 4);
+  for (std::size_t i = 0; i < notes.size() && i < 4; i++) {
+    CHECK(notes[i].getValue() == c5 + ratios[i].steps(53));
+    CHECK(notes[i].getFx() == written[i]);
+  }
+}
+
 // A <note>/<command> element's own "track" attribute is the only thing
 // that survives a save/reload round trip if it names a track's raw
 // internal id instead of a textual one - that id is just a runtime

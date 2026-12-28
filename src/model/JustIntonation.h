@@ -35,6 +35,17 @@ struct ScaleCorrections {
   // The gamut note's ratio for each step, within the step's own octave above
   // the key (a ratio whose nearest step is a whole octave counts as below it).
   std::array<Ratio, kMaxSteps> ratios{};
+  // Every note of the gamut, also those another has the step of: a note whose own correction is given is the one
+  // it is tuned to, whatever its key's note is.
+  struct Tuned {
+    int step = 0;
+    double cents = 0.0;
+    Ratio ratio;
+    bool operator==(const Tuned &) const = default;
+  };
+  static constexpr int kMaxNotes = 27;
+  std::array<Tuned, kMaxNotes> notes{};
+  int note_count = 0;
 
   bool empty() const { return edo == 0; }
   // The exact correction (cents, not yet rounded to what a note's fx can hold,
@@ -47,9 +58,13 @@ struct ScaleCorrections {
     Ratio ratio;
     int octaves = 0;
   };
-  std::optional<NoteRatio> ratioForNote(int note_value) const;
+  // With the correction it is written with, the ratio that has it.
+  std::optional<NoteRatio> ratioForNote(int note_value, std::optional<double> correction_cents = std::nullopt) const;
+  // The note of the gamut a corrected note is tuned to, if any: within a cent, which is finer than what parts two
+  // ratios of one key and wider than a correction in whole cents.
+  const Tuned * tunedTo(int note_value, double correction_cents) const;
   bool operator==(const ScaleCorrections & o) const {
-    return edo == o.edo && key == o.key && cents == o.cents && present == o.present && ratios == o.ratios;
+    return edo == o.edo && key == o.key && cents == o.cents && present == o.present && ratios == o.ratios && note_count == o.note_count && notes == o.notes;
   }
 };
 

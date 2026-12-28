@@ -5297,29 +5297,23 @@ void PatternEditor::logBassName(int track_id, int bass_value, std::optional<std:
   auto & song = getController().getSong();
   auto track = song.getMasterTrack().getChildByInternalId(track_id);
   if (!track || !chords::hasChords(song.getScale())) return;
-  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
+  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey());
   if (!scale.hasChords()) return;
   auto note = ratio ? ratio : scale.noteAt(bass_value);
   if (note) getController().chordPlayer().sayBass(scale.noteName(*note));
 }
 
-// What Shift adds to a bass key just written: its Tenor (under the chord of the entry on this row if it has one) and the Tenor's
+// What Shift adds to a bass key just written: its Tenor and the Tenor's
 // closing note, decided now and never changed by a chord key after it, which only writes over them. The closing note is written
 // where the Alto holds nothing on the row.
 void PatternEditor::writeBassMid(ActiveKeyboardNote * held, int track_id, RowAddress row, int bass_column, int bass_value, std::optional<std::size_t> ratio, int delay, int velocity) {
   auto & song = getController().getSong();
   auto track = song.getMasterTrack().getChildByInternalId(track_id);
   if (!track) return;
-  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
+  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey());
   std::map<int, std::size_t> known;
   if (ratio) known[bass_value] = *ratio;
-  const bool under = chord_entry_.open && chord_entry_.track_id == track_id && chord_entry_.row == row && chord_entry_.has_chord;
-  if (under) {
-    for (auto & [value, chord_ratio] : chord_entry_.ratios) {
-      if (value != bass_value) known[value] = chord_ratio;
-    }
-  }
-  auto levels = chords::shiftedBassLevels(scale, bass_value, under ? &chord_entry_.chord : nullptr, widthOn(track_id), known);
+  auto levels = chords::shiftedBassLevels(scale, bass_value, widthOn(track_id), known);
   if (levels.status != chords::Status::OK) {
     logBassName(track_id, bass_value, ratio);
     return;
@@ -5508,7 +5502,7 @@ std::string PatternEditor::chordEntryStatus() {
   auto track = song.getMasterTrack().getChildByInternalId(s.track_id);
   auto * bass = lowestBass(s.track_id);
   if (!track || !bass) return "";
-  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
+  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey());
   auto known = s.ratios;
   if (bass->ratio) known[bass->value] = *bass->ratio;
   auto levels = chords::chordLevels(scale, bass->value, s.given[0], chordKeyWidth(s.track_id, s.shifted), known);
@@ -5524,7 +5518,7 @@ void PatternEditor::applyChordCompletion(bool released) {
   s.pending = false;
   auto track = song.getMasterTrack().getChildByInternalId(s.track_id);
   if (!track || s.given.empty()) return;
-  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
+  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey());
   const int key_note = s.given[0];
   auto levels = chords::chordLevels(scale, s.bass >= 0 ? std::optional<int>(s.bass) : std::nullopt, key_note, chordKeyWidth(s.track_id, s.shifted), s.ratios);
   if (s.shifted && widthOn(s.track_id) == chords::kTenorWidth && levels.message.empty()) levels.message = chords::kNoAlto;
@@ -5560,13 +5554,10 @@ void PatternEditor::applyChordCompletion(bool released) {
   const std::vector<chords::Column> upper(levels.upper.begin() + static_cast<std::ptrdiff_t>(levels.from), levels.upper.begin() + static_cast<std::ptrdiff_t>(to));
   if (levels.status == chords::Status::OK) {
     controller.chordPlayer().sayChord(levels.message.empty() ? levels.chord.name : levels.chord.name + " (" + levels.message + ")", [this] { return chordEntryStatus(); });
-    s.chord = levels.chord;
     s.has_chord = true;
   } else {
-    s.chord = chords::Completion();
     s.has_chord = false;
-    if (levels.status == chords::Status::NO_CHORD) controller.chordPlayer().sayChord("No chord of the scale contains these notes");
-    if (levels.status == chords::Status::NO_CHORD_OVER_BASS) controller.chordPlayer().sayChord(levels.message);
+    if (levels.status == chords::Status::NO_CHORD || levels.status == chords::Status::NO_CHORD_OVER_BASS) controller.chordPlayer().sayChord(levels.message);
   }
   std::vector<int> body; // the notes that sound
   for (auto & column : upper) {
@@ -5816,7 +5807,7 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
   auto & info = controller.getPlaybackInfo();
   auto track = song.getMasterTrack().getChildByInternalId(line.track_id);
   if (!track) return;
-  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
+  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey());
   std::map<int, std::size_t> known;
   if (target.ratio) known[target.note] = *target.ratio;
   if (bass) {
@@ -6060,12 +6051,17 @@ void PatternEditor::settleLastEntry() {
   last.cursor_col = new_cursor.col;
 }
 
+// The correction written on a note, which tells which of the ratios of a key it is.
+static std::optional<double> correctionOf(const Note & note) {
+  return note.hasTuningCorrection() ? std::optional<double>(note.getTuningCorrectionCents()) : std::nullopt;
+}
+
 std::vector<int> PatternEditor::chordAt(int track_id, RowAddress row, int column, std::map<int, std::size_t> * ratios) {
   std::vector<int> values;
   auto & song = getController().getSong();
   auto track = song.getMasterTrack().getChildByInternalId(track_id);
   std::optional<chords::ScaleChords> scale;
-  if (ratios && track) scale.emplace(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
+  if (ratios && track) scale.emplace(song.getScale(), song.getTuningForTrack(*track), song.getKey());
   // A cursor of more rows holds its chord as an arpeggio: note i in column i and row i (the last row, for the notes beyond it).
   const int rows = cursorRows(row);
   // A triad's closing note, after its three, is not part of the chord.
@@ -6075,7 +6071,7 @@ std::vector<int> PatternEditor::chordAt(int track_id, RowAddress row, int column
     if (!note.isNoteOn()) break;
     values.push_back(note.getValue());
     if (scale) {
-      if (auto degree = scale->degreeOf(note.getValue())) (*ratios)[note.getValue()] = *degree;
+      if (auto degree = scale->noteAt(note.getValue(), correctionOf(note))) (*ratios)[note.getValue()] = *degree;
     }
   }
   return values;
@@ -6101,6 +6097,13 @@ void PatternEditor::writeChordCells(int track_id, RowAddress row, int column, in
 void PatternEditor::readBass(int track_id, RowAddress row, int column, ChordPalette & palette) {
   auto note = noteAt(track_id, row, column);
   palette.bass = note.isNoteOn() ? note.getValue() : -1;
+  if (auto cents = palette.bass >= 0 ? correctionOf(note) : std::nullopt) {
+    auto & song = getController().getSong();
+    if (auto track = song.getMasterTrack().getChildByInternalId(track_id)) {
+      chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey());
+      if (auto ratio = scale.noteAt(palette.bass, cents)) palette.ratios[palette.bass] = *ratio;
+    }
+  }
 }
 
 void PatternEditor::stepChordPalette(int direction) {
@@ -6142,7 +6145,7 @@ void PatternEditor::stepChordPalette(int direction) {
       controller.log("Chords are entered on a group track");
       return;
     }
-    // Without a note the palette still opens, on no chord: it is where its settings are.
+    // Without a note the palette still opens, on no chord.
     opened.row = source_->cursor();
     // The first column is the bass column and the chord is in the others.
     opened.column = 0;
@@ -6154,11 +6157,10 @@ void PatternEditor::stepChordPalette(int direction) {
   auto track = song.getMasterTrack().getChildByInternalId(opened.track_id);
   if (!track) return;
   auto tuning = song.getTuningForTrack(*track);
-  chords::ScaleChords scale(song.getScale(), tuning, song.getKey(), song.getBorrowedChords());
+  chords::ScaleChords scale(song.getScale(), tuning, song.getKey());
   if (!opened.given.empty()) {
     int lowest = *std::min_element(opened.given.begin(), opened.given.end());
-    auto other = scale.otherSide();
-    if (!opened.ratios.count(lowest) && !scale.degreeOf(lowest) && !(other && other->degreeOf(lowest))) {
+    if (!opened.ratios.count(lowest) && !scale.noteAt(lowest)) {
       controller.log(Note::keyToString(tuning, lowest % std::max(scale.edo(), 1)) + " is not a note of the song's scale");
       return;
     }
@@ -6170,7 +6172,6 @@ void PatternEditor::stepChordPalette(int direction) {
   // Fewer notes than were played is no completion: the size starts above them.
   opened.size = std::clamp(std::max(opened.size, static_cast<int>(opened.given.size()) + 1), 2, chords::kMaxSize);
   if (!opened.given.empty() && chords::complete(scale, opened.given, opened.size, opened.ratios).status != chords::Status::OK) {
-    // The palette still opens, so that the setting can be changed.
     opened.given.clear();
     opened.ratios.clear();
     controller.log("No chord of the scale contains these notes");
@@ -6196,7 +6197,8 @@ void PatternEditor::stepChordPalette(int direction) {
       for (int i = 0; i < kPaletteSaved; i++) opened.original_below.push_back(noteAt(opened.track_id, RowAddress{opened.row.block, opened.row.row + d}, opened.column + i));
     }
   }
-  auto current = opened.given.empty() ? std::vector<int>() : chordAt(opened.track_id, opened.row, opened.column);
+  std::map<int, std::size_t> current_ratios;
+  auto current = opened.given.empty() ? std::vector<int>() : chordAt(opened.track_id, opened.row, opened.column, &current_ratios);
   opened.span = span;
   opened.open = true;
   palette = std::move(opened);
@@ -6210,11 +6212,16 @@ void PatternEditor::stepChordPalette(int direction) {
   if (count == 0) return;
   int found = -1;
   for (int i = 0; i < count; i++) {
-    if (palette.lines[static_cast<size_t>(i)].notes == current) found = i;
+    auto & line = palette.lines[static_cast<size_t>(i)];
+    if (line.notes != current) continue;
+    // Two chords on the same keys can differ by the comma between two ratios of a key.
+    bool same = true;
+    for (size_t n = 0; n < current.size(); n++) same = same && current_ratios.count(current[n]) && current_ratios[current[n]] == line.ratios[n];
+    if (same && found < 0) found = i;
   }
   // A row that is no chord of the list (a root and its chord, say) is not recognised: nothing is offered as the current
   // one and nothing is written until a chord is picked.
-  if (found < 0 && !on_entry && !current.empty()) {
+  if (found < 0 && !on_entry && current.size() > 1) {
     palette.lines.clear();
     palette.spelled.clear();
     palette.original.clear();
@@ -6238,7 +6245,7 @@ void PatternEditor::fillChordPalette() {
   palette.selected = 0;
   auto track = song.getMasterTrack().getChildByInternalId(palette.track_id);
   if (!track) return;
-  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
+  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey());
   palette.lines = chords::complete(scale, palette.given, palette.size, palette.ratios).chords;
   if (palette.bass >= 0) {
     for (auto & line : palette.lines) chords::nameOverBass(scale, line, palette.bass, palette.ratios);
@@ -6262,7 +6269,7 @@ std::vector<chords::Column> PatternEditor::paletteSoprano(const chords::Completi
   auto & song = getController().getSong();
   auto track = song.getMasterTrack().getChildByInternalId(palette.track_id);
   if (!track) return {};
-  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords());
+  chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey());
   std::vector<int> notes;
   std::vector<std::size_t> ratios;
   for (int i = 0; i < chords::kAltoColumns; i++) {
@@ -6270,13 +6277,13 @@ std::vector<chords::Column> PatternEditor::paletteSoprano(const chords::Completi
     if (!note.isNoteOn()) return {};
     notes.push_back(note.getValue());
     auto known = palette.ratios.find(note.getValue());
-    auto degree = known != palette.ratios.end() ? std::optional<std::size_t>(known->second) : scale.degreeOf(note.getValue());
+    auto degree = known != palette.ratios.end() ? std::optional<std::size_t>(known->second) : scale.noteAt(note.getValue(), correctionOf(note));
     if (!degree) return {};
     ratios.push_back(*degree);
   }
   const int key = palette.given[0];
   auto known = palette.ratios.find(key);
-  auto key_ratio = known != palette.ratios.end() ? std::optional<std::size_t>(known->second) : scale.degreeOf(key);
+  auto key_ratio = known != palette.ratios.end() ? std::optional<std::size_t>(known->second) : scale.noteAt(key);
   if (!key_ratio) return {};
   return chords::sopranoOf(scale, notes, ratios, notes.front() > notes.back(), chord, key, *key_ratio);
 }
@@ -6423,22 +6430,12 @@ bool PatternEditor::chordPaletteKey(const cellui::KeyDown & e) {
       return true;
     }
   }
-  // Tab moves the focus between the list and the check box; on the check box Space or Enter toggles it.
-  if (e.key == Key::Tab && !e.mods.ctrl && !e.mods.alt && !e.mods.meta) {
-    chord_palette_.on_checkbox = !chord_palette_.on_checkbox;
-    force_full_redraw_ = true;
-    return true;
-  }
   if (e.mods.ctrl || e.mods.alt || e.mods.meta || e.mods.shift) return false;
-  if (chord_palette_.on_checkbox && palette_box_ && palette_box_->key(e)) return true;
   if (e.key == Key::Down) {
-    chord_palette_.on_checkbox = false;
     stepChordPalette(1);
   } else if (e.key == Key::Up) {
-    chord_palette_.on_checkbox = false;
     stepChordPalette(-1);
   } else if (e.key == Key::PageDown || e.key == Key::PageUp) {
-    chord_palette_.on_checkbox = false;
     pageChordPalette(e.key == Key::PageDown ? 1 : -1);
   } else if (e.key == Key::Enter) {
     if (!e.repeat) closeChordPalette(true);
@@ -6451,7 +6448,6 @@ bool PatternEditor::chordPaletteKey(const cellui::KeyDown & e) {
 void PatternEditor::renderChordPalette() {
   auto & palette = chord_palette_;
   if (!palette.open) {
-    palette_box_.reset();
     palette_list_plane_.reset();
     palette_plane_.reset();
     palette_drawn_ = false;
@@ -6461,21 +6457,11 @@ void PatternEditor::renderChordPalette() {
   auto [pos_y, pos_x] = screenPosition();
   auto [rows, cols] = getDim();
   int count = static_cast<int>(palette.lines.size());
-  int list_rows = std::max(1, std::min(count, rows - 2));
-  int panel_rows = list_rows + 2; // the list, the size and keys, the check box
+  int list_rows = std::max(1, std::min(count, rows - 1));
+  int panel_rows = list_rows + 1; // the list, then the size and the keys
   if (!palette_plane_) {
     palette_plane_ = getPlane().createChild();
     palette_plane_->setElevation(palette_plane_->getStyles().theme.elevation.overlay);
-  }
-  if (!palette_box_) {
-    palette_box_ = std::make_unique<cellui::Checkbox>(
-        *palette_plane_, "Borrowed chords", [this]() { return getController().getSong().getBorrowedChords(); }, [this](bool on) { setBorrowedChords(on); });
-    // At the palette's height, over its cells, but part of its surface: no shadow or edge of its own.
-    palette_box_->setElevationArea(false);
-    // In the widget tree, or the dispatcher never finds it under the pointer; the palette routes its own keys, so a
-    // press leaves the focus where it was.
-    palette_box_->attach(*this);
-    palette_box_->setFocusable(false);
   }
   auto & plane = *palette_plane_;
   plane.resize(panel_rows, cols);
@@ -6549,20 +6535,12 @@ void PatternEditor::renderChordPalette() {
   plane.putstr(list_rows, 0, blank);
   auto title = fmt::format("Chord: {} notes", palette.size);
   plane.putstr(list_rows, 1, Utf8::truncateToWidth(title, cols - 2), cellui::kBoldFace);
-  const std::string hint = "Up/Down choose  Tab check box  Enter accept  " + bindingFor("keyboard-quit") + " cancel";
+  const std::string hint = "Up/Down choose  Enter accept  " + bindingFor("keyboard-quit") + " cancel";
   int hint_width = Utf8::displayWidth(hint);
   if (Utf8::displayWidth(title) + hint_width + 4 <= cols) {
     set(quiet, styles.picker_bg_color);
     plane.putstr(list_rows, cols - 1 - hint_width, hint);
   }
-  // The check box, on the same surface.
-  set(styles.window_fg_color, styles.picker_bg_color);
-  plane.putstr(list_rows + 1, 0, blank);
-  palette_box_->resize(1, std::min(cols - 2, palette_box_->preferredWidth()));
-  palette_box_->placeIn(plane, list_rows + 1, 1);
-  palette_box_->moveToTop(); // over the palette's own row
-  palette_box_->setFocused(palette.on_checkbox);
-  palette_box_->render(styles, true);
 }
 
 void PatternEditor::pageChordPalette(int direction) {
@@ -6634,16 +6612,4 @@ bool PatternEditor::chordPaletteWheel(const cellui::Wheel & e) {
   palette.window.scroll(e.dy > 0 ? -1 : 1, palette.list_rows);
   force_full_redraw_ = true;
   return true;
-}
-
-void PatternEditor::setBorrowedChords(bool enabled) {
-  auto & song = getController().getSong();
-  if (song.getBorrowedChords() == enabled) return;
-  song.setBorrowedChords(enabled);
-  getController().log(enabled ? "Borrowed chords on" : "Borrowed chords off");
-  force_full_redraw_ = true;
-  if (!chord_palette_.open) return;
-  // The candidates are rebuilt at once, the first of them written.
-  fillChordPalette();
-  writePaletteChord();
 }

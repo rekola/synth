@@ -82,9 +82,10 @@ struct TuningSummary {
 // pitch - transposing it would silently swap to a different, unrelated
 // drum instead of "transposing" anything, so those tracks are skipped
 // entirely within the range rather than shifting their notes.
-// With `retune`, a note that carried a tuning correction gets a fresh one for
-// its new pitch (a corrected note stays corrected, and now fits its new place
-// against the key); notes without one are left untuned.
+// With `retune`, a note tuned as its key is in the scale gets the correction of
+// its new key. One with another correction, chosen for it (a borrowed chord note
+// on a key the scale's own note has), keeps that; a note without one is left
+// untuned.
 void transposePatternBlock(PatternGrid & grid, int row_lo, int row_hi,
 			   const std::vector<int> & track_ids, int track_lo, int track_hi, bool up,
 			   const std::function<bool(int track_id)> & is_percussion,
@@ -126,8 +127,9 @@ void humanizePatternBlockNotes(PatternGrid & grid, int row_lo, int row_hi,
 			       int track_id, int note_lo, int note_hi,
 			       const HumanizeAmount & amount, NoiseGenerator & rng);
 // Sets the just-intonation correction (JustIntonation.h) of every pitched
-// note in the range, replacing whatever fx it held; a note that needs no
-// correction gets +00, which marks it as tuned. The correction is the fine
+// note in the range, replacing whatever fx it held; a note already tuned to a
+// ratio of the gamut keeps that ratio, which need not be its key's own, and one
+// that needs no correction gets +00, which marks it as tuned. The correction is the fine
 // command (sixteenths of a cent) where it fits, else the coarse one (whole
 // cents), never clamped. Offs, aftertouch and any
 // track `is_percussion` reports true for (there is no pitch to correct) are
@@ -157,7 +159,7 @@ int clearTuningCorrectionsInSong(Song & song, SongScope scope);
 // Moves every pitched note a step. The key goes with them when no pitched
 // note is left outside the scope (so notes keep their place against it and
 // their corrections stay as they were); otherwise it stays, and tuned notes
-// are retuned for their new place against it.
+// are retuned as transposePatternBlock() does.
 void transposeSong(Song & song, SongScope scope, bool up);
 // Gives every note of the song that carries a tuning correction (both scopes)
 // a fresh one for the song's current scale and key, as when the scale changes;

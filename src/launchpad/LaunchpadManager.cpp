@@ -431,20 +431,20 @@ Color padTrackColor(int ordinal) {
   }
 
   // A pad of the 53-EDO lattice over the whole gamut (LaunchpadLayout::latticeNote()): hue says which side the note is
-  // on (yellow and orange for the tonic, fourth and fifth, which both scales share), saturation how early its scale
-  // generates it, and a pitch class of no note grey. Only hue and saturation survive padColor(), and green stays out
-  // of it (see consonanceColor()).
+  // on (yellow to orange for the notes both scales share), saturation whether it is in its scale's core, and a pitch
+  // class of no note grey. Only hue and saturation survive padColor(), and green stays out of it (see
+  // consonanceColor()).
   Rgb latticeColor(const LaunchpadLayout::LatticeNote & note, int pitch_class) {
     using Side = LaunchpadLayout::LatticeSide;
     if (note.side == Side::NONE) return hslToRgb({0.0f, 0.0f, 0.5f});
     if (note.side == Side::BOTH) {
       if (note.tier == 1) return hslToRgb({50.0f, 1.0f, 0.5f});          // yellow, as the tonic always was
+      if (note.tier >= 4) return hslToRgb({36.0f, 0.45f, 0.5f});         // the tritones and the shared 9/7 and 14/9
       return hslToRgb({pitch_class <= 26 ? 12.0f : 24.0f, 0.85f, 0.5f}); // the fourth and the fifth, apart in hue
     }
-    // The side is the hue (otonal magenta, utonal blue) and the step of the generation the saturation.
+    // The side is the hue (otonal magenta, utonal blue) and the core the full saturation.
     auto hue = note.side == Side::OTONAL ? 320.0f : 210.0f;
-    auto saturation = note.tier <= 3 ? 0.9f : note.tier == 4 ? 0.6f
-                                                             : 0.4f;
+    auto saturation = note.tier <= 3 ? 0.9f : 0.5f;
     return hslToRgb({hue, saturation, 0.5f});
   }
 
@@ -1920,7 +1920,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   if (take_group && ev.getKind() == LaunchpadPadEvent::PRESS) {
     std::optional<std::size_t> ratio;
     if (auto track = song.getMasterTrack().getChildByInternalId(track_id)) {
-      ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords()).noteAt(note_value);
+      ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey()).noteAt(note_value);
     }
     const bool root = role(device_id) == Role::ROOT;
     controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), track_id, 0, note_value, ratio, true, root, !root);
@@ -1936,7 +1936,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     // The pad's gamut note, so a chord is built on its ratio: the scale's own, or the other side's for a pad out of the scale.
     std::optional<std::size_t> ratio;
     if (auto track = song.getMasterTrack().getChildByInternalId(track_id)) {
-      ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords()).noteAt(note_value);
+      ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey()).noteAt(note_value);
     }
     // Grouped, a device is a root or a chord one, which is the bass or the chord of a group's stack.
     const bool root = role(device_id) == Role::ROOT;

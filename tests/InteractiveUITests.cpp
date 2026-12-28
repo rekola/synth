@@ -1339,7 +1339,7 @@ TEST(terminal_ui_chord_graph_shows_and_sounds_the_scales_chords) {
     // Visit F using the graph's sequential navigation rather than assuming
     // its label has room in the initial viewport, and check its details.
     const auto & song = f.controller->getSong();
-    const chords::ScaleChords scale(song.getScale(), song.getTuning(), song.getKey(), song.getBorrowedChords());
+    const chords::ScaleChords scale(song.getScale(), song.getTuning(), song.getKey());
     const auto count = chords::chordsOffered(scale).size();
     f.press(cellui::Key::Home);
     bool found_f = false;

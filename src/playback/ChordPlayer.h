@@ -128,7 +128,6 @@ class ChordPlayer {
     int track_id = -1;
     int key = -1;
     std::vector<int> columns; // sounding with the key
-    chords::Completion chord; // what the body was read from: a bass pressed under it reads its Tenor by it
     std::vector<std::optional<int>> slots; // the note of each column of its register, empty where the scale lacks it
     bool shifted = false;
     std::optional<std::size_t> ratio;

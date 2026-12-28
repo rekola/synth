@@ -65,7 +65,6 @@ TEST(an_untaken_pad_plays_a_chord_at_a_wide_chord_width) {
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
   controller.getSong().setScale(Scale::OTONAL);
-  controller.getSong().setBorrowedChords(false);
   // The pad plays the first track, which is the selected (live) one.
   controller.getSong().setCurrentTrackId(controller.getSong().wrapTrack(controller.getSong().getPlayableTrackIds()[0], std::make_unique<Group>()));
   LaunchpadManager manager;
@@ -98,7 +97,6 @@ TEST(a_held_key_chord_sounds_every_note_on_a_column_of_its_own) {
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
   controller.getSong().setScale(Scale::OTONAL);
-  controller.getSong().setBorrowedChords(false);
   const int track = controller.getSong().wrapTrack(controller.getSong().getPlayableTrackIds()[0], std::make_unique<Group>());
   controller.getSong().setCurrentTrackId(track);
   std::vector<int> started;
@@ -139,7 +137,6 @@ TEST(a_library_preview_chord_key_sounds_the_tenor_or_with_shift_the_alto_whateve
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
   controller.getSong().setScale(Scale::OTONAL);
-  controller.getSong().setBorrowedChords(false);
   auto & player = controller.chordPlayer();
   player.setPreviewInstrument("pad.warm");
   std::vector<int> columns;
@@ -193,7 +190,6 @@ TEST(grouped_launchpads_play_the_stack_of_the_selected_group_track) {
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
   controller.getSong().setScale(Scale::OTONAL);
-  controller.getSong().setBorrowedChords(false);
   auto group = std::make_unique<Group>();
   const int bass = group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId();
   const int upper = group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId();

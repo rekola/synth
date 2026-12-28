@@ -85,8 +85,7 @@ namespace LaunchpadLayout {
 
   // The 53-EDO layout of the extended diamond gamut: a lattice with the small step x = 5 (about 16/15) and
   // y = 12 (7/6, a septimal minor third), the fourth running along the diagonal. The 4 playing rows (a clip
-  // open) hold all 21 notes of the scale (18 and the 3 borrowed), and in 8 rows the tonic and its octave
-  // both lie on a pad. Utonal has the same lattice with its tonic on another pad. Other tunings keep the
+  // open) hold all 17 notes of the song's scale, and in 8 rows the tonic and its octave both lie on a pad. Utonal has the same lattice with its tonic on another pad. Other tunings keep the
   // layout of computeBasis().
   struct Lattice {
     int x_step = 5;
@@ -96,15 +95,15 @@ namespace LaunchpadLayout {
   };
   Lattice latticeFor(bool utonal);
   int noteForPad(const Lattice & lattice, int x, int y, int base_note);
-  // How early the pitch class (steps above the tonic) comes in the scale's generation, which is what colours its
-  // pad: 1 the tonic (and its octave), 2 the fourth and fifth, 3 the rest of the 7-note core, 4 the 15-note
-  // step, 5 the 18-note step, 6 a borrowed note; 0 a pitch class of no note of the scale.
+  // Which part of the scale's structure the pitch class (steps above the tonic) is, which is what colours its pad:
+  // 1 the tonic (and its octave), 2 the fourth and fifth, 3 the rest of the 7-note core, 4 another note of the
+  // scale; 0 a pitch class of no note of the scale.
   int latticeTier(int pitch_class, bool utonal);
 
-  // What a pad of the lattice shows: which side of the gamut its pitch class belongs to and how early it comes in
-  // that side's own scale (1 tonic, 2 fourth/fifth, 3-5 as latticeTier()); tier 0 is a pitch class outside the
-  // whole gamut. Notes of the other scale are included, so the pads tell otonal from utonal. A key that carries one
-  // ratio per scale takes the side of the song's scale.
+  // What a pad of the lattice shows. BOTH is a ratio the two scales share exactly. OTONAL or UTONAL is a note of one
+  // of them alone: the song's own, or the other's, which a chord can borrow but which is no root. A pitch class
+  // that carries another ratio in each scale takes the side of the song's. `tier` is the note's in that scale, 0
+  // for a pitch class outside the whole gamut.
   enum class LatticeSide { NONE,
                            BOTH,
                            OTONAL,

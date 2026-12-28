@@ -31,34 +31,34 @@ const ChordNode & named(const std::vector<ChordNode> & nodes, const std::string 
 TEST(chord_movement_every_note_has_the_chord_its_key_enters_and_the_others_it_is_offered) {
   for (auto kind : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
     for (auto tuning : {Tuning::EDO53, Tuning::EDO31}) {
-      for (bool borrowed : {false, true}) {
-        const ScaleChords scale(kind, tuning, 0, borrowed);
-        const auto nodes = chordsOffered(scale);
-        auto nodeWith = [&](const Completion & chord) {
-          auto wanted = chord.ratios;
-          std::sort(wanted.begin(), wanted.end());
-          const ChordNode * found = nullptr;
-          int count = 0;
-          for (auto & node : nodes) {
-            auto notes = node.notes;
-            std::sort(notes.begin(), notes.end());
-            if (notes != wanted || node.root != chord.root || (node.direction == Direction::DOWNWARD) != chord.downward) continue;
-            found = &node;
-            count++;
-          }
-          CHECK(count == 1);
-          return found;
-        };
-        for (auto degree : scaleGamutIndices(kind)) {
-          const int key = 5 * scale.edo() + scale.stepOf(degree);
-          const auto entered = chordLevels(scale, std::nullopt, key, kAltoWidth, {{key, degree}});
-          std::size_t holding = 0;
-          for (auto & node : nodes) holding += static_cast<std::size_t>(std::count(node.degrees.begin(), node.degrees.end(), degree));
-          CHECK(holding == (entered.status == Status::OK ? 1u : 0u));
-          if (entered.status != Status::OK) continue;
-          const auto * node = nodeWith(entered.chord);
-          CHECK(node && std::count(node->degrees.begin(), node->degrees.end(), degree) == 1);
-          for (auto & chord : complete(scale, {key}, kAltoColumns, {{key, degree}}).chords) CHECK(nodeWith(chord) != nullptr);
+      const ScaleChords scale(kind, tuning, 0);
+      const auto nodes = chordsOffered(scale);
+      auto nodeWith = [&](const Completion & chord) {
+        auto wanted = chord.ratios;
+        std::sort(wanted.begin(), wanted.end());
+        const ChordNode * found = nullptr;
+        int count = 0;
+        for (auto & node : nodes) {
+          auto notes = node.notes;
+          std::sort(notes.begin(), notes.end());
+          if (notes != wanted || node.root != chord.root || (node.direction == Direction::DOWNWARD) != chord.downward) continue;
+          found = &node;
+          count++;
+        }
+        CHECK(count == 1);
+        return found;
+      };
+      for (auto degree : scaleGamutIndices(kind)) {
+        const int key = 5 * scale.edo() + scale.stepOf(degree);
+        const auto entered = chordLevels(scale, std::nullopt, key, kAltoWidth, {{key, degree}});
+        std::size_t holding = 0;
+        for (auto & node : nodes) holding += static_cast<std::size_t>(std::count(node.degrees.begin(), node.degrees.end(), degree));
+        CHECK(holding == (entered.status == Status::OK ? 1u : 0u));
+        if (entered.status != Status::OK) continue;
+        const auto * node = nodeWith(entered.chord);
+        CHECK(node && std::count(node->degrees.begin(), node->degrees.end(), degree) == 1);
+        for (auto & chord : complete(scale, {key}, kAltoColumns, {{key, degree}}).chords) {
+          if (chord.notes.size() >= static_cast<std::size_t>(kTriadColumns)) CHECK(nodeWith(chord) != nullptr);
         }
       }
     }
@@ -68,12 +68,13 @@ TEST(chord_movement_every_note_has_the_chord_its_key_enters_and_the_others_it_is
 
 TEST(chord_movement_the_tritones_have_their_chords) {
   const auto nodes = chordsOffered(otonal());
-  const auto & own = named(nodes, "F♯↑ 7♯9");
+  const auto & own = named(nodes, "F♯↑ harmonic triad");
   CHECK(own.degrees.size() == 1 && otonal().noteName(own.degrees.front()) == "F♯↑");
-  CHECK(named(nodes, "D subharmonic 7sus2").notes.size() == 4); // of F♭
+  // The preferred chord of the other ends at the Tenor; the graph has its other chord, which no key enters.
+  CHECK(named(nodes, "G♭↓ subharmonic triad (borrowed)").degrees.empty());
   const ScaleChords utonal(Scale::UTONAL, Tuning::EDO53, 0);
   const auto mirrored = chordsOffered(utonal);
-  CHECK(utonal.noteName(named(mirrored, "G♭↓ subharmonic 7♯9").degrees.front()) == "G♭↓");
+  CHECK(utonal.noteName(named(mirrored, "G♭↓ subharmonic triad").degrees.front()) == "G♭↓");
 }
 
 TEST(chord_movement_is_the_same_both_ways_and_whole_to_itself) {
@@ -105,9 +106,9 @@ TEST(chord_movement_an_otonal_scale_and_its_mirror_score_alike) {
   auto scores = [](Scale scale) {
     std::vector<double> out;
     auto nodes = chordsOffered(ScaleChords(scale, Tuning::EDO53, 0));
-    // The seventh chords: a triad and the like is named after its lowest note in both scales, which is no mirror image.
-    std::erase_if(nodes, [](const ChordNode & node) { return node.name.find("harmonic seventh") == std::string::npos; });
-    CHECK(nodes.size() == 7);
+    // The chords the keys enter: a triad of the library is named after its lowest note in both scales, which is no mirror image.
+    std::erase_if(nodes, [](const ChordNode & node) { return node.degrees.empty(); });
+    CHECK(nodes.size() == 11);
     for (auto & edge : bestMovements(nodes, nodes.size())) out.push_back(edge.movement.score);
     return out;
   };
@@ -139,9 +140,9 @@ TEST(chord_movement_each_chord_has_its_best_movements) {
 }
 
 TEST(chord_movement_keeps_the_two_interpretations_of_a_minor_triad_separate) {
-  const auto nodes = chordsOffered(otonal());
-  const auto & upward = named(nodes, "A minor");
-  const auto & downward = named(nodes, "A minor (from E)");
+  const auto nodes = chordsOffered(ScaleChords(Scale::UTONAL, Tuning::EDO53, 0));
+  const auto & upward = named(nodes, "B♭↓ minor");
+  const auto & downward = named(nodes, "F subharmonic triad");
   CHECK(upward.root != downward.root);
   CHECK(upward.direction == Direction::UPWARD);
   CHECK(downward.direction == Direction::DOWNWARD);
@@ -151,36 +152,32 @@ TEST(chord_movement_keeps_the_two_interpretations_of_a_minor_triad_separate) {
 // Many movements score the same: rounding, which is not the same in every build, does not choose among them.
 TEST(chord_movement_equal_scores_are_in_the_order_of_the_chords) {
   for (auto kind : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
-    for (bool borrowed : {false, true}) {
-      const auto nodes = chordsOffered(ScaleChords(kind, Tuning::EDO53, 0, borrowed));
-      const auto edges = bestMovements(nodes, nodes.size()); // all of them
-      int ties = 0;
-      for (std::size_t i = 1; i < edges.size(); i++) {
-        const auto & x = edges[i - 1];
-        const auto & y = edges[i];
-        if (std::fabs(x.movement.score - y.movement.score) > 1e-9) continue;
-        ties++;
-        CHECK(std::pair(x.a, x.b) < std::pair(y.a, y.b));
-      }
-      CHECK(ties > 0);
+    const auto nodes = chordsOffered(ScaleChords(kind, Tuning::EDO53, 0));
+    const auto edges = bestMovements(nodes, nodes.size()); // all of them
+    int ties = 0;
+    for (std::size_t i = 1; i < edges.size(); i++) {
+      const auto & x = edges[i - 1];
+      const auto & y = edges[i];
+      if (std::fabs(x.movement.score - y.movement.score) > 1e-9) continue;
+      ties++;
+      CHECK(std::pair(x.a, x.b) < std::pair(y.a, y.b));
     }
+    CHECK(ties > 0);
   }
 }
 
 TEST(chord_movement_every_chord_can_be_reached) {
   for (auto kind : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
-    for (bool borrowed : {false, true}) {
-      const auto nodes = chordsOffered(ScaleChords(kind, Tuning::EDO53, 0, borrowed));
-      const auto edges = bestMovements(nodes, 2);
-      std::vector<bool> reached(nodes.size(), false);
-      reached[0] = true;
-      for (std::size_t round = 0; round < nodes.size(); round++) {
-        for (auto & edge : edges) {
-          if (reached[edge.a] || reached[edge.b]) reached[edge.a] = reached[edge.b] = true;
-        }
+    const auto nodes = chordsOffered(ScaleChords(kind, Tuning::EDO53, 0));
+    const auto edges = bestMovements(nodes, 2);
+    std::vector<bool> reached(nodes.size(), false);
+    reached[0] = true;
+    for (std::size_t round = 0; round < nodes.size(); round++) {
+      for (auto & edge : edges) {
+        if (reached[edge.a] || reached[edge.b]) reached[edge.a] = reached[edge.b] = true;
       }
-      CHECK(std::count(reached.begin(), reached.end(), true) == static_cast<std::ptrdiff_t>(nodes.size()));
     }
+    CHECK(std::count(reached.begin(), reached.end(), true) == static_cast<std::ptrdiff_t>(nodes.size()));
   }
 }
 
@@ -197,7 +194,7 @@ TEST(chord_movement_a_voice_goes_as_far_as_the_movement_says) {
       const auto notes = voicedAfter(scale, before, sounding, node, middle, key);
       CHECK(notes.size() == node.notes.size());
       for (std::size_t n = 0; n < notes.size(); n++) {
-        CHECK(scale.degreeOf(notes[n]) == node.notes[n]);
+        CHECK(scale.matches(notes[n], node.notes[n]));
         CHECK(notes[n] > middle - 53 && notes[n] < middle + 3 * 53);
       }
       // The voices together go as far as the movement says, but for whole octaves and the rounding to steps.

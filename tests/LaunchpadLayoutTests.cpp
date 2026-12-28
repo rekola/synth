@@ -425,10 +425,8 @@ TEST(lattice_tiers_count_the_notes_of_each_step_of_the_scale) {
     CHECK(count[1] == 1); // the tonic
     CHECK(count[2] == 2); // the fourth and the fifth
     CHECK(count[3] == 4); // the rest of the core
-    CHECK(count[4] == 8); // the 15-note step
-    CHECK(count[5] == 3); // the 18-note step
-    CHECK(count[6] == 3); // borrowed
-    CHECK(count[0] == 53 - 21);
+    CHECK(count[4] == 10); // the other notes of the scale
+    CHECK(count[0] == 53 - 17); // a borrowed-only note is no note of the scale
   }
   // Otonal C: D♯ E A A♯↑ are the core; utonal C: E𝄫 E♭ A♭ B𝄫.
   for (int pc : {12, 17, 39, 43}) CHECK(latticeTier(pc, false) == 3);
@@ -440,8 +438,10 @@ TEST(lattice_notes_cover_the_whole_gamut_and_name_their_side) {
   for (bool utonal : {false, true}) {
     int count[4] = {0, 0, 0, 0};
     for (int pc = 0; pc < 53; pc++) count[static_cast<int>(latticeNote(pc, utonal).side)]++;
-    CHECK(count[static_cast<int>(LatticeSide::BOTH)] == 3);
-    CHECK(count[static_cast<int>(LatticeSide::NONE)] == 53 - 29);
+    // The exactly shared notes only: two ratios on one step are the song's own side.
+    CHECK(count[static_cast<int>(LatticeSide::BOTH)] == 7);
+    CHECK(count[static_cast<int>(LatticeSide::NONE)] == 53 - 25);
+    for (int pc : {5, 48}) CHECK(latticeNote(pc, utonal).side == (utonal ? LatticeSide::UTONAL : LatticeSide::OTONAL));
   }
   // Otonal C: E (5/4) is otonal and E♭ (6/5) utonal, whichever scale the song is in.
   for (bool utonal : {false, true}) {
@@ -465,7 +465,7 @@ TEST(lattice_puts_the_tonic_on_its_pad_and_chords_keep_their_shape) {
   }
 }
 
-// The 4 playing rows hold every note of the scale (18 and the 3 borrowed), and 8 rows hold the tonic twice, an octave
+// The 4 playing rows hold every note of the scale (17), and 8 rows hold the tonic twice, an octave
 // apart.
 TEST(lattice_holds_every_note_of_the_scale_in_the_playing_rows) {
   for (bool utonal : {false, true}) {
@@ -483,8 +483,8 @@ TEST(lattice_holds_every_note_of_the_scale_in_the_playing_rows) {
         if (pc == 0) tonics.insert(note);
       }
     }
-    CHECK(low.size() == 21u);
-    CHECK(all.size() == 21u);
+    CHECK(low.size() == 17u);
+    CHECK(all.size() == 17u);
     CHECK(tonics.size() == 2u);
     CHECK(*tonics.rbegin() - *tonics.begin() == 53);
   }

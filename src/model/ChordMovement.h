@@ -15,14 +15,14 @@ namespace chords {
 // Different roots/tops and directions can share a pitch-class set.
 struct ChordNode {
   std::vector<std::size_t> notes;   // gamut indices, rising from the note it is named after
-  std::vector<std::size_t> degrees; // the scale's notes whose key enters this chord (with no bass), in the scale's order; none for a chord only offered as another one
+  std::vector<std::size_t> degrees; // the scale's notes whose key enters this chord as its Alto, in the scale's order; none for a chord only offered as another one
   std::string name;                 // "C harmonic seventh"
   Direction direction = Direction::UPWARD;
   std::size_t root = 0; // the harmonic root or subharmonic top, not an audition degree
 };
 
-// Every chord of up to four notes that chord entry offers for a note of the scale (complete()), each once: those a key enters
-// first, in the order of the degrees, then the others. Empty for a scale with no chords.
+// Every chord of three or four notes that chord entry offers for a note of the scale (complete()), each once: those a key enters
+// as its Alto, in the order of the degrees, then the others. Empty for a scale with no chords.
 std::vector<ChordNode> chordsOffered(const ScaleChords & scale);
 
 // How a chord goes over into another. The same both ways: tension and resolution are not in it.

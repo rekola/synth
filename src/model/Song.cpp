@@ -1875,7 +1875,6 @@ Song::loadParameters(const ParameterSource & input) {
   setSwing(input.get<int>("swing", swing::kStraight));
   setStandardPitch(input.get<float>("standardPitch", kNominalStandardPitchHz));
   setRecordQuantize(input.get<bool>("recordQuantize", false));
-  setBorrowedChords(input.get<bool>("borrowedChords", true));
 
   setEarHeight(input.get<float>("earHeight", constants::DEFAULT_EAR_HEIGHT));
   setLimiter(input.get<bool>("limiter", true));
@@ -2122,7 +2121,6 @@ Song::storeParameters(ParameterSource & output) const {
   output.set("swing", getSwing(), swing::kStraight);
   output.set("standardPitch", getStandardPitch(), kNominalStandardPitchHz);
   if (getRecordQuantize()) output.set("recordQuantize", true);
-  if (!getBorrowedChords()) output.set("borrowedChords", false);
 
   output.set("earHeight", getEarHeight(), constants::DEFAULT_EAR_HEIGHT);
   if (!getLimiter()) output.set("limiter", false);
@@ -2201,8 +2199,8 @@ Song::getScaleDegreesWindow(int start_index, int count, bool major_if_none) cons
   vector<int> offsets_from_tonic;
   if (auto just = justScale(degree_scale)) {
     // A scale with a gamut: each degree is its ratio's nearest step, the key the
-    // tuner gives that ratio. A spelling read in a tuning that ignores the arrow
-    // can miss it (utonal A♭↑ is A♭'s step in 31-EDO, not its own).
+    // tuner gives that ratio. A spelling read in a tuning that ignores the arrow can
+    // miss it.
     for (auto i : scaleGamutIndices(degree_scale)) offsets_from_tonic.push_back(just->gamut[i].ratio.steps(edo_steps) % edo_steps);
     std::sort(offsets_from_tonic.begin(), offsets_from_tonic.end());
     offsets_from_tonic.erase(std::unique(offsets_from_tonic.begin(), offsets_from_tonic.end()), offsets_from_tonic.end());

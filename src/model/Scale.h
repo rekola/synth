@@ -182,11 +182,11 @@ static inline Scale scaleFromString(const std::string & text) {
 // Babylonian modes the Pythagorean gamut. The maqamat and NONE have none: they
 // are tempered and get no tuning corrections. The scale itself is a selection
 // from its gamut. Otonal is the extended diamond's notes of its side (or of
-// both), eighteen of them:
-// 1/1 49/48 15/14 9/8 7/6 49/40 5/4 9/7 4/3 7/5 35/24 3/2 49/30 5/3 7/4 9/5 15/8 49/25
-// (C D𝄫 D♭↓ D D♯ D𝄪 E F♭ F F♯↑ F𝄪 G G𝄪 A A♯↑ B♭ B B♯); utonal is its mirror
-// image, 1/1 50/49 16/15 10/9 8/7 6/5 60/49 4/3 48/35 10/7 3/2 14/9 8/5 80/49
-// 12/7 16/9 28/15 96/49 (C D𝄫 D♭↓ D↓ E𝄫 E♭ F𝄫 F G𝄫 G♭↓ G G♯ A♭ A♭↑ B𝄫 B♭↓ B B♯).
+// both), seventeen of them:
+// 1/1 21/20 15/14 9/8 7/6 5/4 9/7 4/3 7/5 10/7 3/2 14/9 5/3 7/4 9/5 15/8 27/14
+// (C C♯↑ D♭↓ D D♯ E F♭ F F♯↑ G♭↓ G G♯ A A♯↑ B♭ B B♯↓); utonal is its mirror
+// image, 1/1 28/27 16/15 10/9 8/7 6/5 9/7 4/3 7/5 10/7 3/2 14/9 8/5 12/7 16/9
+// 28/15 40/21 (C C♯ D♭↓ D↓ E𝄫 E♭ F♭ F F♯↑ G♭↓ G G♯ A♭ B𝄫 B♭↓ B B↑).
 // The terms are Partch's, though his otonalities
 // are chords, not these scales. Each Babylonian mode is seven notes of the
 // Pythagorean gamut, 3-limit and meant for 53-EDO only (scaleSupportsTuning());
@@ -231,8 +231,7 @@ inline constexpr std::array<Ratio, 7> kMajorRatios = {Ratio{1, 1}, Ratio{9, 8}, 
 inline constexpr std::array<Ratio, 7> kMinorRatios = {Ratio{1, 1}, Ratio{9, 8}, Ratio{6, 5}, Ratio{4, 3}, Ratio{3, 2}, Ratio{8, 5}, Ratio{9, 5}};
 
 // The 7-limit tonality diamond: every ratio between two of 1, 3, 5 and 7, by
-// ascending ratio. The two seven-note cores (otonal's 1/1 7/6 5/4 4/3 3/2 5/3
-// 7/4 and utonal's mirror) and the two tritones.
+// ascending ratio. The two seven-note cores (gamut::core()) and the two tritones.
 inline constexpr auto kDiamondRatios = [] {
   constexpr std::array<int, 4> harmonics = {1, 3, 5, 7};
   std::array<Ratio, 13> out{};
@@ -381,7 +380,7 @@ static inline std::vector<std::size_t> scaleGamutIndices(Scale scale) {
 // note-name syntax. Empty for Scale::NONE. Song::getScaleDegreesWindow()
 // resolves a maqām's names in the song's tuning; a scale with a gamut it takes
 // from the ratios instead, since a name read in a tuning that ignores the arrow
-// can land on another step (utonal A♭↑ is A♭'s step in 31-EDO, and the
+// can land on another step (otonal B♯↓ is B♯'s step in 31-EDO, and the
 // Babylonian modes' E, A and B♭ carry arrows). The names are what note entry
 // and the docs spell those degrees with.
 static inline std::vector<std::string_view> scaleDegreeNames(Scale scale) {

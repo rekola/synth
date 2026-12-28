@@ -212,7 +212,7 @@ std::string ChordPlayer::chordStatus(int track_id, int note, std::optional<std::
   auto & song = controller_.getSong();
   auto tuning = tuningOf(track_id);
   if (!tuning) return "";
-  chords::ScaleChords scale(song.getScale(), *tuning, song.getKey(), song.getBorrowedChords());
+  chords::ScaleChords scale(song.getScale(), *tuning, song.getKey());
   const Held * root = nullptr;
   for (auto & [k, h] : held_) {
     if (h.root && h.track_id == track_id && (!root || h.note < root->note)) root = &h;
@@ -263,13 +263,12 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     h.ratio = ratio;
     h.order = next_order_++;
     h.slots = {note};
-    // Shift gives the Tenor and its closing note, read under the body held.
+    // Shift gives the Tenor and its closing note.
     if (tenor_key) {
-      chords::ScaleChords scale(song.getScale(), *tuning, song.getKey(), song.getBorrowedChords());
+      chords::ScaleChords scale(song.getScale(), *tuning, song.getKey());
       std::map<int, std::size_t> known;
       if (ratio) known[note] = *ratio;
-      const bool under_body = body_.track_id == track_id && !body_.chord.notes.empty();
-      auto levels = chords::shiftedBassLevels(scale, note, under_body ? &body_.chord : nullptr, widthOf(track_id), known);
+      auto levels = chords::shiftedBassLevels(scale, note, widthOf(track_id), known);
       if (levels.status == chords::Status::OK) {
         sayBass(levels.chord.name);
         report(track_id, true, ratio, levels.chord.name, {levels.upper.begin() + 1, levels.upper.end()});
@@ -297,7 +296,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     }
     if (tenor_key) playNote(track_id, column, note, correctionForRatio(track_id, ratio)); // no Tenor: the Bass sounds
     if (root_only && chorded(track_id)) {
-      chords::ScaleChords scale(song.getScale(), *tuning, song.getKey(), song.getBorrowedChords());
+      chords::ScaleChords scale(song.getScale(), *tuning, song.getKey());
       if (auto at = ratio ? ratio : scale.noteAt(note)) {
         sayBass(scale.noteName(*at));
         report(track_id, true, at, scale.noteName(*at), {chords::Placed{note, *at}});
@@ -308,7 +307,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   }
   endAudition();
   stopBody();
-  chords::ScaleChords scale(song.getScale(), *tuning, song.getKey(), song.getBorrowedChords());
+  chords::ScaleChords scale(song.getScale(), *tuning, song.getKey());
   // The lowest root held is the chord's bass; it has sounded and stays as it is.
   Held * root = nullptr;
   for (auto & [k, h] : held_) {
@@ -336,8 +335,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   if (levels.status == chords::Status::OK) {
     sayChord(levels.chord.name, [this, track_id, note, ratio, shifted] { return chordStatus(track_id, note, ratio, shifted); });
   } else {
-    if (levels.status == chords::Status::NO_CHORD) sayChord("No chord of the scale contains these notes");
-    if (levels.status == chords::Status::NO_CHORD_OVER_BASS) sayChord(levels.message);
+    if (levels.status == chords::Status::NO_CHORD || levels.status == chords::Status::NO_CHORD_OVER_BASS) sayChord(levels.message);
   }
   if (auto at = ratio ? ratio : scale.noteAt(note)) {
     const auto to = std::min(levels.to, levels.upper.size());
@@ -347,7 +345,6 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   }
   body_.track_id = track_id;
   body_.key = key;
-  body_.chord = levels.status == chords::Status::OK ? levels.chord : chords::Completion();
   body_.slots.clear();
   for (size_t i = levels.from; i < levels.to && i < levels.upper.size(); i++) {
     const auto & upper = levels.upper[i];
@@ -649,7 +646,7 @@ void ChordPlayer::hammerTo(Line & line, bool bass, const LineKey & target) {
   auto & song = controller_.getSong();
   auto tuning = tuningOf(line.track_id);
   if (!tuning) return;
-  chords::ScaleChords scale(song.getScale(), *tuning, song.getKey(), song.getBorrowedChords());
+  chords::ScaleChords scale(song.getScale(), *tuning, song.getKey());
   std::map<int, std::size_t> known;
   if (target.ratio) known[target.note] = *target.ratio;
   chords::Hammered result;

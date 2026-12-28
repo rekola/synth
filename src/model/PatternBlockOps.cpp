@@ -47,6 +47,17 @@ bool untuneNote(Note & note) {
   return true;
 }
 
+// Moves a note a step. With `retune`, a note tuned as its key is in the scale is tuned as its new key is; one with
+// another correction (a chord's second ratio of the key, or one set by hand) keeps that. In a scale with no gamut a
+// correction goes.
+void transposeNote(Note & note, bool up, const IntonationContext * retune) {
+  const bool tuned = retune && isPitched(note) && note.hasTuningCorrection();
+  const bool own = tuned && !retune->scale.empty() && Note::quantizeTuningCorrection(retune->scale.forNote(note.getValue()).value_or(0.0)) != std::optional<double>(note.getTuningCorrectionCents());
+  note.transpose(up ? 1 : -1);
+  if (!tuned || own) return;
+  if (retune->scale.empty() || !note.setTuningCorrection(retune->scale.forNote(note.getValue()).value_or(0.0))) untuneNote(note);
+}
+
 // Writes the gamut corrections onto the pitched notes of `pattern_rows` in note
 // columns [note_lo, note_hi]; with `only_tuned`, only onto notes that already
 // carry one. A key with no gamut note gets +00, which marks it as tuned; a note
@@ -73,6 +84,10 @@ void writeCorrections(PatternView pattern, const set<int> & pattern_rows, const 
         continue;
       }
       auto cents = context.scale.forNote(note.getValue()).value_or(0.0);
+      // An apply keeps the ratio a note is already tuned to: a chord's note may have the second one of its key.
+      if (!only_tuned && note.hasTuningCorrection()) {
+        if (auto tuned = context.scale.tunedTo(note.getValue(), note.getTuningCorrectionCents())) cents = tuned->cents;
+      }
       auto fx = Note::tuningCorrectionFx(cents);
       if (!fx) {
         // Beyond even the coarse correction: never clamped, so the note is left
@@ -99,7 +114,7 @@ void writeCorrections(PatternView pattern, const set<int> & pattern_rows, const 
 // Tunes the notes of one track in rows [row_lo, row_hi] and note columns
 // [note_lo, note_hi].
 TuningSummary tuneTrackRows(PatternGrid & grid, int row_lo, int row_hi, int track_id, int note_lo, int note_hi,
-                            const IntonationContext & context, bool only_tuned) {
+                            const IntonationContext & context) {
   map<doc::NodeId, pair<PatternView, set<int> > > patterns;
   for (int row = row_lo; row <= row_hi; row++) {
     int pattern_row;
@@ -111,7 +126,7 @@ TuningSummary tuneTrackRows(PatternGrid & grid, int row_lo, int row_hi, int trac
   }
   TuningSummary summary;
   for (auto & [node, entry] : patterns) {
-    writeCorrections(entry.first, entry.second, context, note_lo, note_hi, only_tuned, summary);
+    writeCorrections(entry.first, entry.second, context, note_lo, note_hi, false, summary);
   }
   return summary;
 }
@@ -174,14 +189,14 @@ bool isPercussionTrack(const Song & song, int track_id) {
 }
 
 // Tunes every pitched note of every pattern of the song (percussion tracks
-// excepted); with `only_tuned`, only the ones that already carry a correction.
-TuningSummary tuneSongPatterns(Song & song, SongScope scope, const IntonationContext & context, bool only_tuned) {
+// excepted).
+TuningSummary tuneSongPatterns(Song & song, SongScope scope, const IntonationContext & context) {
   TuningSummary summary;
   forEachSongPattern(song, scope, [&](int track_id, PatternView pattern) {
     if (isPercussionTrack(song, track_id)) return;
     set<int> rows;
     for (auto & [row, notes] : pattern.getNotesByRow()) rows.insert(row);
-    writeCorrections(pattern, rows, context, 0, numeric_limits<int>::max(), only_tuned, summary);
+    writeCorrections(pattern, rows, context, 0, numeric_limits<int>::max(), false, summary);
   });
   return summary;
 }
@@ -234,14 +249,9 @@ transposePatternBlock(PatternGrid & grid, int row_lo, int row_hi,
       if (!pattern) continue;
       auto notes = pattern->getNotes(pattern_row);
       if (notes.empty()) continue; // don't materialize a real entry in the sparse notes_ map
-      for (auto & note : notes) note.transpose(up ? 1 : -1);
+      for (auto & note : notes) transposeNote(note, up, retune);
       pattern->setNotes(pattern_row, notes);
     }
-  }
-  if (!retune) return;
-  for (int t = track_lo; t <= track_hi; t++) {
-    auto track_id = track_ids[static_cast<size_t>(t)];
-    if (!is_percussion(track_id)) tuneTrackRows(grid, row_lo, row_hi, track_id, 0, numeric_limits<int>::max(), *retune, true);
   }
 }
 
@@ -333,7 +343,7 @@ transposePatternBlockNotes(PatternGrid & grid, int row_lo, int row_hi,
     auto notes = pattern->getNotes(pattern_row);
     if (notes.empty()) continue;
     auto hi = min(note_hi, static_cast<int>(notes.size()) - 1);
-    for (int i = note_lo; i <= hi; i++) notes[static_cast<size_t>(i)].transpose(up ? 1 : -1);
+    for (int i = note_lo; i <= hi; i++) transposeNote(notes[static_cast<size_t>(i)], up, retune);
       // setNotes()'s vector<Note> move-assign into the unordered_map, fully
       // inlined down from here, trips a known GCC false positive
       // (-Wfree-nonheap-object misattributing the vector's heap buffer as a
@@ -343,7 +353,6 @@ transposePatternBlockNotes(PatternGrid & grid, int row_lo, int row_hi,
     pattern->setNotes(pattern_row, notes);
 #pragma GCC diagnostic pop
   }
-  if (retune) tuneTrackRows(grid, row_lo, row_hi, track_id, note_lo, note_hi, *retune, true);
 }
 
 void
@@ -388,7 +397,7 @@ applyJustIntonationBlockNotes(PatternGrid & grid, int row_lo, int row_hi,
 			      int track_id, int note_lo, int note_hi,
 			      const IntonationContext & context, bool is_percussion) {
   if (is_percussion) return {};
-  return tuneTrackRows(grid, row_lo, row_hi, track_id, note_lo, note_hi, context, false);
+  return tuneTrackRows(grid, row_lo, row_hi, track_id, note_lo, note_hi, context);
 }
 
 int
@@ -426,7 +435,7 @@ clearTuningCorrectionBlockNotes(PatternGrid & grid, int row_lo, int row_hi,
 
 TuningSummary
 applyJustIntonationToSong(Song & song, SongScope scope) {
-  return tuneSongPatterns(song, scope, intonationContextOf(song), false);
+  return tuneSongPatterns(song, scope, intonationContextOf(song));
 }
 
 int clearTuningCorrectionsInSong(Song & song, SongScope scope) {
@@ -453,21 +462,18 @@ void transposeSong(Song & song, SongScope scope, bool up) {
     if (!entry.pattern.getNotesByRow().empty()) move_key = false;
   }
   if (move_key && key + delta < 0) return; // the key would leave the note range
+  const auto context = intonationContextOf(song);
   forEachSongPattern(song, scope, [&](int track_id, PatternView pattern) {
     if (isPercussionTrack(song, track_id)) return;
     forEachNoteRow(pattern, [&](vector<Note> & notes) {
       if (notes.empty()) return false;
-      for (auto & note : notes) note.transpose(delta);
+      for (auto & note : notes) transposeNote(note, up, move_key ? nullptr : &context);
       return true;
     });
   });
   // Moving the tonic with the notes preserves their intervals, including a
   // correction explicitly chosen for a key shared by several ratios.
-  if (move_key) {
-    song.setKey(key + delta);
-  } else {
-    tuneSongPatterns(song, scope, intonationContextOf(song), true);
-  }
+  if (move_key) song.setKey(key + delta);
 }
 
 // The step of an EDO of `edo` steps nearest `cents`; an exact tie takes the

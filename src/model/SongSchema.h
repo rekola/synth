@@ -21,8 +21,6 @@ inline const doc::Prop<int> kSwing{"swing", 50};  // swing::kStraight
 inline const doc::Prop<int> kLaunchQuantization{"launchQuantization", 0};
 inline const doc::Prop<float> kStandardPitch{"standardPitch", 440.0f}; // kNominalStandardPitchHz
 inline const doc::Prop<bool> kRecordQuantize{"recordQuantize", false};
-// Chord entry also offers the seventh chords that borrow notes from the other of otonal and utonal.
-inline const doc::Prop<bool> kBorrowedChords{"borrowedChords", true};
 inline const doc::Prop<float> kEarHeight{"earHeight", constants::DEFAULT_EAR_HEIGHT};
 // The master limiter on the song's output (off: only a clamp at full scale).
 inline const doc::Prop<bool> kLimiter{"limiter", true};

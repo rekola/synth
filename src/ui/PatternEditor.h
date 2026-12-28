@@ -16,7 +16,6 @@
 #include "PatternSource.h"
 #include "ChordGrouper.h"
 #include "ScenePatternSource.h"
-#include <cellui/Checkbox.h>
 #include <cellui/ChoiceList.h>
 #include <cellui/InlineEditor.h>
 #include "LevelMeter.h"
@@ -551,7 +550,6 @@ private:
     int column = 0;           // the first column the chord key writes (after the bass key's)
     int bass_column = 0;      // the cursor's first note column: the bass's
     int width = 1;            // the columns the chord key writes: the cursor's, less the bass key's
-    chords::Completion chord; // what the Chord level was read from, if anything
     bool has_chord = false;
     int delay = 0;
     int written = 0; // note columns written, from `column`
@@ -711,7 +709,6 @@ private:
     bool pressing = false, press_on_line = false;
     std::chrono::steady_clock::time_point last_tick; // the list eases where the display scrolls smoothly
     bool unrecognised = false; // opened on a row that is no chord of the list: nothing is offered as the current one
-    bool on_checkbox = false; // the keyboard focus is on the "Borrowed chords" check box, not the list
   };
   ChordPalette chord_palette_;
   static constexpr int kPaletteColumns = chords::kMaxSize;
@@ -720,9 +717,6 @@ private:
   bool palette_drawn_ = false;
   std::unique_ptr<cellui::Plane> palette_plane_;
   std::unique_ptr<cellui::Plane> palette_list_plane_; // the chords' rows over the panel's, so the display can shift them
-  std::unique_ptr<cellui::Checkbox> palette_box_; // on palette_plane_
-  // Sets the song's borrowed-chords setting and rebuilds the open palette's candidates at once.
-  void setBorrowedChords(bool enabled);
   // Moves the open palette's selection on (1) or back (-1); opens a closed one, `direction` lines from the chord in the pattern.
   void stepChordPalette(int direction);
   void readBass(int track_id, RowAddress row, int column, ChordPalette & palette);

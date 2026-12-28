@@ -130,8 +130,7 @@ std::vector<ChordNode> chordsOffered(const ScaleChords & scale) {
     // A harmonic interpretation and its reciprocal may have exactly the
     // same pitch classes. Preserve their actual root and top as separate
     // nodes rather than silently giving one reading the other's name.
-    node.name = chord.whole.empty() ? chord.name : scale.chordName(Entry{node.notes, chord.kind, chord.root}) + (chord.borrowed ? " (borrowed)" : "");
-    if (chord.triad && chord.downward && chord.whole.empty()) node.name += " (from " + scale.noteName(chord.root) + ")";
+    node.name = chord.anchored ? chord.name : scale.chordName(Entry{node.notes, chord.kind, chord.root}) + (chord.borrowed ? " (borrowed)" : "");
     out.push_back(std::move(node));
     return out.size() - 1;
   };
@@ -141,9 +140,16 @@ std::vector<ChordNode> chordsOffered(const ScaleChords & scale) {
     const int value = scale.key() + 5 * scale.edo() + scale.stepOf(degree);
     auto result = complete(scale, {value}, kAltoColumns, {{value, degree}});
     if (result.status != Status::OK) continue;
-    out[nodeOf(result.chords.front())].degrees.push_back(degree);
-    others.insert(others.end(), std::next(result.chords.begin()), result.chords.end());
+    for (auto & chord : result.chords) {
+      if (chord.notes.size() < static_cast<std::size_t>(kTriadColumns)) continue; // it ends at the Tenor
+      if (chord.anchored && &chord == &result.chords.front())
+        out[nodeOf(chord)].degrees.push_back(degree);
+      else
+        others.push_back(chord);
+    }
   }
+  // A chord that a note anchors is named for it, whichever note's list it is also in.
+  std::stable_partition(others.begin(), others.end(), [](const Completion & chord) { return chord.anchored; });
   for (auto & chord : others) nodeOf(chord);
   return out;
 }

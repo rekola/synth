@@ -1,6 +1,6 @@
 #include "LaunchpadLayout.h"
 #include "../util/constants.h"
-#include "../model/Ratio.h"
+#include "../model/Gamut.h"
 
 #include <algorithm>
 #include <cmath>
@@ -122,22 +122,6 @@ noteForPad(const Basis & basis, int x, int y, int base_note) {
   return base_note + x * basis.whole_tone + y * basis.semitone;
 }
 
-namespace {
-using R = Ratio;
-// The otonal scale by step of its generation (extended-diamond.md); utonal is its mirror, 1/r.
-const vector<vector<R>> & otonalTiers() {
-  static const vector<vector<R>> tiers = {
-      {R{1, 1}},
-      {R{4, 3}, R{3, 2}},
-      {R{7, 6}, R{5, 4}, R{5, 3}, R{7, 4}},
-      {R{49, 48}, R{15, 14}, R{9, 8}, R{9, 7}, R{7, 5}, R{35, 24}, R{9, 5}, R{15, 8}},
-      {R{49, 40}, R{49, 30}, R{49, 25}},
-      {R{60, 49}, R{10, 7}, R{12, 7}}, // borrowed from utonal
-  };
-  return tiers;
-}
-} // namespace
-
 Lattice latticeFor(bool utonal) {
   Lattice lattice;
   if (utonal) {
@@ -151,29 +135,35 @@ int noteForPad(const Lattice & lattice, int x, int y, int base_note) {
   return base_note + (x - lattice.origin_x) * lattice.x_step + (y - lattice.origin_y) * lattice.y_step;
 }
 
-int latticeTier(int pitch_class, bool utonal) {
-  auto pc = ((pitch_class % 53) + 53) % 53;
-  auto & tiers = otonalTiers();
-  for (size_t t = 0; t < tiers.size(); t++) {
-    for (auto ratio : tiers[t]) {
-      auto r = utonal ? ratio.mirror() : ratio;
-      if (((r.steps(53) % 53) + 53) % 53 == pc) return static_cast<int>(t) + 1;
-    }
+namespace {
+// The note of the otonal or utonal scale on a 53-EDO pitch class, which holds one at most.
+const GamutNote * scaleNoteAt(int pitch_class, bool utonal) {
+  const int pc = ((pitch_class % 53) + 53) % 53;
+  const auto other = utonal ? GamutSide::OTONAL : GamutSide::UTONAL;
+  for (const auto & note : gamut::kExtendedDiamond) {
+    if (note.side != other && note.ratio.steps(53) == pc) return &note;
   }
-  return 0;
+  return nullptr;
+}
+} // namespace
+
+int latticeTier(int pitch_class, bool utonal) {
+  const auto * note = scaleNoteAt(pitch_class, utonal);
+  if (!note) return 0;
+  if (note->ratio == Ratio{1, 1}) return 1;
+  if (note->ratio == Ratio{4, 3} || note->ratio == Ratio{3, 2}) return 2;
+  const auto core = gamut::core(utonal ? GamutSide::UTONAL : GamutSide::OTONAL);
+  return std::find(core.begin(), core.end(), note->ratio) != core.end() ? 3 : 4;
 }
 
 LatticeNote latticeNote(int pitch_class, bool utonal) {
-  // Tier 6 is borrowed from the other side, so it is not a note's own tier.
-  auto own = [](int tier) { return tier >= 1 && tier <= 5 ? tier : 0; };
-  auto o = own(latticeTier(pitch_class, false));
-  auto u = own(latticeTier(pitch_class, true));
-  if (o == 0 && u == 0) return {};
-  if (o > 0 && u > 0) {
-    if (o <= 2) return {LatticeSide::BOTH, o};
-    return utonal ? LatticeNote{LatticeSide::UTONAL, u} : LatticeNote{LatticeSide::OTONAL, o};
-  }
-  return o > 0 ? LatticeNote{LatticeSide::OTONAL, o} : LatticeNote{LatticeSide::UTONAL, u};
+  bool side = utonal;
+  const auto * note = scaleNoteAt(pitch_class, side);
+  if (!note) note = scaleNoteAt(pitch_class, side = !utonal);
+  if (!note) return {};
+  const int tier = latticeTier(pitch_class, side);
+  if (note->side == GamutSide::BOTH) return {LatticeSide::BOTH, tier};
+  return {side ? LatticeSide::UTONAL : LatticeSide::OTONAL, tier};
 }
 
 vector<PadClassification>

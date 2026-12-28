@@ -78,7 +78,7 @@ class ChordGraphModel : public cellui::GraphModel {
 };
 
 ChordGraphDialog::ChordGraphDialog(cellui::Widget & root, cellui::Plane & screen, cellui::EventLoop & loop, const cellui::Charts & charts, Controller & controller)
-    : ModalDialog(root, screen, loop), root_(root), charts_(charts), controller_(controller), scale_(controller.getSong().getScale(), controller.getSong().getTuning(), controller.getSong().getKey(), controller.getSong().getBorrowedChords()),
+    : ModalDialog(root, screen, loop), root_(root), charts_(charts), controller_(controller), scale_(controller.getSong().getScale(), controller.getSong().getTuning(), controller.getSong().getKey()),
       nodes_(chords::chordsOffered(scale_)), edges_(chords::bestMovements(nodes_, kBestOfEach)) {}
 
 ChordGraphDialog::~ChordGraphDialog() = default;
@@ -222,12 +222,11 @@ void ChordGraphDialog::show(const ChordPlayer::Sounding & sounding) {
   // A bass under a held chord leaves the cursor with the chord.
   if (sounding.over_chord || !sounding.ratio) return;
   auto node = nodeOfDegree(*sounding.ratio);
-  if (!node) return;
-  // Over a bass the chord can be another than the key's own: go to it where the graph has it.
-  auto same = [&](const chords::ChordNode & chord) { return chord.notes.size() == sounding.notes.size() && std::is_permutation(chord.notes.begin(), chord.notes.end(), sounding.notes.begin()); };
-  if (sounding.notes.size() >= 3 && !same(nodes_[*node])) {
-    const auto found = std::find_if(nodes_.begin(), nodes_.end(), same);
-    if (found != nodes_.end()) node = static_cast<uint32_t>(found - nodes_.begin());
+  if (!node) {
+    // Its chord ends at the Tenor: there is no node of it.
+    name({});
+    drawDetails();
+    return;
   }
   graph_->setCursor(node);
   name(sounding);
@@ -245,8 +244,6 @@ bool ChordGraphDialog::playKey(const cellui::KeyDown & e) {
   if (!note) return false;
   if (e.repeat) return true;
   const auto node = nodeOfDegree(note->gamut_index);
-  // A chord key with no chord does nothing; a bass key has its note to play.
-  if (!node && !root) return true;
   auto & player = controller_.chordPlayer();
   const int track = song.getCurrentTrackId();
   silent_ = !player.listenOn(track, [this](const ChordPlayer::Sounding & sounding) { show(sounding); });

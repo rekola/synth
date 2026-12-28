@@ -132,6 +132,45 @@ TEST(transposing_a_tuned_note_in_a_scale_without_a_gamut_removes_its_correction)
   CHECK(!arrangement.getNotes(0, 10)[0].hasFx());
 }
 
+// 28/15 on the key of the otonal 15/8: a chord's note, whose ratio nothing but the note says.
+TEST(a_borrowed_ratio_survives_transposing_and_applying) {
+  for (auto tuning : {Tuning::EDO19, Tuning::EDO31, Tuning::EDO53}) {
+    const int edo = edoStepsFor(tuning), key = 5 * edo;
+    Song song(tuning, key);
+    song.setScale(Scale::OTONAL);
+    auto arrangement = song.getArrangement();
+    ArrangementBackgroundGrid grid(arrangement);
+    vector<int> track_ids = {10};
+    const Ratio borrowed{28, 15}, native{15, 8};
+    CHECK(borrowed.steps(edo) == native.steps(edo));
+    Note chord_note(key + borrowed.steps(edo), 100), scale_note(key + native.steps(edo), 100);
+    chord_note.setTuningCorrection(borrowed.correctionCents(edo));
+    scale_note.setTuningCorrection(native.correctionCents(edo));
+    const string chord_fx(chord_note.getFx()), scale_fx(scale_note.getFx());
+    CHECK(chord_fx != scale_fx);
+    arrangement.setNote(0, 10, 0, chord_note);
+    arrangement.setNote(0, 10, 1, scale_note);
+    auto ctx = intonationContextOf(song);
+    CHECK(applyJustIntonationBlock(grid, 0, 0, track_ids, 0, 0, ctx, never).notes == 2);
+    CHECK(arrangement.getNotes(0, 10)[0].getFx() == chord_fx);
+    CHECK(arrangement.getNotes(0, 10)[1].getFx() == scale_fx);
+    // A step up and down again: the scale's note is tuned to where it is, the chord's keeps its own.
+    transposePatternBlock(grid, 0, 0, track_ids, 0, 0, true, never, &ctx);
+    CHECK(arrangement.getNotes(0, 10)[0].getFx() == chord_fx);
+    CHECK(arrangement.getNotes(0, 10)[1].getFx() != scale_fx);
+    transposePatternBlockNotes(grid, 0, 0, 10, 0, 1, false, false, &ctx);
+    CHECK(arrangement.getNotes(0, 10)[0].getFx() == chord_fx);
+    CHECK(arrangement.getNotes(0, 10)[1].getFx() == scale_fx);
+    // A correction that is no ratio's is the scale's after an apply; clearing takes either away.
+    Note off(key + native.steps(edo), 100);
+    off.setTuningCorrection(native.correctionCents(edo) + 3.0);
+    arrangement.setNote(0, 10, 1, off);
+    applyJustIntonationBlock(grid, 0, 0, track_ids, 0, 0, ctx, never);
+    CHECK(arrangement.getNotes(0, 10)[1].getFx() == scale_fx);
+    CHECK(clearTuningCorrectionBlock(grid, 0, 0, track_ids, 0, 0) == 2);
+  }
+}
+
 TEST(transposing_leaves_an_untuned_note_untuned) {
   Song song(Tuning::EDO31, kKey);
   auto arrangement = song.getArrangement();
@@ -368,7 +407,7 @@ TEST(a_new_note_of_a_just_scale_is_written_with_its_correction) {
   Note utonal(kKey + 8, 100);
   tuneNewNote(song, pitched, utonal);
   CHECK(utonal.getFx() == "+5F"); // 6/5, borrowed from the utonal side of the gamut
-  Note outside(kKey + 2, 100);
+  Note outside(kKey + 1, 100);
   tuneNewNote(song, pitched, outside);
   CHECK(!outside.hasFx());
   Note drum(kKey + 7, 100);
@@ -569,10 +608,13 @@ TEST(in_53_edo_a_c_otonal_song_gets_e_plus_17_and_a_sharp_up_minus_4c) {
   CHECK(s.notes()[1].getFx() == "-4C"); // 7/4
 }
 
-TEST(the_two_ratios_on_key_2_get_different_corrections_by_scale) {
+// 15/14 and 16/15 are on key 5 of 53-EDO, 15/8 and 28/15 on key 48: a note entered there is the scale's.
+TEST(two_ratios_on_a_key_get_different_corrections_by_scale) {
   const int key = 53 * 5;
-  CHECK(TunedSong(Tuning::EDO53, Scale::OTONAL, key, {2}).notes()[0].getFx() == "-99"); // 49/48
-  CHECK(TunedSong(Tuning::EDO53, Scale::UTONAL, key, {2}).notes()[0].getFx() == "-A5"); // 50/49
+  CHECK(TunedSong(Tuning::EDO53, Scale::OTONAL, key, {5, 48}).notes()[0].getFx() == "+64"); // 15/14
+  CHECK(TunedSong(Tuning::EDO53, Scale::UTONAL, key, {5, 48}).notes()[0].getFx() == "-18"); // 16/15
+  CHECK(TunedSong(Tuning::EDO53, Scale::OTONAL, key, {5, 48}).notes()[1].getFx() == "+18"); // 15/8
+  CHECK(TunedSong(Tuning::EDO53, Scale::UTONAL, key, {5, 48}).notes()[1].getFx() == "-64"); // 28/15
 }
 
 TEST(in_12_edo_a_c_otonal_song_gets_a_fine_e_and_a_coarse_a_sharp) {
@@ -606,7 +648,7 @@ TEST(every_note_of_the_otonal_and_utonal_scales_sounds_within_a_32nd_of_a_cent_o
         steps.push_back(((gamut[i].ratio.steps(edo) % edo) + edo) % edo);
         ratios.push_back(gamut[i].ratio.cents());
       }
-      CHECK(steps.size() == 18);
+      CHECK(steps.size() == 17);
       TunedSong s(tuning, scale, edo * 5, steps);
       auto notes = s.notes();
       CHECK(notes.size() == steps.size());

@@ -33,7 +33,7 @@ add_executable(synth_tests
 	ChordsTests.cpp
 	ChordLevelsTests.cpp
 	HammerTests.cpp
-	BorrowedChordsTests.cpp
+	AnchoredChordsTests.cpp
 	GamutTests.cpp
 	DiamondScaleTests.cpp
 	SeikilosTests.cpp
