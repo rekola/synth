@@ -50,8 +50,10 @@ class ChordPlayer {
   // A key goes down: the note sounds as played (`root_only`, or any note when no chord is made),
   // or is the body of a chord that sounds at once. `key` names it for release().
   // `release_reported`: a release will follow, else the note stops by itself.
-  // `replaces`: a Tenor recorded in a group take takes the place of the Tenor and the Alto on its row, as a pad's does when written.
-  void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false, bool shifted = false, bool replaces = false);
+  // `strikes`: a pad's key. It strikes its notes though another key of its kind is held, where a key would hammer them on, and
+  // no key hammers from it.
+  // In a take on the group a chord is recorded whole when its key goes down, on one row.
+  void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false, bool shifted = false, bool strikes = false);
   bool holds(int key) const { return held_.count(key) != 0; }
   // The (track, note column) pairs a held key sounds in.
   std::vector<std::pair<int, int>> soundingCells(int key) const;
@@ -123,17 +125,20 @@ class ChordPlayer {
     int order = 0;
     std::vector<int> extra;        // a bass key's Tenor: columns sounding with it
     std::vector<int> extra_values; // and the notes sounding in them
+    bool strikes = false;          // a pad's
     bool shifted = false;
     bool silent = false;                   // a bass key with Shift: its Tenor sounds, the Bass does not
+    int take_step = -1;                    // the step a take has recorded its Tenor at
     std::vector<std::optional<int>> slots; // a bass key: the note of each column of its register, empty where the scale lacks it
   };
   struct Body {
     int track_id = -1;
     int key = -1;
     std::vector<int> columns; // sounding with the key
-    std::vector<std::optional<int>> slots; // the note of each column of its register, empty where the scale lacks it
+    std::vector<int> taken;   // the stack's columns a take has recorded it in
+    int take_step = -1;       // and the step it did
+    std::vector<chords::Column> slots; // the note of each column of its register, empty where the scale lacks it
     bool shifted = false;
-    bool replaces = false; // see press()
     std::optional<std::size_t> ratio;
     int note = 0;
   };
@@ -142,6 +147,7 @@ class ChordPlayer {
   struct Slot {
     std::optional<int> value;
     int column = -1; // where it sounds
+    std::optional<std::size_t> ratio; // of the value
   };
   struct LineKey {
     int key;
@@ -193,12 +199,30 @@ class ChordPlayer {
   void playNote(int track_id, int column, int note, std::optional<double> correction = std::nullopt);
   std::optional<double> correctionForRatio(int track_id, std::optional<std::size_t> ratio) const;
   void stopBody();
+  // One Tenor sounds on a track, whichever way it was entered: a new one ends the one before it, its notes still to sound
+  // included, and its key, still down, has no more say. What was ended: the stack's column and the step a take recorded it at.
+  struct Ended {
+    int column;
+    int step;
+  };
+  std::vector<Ended> endBassTenors(int track_id);
+  // The same for the chord a chord key holds, hammered or not.
+  std::vector<Ended> endChord(int track_id);
+  // The offs of what was ended, once the row has been cleared for the new notes.
+  void recordEnds(int track_id, const std::vector<Ended> & ended);
+  // Whether the Alto held on the track has this very note, value and ratio, in its first column: it is then the closing note of a
+  // Tenor entered with it.
+  bool altoSupplies(int track_id, const chords::Column & closing) const;
+  // The columns the held Alto was recorded in on the row recorded now: a Tenor it supplies leaves them.
+  std::vector<int> altoTakenNow(int track_id) const;
+  // The lowest root held, a Bass before the anchor of a bass key's Tenor.
+  const Held * lowestRoot(int track_id) const;
   void playTenor(Held * bass, const chords::Tenor & tenor, int track_id, int first_column);
   void playStack(Held * bass, const std::vector<chords::Column> & columns, const std::vector<chords::Spread> & spreads, int track_id, int first_column);
   void playArpeggio(std::chrono::steady_clock::time_point now);
   void endAudition();
-  bool hammerOn(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool root_only);
-  bool startLine(Line & line, bool bass, int track_id);
+  bool hammerOn(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool root_only, bool shifted);
+  bool startLine(Line & line, bool bass, int track_id, bool shifted);
   void hammerTo(Line & line, bool bass, const LineKey & target);
   bool releaseLine(int key);
   void markTopBass(const Line & line);
@@ -228,7 +252,6 @@ class ChordPlayer {
   Body body_;
   Audition audition_;
   Arpeggio arpeggio_;
-  int replaced_step_ = -1; // the step of the take whose notes the body, or its hammer line, has replaced
   std::vector<Later> later_;
   Line bass_line_, chord_line_;
 };

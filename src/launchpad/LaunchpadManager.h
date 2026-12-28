@@ -4,6 +4,7 @@
 #include "PressureFloor.h"
 #include "../doc/Document.h"
 #include "../model/Chords.h"
+#include "../playback/NoteOwner.h"
 #include "../model/Tuning.h"
 #include "../model/Color.h"
 #include "LaunchpadProtocol.h"
@@ -53,6 +54,7 @@ class LaunchpadManager {
   struct ActiveNote {
     int note_column;
     int row, track_id;
+    NoteOwner owner = 0; // 0: it wrote no note
   };
 
   // One pad can hold several of these at once now - multi-track record

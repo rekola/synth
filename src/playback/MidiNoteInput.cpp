@@ -86,6 +86,7 @@ MidiNoteInput::handle(const MidiEvent & ev, Controller & controller, int track_i
     queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, buffer, held.track_id, held.column));
     if (!options.write) return false;
     auto target = resolve(held.track_id);
+    if (!controller.ownsNoteColumn(held.track_id, held.column, held.owner) || !Controller::takesOff(target.pattern->getNote(target.effective_row, held.column))) return false;
     target.pattern->setNote(target.effective_row, held.column, Note::off(constants::NEUTRAL_VELOCITY, current_delay));
     return true;
   }
@@ -117,6 +118,9 @@ MidiNoteInput::handle(const MidiEvent & ev, Controller & controller, int track_i
     Note note(note_value, velocity::from7(ev.getVelocity()), current_delay);
     tuneNewNote(song, track_id, note);
     target.pattern->setNote(target.effective_row, column, note);
+    const auto owner = controller.newNoteOwner();
+    controller.claimNoteColumn(track_id, column, owner);
+    held_[ev.getNote()].owner = owner;
     return true;
   }
 

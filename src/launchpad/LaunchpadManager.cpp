@@ -2058,12 +2058,15 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
 
     auto velocity = LaunchpadProtocol::getModelInfo(ev.getModel()).velocity_sensitive ? static_cast<short>(velocity::from7(ev.getVelocity())) : static_cast<short>(constants::DEFAULT_NOTE_ON_VELOCITY); // same default as keyboard entry
 
-    recordActiveNote(device_id, ev.getX(), ev.getY(), {note_column, row, track_id});
+    const bool writes = clip_recording_here || controller.isArrangementRecordArmed();
+    const auto owner = writes ? controller.newNoteOwner() : 0;
+    recordActiveNote(device_id, ev.getX(), ev.getY(), {note_column, row, track_id, owner});
 
     // clip_recording_here is its own permission to write - an active
     // take is armed independently of the ordinary (non-Live-View)
     // arrangement recording flag, and must not depend on it.
-    if (clip_recording_here || controller.isArrangementRecordArmed()) {
+    if (writes) {
+      controller.claimNoteColumn(track_id, note_column, owner);
       // A clip take uses take_step's own delay (0 once quantized),
       // not current_delay, which reads the global transport's own delay
       // tracking - meaningless while it never advances during one.
@@ -2127,8 +2130,11 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
         if (release_row >= 0 && release_row != held.row &&
             clip_index >= 0 && clip_index < static_cast<int>(clips.size())) {
           auto clip = clips[static_cast<size_t>(clip_index)];
+          auto pattern = clip.getLeafPattern();
+          const auto clip_row = release_row % std::max(1, clip.getLength());
+          if (!controller.ownsNoteColumn(held.track_id, held.note_column, held.owner) || !Controller::takesOff(pattern.getNote(clip_row, held.note_column))) continue;
           Song::Edit edit(song, "record note release");
-          clip.getLeafPattern().setNote(release_row % std::max(1, clip.getLength()), held.note_column, Note::off(constants::NEUTRAL_VELOCITY, static_cast<short>(take_step.delay)));
+          pattern.setNote(clip_row, held.note_column, Note::off(constants::NEUTRAL_VELOCITY, static_cast<short>(take_step.delay)));
         }
       } else if (controller.isArrangementRecordArmed() && info.isPlaying()) {
         // Live performance recording: write an explicit OFF at the row the
@@ -2140,7 +2146,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
         // instantly erase the note it belongs to.
         auto release_row = info.getAbsolutePosition();
         if (release_row != held.row) {
-          controller.writeReleaseOff(auto_record_cleared_rows_, auto_started_playback_, release_row, held.track_id, held.note_column, current_delay);
+          controller.writeReleaseOff(auto_record_cleared_rows_, auto_started_playback_, release_row, held.track_id, held.note_column, current_delay, held.owner);
         }
       }
     }
