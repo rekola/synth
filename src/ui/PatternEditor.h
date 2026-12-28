@@ -165,6 +165,8 @@ class PatternEditor : public UIElement {
   void focusLiveRow(int track_id, int scene, int row);
   // The scene (clip) `track_id`'s own live-mode position is in.
   int getLiveScene(int track_id) const { return scene_source_->trackBlock(track_id).value_or(0); }
+  // `track_id`'s own live-mode position: its playhead while it plays.
+  RowAddress getLivePosition(int track_id) const { return scene_source_->trackAddress(track_id, scene_source_->trackCursor(track_id)); }
   std::optional<int> selectedLiveScene(int track_id) const {
     return scene_source_->hasClipSelected(track_id) ? scene_source_->trackBlock(track_id) : std::nullopt;
   }

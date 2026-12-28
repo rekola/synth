@@ -1,6 +1,7 @@
 #include "SongSettings.h"
 #include "ContextMenu.h"
 #include "DegreeGraphDialog.h"
+#include "DegreeGraphPanel.h"
 #include "EffectsRack.h"
 #include "../effects/EffectRegistry.h"
 #include <cellui/PopupMenu.h>
@@ -574,6 +575,9 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   waveform_cell_slot_ = cellui::CellSlot(waveform_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   waveform_sink_ = std::make_shared<WaveformSlotSink>(waveform_slot_.writer(), waveform_cell_slot_.writer(), backend_.createCharts());
   for (auto * panel : {waveform_panel_.get(), spectrum_panel_.get(), heatmap_panel_.get(), level_panel_.get()}) panel->setVisible(false);
+  degree_panel_ = std::make_shared<DegreeGraphPanel>(getPlane(), charts_);
+  degree_panel_->attach(*this);
+  degree_panel_->setVisible(false);
 
   initializeWidgets();
 
@@ -1354,6 +1358,8 @@ InteractiveUI::layout() {
       matrix_width -= width + 1;
     }
   }
+  degree_panel_fits_ = false;
+  laid_out_degrees_ = scaleHasDegrees();
   const bool scopes_were_on_screen = scopes_on_screen_;
   scopes_on_screen_ = spectrum_on_screen_ || heatmap_on_screen_ || waveform_on_screen_ || level_on_screen_;
   if (scopes_on_screen_ && !scopes_were_on_screen) scopes_stale_ = true;
@@ -1399,7 +1405,12 @@ InteractiveUI::layout() {
     int right_cols = cols - outline_cols;
     clip_grid_->setShown(true);
     outline_view_->setVisible(true);
-    clip_grid_->resize(strip_rows, right_cols).move(workspace_row, outline_cols);
+    // The degree graph is a square at the grid's right, as high as the grid.
+    constexpr int kMinClipGridCols = 80, kMinDegreeRows = 14;
+    const int degree_cols = degree_panel_->squareCols(strip_rows);
+    degree_panel_fits_ = scopes_visible_ && !messages && laid_out_degrees_ && strip_rows >= kMinDegreeRows && right_cols - degree_cols - 1 >= kMinClipGridCols;
+    if (degree_panel_fits_) degree_panel_->resize(strip_rows, degree_cols).move(workspace_row, cols - degree_cols);
+    clip_grid_->resize(strip_rows, right_cols - (degree_panel_fits_ ? degree_cols + 1 : 0)).move(workspace_row, outline_cols);
     outline_view_->resize(outline_rows, outline_cols > 0 ? outline_cols - 1 : cols).move(workspace_row, 0);
     int panel_row = workspace_row + outline_rows;
     for (auto [panel, on_screen] : {std::pair{waveform_panel_.get(), waveform_on_screen_}, std::pair{spectrum_panel_.get(), spectrum_on_screen_},
@@ -1422,6 +1433,7 @@ InteractiveUI::layout() {
     pattern_editor_->resize(workspace_rows, cols).move(workspace_row, 0);
     pattern_editor_->moveToTop();
   }
+  degree_panel_->setVisible(degree_panel_fits_);
   // The song's views stay where they are, hidden, under the messages.
   const bool rack = getView() == View::RACK && !messages;
   pattern_editor_->setVisible(!messages && !rack);
@@ -1494,6 +1506,8 @@ InteractiveUI::renderComponents(bool refresh) {
     if (playhead.clip_index >= 0) playheads[track_id] = { playhead.clip_index, playhead.row, playhead.elapsed, playhead.looping };
   }
   pattern_editor_->setLivePlayheads(std::move(playheads));
+
+  if (degree_panel_fits_) updateDegreePanel();
 
   // Only what the current view shows (see layout()) - a hidden widget
   // drawing would paint over whichever visible one shares its rect.
@@ -1613,9 +1627,47 @@ InteractiveUI::syncLiveView() {
   // starting to play, does) - the cursor track's clip being edited is
   // marked instead (setTrackClipSource()).
 
-  if (clip_grid_->preferredHeight() == laid_out_clip_grid_height_) return false;
+  if (clip_grid_->preferredHeight() == laid_out_clip_grid_height_ && scaleHasDegrees() == laid_out_degrees_) return false;
   layout();
   return true;
+}
+
+bool InteractiveUI::scaleHasDegrees() const {
+  const auto & song = getController().getSong();
+  return chords::ScaleChords(song.getScale(), song.getTuning(), song.getKey()).hasChords();
+}
+
+// The song's position for the degree graph: with the transport running, what each track plays, a clip or the arrangement;
+// stopped, where each track's own position was left.
+void InteractiveUI::updateDegreePanel() {
+  const auto & song = getController().getSong();
+  const auto & info = getController().getPlaybackInfo();
+  const auto playheads = getController().getClipPlayer().playheads();
+  std::vector<DegreeGraphPanel::TrackRow> places;
+  for (int track_id : song.getPlayableTrackIds()) {
+    auto addClip = [&](int index, int row) {
+      const auto clips = song.getClips(track_id);
+      if (index < 0 || row < 0 || index >= static_cast<int>(clips.size())) return;
+      const auto clip = clips[static_cast<size_t>(index)];
+      const int length = std::max(clip.getLength(), 1);
+      if (clip.hasSample() || (row >= length && !clip.isLooping())) return;
+      places.push_back({track_id, clip.getLeafPattern(), row % length});
+    };
+    if (auto playhead = playheads.find(track_id); playhead != playheads.end() && playhead->second.row >= 0) {
+      addClip(playhead->second.clip_index, playhead->second.row);
+    } else if (!info.isPlaying()) {
+      if (!pattern_editor_->selectedLiveScene(track_id)) continue;
+      const auto at = pattern_editor_->getLivePosition(track_id);
+      addClip(at.block, at.row);
+    } else if (auto * live = info.getLiveTrack(track_id); !live || !live->isTakenOver()) {
+      const int row = info.getAbsolutePosition();
+      // A placed clip has a playhead, and a placed stop silences the track's own notes.
+      if (resolveInstanceAt(song, track_id, row).clip_index != ArrangementView::kNoInstance) continue;
+      const auto target = resolveReadTarget(song, track_id, row);
+      if (target.pattern) places.push_back({track_id, target.pattern, target.effective_row});
+    }
+  }
+  degree_panel_->show(song, places);
 }
 
 std::vector<std::shared_ptr<cellui::Widget>>

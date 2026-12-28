@@ -30,6 +30,7 @@ add_executable(synth_tests
 	PatternBlockOpsTests.cpp
 	JustIntonationTests.cpp
 	DegreeGraphTests.cpp
+	SongDegreesTests.cpp
 	ChordsTests.cpp
 	ChordLevelsTests.cpp
 	HammerTests.cpp

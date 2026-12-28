@@ -67,6 +67,8 @@ Transition transition(const Degree & from, Register sounding, const Degree & to,
 
 // The odd parts of an interval whose product is at most this always make an edge: 3/2, 5/4, 7/4 and 9/8, with their inversions.
 constexpr int kEdgeOddProduct = 9;
+// The `most` the degree graph is drawn with.
+constexpr std::size_t kNearestOfEach = 2;
 
 // The pairs of notes worth an edge, by degreeAffinity(): the simple intervals (kEdgeOddProduct), those with fewer than `most`
 // nearer ones at either end, and the nearest that join notes these leave apart, so that every note can be reached. Pairs equally near are taken or left together, so the

@@ -190,6 +190,7 @@ add_library(synth_engine STATIC
 	src/model/PatternBlockOps.cpp
 	src/model/JustIntonation.cpp
 	src/model/DegreeGraph.cpp
+	src/model/SongDegrees.cpp
 	src/model/Chords.cpp
 	src/model/ChordStack.cpp
 	src/model/PatternGrid.cpp
@@ -322,7 +323,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG 533725828022eff6f15845714de5cc05a5f94c48)
+  GIT_TAG 8a524e17d73aea3b78d9ecf85aef2981d0a8d1ce)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
@@ -414,6 +415,7 @@ if(SYNTH_BUILD_INTERACTIVE)
     endif()
     target_sources(synth_ui PRIVATE
       src/ui/DegreeGraphDialog.cpp
+      src/ui/DegreeGraphPanel.cpp
       src/ui/ClipProperties.cpp
       src/ui/EffectsRack.cpp
       src/ui/RackLayout.cpp
