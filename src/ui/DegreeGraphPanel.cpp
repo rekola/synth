@@ -39,6 +39,7 @@ DegreeGraphPanel::DegreeGraphPanel(cellui::Plane & parent, const cellui::Charts 
   graph_.attach(*this); // for its frames
   graph_.setFocusable(false);
   graph_.setAccessibleName("Degrees");
+  graph_.setBorder({.radius = 0}); // square, to meet the title bar
   clicked_ = graph_.clicked.connect([this](uint32_t) { moveCursor(); });
   fit(graph_);
 }
