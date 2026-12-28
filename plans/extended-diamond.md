@@ -49,11 +49,15 @@ shape, and the note a key has in one is the nearest in pitch to the one it has i
 
 ## Launchpad
 
-The lattice (5 steps right, 12 steps up, 53-EDO) is unchanged: with the tonic at column 4 of the bottom row in
-otonal and column 3 of row 3 in utonal, the four playing rows hold all 17 notes of the scale. The hue of a pad says which
-scale has its note, which separates the three cases that matter: a shared pitch (yellow to
+Provisional. One lattice for both scales: 4 steps right, 9 up, the tonic at column 3 of row 1 (`docs/drums-and-sequencer.md` has the table). All 25 keys
+of the gamut are within the octave above the tonic. Three things are kept apart in the code, so that each can change alone: which
+pitch a pad has (`kGamutLattice`), which way its chord goes (`scaleOfRoot()` and the preferred direction) and which
+register a device plays (`LaunchpadManager::chordRegister()`, the Tenor). A degree without a structure at the register does not change the
+register. A MIDI keyboard's chord keys still play the Alto.
+
+The hue of a pad says which scale has its note, which separates the three cases that matter: a shared pitch (yellow to
 orange), a key with a ratio of each scale (the song's own hue) and a root that only the other scale has (the
-other scale's hue), which plays the chord it has there.
+other scale's hue, pale), which plays the chord it has there.
 
 ## Exact ratios
 
@@ -72,9 +76,8 @@ such a note at its key's own ratio.
 ## Decisions within the specification
 
 - **The bass and the chord are independent** in both directions, and no bass stops a chord.
-- **The Diamond** follows the same rule on its own 13 notes, with a tie going to the harmonic direction. Its six notes without a third keep the
-  Altos they had: the first major seventh or 7♯9 of the library that holds the note, one rule that gives the former table. Such an Alto is not
-  built on the note's Tenor.
+- **The Diamond** follows the same rule on its own 13 notes, with a tie going to the harmonic direction. Its six notes without a third have
+  no Alto. The major sevenths and 7♯9s that hold them are chords of another note, extend no Tenor of theirs and are the palette's.
 - **The library is unchanged in its forms** and is generated from them over the gamut. A chord of the library must be named after a native note.
 - **`choir1.xml` is not rewritten.** It has notes at 49/40, 49/30 and other ratios that are not in the gamut. Each carries
   its own correction, so the song sounds as it did.
@@ -86,10 +89,11 @@ such a note at its key's own ratio.
    first larger chord is often one that is anchored elsewhere (F♯↑ gives a subharmonic minor ninth), which is no
    continuation of the Alto.
 3. **Key `5`** is free.
-4. **The Diamond's tritones** have an Alto and no Tenor, and its shared Altos are chords of another note. Is that what the Diamond should do?
-5. **Two ratios on a pad.** In 53-EDO the pads of steps 5 and 48 play the ratio of the song's scale, so the other one is no root there. A second pad for it, a
-   modifier or a palette entry would each do; none is designed.
-6. **Notes without a pad.** The 8 by 8 pads of the lattice leave out C♯, D↓, B♭↓ and B↑ in otonal and C♯↑ and B♭ in utonal. No octave shift brings them in; another
-   anchor or a sideways shift would.
+4. **The Diamond** has notes without an Alto and two without a Tenor. Nothing is invented for them; whether its key layout should show it is open.
+5. **Two ratios on a pad.** In 53-EDO the pads of steps 5 and 48 play the ratio of the song's scale, so the other one is no root there. Accepted for now: a chord that
+   holds the other ratio has it exactly.
+6. **The Launchpad.** Whether the lattice suits the hands, and which registers a Launchpad plays: one device to a register, a grid split between
+   registers, a register selector, or something else. The Tenor's closing note is the Alto's anchor and sounds on the Alto's track, as with
+   the computer keyboard; whether a pad should play it is part of this.
 7. **Modulation between the scales**, and how it meets the degree graph.
 8. **The structural model of the degree graph** (`plans/degree-graph.md`).

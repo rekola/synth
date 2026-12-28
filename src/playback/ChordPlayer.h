@@ -67,9 +67,10 @@ class ChordPlayer {
   // A note column of the track sounding for this player.
   bool columnInUse(int track_id, int column) const;
   // Sounds a chord given as its notes, all together, in place of one sounded so before: for kChordTime, or `held` until
-  // releaseChord(). To hear it, nothing is written or recorded.
+  // releaseChord(). On a stack the notes are in the columns of the register, in their order, so the track that has the register
+  // plays them. To hear it, nothing is written or recorded.
   // False where the track is not one that plays notes of the song's tuning (percussion, an effect, a group with no instrument).
-  bool soundChord(int track_id, std::vector<int> notes, bool held = false, const std::map<int, std::size_t> & ratios = {});
+  bool soundChord(int track_id, chords::Register at, const std::vector<chords::Placed> & notes, bool held = false);
   void releaseChord();
   // Ends it at once, held or not.
   void stopChord();
@@ -80,7 +81,8 @@ class ChordPlayer {
     bool over_chord = false;          // a bass key with a chord key held over it
     std::optional<std::size_t> ratio; // the key's own note in the gamut
     std::string name;                 // "C harmonic fifth"
-    std::vector<std::size_t> notes;   // gamut indices of what sounds
+    std::vector<std::size_t> notes;   // gamut indices of what sounds, each once
+    std::vector<int> values;          // the note value of each: the first, where one sounds in two octaves
   };
   // Keys pressed on the track are completed as the library preview's are, whether or not it is a group or monitored, and
   // nothing of them is recorded. Where no release is reported a key lets go by itself. False where the track is not one

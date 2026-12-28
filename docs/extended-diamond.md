@@ -190,7 +190,7 @@ choosing the root, and the song's scale stays what it was.
 
 | | Computer keyboard | Launchpad (53-EDO) |
 |---|---|---|
-| Keys or pads | the 17 notes of the song's scale | those, and the other scale's: all but four of them in otonal and all but two in utonal, which have no pad |
+| Keys or pads | the 17 notes of the song's scale | those, and the other scale's: every note of the gamut |
 | Roots | native ones | native and borrowed ones |
 | Two ratios on a key | the scale's own | the scale's own |
 
@@ -356,10 +356,11 @@ to the harmonic direction, and only the tonic has a seventh chord in both.
 | A♭ | harmonic seventh: E♭ C F♯↑ |
 | A♯↑ | subharmonic seventh: D♯ F♯↑ C |
 
-The other six notes have no third to build an Alto from. Each has as its Alto the first major seventh or 7♯9 of the
-[library](#the-chord-library) that holds it, which is a chord of another note:
+The other six notes have no third to build an Alto from, so they have none. The [library](#the-chord-library) has larger chords
+that hold them. Each is a chord *of another note* and extends no Tenor of this one, so no key plays it: it is in the
+chord palette, to be chosen there. The first of them:
 
-| Note | Tenor | Alto |
+| Note | Tenor | A chord of another note that holds it |
 |---|---|---|
 | D♯ | harmonic fifth: A♯↑ | C 7♯9 |
 | E♭ | subharmonic fifth: A♭ | A♭ major seventh |
@@ -368,7 +369,7 @@ The other six notes have no third to build an Alto from. Each has as its Alto th
 | F♯↑ | none: the note alone | A♯↑ subharmonic 7♯9 |
 | G♭↓ | none: the note alone | E𝄫 7♯9 |
 
-This is the Diamond's own arrangement. In otonal and utonal an Alto is always built on the Tenor of the same note.
+An Alto is thus always built on the Tenor of the same note, in the Diamond as in otonal and utonal, and a note may lack either.
 
 The eight seventh chords of the first table are all those that hold the tonic.
 

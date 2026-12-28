@@ -12,9 +12,6 @@
 // which of its structures is heard.
 namespace chords {
 
-enum class Register { TENOR,
-                      ALTO };
-
 // A set of notes built from a root or hanging from a top. Two of different roots and directions can share a pitch-class set.
 struct RootedChord {
   std::vector<std::size_t> notes; // gamut indices, rising from the root or top
@@ -68,8 +65,11 @@ struct Transition {
 // `sounding` is the register heard at `from`, which is its Tenor where it has no Alto.
 Transition transition(const Degree & from, Register sounding, const Degree & to, Register heard);
 
-// The pairs of notes worth an edge, by degreeAffinity(): those with fewer than `most` nearer ones at either end, and the nearest
-// that join notes these leave apart, so that every note can be reached. Pairs equally near are taken or left together, so the
+// The odd parts of an interval whose product is at most this always make an edge: 3/2, 5/4, 7/4 and 9/8, with their inversions.
+constexpr int kEdgeOddProduct = 9;
+
+// The pairs of notes worth an edge, by degreeAffinity(): the simple intervals (kEdgeOddProduct), those with fewer than `most`
+// nearer ones at either end, and the nearest that join notes these leave apart, so that every note can be reached. Pairs equally near are taken or left together, so the
 // order of the notes does not matter. By the indices into `ratios` (the lower first), the nearest first.
 struct DegreeEdge {
   std::size_t a = 0, b = 0;

@@ -14,9 +14,10 @@ the places would stay. Holding Shift chooses among destinations and changes neit
 `affinity = min(1, log2(3)/height)`. A fifth or a fourth is 1, 5/4 or 8/5 0.68, 7/4 or 8/7 0.56, two fifths 0.5. It has no weights and is the same for
 the reciprocal interval.
 
-`degreeEdges()` joins each degree to its two nearest and adds the nearest pairs that join parts left apart. Pairs equally near are
-taken or left together, because so many are equal that any choice among them would be one of order. Otonal and utonal have 24 edges on 17 degrees,
-the Diamond 18 on 13, and utonal's are the mirror of otonal's.
+`degreeEdges()` joins every pair whose `odd(n)*odd(d)` is at most 9 (3/2, 5/4, 7/4, 9/8 and their inversions), each degree to its two nearest, and the nearest pairs that join parts left apart. Without
+the first rule a 9/8 was joined or not according to how many nearer degrees its two ends happened to have. Pairs equally near are
+taken or left together, because so many are equal that any choice among them would be one of order. Otonal and utonal have 27 edges on 17 degrees,
+the Diamond 19 on 13, and utonal's are the mirror of otonal's.
 
 ## The four relationships looked at
 
@@ -26,7 +27,7 @@ the Diamond 18 on 13, and utonal's are the mirror of otonal's.
   for it would join notes that are far apart in harmony, and otonal has only three such pairs. It is a symmetry of the
   whole and not a nearness of two notes.
 - **Identities of the Diamond.** Two of its notes p/q are related if they share the p or the q (they are then in one otonal or utonal chord of the diamond). 36 of
-  its 78 pairs are, and all of the Diamond's 18 edges are of them, though the affinity knows nothing of identities. The relation alone is yes or no and would
+  its 78 pairs are, and so are 18 of the Diamond's 19 edges, all but F–G (9/8), though the affinity knows nothing of identities. The relation alone is yes or no and would
   give 36 equal edges. It says nothing of the 14 notes the Extended Diamond adds, which are no ratio of two identities.
 - **The harmonic and arithmetic means.** The notes of the core are means of the octave, the fourth and the fifth. The relation is of three notes and depends
   on the octave each is taken in. In otonal 35 triples of a mean and its two ends are found, many of which nobody would hear as such (affinities down to 0.24 between the mean and an
@@ -42,12 +43,12 @@ The comparison of two Tenors or two Altos (`movement()`) is information beside a
 0.25 degree affinity and 0.15 likeness of structure. The weights are a first guess and have not been tested on listeners.
 
 Between G and F it gives 0.51 for the Tenors and 0.50 for the Altos: an Alto of more notes on one side does not make two degrees look far apart. The two are a 9/8 apart
-(0.5), and otonal has no edge between them; the way goes through C.
+(0.5), which is an edge.
 
 ## Open
 
 1. **The ideal structural model.** Whether the means or the identities should show in the graph as something else than a score: as kinds of edges, say, or as places.
-2. **Two nearest** as the number of edges per degree is chosen for legibility.
+2. **Two nearest** as the least number of edges per degree, and 9 as the product that always makes one, are chosen for legibility.
 3. **Direction.** Which degree wants to go to which would need evidence that geometry does not give.
 4. **Modulation.** No edge leaves the scale. How the graph should meet a change of scale is not decided.
 5. Whether the comparison of the chords is worth showing.

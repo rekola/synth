@@ -440,8 +440,11 @@ TEST(chords_known_ratio_must_match_the_note_value) {
 }
 
 TEST(rational_scale_validation_distinguishes_membership_from_key_collisions) {
-  const auto o = justScale(Scale::OTONAL).value();
-  const auto u = justScale(Scale::UTONAL).value();
+  const auto otonal = justScale(Scale::OTONAL), utonal = justScale(Scale::UTONAL);
+  CHECK(otonal && utonal);
+  if (!otonal || !utonal) return;
+  const auto & o = *otonal;
+  const auto & u = *utonal;
   CHECK((o.contains(Ratio{15, 8}) && !o.contains(Ratio{28, 15})));
   CHECK((u.contains(Ratio{28, 15}) && !u.contains(Ratio{15, 8})));
   CHECK((!o.contains(Ratio{21, 16})));

@@ -29,8 +29,11 @@ above it. It is described in [drums-and-sequencer.md](drums-and-sequencer.md).
 
 With nothing recording and no clip open for step editing, a pad also reaches the pattern editor, whichever widget has
 the keyboard (see [Edit arm](user-interface.md#edit-arm)). Armed, it enters its note at the cursor: the
-cursor steps down by the edit step, and on a group track pads held together make a chord. Disarmed, a group track
-still completes the pads held together to a chord, which is named and played and not written. Neither the device's
+cursor steps down by the edit step, and on a group track a pad enters the Tenor of its note, the power chord, in the Tenor's columns and so on the track that has
+that register. Disarmed, a pad plays the same and nothing is written, and a take on the group records the same. The Tenor is
+provisional, as the one register every degree of otonal and utonal has: which registers a Launchpad, or each of several, should play is not decided. A
+pad whose note has no fifth (the Diamond's tritones) plays that note alone, and never another register. On a track of its own
+a pad plays one note, and the root device of two grouped Launchpads plays the Bass. Neither the device's
 mode nor where the notes go follows the window's focus. `toggle-edit-arm` arms and disarms it.
 
 On a Launchpad X or Pro MK3, pressing harder on a held pad is heard in the notes it sounds, those of a chord and of a

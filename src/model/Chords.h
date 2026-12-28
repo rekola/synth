@@ -164,8 +164,8 @@ struct Result {
 
 // Completes the given notes (note values, in any order) to chords of at most `size` notes. One given note gives the chords it
 // anchors first, the preferred one before the other, cut to `size` (the fifth, then the third, then the seventh). A size of two
-// is a Tenor and a larger one an Alto, so a chord that ends at the fifth is given at two alone. A diamond note that anchors no
-// Alto has the library's first major seventh or 7♯9 with it as its preferred one. Then every chord of the library that has it. Several give the library's chords
+// is a Tenor and a larger one an Alto, so a chord that ends at the fifth is given at two alone. Then every chord of the
+// library that has it, which is none of the note's own: the first is not `preferred` where the note anchors none. Several give the library's chords
 // that contain them all, octaves ignored: the given notes at their own octaves, and the chord's other notes until there are
 // `size`, within the octave above the lowest given note for an upward chord, below the highest one (the nearest first) for a
 // downward chord. A chord with fewer notes is not padded.
@@ -213,6 +213,12 @@ struct CursorColumns {
   int upper = 1;
 };
 CursorColumns cursorColumns(int width);
+
+// The register a chord is played in: a degree's power chord is its Tenor, its triad or seventh chord its Alto.
+enum class Register { TENOR,
+                      ALTO };
+// The register's first column, counted from the Bass column.
+constexpr int firstColumnOf(Register at) { return at == Register::ALTO ? kAltoFirst : kBassColumns; }
 
 // How the notes of a stack of the Bass and the Tenor (or of a Tenor alone) start so that they do not fuse into one tone, and
 // do not repeat exactly: each starts a random few milliseconds after the one before, from the lowest up, and the higher the

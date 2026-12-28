@@ -19,8 +19,8 @@ TEST(launchpad_step_view_shows_the_scale_degrees_in_order) {
     int octave = n / 17;
     CHECK(notes[static_cast<size_t>(n)] - notes[0] == otonal[static_cast<size_t>(n % 17)] + octave * 53);
   }
-  // Without the step view the pads are the lattice, whose tonic is at column 4 of the bottom row.
+  // Without the step view the pads are the lattice, whose tonic is at column 3 of the second row.
   auto lattice = manager.resolveKeyboardNotes(song, 0, false);
-  CHECK(lattice[4] == notes[0]);
+  CHECK(lattice[3 + 8] == notes[0]);
   CHECK(lattice[0] != notes[0]);
 }

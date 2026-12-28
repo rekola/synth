@@ -90,7 +90,7 @@ class PatternEditor : public UIElement {
   // The 7-bit pressure on a pad whose press padNoteInput() took: heard in the notes it sounds, and stored after
   // the ones it wrote while the transport runs.
   void padPressure(int pad_id, int velocity);
-  bool padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio = std::nullopt, bool root = false);
+  bool padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio = std::nullopt, bool root = false, chords::Register at = chords::Register::TENOR);
   // The focus level is still easing: the loop keeps drawing frames.
   bool isAnimating() const {
     return fades_.active(uiNow()) || focus_fade_drawn_ || rowsShifted() || flash_decaying_ || chord_entry_.pending || hammerBackWaiting() || palette_drawn_ != chord_palette_.open || (chord_palette_.open && chord_palette_.window.animating()) || audition_.active || !arpeggio_.values.empty();
@@ -764,6 +764,7 @@ private:
     int velocity;
     std::optional<std::size_t> ratio; // the pad's gamut note, where the scale has one
     bool root = false;                // a root device's pad: never completed to a chord
+    chords::Register at = chords::Register::TENOR; // where its chord is played otherwise
   };
   std::optional<PadNote> pad_note_;
   void setEditArmed(bool armed, bool announce = true);

@@ -608,7 +608,7 @@ The last column holds only a closing note: the first column of the next register
 Existing notes are
 replaced according to the register clearing rules below. The Tenor of a chord key is on the key's note at K − 1, with the fifth above it for a harmonic chord and the
 fifth below it for a subharmonic one. Pads and MIDI keys have no Shift: a bass pad
-writes the Bass and a chord pad or MIDI chord key writes the Alto.
+writes the Bass and a chord pad the Tenor (provisionally, [launchpad.md](launchpad.md#note-mode)), and a MIDI chord key the Alto.
 
 **The closing note.** The Tenor's closing note goes in the first Alto column. It is the anchor of the next register up, for an upward and a downward chord alike: the key's note at K (after a triad, the same note the Alto's would be, at K + 1 after the Alto). The Bass has none. A closing note adds nothing to a name.
 
@@ -827,7 +827,8 @@ to elaborate the harmony is to change the *register*, and to modulate is to chan
   chords and their inversions are in the chord palette and not here. Every degree is shown, whether or not it has an Alto. The color
   says whether its Tenor is harmonic, built up from the root, or subharmonic, hanging down from it.
 - **An edge joins two degrees that are near each other** by the exact interval between them: a fifth or a fourth is nearest (affinity 1),
-  then the third 5/4 and its inversion (0.68), then 7/4 and its inversion (0.56). The stronger it is drawn the nearer they are. Each degree is joined at least to its two nearest,
+  then the third 5/4 and its inversion (0.68), then 7/4 and its inversion (0.56), then 9/8 and its inversion (0.50). The stronger it is drawn the nearer they are. Degrees a
+  fifth, a 5/4, a 7/4 or a 9/8 (or the inversion of one) apart are always joined, each degree at least to its two nearest,
   and every degree can be reached from every other. The chords on the degrees have no part in it, so the graph is of the
   scale itself. It is the same both ways: nothing in it says which degree wants to resolve to which.
 - **Moving to a degree plays its Tenor.**
@@ -844,8 +845,9 @@ to elaborate the harmony is to change the *register*, and to modulate is to chan
   bass key (the bottom and home rows) the Bass, with Shift its Tenor. A second key of a kind pressed while one is held
   hammers on, and off when let go. The cursor goes to the degree of the key's note.
   A bass key under a held chord leaves the cursor where it is, and so does a key with Shift whose note has no Alto, which sounds alone.
-- **The mouse and Enter** sound the notes at once, each voice going the shortest
-  way from what was heard so before: the button for as long as it is held, Enter for
+- **On a group track** the Tenor sounds on the track that has that register and the Alto on the one that has the Alto.
+- **The mouse, Enter and the moves** sound the notes at once, each voice going the shortest
+  way from the chord heard before, whether that was played so or with the note keys: the button for as long as it is held, Enter for
   a moment. They and the keys give way to each other. Where the display reports no key
   releases a note key sounds for a moment. Nothing is written in the pattern, nor
   recorded in a running take.

@@ -503,15 +503,17 @@ void ChordPlayer::report(int track_id, bool bass, std::optional<std::size_t> rat
   out.ratio = ratio;
   out.name = name;
   for (auto & column : columns) {
-    if (column && std::find(out.notes.begin(), out.notes.end(), column->ratio) == out.notes.end()) out.notes.push_back(column->ratio);
+    if (column && std::find(out.notes.begin(), out.notes.end(), column->ratio) == out.notes.end()) {
+      out.notes.push_back(column->ratio);
+      out.values.push_back(column->value);
+    }
   }
   observer_(out);
 }
 
-bool ChordPlayer::soundChord(int track_id, std::vector<int> notes, bool held, const std::map<int, std::size_t> & ratios) {
+bool ChordPlayer::soundChord(int track_id, chords::Register at, const std::vector<chords::Placed> & notes, bool held) {
   if (!canSound(track_id)) return false;
   endAudition();
-  std::sort(notes.begin(), notes.end());
   if (arpeggio_.with_key) stopBody();
   arpeggio_ = Arpeggio();
   audition_.active = true;
@@ -522,10 +524,8 @@ bool ChordPlayer::soundChord(int track_id, std::vector<int> notes, bool held, co
   // All at once: a tick is a UI frame, and drawing one can hold the rest of the chord back long enough to hear.
   const bool stack = isStack(track_id);
   for (std::size_t i = 0; i < notes.size(); i++) {
-    // On a stack each note is in a column of the Alto's, or the next that is there.
-    const int column = freeColumn(track_id, stack ? chords::kAltoFirst + static_cast<int>(i) : 0);
-    const auto at = ratios.find(notes[i]);
-    sendNote(track_id, column, notes[i], constants::DEFAULT_NOTE_ON_VELOCITY, false, at == ratios.end() ? std::nullopt : correctionForRatio(track_id, at->second));
+    const int column = freeColumn(track_id, stack ? chords::firstColumnOf(at) + static_cast<int>(i) : 0);
+    sendNote(track_id, column, notes[i].value, constants::DEFAULT_NOTE_ON_VELOCITY, false, correctionForRatio(track_id, notes[i].ratio));
     audition_.columns.push_back(column);
   }
   return true;
@@ -684,8 +684,9 @@ void ChordPlayer::hammerTo(Line & line, bool bass, const LineKey & target) {
   };
   for (size_t i = 0; i < moves.size(); i++) {
     auto & slot = line.slots[i];
+    const int to = moves[i].to.value_or(0);
     if (moves[i].glides()) {
-      glideNote(line.track_id, slot.column, moves[i].to.value_or(0), code, correctionAt(*moves[i].to));
+      glideNote(line.track_id, slot.column, to, code, correctionAt(to));
       slot.value = moves[i].to;
     } else if (moves[i].ends()) {
       cancelLater(line.track_id, slot.column);
@@ -696,7 +697,7 @@ void ChordPlayer::hammerTo(Line & line, bool bass, const LineKey & target) {
       for (auto & other : line.slots) taken.push_back(other.column);
       int column = freeColumn(line.track_id, isStack(line.track_id) ? line.first_column + static_cast<int>(i) : line.first_column);
       while (std::find(taken.begin(), taken.end(), column) != taken.end()) column = freeColumn(line.track_id, column + voiceStep(line.track_id));
-      playNote(line.track_id, column, moves[i].to.value_or(0), correctionAt(*moves[i].to));
+      playNote(line.track_id, column, to, correctionAt(to));
       slot.value = moves[i].to;
       slot.column = column;
     }

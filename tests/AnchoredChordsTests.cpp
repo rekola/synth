@@ -184,8 +184,10 @@ TEST(every_note_of_the_gamut_is_a_root_with_the_chords_of_its_scale) {
       CHECK(played.status == at_home.status);
       CHECK(played.upper.size() == at_home.upper.size());
       for (std::size_t n = 0; n < std::min(played.upper.size(), at_home.upper.size()); n++) {
-        CHECK(played.upper[n].has_value() == at_home.upper[n].has_value());
-        if (played.upper[n] && at_home.upper[n]) CHECK(played.upper[n]->value == at_home.upper[n]->value && played.upper[n]->ratio == at_home.upper[n]->ratio);
+        const auto & here = played.upper[n];
+        const auto & there = at_home.upper[n];
+        CHECK(here.has_value() == there.has_value());
+        if (here && there) CHECK(here->value == there->value && here->ratio == there->ratio);
       }
       if (played.status == Status::OK) CHECK(played.chord.name.find("(" + to_string(other) + ")") != std::string::npos);
       const auto tenor = bassTenor(chords, value, {{value, i}});
@@ -248,14 +250,16 @@ TEST(the_tenor_and_the_alto_of_a_key_are_one_structure) {
           const auto & members = row.preferred == Direction::UPWARD ? row.harmonic : row.subharmonic;
           const auto tenor = bassTenor(chords, value, {{value, root}});
           CHECK(tenor.columns.size() == 2);
-          if (tenor.columns.size() == 2) CHECK(tenor.columns[1] && ratioOf(tenor.columns[1]->ratio) == members[0]);
+          const auto second = tenor.columns.size() == 2 ? tenor.columns[1] : std::nullopt;
+          CHECK(second && ratioOf(second->ratio) == members[0]);
           CHECK(tenor.downward == (row.preferred == Direction::DOWNWARD));
           const auto alto = chordLevels(chords, std::nullopt, value, kAltoWidth, {{value, root}});
           if (members.size() < 2) {
             // Its chord ends at the Tenor: the key's note alone, and the status says why.
             CHECK(alto.status == Status::NO_CHORD);
             CHECK(alto.message.find("Tenor") != std::string::npos);
-            CHECK(alto.upper[0] && alto.upper[0]->value == value);
+            const auto & anchor = alto.upper[0];
+            CHECK(anchor && anchor->value == value);
             for (std::size_t i = alto.from + 1; i < alto.to; i++) CHECK(!alto.upper[i]);
             continue;
           }
@@ -263,9 +267,10 @@ TEST(the_tenor_and_the_alto_of_a_key_are_one_structure) {
           CHECK(alto.chord.downward == tenor.downward);
           std::set<Ratio> sounding;
           for (std::size_t i = 0; i < static_cast<std::size_t>(kAltoColumns); i++) {
-            if (!alto.upper[i]) continue;
-            sounding.insert(ratioOf(alto.upper[i]->ratio));
-            CHECK(chords.matches(alto.upper[i]->value, alto.upper[i]->ratio));
+            const auto & note = alto.upper[i];
+            if (!note) continue;
+            sounding.insert(ratioOf(note->ratio));
+            CHECK(chords.matches(note->value, note->ratio));
           }
           std::set<Ratio> expected(members.begin(), members.end());
           expected.insert(row.root);
