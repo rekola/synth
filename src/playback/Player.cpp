@@ -763,6 +763,16 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     }
     break;
 
+    case PlaybackControlEvent::SET_TRACK_ELEVATION: {
+      float degrees = ev.getParameter2() / 10.0f;
+      state.onTrack<LeafTrackState>(ev.getParameter1(), [=](LeafTrackState & t) { t.setElevation(degrees); });
+    } break;
+
+    case PlaybackControlEvent::SET_TRACK_DISTANCE: {
+      float meters = ev.getParameter2() / 1000.0f;
+      state.onTrack<LeafTrackState>(ev.getParameter1(), [=](LeafTrackState & t) { t.setDistance(meters); });
+    } break;
+
   // parameter2 is the target in tenths of a dB, parameter3 a duration in
   // milliseconds (Controller::glideTrackSendA()/etc.'s own fixed-point
   // encoding - see PlaybackControlEvent.h's own comment on why dB, not
