@@ -53,3 +53,13 @@ TEST(live_notes_know_a_preview_and_a_glide) {
   notes.apply(Event(Event::PREVIEW_POOL_NOTE, "", 3, 70, 100));
   CHECK((struck(notes) == std::vector{70}));
 }
+
+TEST(live_notes_know_the_degree_of_the_chord_until_a_note_without_one) {
+  LiveNotes notes;
+  notes.apply(Event(Event::PLAY_NOTE, "a", 1, 0, 60, 100), 3);
+  CHECK(notes.chordDegree() == std::optional<std::size_t>(3));
+  notes.apply(Event(Event::STOP_NOTE, "a", 1, 0));
+  CHECK(notes.chordDegree() == std::optional<std::size_t>(3));
+  notes.apply(Event(Event::PLAY_NOTE, "a", 1, 0, 62, 100));
+  CHECK(!notes.chordDegree());
+}

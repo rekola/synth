@@ -31,8 +31,8 @@ class DegreeGraphPanel : public ScopePanel {
     int row;
   };
   // Shows the song at these places, or the chord last struck of `live` instead. What has not changed since the last call is
-  // not looked at again.
-  void show(const Song & song, const std::vector<TrackRow> & places, const LiveNotes * live = nullptr);
+  // not looked at again. `degree`, where known, is the one the chord there was played as; else its notes tell it.
+  void show(const Song & song, const std::vector<TrackRow> & places, const LiveNotes * live = nullptr, std::optional<std::size_t> degree = std::nullopt);
 
   // The width of a panel `rows` high whose graph is as wide as it is high.
   int squareCols(int rows) const;
@@ -55,6 +55,7 @@ class DegreeGraphPanel : public ScopePanel {
   std::optional<Version> version_;
   std::vector<std::pair<doc::NodeId, int>> places_;
   std::optional<unsigned long long> strikes_; // of the live notes shown
+  std::optional<std::size_t> played_;         // the degree given
   // The live chord shown, and the position before it: the notes of one chord begin one by one, and those before the last decide nothing.
   unsigned long long live_chord_ = 0;
   std::optional<std::size_t> before_chord_;

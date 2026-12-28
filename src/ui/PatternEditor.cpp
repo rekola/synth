@@ -2781,7 +2781,21 @@ void PatternEditor::noteEntered(int track_id, RowAddress row) {
   const auto stack = ChordStack::of(getController().getSong(), track_id);
   entered_.at.clear();
   for (int id : stack ? stack->children() : std::vector<int>{track_id}) entered_.at.emplace_back(id, source_->trackAddress(id, row));
+  entered_.degree.reset();
   entered_.notes++;
+}
+
+void PatternEditor::chordEntered(int track_id, int note, std::optional<std::size_t> ratio) {
+  entered_.degree.reset();
+  if (const auto * bass = lowestBass(track_id)) {
+    if (!bass->shifted) return; // a Bass is no part of the key's chord
+    note = bass->value;
+    ratio = bass->ratio;
+  }
+  auto & song = getController().getSong();
+  const auto * track = song.getMasterTrack().getChildByInternalId(track_id);
+  if (!track) return;
+  entered_.degree = ratio ? ratio : chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey()).noteAt(note);
 }
 
 void PatternEditor::stepFromEntry(int rows) {
@@ -5374,6 +5388,7 @@ void PatternEditor::writeBassMid(ActiveKeyboardNote * held, int track_id, RowAdd
   std::vector<chords::Spread> spreads(levels.spread.size() > 1 ? levels.spread.begin() + 1 : levels.spread.end(), levels.spread.end());
   if (!closing) columns.pop_back();
   writeStack(track_id, row, bass_column + chords::kBassColumns, columns, spreads, delay, velocity, held);
+  if (!columns.empty() && columns.front()) chordEntered(track_id, columns.front()->value, columns.front()->ratio);
 }
 
 bool PatternEditor::altoSupplies(int track_id, const chords::Column & closing) const {
@@ -5718,6 +5733,8 @@ void PatternEditor::applyChordCompletion(bool released) {
     for (int i = 0; i < count; i++) {
       if (upper[static_cast<size_t>(i)]) claimColumn(s.track_id, s.column + first_column + i, s.owner);
     }
+    const auto key_ratio = s.ratios.find(key_note);
+    chordEntered(s.track_id, key_note, key_ratio == s.ratios.end() ? std::nullopt : std::optional<std::size_t>(key_ratio->second));
   }
   s.written = count;
   s.first_abs = s.column + first_column;
@@ -6016,6 +6033,7 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
         }
       }
     }
+    chordEntered(line.track_id, target.note, target.ratio);
     if (transport_owns_row) writeEnds(line.track_id, row.row, delay, ended);
     if (code) {
       // The command goes on each track that has a note gliding: a group's are its children.

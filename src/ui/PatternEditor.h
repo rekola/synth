@@ -170,6 +170,7 @@ class PatternEditor : public UIElement {
   // Where note entry last wrote a note in Live View: the track, or each of a group's chord stack, and the row of its clip.
   struct Entered {
     std::vector<std::pair<int, RowAddress>> at;
+    std::optional<std::size_t> degree; // whose key wrote it, as LiveNotes::chordDegree()
     unsigned long long notes = 0; // written so far
     unsigned long long steps = 0; // cursor moves that entry made, which are not the user's
   };
@@ -546,6 +547,8 @@ private:
   Note noteAt(int track_id, RowAddress row, int column);
   void setNoteAt(int track_id, RowAddress row, int column, const Note & note);
   void noteEntered(int track_id, RowAddress row);
+  // The notes just written are the chord of this key.
+  void chordEntered(int track_id, int note, std::optional<std::size_t> ratio);
   // Moves the cursor on from what was entered.
   void stepFromEntry(int rows);
   Entered entered_;

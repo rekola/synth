@@ -236,7 +236,7 @@ void DegreeGraphDialog::sound(uint32_t node, chords::Register at, bool held) {
   controller_.chordPlayer().stopAll(); // what the keys hold gives way
   std::vector<chords::Placed> placed;
   for (size_t i = 0; i < notes.size(); i++) placed.push_back({notes[i], chord.notes[i]});
-  if (controller_.chordPlayer().soundChord(song.getCurrentTrackId(), at, placed, held)) {
+  if (controller_.chordPlayer().soundChord(song.getCurrentTrackId(), at, placed, held, chord.root)) {
     heard_ = {&chord, std::move(notes)};
     played_ = "Played: " + (chord.notes.size() < 2 ? chord.name : chord.name + ", " + namesOf(scale_, chord.notes));
     played_from_ = {node, at};

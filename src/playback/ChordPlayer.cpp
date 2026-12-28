@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
 using std::make_unique;
 
@@ -71,14 +72,28 @@ void ChordPlayer::send(std::unique_ptr<PlaybackControlEvent> event) {
 }
 
 void ChordPlayer::sendGathered() {
-  if (--gathering_ > 0 || gathered_.empty()) return;
+  if (--gathering_ > 0) return;
+  if (gathered_.empty()) {
+    gathered_degree_.reset();
+    return;
+  }
   std::vector<std::unique_ptr<PlaybackControlEvent>> events;
   for (std::size_t i = 0; i < gathered_.size(); i++) {
     gathered_[i]->setMoreFollows(i + 1 < gathered_.size());
     events.push_back(std::move(gathered_[i]));
   }
   gathered_.clear();
-  controller_.sendNoteEvents(std::move(events));
+  controller_.sendNoteEvents(std::move(events), std::exchange(gathered_degree_, std::nullopt));
+}
+
+void ChordPlayer::gatherDegree(int track_id, const chords::ScaleChords & scale, int note, std::optional<std::size_t> ratio) {
+  gathered_degree_.reset();
+  if (const Held * root = lowestRoot(track_id)) {
+    if (!root->shifted) return;
+    note = root->note;
+    ratio = root->ratio;
+  }
+  gathered_degree_ = ratio ? ratio : scale.noteAt(note);
 }
 
 void ChordPlayer::sendNote(int track_id, int column, int note, int velocity, bool recorded, std::optional<double> correction, double delay) {
@@ -405,6 +420,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
           target = &held_[key];
         }
         playStack(target, columns, spreads, track_id, first_column + chords::kBassColumns);
+        gatherDegree(track_id, scale, note, ratio);
         recordEnds(track_id, ended);
         return;
       }
@@ -457,6 +473,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     for (size_t i = levels.from; i < to; i++) written.push_back(levels.upper[i]);
     report(track_id, false, at, levels.status == chords::Status::OK ? levels.chord.name : scale.noteName(*at), written);
   }
+  gatherDegree(track_id, scale, note, ratio);
   body_.track_id = track_id;
   body_.key = key;
   body_.slots.clear();
@@ -603,7 +620,7 @@ void ChordPlayer::report(int track_id, bool bass, std::optional<std::size_t> rat
   observer_(out);
 }
 
-bool ChordPlayer::soundChord(int track_id, chords::Register at, const std::vector<chords::Placed> & notes, bool held) {
+bool ChordPlayer::soundChord(int track_id, chords::Register at, const std::vector<chords::Placed> & notes, bool held, std::optional<std::size_t> degree) {
   const Together together(*this);
   if (!canSound(track_id)) return false;
   endAudition();
@@ -613,6 +630,7 @@ bool ChordPlayer::soundChord(int track_id, chords::Register at, const std::vecto
   audition_.held = held;
   audition_.track_id = track_id;
   audition_.until = controller_.now() + kChordTime;
+  gathered_degree_ = degree;
   const bool stack = isStack(track_id);
   for (std::size_t i = 0; i < notes.size(); i++) {
     const int column = freeColumn(track_id, stack ? chords::firstColumnOf(at) + static_cast<int>(i) : 0);
@@ -762,6 +780,7 @@ void ChordPlayer::hammerTo(Line & line, bool bass, const LineKey & target) {
     result = chords::hammeredChord(scale, root ? std::optional<int>(root->note) : std::nullopt, target.note, false, keyWidth(line.track_id, line.shifted), known, line.slots.size());
   }
   if (!result.ok) return;
+  gatherDegree(line.track_id, scale, target.note, target.ratio);
   (bass ? sayBass(result.name) : sayChord(result.name));
   report(line.track_id, bass, target.ratio, result.name, result.columns);
   std::vector<std::optional<int>> sounding, aimed;

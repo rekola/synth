@@ -52,16 +52,17 @@ int DegreeGraphPanel::squareCols(int rows) const {
   return static_cast<int>(std::lround((rows - kContentRow) * cols_per_row));
 }
 
-void DegreeGraphPanel::show(const Song & song, const std::vector<TrackRow> & places, const LiveNotes * live) {
+void DegreeGraphPanel::show(const Song & song, const std::vector<TrackRow> & places, const LiveNotes * live, std::optional<std::size_t> degree) {
   const bool other_song = song_ != &song;
   const bool other_scale = other_song || !model_ || scale_ != song.getScale() || tuning_ != song.getTuning() || key_ != song.getKey();
   const bool edited = other_scale || version_ != song.getVersion();
   std::vector<std::pair<doc::NodeId, int>> at;
   for (auto & place : places) at.push_back({place.pattern.node(), place.row});
   const auto strikes = live ? std::optional(live->strikes()) : std::nullopt;
-  if (!edited && at == places_ && strikes == strikes_) return;
+  if (!edited && at == places_ && strikes == strikes_ && degree == played_) return;
   const bool live_before = strikes_.has_value();
   strikes_ = strikes;
+  played_ = degree;
   song_ = &song;
   version_ = song.getVersion();
   places_ = std::move(at);
@@ -90,11 +91,18 @@ void DegreeGraphPanel::show(const Song & song, const std::vector<TrackRow> & pla
   if (live) {
     if (!live_before || other_scale || live->chords() != live_chord_) before_chord_ = position_;
     live_chord_ = live->chords();
+  }
+  if (degree && std::find(degrees_.begin(), degrees_.end(), *degree) != degrees_.end()) {
+    position_ = degree;
+    moveCursor();
+    return;
+  }
+  if (live) {
     for (auto & note : live->lastStruck()) {
       if (note.track_id != LiveNotes::kPreview && !chords::playsDegrees(song, note.track_id)) continue;
       if (auto ratio = scale.noteAt(note.value, note.correction)) sounding.push_back({note.value, *ratio});
     }
-    if (auto degree = chords::degreeOf(scale, sounding, before_chord_)) position_ = degree;
+    if (auto found = chords::degreeOf(scale, sounding, before_chord_)) position_ = found;
     moveCursor();
     return;
   }
@@ -103,7 +111,7 @@ void DegreeGraphPanel::show(const Song & song, const std::vector<TrackRow> & pla
     auto notes = chords::soundingNotes(scale, place.pattern, place.row);
     sounding.insert(sounding.end(), notes.begin(), notes.end());
   }
-  if (auto degree = chords::degreeOf(scale, sounding, position_)) position_ = degree;
+  if (auto found = chords::degreeOf(scale, sounding, position_)) position_ = found;
   moveCursor();
 }
 
