@@ -4,6 +4,7 @@
 #include "Group.h"
 #include "InstrumentTrack.h"
 #include "PercussionTrack.h"
+#include "SendLevels.h"
 #include "Song.h"
 
 #include <memory>
@@ -20,11 +21,13 @@ void fillDefaultSong(Song & song, const InstrumentProvider & provider) {
   struct Part {
     const char * instrument;
     float azimuth;
+    float volume_db;
   };
   auto group = std::make_unique<Group>();
   group->setName("Stack");
   int index = 0;
-  for (auto [name, azimuth] : {Part{"bass.electric.finger", 0}, Part{"piano.electric.tine", 30}}) {
+  // The piano is turned down so that its full chords stay under the master limiter.
+  for (auto [name, azimuth, volume_db] : {Part{"bass.electric.finger", 0, 0}, Part{"piano.electric.fm", 30, -6}}) {
     auto instrument = std::make_unique<GenericInstrument>();
     instrument->setFrom(name);
     instrument->prepare(provider);
@@ -32,6 +35,7 @@ void fillDefaultSong(Song & song, const InstrumentProvider & provider) {
     auto track = std::make_unique<InstrumentTrack>(index++);
     track->setAzimuth(azimuth);
     track->setDistance(1);
+    track->setSendMain(sendDbToLinear(volume_db));
     group->addChild(std::move(track));
   }
   song.addTrack(std::move(group));

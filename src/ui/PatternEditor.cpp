@@ -4039,9 +4039,8 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 	    // Where each track is in a different clip, which one leads the
 	    // line (1-based, as the clip grid numbers them).
 	    if (auto block = source_->trackBlock(track->getInternalId())) instrument_name = std::to_string(*block + 1) + " " + instrument_name;
-            if (auto registers = ChordStack::registersIn(song, track->getInternalId()); !registers.empty()) instrument_name = registers + " " + instrument_name;
-            instrument_name = Utf8::truncateToWidth(instrument_name, instrument_name_width);
-            putstr(heading_height - 2 - level + 1, current_pos + chip_width, instrument_name);
+            putText(heading_height - 2 - level + 1, current_pos + chip_width, instrument_name_width, instrument_name,
+                    cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS});
 
 	    if (meter_width > 0) {
 	      auto & track_info = info.getTrackInfo(track->getInternalId());
