@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <memory>
+#include <vector>
 
 // Unbounded multi-producer/single-consumer queue with a wakeup a consumer can
 // wait on. Producers push onto a lock-free stack; the consumer takes the whole
@@ -30,6 +31,22 @@ class MessageQueue {
     do {
       node->next = head;
     } while (!stack_.compare_exchange_weak(head, node, std::memory_order_release, std::memory_order_relaxed));
+    notifier_.signal();
+  }
+
+  // Several at once, in order: the consumer finds all of them or none.
+  void pushAll(std::vector<std::unique_ptr<T>> messages) {
+    if (messages.empty()) return;
+    Node * oldest = nullptr;
+    Node * newest = nullptr;
+    for (auto & message : messages) {
+      newest = new Node{newest, std::move(message)};
+      if (!oldest) oldest = newest;
+    }
+    Node * head = stack_.load(std::memory_order_relaxed);
+    do {
+      oldest->next = head;
+    } while (!stack_.compare_exchange_weak(head, newest, std::memory_order_release, std::memory_order_relaxed));
     notifier_.signal();
   }
 

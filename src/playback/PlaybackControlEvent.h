@@ -189,11 +189,21 @@ class PlaybackControlEvent {
   void setTuningCorrection(double cents) { tuning_correction_ = cents; }
   std::optional<double> getTuningCorrection() const { return tuning_correction_; }
 
+  // PLAY_NOTE and PREVIEW_COLUMN_NOTE: how long after the event is taken the note starts. A stop of its column
+  // before then forgets it.
+  void setStartDelay(double seconds) { start_delay_ = seconds; }
+  double getStartDelay() const { return start_delay_; }
+  // The next event belongs with this one (the notes of a chord): both are taken before the same block.
+  void setMoreFollows(bool more) { more_follows_ = more; }
+  bool moreFollows() const { return more_follows_; }
+
  private:
   Type type;
   std::string buffer_name, new_buffer_name;
   int parameter1 = 0, parameter2 = 0, parameter3 = 0, parameter4 = 0, parameter5 = 0;
   std::optional<double> tuning_correction_;
+  double start_delay_ = 0.0;
+  bool more_follows_ = false;
 };
 
 #endif

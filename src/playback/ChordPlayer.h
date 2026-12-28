@@ -3,11 +3,13 @@
 #include "../model/ChordStack.h"
 #include "../model/Chords.h"
 #include "../model/Hammer.h"
+#include "PlaybackControlEvent.h"
 
 #include <chrono>
 #include <cstddef>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -39,9 +41,18 @@ class ChordPlayer {
   // How a hammer moves a chord: each voice to the nearest note of the new chord (on), or every note as far as the root (off).
   bool voiceLeading() const { return voice_leading_; }
   void setVoiceLeading(bool on) { voice_leading_ = on; }
-  // Sounds a note after `seconds` with the velocity, in a column the caller keeps; cancelLater() forgets one not yet sounded.
-  void playLater(int track_id, int column, int note, int velocity, double seconds, std::optional<double> correction = std::nullopt);
-  void cancelLater(int track_id, int column);
+  // While one lives, what is played goes to the audio thread as one when the last ends: a chord's notes are never
+  // split between two blocks, however slow the UI thread is.
+  class Together {
+   public:
+    explicit Together(ChordPlayer & player);
+    ~Together();
+    Together(const Together &) = delete;
+    Together & operator=(const Together &) = delete;
+
+   private:
+    ChordPlayer & player_;
+  };
   // The velocity a percent of the default one.
   static int velocityOf(int percent);
   // Whether a note on the track is completed to a chord: on a pitched group with a chord stack.
@@ -66,7 +77,7 @@ class ChordPlayer {
   void sayChord(std::string text, std::function<std::string()> refine = {});
   // Plays what is due, ends what has sounded long enough and says what has settled.
   void tick();
-  bool active() const { return audition_.active || !timed_.empty() || !arpeggio_.values.empty() || !held_.empty() || !later_.empty() || said_.has_value(); }
+  bool active() const { return audition_.active || !timed_.empty() || !held_.empty() || said_.has_value(); }
   // A note column of the track sounding for this player.
   bool columnInUse(int track_id, int column) const;
   // Sounds a chord given as its notes, all together, in place of one sounded so before: for kChordTime, or `held` until
@@ -97,7 +108,8 @@ class ChordPlayer {
   void stopAll();
   // A note in a column of a track; on a group track, a column of its chord stack, sounded by the child that column is.
   // On a group a running take records it, unless it is only to be heard (`recorded` false).
-  void sendNote(int track_id, int column, int note, int velocity, bool recorded = true, std::optional<double> correction = std::nullopt);
+  // It starts `delay` seconds after the audio thread takes it; stopNote() before then forgets it.
+  void sendNote(int track_id, int column, int note, int velocity, bool recorded = true, std::optional<double> correction = std::nullopt, double delay = 0.0);
   void stopNote(int track_id, int column, bool recorded = true);
   void glideNote(int track_id, int column, int note, int code, std::optional<double> correction = std::nullopt);
   // Whether the track is a group with a chord stack.
@@ -137,6 +149,7 @@ class ChordPlayer {
     std::vector<int> columns; // sounding with the key
     std::vector<int> taken;   // the stack's columns a take has recorded it in
     int take_step = -1;       // and the step it did
+    int first_column = 0;
     std::vector<chords::Column> slots; // the note of each column of its register, empty where the scale lacks it
     bool shifted = false;
     std::optional<std::size_t> ratio;
@@ -173,26 +186,6 @@ class ChordPlayer {
     std::vector<int> columns;
     std::chrono::steady_clock::time_point until;
   };
-  struct Arpeggio {
-    int track_id = -1;
-    int from_column = 0;
-    bool with_key = false;   // the notes belong to the body, else to the audition
-    std::vector<int> values; // still to sound, rising
-    std::vector<int> columns;                                 // on a stack, the column each one is written in
-    std::vector<std::chrono::steady_clock::time_point> times; // when each is due, where they are spread; else `next` and the step
-    std::vector<int> velocities;                              // each one's, with `times`
-    std::vector<std::optional<double>> corrections; // each note's selected ratio, if known
-    std::chrono::steady_clock::time_point next;
-  };
-  struct Later {
-    std::chrono::steady_clock::time_point at;
-    int track_id;
-    int column;
-    int note;
-    int velocity;
-    std::optional<double> correction;
-  };
-
   int freeColumn(int track_id, int from) const;
   // The tuning a track's notes are in; none where the track is gone.
   std::optional<Tuning> tuningOf(int track_id) const;
@@ -219,7 +212,8 @@ class ChordPlayer {
   const Held * lowestRoot(int track_id) const;
   void playTenor(Held * bass, const chords::Tenor & tenor, int track_id, int first_column);
   void playStack(Held * bass, const std::vector<chords::Column> & columns, const std::vector<chords::Spread> & spreads, int track_id, int first_column);
-  void playArpeggio(std::chrono::steady_clock::time_point now);
+  void send(std::unique_ptr<PlaybackControlEvent> event);
+  void sendGathered();
   void endAudition();
   bool hammerOn(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool root_only, bool shifted);
   bool startLine(Line & line, bool bass, int track_id, bool shifted);
@@ -251,7 +245,7 @@ class ChordPlayer {
   std::map<int, Held> held_; // by key, for those whose release is reported
   Body body_;
   Audition audition_;
-  Arpeggio arpeggio_;
-  std::vector<Later> later_;
+  int gathering_ = 0; // the Togethers alive
+  std::vector<std::unique_ptr<PlaybackControlEvent>> gathered_;
   Line bass_line_, chord_line_;
 };

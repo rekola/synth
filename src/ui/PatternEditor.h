@@ -649,7 +649,7 @@ private:
   static constexpr std::chrono::milliseconds kArpeggioStep{6};
   // The notes a completion added, sounding one after another from the lowest.
   // The first comes with the key and each gap after that is kArpeggioStep; the same gaps are
-  // written as the notes' delays. A gap shorter than a frame of the display is not kept apart.
+  // written as the notes' delays.
   struct Arpeggio {
     int track_id = -1;
     int from_column = 0;
@@ -664,7 +664,8 @@ private:
     std::vector<std::chrono::steady_clock::time_point> times;
   };
   Arpeggio arpeggio_;
-  void playArpeggio(std::chrono::steady_clock::time_point now);
+  // Sounds what is due; `ahead`: all of it, the audio thread waiting for each note's time.
+  void playArpeggio(std::chrono::steady_clock::time_point now, bool ahead = false);
   bool enterChordKey(const cellui::KeyDown & e, int key, bool shifted, int track_id, int midi_note, std::optional<std::size_t> ratio, int note_column, RowAddress point, int delay, bool transport_owns_row);
   // Writes the completion of the entry's notes, if there is one. `released`:
   // no key is held, so the chord is played for a moment.

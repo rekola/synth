@@ -116,7 +116,10 @@ public:
 
     for (auto & [ column, voices ] : voices_) {
       for (auto & voice : voices) {
-	if (voice->isActive()) {
+        if (voice->isWaiting()) {
+          voice->setFramesToStart(voice->framesToStart() - frames); // no chunk is longer than the wait
+          is_active = true;
+        } else if (voice->isActive()) {
           prepareVoice(*voice, frames);
 	  auto s = voice->render(frames);
           finishVoice(s);
@@ -183,10 +186,15 @@ public:
     return false;
   }
 
+  static void dropWaiting(std::vector<std::unique_ptr<VoiceState>> & voices) {
+    voices.erase(std::remove_if(voices.begin(), voices.end(), [](const auto & voice) { return voice->isWaiting(); }), voices.end());
+  }
+
   // `lift`: the release velocity of the OFF that stops them.
   void stopVoices(int column, int lift = constants::NEUTRAL_VELOCITY) {
     auto it = voices_.find(column);
     if (it != voices_.end()) {
+      dropWaiting(it->second);
       for (auto & voice : it->second) {
         if (!voice->isActive()) continue;
         voice->setReleaseVelocity(lift);
@@ -204,6 +212,7 @@ public:
   // column to target, unlike an ordinary per-column stop.
   virtual void stopAllVoices() {
     for (auto & [ column, voices ] : voices_) {
+      dropWaiting(voices);
       for (auto & voice : voices) if (voice->isActive()) voice->stopNote();
     }
   }

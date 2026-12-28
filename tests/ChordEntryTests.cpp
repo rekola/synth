@@ -5044,6 +5044,39 @@ TEST(pad_pressure_is_what_is_added_above_the_strike) {
   for (int i = 0; i < 20; i++) CHECK(at_the_top.feed(127) == 0);
 }
 
+// Every note of a chord is with the audio thread when its key has been handled, marked as one and each with its own delay:
+// no later frame of the UI, however slow, has a part of it to send.
+TEST(a_chord_goes_to_the_audio_thread_whole_whichever_way_it_is_played) {
+  for (int way = 0; way < 4; way++) {
+    StackFixture f(2);
+    auto & player = f.controller->chordPlayer();
+    auto & queue = f.controller->getPlaybackEventQueue();
+    if (way != 3) CHECK(player.listenOn(f.stack_id, nullptr)); // as the degree graph does
+    while (queue.hasEvents()) queue.pop();
+    if (way == 0) player.soundChord(f.stack_id, chords::Register::ALTO, {{kC, 0}, {kC + 17, ratioIndex({5, 4})}, {kC + 31, ratioIndex({3, 2})}});
+    if (way == 1) player.press('q', f.stack_id, 0, kC, 0, true);
+    if (way == 2) player.press('z', f.stack_id, 0, kC, 0, true, true, true);
+    if (way == 3) f.downPlain('q');
+    std::vector<double> delays;
+    bool more = false, joined = true;
+    while (queue.hasEvents()) {
+      const auto event = queue.pop();
+      if (event->getType() == PlaybackControlEvent::PLAY_NOTE) {
+        if (!delays.empty()) joined = joined && more;
+        delays.push_back(event->getStartDelay());
+      }
+      more = event->moreFollows();
+    }
+    CHECK(delays.size() >= 2);
+    CHECK(joined && !more);
+    CHECK(std::is_sorted(delays.begin(), delays.end()));
+    if (way == 0) CHECK(delays == std::vector<double>(3, 0.0));
+    if (way != 0) CHECK(delays.back() > 0.0 && delays.back() < 0.05);
+    for (int i = 0; i < 10; i++) f.advance(std::chrono::milliseconds(20));
+    while (queue.hasEvents()) CHECK(queue.pop()->getType() != PlaybackControlEvent::PLAY_NOTE);
+  }
+}
+
 namespace {
 // A track's clip, 16 rows with a G at row 4, chosen in the pattern editor of Live View, beside the degree graph.
 struct DegreeGraphFixture : ChordFixture {

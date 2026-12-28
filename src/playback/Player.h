@@ -203,7 +203,8 @@ private:
   // rest remain behind it without visiting or copying the whole backlog.
   template <typename Pause>
   void processDeferred(const Pause & pause) {
-    while (!deferred_events_.empty() && !pause()) {
+    for (bool together = false; !deferred_events_.empty() && (together || !pause());) {
+      together = deferred_events_.front()->moreFollows();
       if (!dispatchEvent(deferred_events_.front())) break;
       deferred_events_.pop_front();
     }

@@ -29,6 +29,10 @@ class ClipPlayer {
 
   // Whether a take, or the stop of one, waits for its bar.
   bool hasQueuedTake() const { return !queued_recording_.empty(); }
+  // Whether the transport was stopped under what is queued or recording: a paused take leaves the selection free.
+  bool isPaused() const { return paused_; }
+  // Forgets a track's take that waits for its bar (the track is no longer armed).
+  void dropQueuedTake(int track_id);
 
   // A Live View pad press on (track_id, clip_index). With Record Arm
   // off, a populated slot queues the clip to launch at the next bar,
@@ -172,6 +176,8 @@ class ClipPlayer {
   int seq_ = 0;
   // The live clock step tick() last walked to, or -1 while stopped.
   int last_step_ = -1;
+  bool paused_ = false;
+  void resumeTakes();
 
   // A pending take. STOP ends just the in-flight take, leaving the track
   // armed; FRESH_TAKE carries the pressed empty slot; OVERDUB the playing
