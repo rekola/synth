@@ -36,6 +36,22 @@ pad whose note has no fifth (the Diamond's tritones) plays that note alone, and 
 a pad plays one note, and the root device of two grouped Launchpads plays the Bass. Neither the device's
 mode nor where the notes go follows the window's focus. `toggle-edit-arm` arms and disarms it.
 
+The Tenor always comes with its closing note, which balances it, whether the chord stands on its root or hangs from it. That note is a
+boundary the two registers share: it closes the Tenor and is the Alto's anchor, and it sounds on the Alto's track. (Which
+instrument should finally have a shared note is open.) The registers are played and let go independently, but a new
+Tenor moves the Alto's anchor, so entering one replaces, in every row of the cursor:
+
+| Register | |
+|---|---|
+| Bass | stays |
+| Tenor | replaced |
+| Alto | cleared, whatever it was, and the closing note written as its anchor |
+| Soprano | stays |
+
+It is the same with the transport stopped or running and in a take over a group's clips, and an entry is one undo step (a take is
+one as a whole). Note-offs stay, as they end earlier notes. A pad pressed while another is held, once the transport has moved
+on, writes its chord on the row reached. A pad that only plays changes nothing on the row.
+
 On a Launchpad X or Pro MK3, pressing harder on a held pad is heard in the notes it sounds, those of a chord and of a
 group track's stack included. To have pressure move a filter, the pitch or the volume, route aftertouch to it
 (user-interface.md, Sources and routings). Where the pattern editor wrote the notes and the transport runs in the arrangement, the

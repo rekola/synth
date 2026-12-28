@@ -626,6 +626,8 @@ A triad leaves the Alto's fourth column empty: the closing note does not move to
 writes its own note alone, and the status line says so ("F♭ has no Alto: its chord ends at the Tenor"). Only a bass key writes the Bass, and a chord key alone leaves it empty (no default bass).
 
 **What is already on the row.** A key that writes on a row that has notes keeps only what fits it: a Bass fits an Alto, and any other pair of registers seldom does. So a bass key clears the Tenor of the row's first eight columns and keeps the Alto; a chord key (the Tenor, or with Shift the Alto) clears the other registers and keeps the Bass only with the Alto. Notes written by keys held together, and the notes a recording writes while the transport runs, are left as they are. The clearing and the entry are one undo step. A closing note is the anchor of the next register, so the Tenor clears the Alto, including its old closing note. With a multi-row cursor, the entire note rectangle is cleared instead, before the arpeggio is written.
+A Launchpad pad's Tenor has a rule of its own: it replaces the Tenor and the whole Alto and leaves the Bass and the Soprano, also while recording (`launchpad.md`).
+
 Shift is the key itself held, with no command and no mode. It is read from the key's place, not the character it makes,
 wherever the display says which key that is: in the GTK window (on any layout) and in a terminal that reports keys by the
 kitty protocol, every note key takes it. In a terminal that does not, Shift works on the letter keys only; the digit and

@@ -50,7 +50,8 @@ class ChordPlayer {
   // A key goes down: the note sounds as played (`root_only`, or any note when no chord is made),
   // or is the body of a chord that sounds at once. `key` names it for release().
   // `release_reported`: a release will follow, else the note stops by itself.
-  void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false, bool shifted = false);
+  // `replaces`: a Tenor recorded in a group take takes the place of the Tenor and the Alto on its row, as a pad's does when written.
+  void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false, bool shifted = false, bool replaces = false);
   bool holds(int key) const { return held_.count(key) != 0; }
   // The (track, note column) pairs a held key sounds in.
   std::vector<std::pair<int, int>> soundingCells(int key) const;
@@ -132,6 +133,7 @@ class ChordPlayer {
     std::vector<int> columns; // sounding with the key
     std::vector<std::optional<int>> slots; // the note of each column of its register, empty where the scale lacks it
     bool shifted = false;
+    bool replaces = false; // see press()
     std::optional<std::size_t> ratio;
     int note = 0;
   };
@@ -226,6 +228,7 @@ class ChordPlayer {
   Body body_;
   Audition audition_;
   Arpeggio arpeggio_;
+  int replaced_step_ = -1; // the step of the take whose notes the body, or its hammer line, has replaced
   std::vector<Later> later_;
   Line bass_line_, chord_line_;
 };

@@ -1179,6 +1179,29 @@ void Controller::recordTakeNote(int track_id, int column, int value, int velocit
   clip.getLeafPattern().setNote(row % std::max(1, clip.getLength()), column, note);
 }
 
+int Controller::clearTakeColumns(int group_id, int from, int to, int cleared) {
+  auto song = getCurrentSong();
+  if (!song || getTakeGroup() != std::optional<int>(group_id)) return -1;
+  const auto take_step = song->getRecordQuantize() ? clip_player_.quantizedStep() : clip_player_.rawStep();
+  if (take_step.step == cleared) return cleared;
+  Song::Edit edit(*song, "record note");
+  for (int column = from; column < to; column++) {
+    const auto cell = noteColumnOf(*song, group_id, column);
+    const auto row = ensureClipRecordingClip(cell.first, take_step.step, take_step.bar_start);
+    auto clips = song->getClips(cell.first);
+    const auto clip_index = getClipRecordingClipIndex(cell.first);
+    if (row < 0 || clip_index < 0 || clip_index >= static_cast<int>(clips.size())) continue;
+    auto clip = clips[static_cast<size_t>(clip_index)];
+    auto pattern = clip.getLeafPattern();
+    const auto clip_row = row % std::max(1, clip.getLength());
+    // The column and where a second voice of it is written.
+    for (int written : {cell.second, ChordStack::writtenColumn(cell.second + ChordStack::kVoiceStride)}) {
+      if (written >= 0 && !pattern.getNote(clip_row, written).isOff()) pattern.deleteNote(clip_row, written);
+    }
+  }
+  return take_step.step;
+}
+
 void Controller::recordTakeOff(int track_id, int column) {
   column = ChordStack::writtenColumn(column);
   if (column < 0) return;
