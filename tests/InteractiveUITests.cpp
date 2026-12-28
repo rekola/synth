@@ -1472,6 +1472,65 @@ TEST(terminal_ui_live_view_pattern_editor_selects_a_group_with_no_clips) {
   for (auto id : parts) CHECK(song.getClips(id).size() == 1 && !song.getClips(id)[0].isEmpty());
 }
 
+// A take on one of a group's tracks: a click on the group changes nothing and says why, and once the transport is paused it selects it.
+TEST(terminal_ui_a_take_says_why_the_group_cannot_be_selected_and_a_pause_frees_it) {
+  auto plain = Controller::new_song_content;
+  Controller::new_song_content = fillDefaultSong;
+  UIFixture f;
+  Controller::new_song_content = plain;
+  auto & song = f.controller->getSong();
+  for (int i = 0; i < 3; i++) f.ui->step();
+  int stack = -1;
+  for (auto id : song.getClipColumnIds()) {
+    if (song.isGroupTrack(id)) stack = id;
+  }
+  const auto parts = song.getPlayableTrackIdsUnder(stack);
+  CHECK(parts.size() == 2);
+
+  auto click = [&](const std::string & label) {
+    for (int y = 0; y < f.terminal.rows(); y++) {
+      auto line = f.line(static_cast<size_t>(y));
+      auto at = line.find(label);
+      if (at == std::string::npos) continue;
+      const int x = cellui::utf8::displayWidth(line.substr(0, at));
+      f.terminal.pushMouse(y, x, cellui::Key::Button1);
+      f.terminal.pushMouse(y, x, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+      f.ui->step();
+      return true;
+    }
+    return false;
+  };
+  auto turns = [&] {
+    for (int i = 0; i < 3; i++) f.ui->step();
+  };
+  auto transport = [&](bool playing) {
+    PlaybackInfo info = f.controller->getPlaybackInfo();
+    info.setIsPlaying(playing);
+    f.controller->setPlaybackInfo(info);
+    turns();
+  };
+  auto columns = [&] { return dynamic_cast<const InstrumentTrack *>(song.getMasterTrack().getChildByInternalId(parts[1]))->getMinNoteColumns(); };
+  song.setCurrentTrackId(parts[0]);
+  turns();
+  f.controller->sendCommand("toggle-edit-arm");
+  f.controller->getClipPlayer().launchSlot(parts[0], 0);
+  transport(true);
+  CHECK(song.isTrackPinned());
+  const auto before = columns();
+  CHECK(click("◂ group"));
+  turns();
+  CHECK(song.getCurrentTrackId() == parts[0] && columns() == before);
+  CHECK(f.text().find("to leave it") != std::string::npos);
+
+  transport(false);
+  CHECK(click("◂ group"));
+  turns();
+  CHECK(song.getCurrentTrackId() == stack);
+  CHECK(click("1 FM"));
+  turns();
+  CHECK(song.getCurrentTrackId() == parts[1]);
+}
+
 TEST(terminal_ui_a_source_is_routed_from_the_rack_and_shows_under_its_track) {
   UIFixture f(fixture("fm_reference_sine.xml"), UI::View::LIVE);
   auto & song = f.controller->getSong();

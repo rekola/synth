@@ -1154,7 +1154,10 @@ void Controller::trimGroupTakes(int group_id) {
   auto song = getCurrentSong();
   auto stack = song ? ChordStack::of(*song, group_id) : std::nullopt;
   if (!stack) return;
-  for (auto id : stack->children()) trimClipRecordingClip(id);
+  for (auto id : stack->children()) {
+    clip_player_.dropQueuedTake(id);
+    trimClipRecordingClip(id);
+  }
 }
 
 ClipPlayer::Step Controller::takeClock() const {
@@ -1299,7 +1302,19 @@ void Controller::disarmArrangementRecord() {
 }
 
 void Controller::syncTrackPin() {
-  if (auto song = getCurrentSong()) song->setTrackPinned(isAnyClipRecording() || clip_player_.hasQueuedTake() || isThresholdArmed() || isRecording());
+  if (auto song = getCurrentSong()) {
+    const bool taking = !clip_player_.isPaused() && (isAnyClipRecording() || clip_player_.hasQueuedTake());
+    song->setTrackPinned(taking || isThresholdArmed() || isRecording());
+  }
+}
+
+bool Controller::refusesSelection(int track_id) {
+  auto song = getCurrentSong();
+  if (!song || !song->isTrackPinned() || song->getCurrentTrackId() == track_id) return false;
+  auto track = song->getMasterTrack().getChildByInternalId(song->getCurrentTrackId());
+  const auto name = track ? track->getDisplayName() : std::string();
+  log("Recording on " + (name.empty() ? std::string("another track") : name) + ": stop or disarm to leave it");
+  return true;
 }
 
 std::optional<int>

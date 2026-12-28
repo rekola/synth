@@ -203,6 +203,11 @@ Player::startPreviewNote(const Track * instrument, Tuning tuning, int note_value
                                               NoteCoordinate(-1, live_note_counter_++, 0));
 }
 
+// The frames from now to the start of an event's note.
+static int delayFrames(const PlaybackControlEvent & ev, const ChannelConfiguration & config) {
+  return static_cast<int>(std::lround(ev.getStartDelay() * config.getAudioOutSampleRate()));
+}
+
 void
 Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
   refreshDirectory(); // also entered directly, not only from the loop
@@ -271,7 +276,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
       // A note already in the column ends by its own release.
       if (auto it = preview_columns_.find(ev.getParameter3()); it != preview_columns_.end()) {
         it->second.voice->stopNote();
-        preview_voices_.push_back(std::move(it->second.voice));
+        if (!it->second.voice->isWaiting()) preview_voices_.push_back(std::move(it->second.voice));
         preview_columns_.erase(it);
       }
       Note note(ev.getParameter1(), ev.getParameter2());
@@ -281,6 +286,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
       auto voice = instrument->playNote(channel_config_, SphericalPosition{}, SpatialMode::AUTO, tuning, static_cast<float>(std::exp2(cents / 1200.0)),
                                         note.getVelocityAsFloat(), note.getValue(), SendLevels{}, NoteCoordinate(-1, live_note_counter_++, ev.getParameter3()));
       if (voice) {
+        voice->setFramesToStart(delayFrames(ev, channel_config_));
         PreviewColumn column;
         column.voice = std::move(voice);
         column.note = note.getValue();
@@ -315,7 +321,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
   case PlaybackControlEvent::PREVIEW_COLUMN_STOP:
     if (auto it = preview_columns_.find(ev.getParameter1()); it != preview_columns_.end()) {
       it->second.voice->stopNote();
-      preview_voices_.push_back(std::move(it->second.voice));
+      if (!it->second.voice->isWaiting()) preview_voices_.push_back(std::move(it->second.voice));
       preview_columns_.erase(it);
     }
     return;
@@ -377,7 +383,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     for (auto & voice : preview_voices_) voice->stopNote();
     for (auto & [column, sounding] : preview_columns_) {
       sounding.voice->stopNote();
-      preview_voices_.push_back(std::move(sounding.voice));
+      if (!sounding.voice->isWaiting()) preview_voices_.push_back(std::move(sounding.voice));
     }
     preview_columns_.clear();
     return;
@@ -540,6 +546,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
         if (is_note_on) state.noteLiveInput(track->getInternalId());
         NoteCoordinate coordinate(state.getSongStructure().getOrdinalFor(*track), is_note_on ? live_note_counter_++ : 0, column);
         float pressure = velocity::toFloat(midi_velocity);
+        const int delay = delayFrames(ev, state.getChannelConfiguration());
         // On the track's own thread, with the pool it renders with: getInstrumentSource() is
         // the same per-render() resolution pattern notes use, so a live note
         // resolves its instrument exactly as a pattern note would.
@@ -548,7 +555,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
                                               auto instrument = track_state.getInstrumentSource(*pool);
                                               if (!instrument) return;
                                               if (is_note_on)
-                                                track_state.noteOn(column, *instrument, tuning, note.getVelocityAsFloat(), note.getValue(), coordinate, note_override);
+                                                track_state.noteOn(column, *instrument, tuning, note.getVelocityAsFloat(), note.getValue(), coordinate, note_override, delay);
                                               else
                                                 track_state.notePressure(column, pressure);
                                             });
@@ -883,6 +890,18 @@ Player::renderPreview(int frames) {
 
   for (auto it = preview_columns_.begin(); it != preview_columns_.end(); ) {
     auto & column = it->second;
+    if (const int wait = column.voice->framesToStart(); wait > 0) {
+      column.voice->setFramesToStart(wait - frames);
+      if (wait < frames) {
+        auto sound = column.voice->render(frames - wait);
+        AudioBuffer late(sound.hasChannel(Channel::Main) ? channel_config_.numberOfChannels() : 0, sound.metadata(), frames);
+        late.zero();
+        late.assignNamed(sound, wait);
+        rendered.push_back(std::move(late));
+      }
+      ++it;
+      continue;
+    }
     column.voice->advancePitchGlide(column.frames_left > 0 ? column.cents_per_frame : 0.0, frames);
     column.frames_left = std::max(0, column.frames_left - frames);
     rendered.push_back(column.voice->render(frames));
@@ -1140,9 +1159,10 @@ Player::play(AudioAPI & audio) {
         return ready.playback && (batch_committed_ || std::chrono::steady_clock::now() - control_began > budget);
       };
       processDeferred(overBudget);
-      while (!overBudget()) {
+      for (bool together = false; together || !overBudget();) {
         auto event = event_queue.tryPop();
         if (!event) break;
+        together = event->moreFollows(); // a chord's notes start in one block
         handleQueuedEvent(std::move(event));
       }
       // The block about to be written is reported on after it; a snapshot now would only delay it.
