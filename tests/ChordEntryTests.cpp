@@ -2804,36 +2804,45 @@ TEST(chord_stack_row_line_in_live_view_covers_the_divider_between_its_tracks) {
     f.execute("live-view");
     for (int i = 0; i < 6 && f.focused() != "pattern-editor"; i++) f.otherWindow();
     CHECK(f.focused() == "pattern-editor");
-    CHECK(song.getCurrentTrackId() == f.stack_id);
-    f.press(cellui::Key::Down);
-    f.press(cellui::Key::Down);
+    auto go = [&](int id, int key) {
+      for (int i = 0; i < 8 && song.getCurrentTrackId() != id; i++) f.press(key, kModCtrl);
+      CHECK(song.getCurrentTrackId() == id);
+    };
+    // A track shows its rows once the cursor has moved on it.
+    for (auto id : f.parts) {
+      go(f.parts[0], cellui::Key::Left);
+      go(id, cellui::Key::Right);
+      f.press(cellui::Key::Down);
+    }
+    go(f.stack_id, cellui::Key::Left);
     for (int i = 0; i < 20; i++) f.elapse(std::chrono::milliseconds(20));
-    // How many cells of the screen the lines fill.
-    auto filled = [&]() {
-      double cells = 0;
+    // How many dividers the lines cover: where one track's band meets the next's, or the tinted ones where the cells are.
+    auto covered = [&]() {
+      int dividers = 0;
       if (smooth) {
+        std::set<double> starts, ends;
         for (const auto & layer : f.terminal.info().backdrops) {
-          if (layer.scroll && layer.scroll->cols > 60 && layer.scroll->band && layer.scroll->band->alpha > 0.0f) cells += layer.scroll->band->cols;
+          if (!layer.scroll || layer.scroll->cols <= 60 || !layer.scroll->band) continue;
+          starts.insert(layer.scroll->band->col);
+          ends.insert(layer.scroll->band->col + layer.scroll->band->cols);
         }
-        return cells;
+        CHECK(starts.size() >= 2);
+        for (double end : ends) dividers += static_cast<int>(starts.count(end));
+        return dividers;
       }
       const auto tint = StyleProvider().window_bg_color.blend(StyleProvider::kRowTintAlpha, StyleProvider().cursor_row_tint_color);
       const auto & frame = f.terminal.frame();
       for (int r = 0; r < frame.rows(); r++) {
         for (int c = 0; c < frame.cols(); c++) {
-          if (frame.at(r, c).bg && *frame.at(r, c).bg == tint) cells++;
+          if (frame.at(r, c).text == "│" && frame.at(r, c).bg && *frame.at(r, c).bg == tint) dividers++;
         }
       }
-      return cells;
+      return dividers;
     };
-    const auto group = filled();
-    f.press(cellui::Key::Right, kModCtrl); // into the first track
-    CHECK(song.getCurrentTrackId() == f.parts[0]);
+    CHECK(covered() == 1);
+    go(f.parts[0], cellui::Key::Right);
     for (int i = 0; i < 20; i++) f.elapse(std::chrono::milliseconds(20));
-    const auto track = filled();
-    if (group != track + 1) std::fprintf(stderr, "smooth %d: %g %g\n%s\n", smooth, group, track, f.text().c_str());
-    CHECK(track > 0);
-    CHECK(group == track + 1);
+    CHECK(covered() == 0);
   }
 }
 
