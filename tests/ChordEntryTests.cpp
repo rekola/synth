@@ -5196,7 +5196,7 @@ TEST(the_live_degree_graph_shows_the_degree_whose_key_played_a_fifth) {
     CHECK(f.shows("B subharmonic fifth"));
     CHECK(f.degree() == "B");
     f.play(e);
-    CHECK(f.shows("E harmonic fifth"));
+    CHECK(f.shows("E subharmonic fifth"));
     CHECK(f.degree() == "E");
     // Hammered on from E, and back.
     f.down(e);
