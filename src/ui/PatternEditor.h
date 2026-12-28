@@ -547,6 +547,7 @@ private:
     bool hold = false;    // the display reports key releases
     bool pending = false; // the completion is still to come
     bool applied = false; // a completion is written
+    bool pad_tenor = false; // the chord is the Tenor of a pad, which replaces the Tenor and the Alto
     int track_id = -1;
     RowAddress row;
     int column = 0;           // the first column the chord key writes (after the bass key's)
@@ -663,6 +664,11 @@ private:
   // A key's register (0 Bass, 1 Tenor, 2 Alto) written on a row: the notes of the other registers (the first eight columns) go unless they fit it
   // (a Bass fits an Alto) or belong to the same entry (`own`, absolute columns).
   void clearUnfitting(int track_id, RowAddress row, int first_column, int writes, const std::vector<int> & own, bool rectangle);
+  // Clears what a pad's Tenor replaces: the Tenor and the whole Alto, whose anchor its closing note is, in every row of the
+  // cursor. The Bass and the Soprano stay.
+  void clearForPadTenor(int track_id, RowAddress row, int first_column);
+  // Deletes the notes of a column in `rows` rows from `row`; note-offs stay.
+  void clearColumn(int track_id, RowAddress row, int rows, int column);
   void logBassName(int track_id, int bass_value, std::optional<std::size_t> ratio);
   void writeStack(int track_id, RowAddress row, int first_column, const std::vector<chords::Column> & columns, const std::vector<chords::Spread> & spreads, int delay, int velocity, ActiveKeyboardNote * held);
 

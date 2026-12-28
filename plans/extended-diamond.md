@@ -93,7 +93,7 @@ such a note at its key's own ratio.
 5. **Two ratios on a pad.** In 53-EDO the pads of steps 5 and 48 play the ratio of the song's scale, so the other one is no root there. Accepted for now: a chord that
    holds the other ratio has it exactly.
 6. **The Launchpad.** Whether the lattice suits the hands, and which registers a Launchpad plays: one device to a register, a grid split between
-   registers, a register selector, or something else. The Tenor's closing note is the Alto's anchor and sounds on the Alto's track, as with
-   the computer keyboard; whether a pad should play it is part of this.
+   registers, a register selector, or something else. A pad always plays the Tenor's closing note, which is the Alto's anchor, a boundary the two
+   registers share; it sounds on the Alto's track. Which instrument a shared note should finally have is open.
 7. **Modulation between the scales**, and how it meets the degree graph.
 8. **The structural model of the degree graph** (`plans/degree-graph.md`).

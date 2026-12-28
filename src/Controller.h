@@ -517,6 +517,9 @@ class Controller {
   // `column` is the one it sounds in (ChordStack::locate()); a voice past the last note column is not recorded.
   void recordTakeNote(int track_id, int column, int value, int velocity, std::optional<double> correction = std::nullopt);
   void recordTakeOff(int track_id, int column);
+  // Clears the notes (not the offs) the takes on a group hold in the columns [from, to) of its chord stack, on the row being
+  // recorded, unless that is the step `cleared` already. Returns the step; -1 where no take runs on the group.
+  int clearTakeColumns(int group_id, int from, int to, int cleared);
   // Pressure on such a note: stored in the take's rows after it. Returns what to sound.
   short recordTakePressure(int track_id, int column, short pressure);
   // Every track currently mid-take, for a caller (LaunchpadManager's own

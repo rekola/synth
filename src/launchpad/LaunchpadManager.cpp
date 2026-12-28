@@ -1923,7 +1923,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
       ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey()).noteAt(note_value);
     }
     const bool root = role(device_id) == Role::ROOT;
-    controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), track_id, 0, note_value, ratio, true, root, !root && chordRegister(static_cast<int>(device_id)) == chords::Register::ALTO);
+    controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), track_id, 0, note_value, ratio, true, root, !root && chordRegister(static_cast<int>(device_id)) == chords::Register::ALTO, true);
     chord_pads_.insert(editor_pad);
     return;
   }
@@ -1948,7 +1948,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     // Not written (disarmed, or the editor has no input): a stack, and a grouped root device, play through the chord
     // player.
     if (root || controller.chordPlayer().completes(track_id)) {
-      controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), track_id, 0, note_value, ratio, true, root, !root && at == chords::Register::ALTO);
+      controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), track_id, 0, note_value, ratio, true, root, !root && at == chords::Register::ALTO, true);
       chord_pads_.insert(editor_pad);
       return;
     }

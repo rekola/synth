@@ -227,7 +227,7 @@ std::string ChordPlayer::chordStatus(int track_id, int note, std::optional<std::
   return levels.message.empty() ? levels.chord.name : levels.chord.name + " (" + levels.message + ")";
 }
 
-void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, bool shifted) {
+void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, bool shifted, bool replaces) {
   const bool preview = track_id == kPreviewTrack;
   const bool listened = track_id == listening_;
   if (!preview && !listened && !controller_.isMonitoring(track_id)) return;
@@ -351,6 +351,8 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     body_.slots.push_back(upper ? std::optional<int>(upper->value) : std::nullopt);
   }
   body_.shifted = shifted;
+  body_.replaces = replaces && !shifted;
+  replaced_step_ = -1;
   body_.ratio = ratio;
   body_.note = note;
   arpeggio_ = Arpeggio();
@@ -420,6 +422,8 @@ void ChordPlayer::playArpeggio(std::chrono::steady_clock::time_point now) {
   while (!arpeggio_.values.empty() && now >= (arpeggio_.times.empty() ? arpeggio_.next : arpeggio_.times.front())) {
     int column = freeColumn(arpeggio_.track_id, arpeggio_.columns.empty() ? arpeggio_.from_column : arpeggio_.columns.front());
     if (!arpeggio_.columns.empty()) arpeggio_.columns.erase(arpeggio_.columns.begin());
+    // The transport can reach the next step between the notes: there the closing note replaces the Alto alone.
+    if (arpeggio_.with_key && body_.replaces) replaced_step_ = controller_.clearTakeColumns(arpeggio_.track_id, replaced_step_ < 0 ? chords::kBassColumns : chords::kAltoFirst, chords::kSopranoFirst, replaced_step_);
     sendNote(arpeggio_.track_id, column, arpeggio_.values.front(), arpeggio_.velocities.empty() ? constants::DEFAULT_NOTE_ON_VELOCITY : arpeggio_.velocities.front(), arpeggio_.with_key || audition_.recorded, arpeggio_.corrections.empty() ? std::nullopt : arpeggio_.corrections.front());
     (arpeggio_.with_key ? body_.columns : audition_.columns).push_back(column);
     arpeggio_.values.erase(arpeggio_.values.begin());
@@ -678,6 +682,7 @@ void ChordPlayer::hammerTo(Line & line, bool bass, const LineKey & target) {
   aimed = voice_leading_ ? hammer::voiceLead(sounding, aimed) : hammer::retarget(sounding, aimed, shift);
   auto moves = hammer::plan(sounding, aimed);
   const int code = hammer::rowGlideCode(moves).value_or(1);
+  if (!bass && body_.replaces) replaced_step_ = controller_.clearTakeColumns(line.track_id, chords::kBassColumns, chords::kSopranoFirst, replaced_step_);
   auto correctionAt = [&](int value) -> std::optional<double> {
     for (const auto & aim : result.columns) if (aim && aim->value == value) return correctionForRatio(line.track_id, aim->ratio);
     return std::nullopt;
