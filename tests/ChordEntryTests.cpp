@@ -33,8 +33,10 @@
 #include <cellui/Graph.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <thread>
 
 using namespace terminal_ui_test;
@@ -1546,7 +1548,7 @@ TEST(a_chord_key_joining_a_held_bass_never_rewrites_the_mid) {
     }
     CHECK(soundingAfter(events).size() == 5); // the Alto and the closing note
   }
-  // A bass key under a held chord: the chord stays, and the Tenor is on the bass with the chord's kind where the bass is its fundamental.
+  // A bass key with Shift under a held chord: its Tenor is its own, whatever the chord.
   ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, true);
   f.group();
   f.down('q'); // C harmonic seventh
@@ -1559,7 +1561,7 @@ TEST(a_chord_key_joining_a_held_bass_never_rewrites_the_mid) {
   CHECK(row[0] == -1); // Shift: the Tenor of F, no Bass
   CHECK(row[1] == F - 53);
   CHECK(row[2] == C);
-  CHECK((V(row.begin() + 3, row.end())) == (V{C, E, G, Asu, 53 + C}));
+  CHECK((V(row.begin() + 3, row.end())) == (V{F, -1, -1, -1, 53 + C})); // F is not the anchor of C's Alto: it is replaced
 }
 
 // The bass is always two octaves below the chord keys; the root octave commands are gone.
@@ -1879,16 +1881,16 @@ TEST(a_second_chord_on_the_same_row_replaces_the_closing_note) {
   }
 }
 
-// A Bass and an Alto leave each other and clear the rest; a Tenor clears the Alto alone.
+// A Bass clears nothing, a Tenor the Alto, an Alto the Tenor.
 TEST(notes_that_do_not_fit_a_new_bass_or_chord_are_cleared) {
   {
-    // A Bass keeps the Alto and clears the Tenor.
+    // A Bass keeps the Tenor and the Alto.
     ChordFixture f;
     f.group();
     f.chord_keys_shifted = true;
     CHECK(entered(f, {'Z', 'q'}) == (V{-1, C - 53, G - 53, C, E, G, Asu, 53 + C}));
     f.press(cellui::Key::Up);
-    CHECK(entered(f, {'z'}, 0) == (V{C - kBassOffset, -1, -1, C, E, G, Asu, 53 + C}));
+    CHECK(entered(f, {'z'}, 0) == (V{C - kBassOffset, C - 53, G - 53, C, E, G, Asu, 53 + C}));
   }
   {
     // A Tenor keeps the Bass and the Soprano's column.
@@ -2159,26 +2161,27 @@ TEST(a_bass_key_hammered_on_glides_to_its_note_on_a_new_row) {
   CHECK(g.blank(0) && g.blank(1) && g.blank(1 + span));
 }
 
-// The bass key's Shift decides the registers, and the new key's own Shift is ignored.
-TEST(a_hammered_bass_key_writes_the_registers_of_the_key_before_it) {
+// A bass key with Shift enters a Tenor and one without a Bass: neither hammers from the other or moves its notes.
+TEST(a_bass_and_a_bass_keys_tenor_do_not_hammer) {
   ChordFixture f;
   f.group();
   f.downShift('z');
   f.wait();
   CHECK(f.row(0) == (V{-1, C - 53, G - 53, C}));
-  f.down('v'); // without Shift: the Tenor is bent too
+  f.downPlain('v'); // joins the Tenor's row
   f.wait();
-  CHECK(f.row(1) == (V{-1, F - 53, C, F}));
+  CHECK(f.row(0) == (V{F - kBassOffset, C - 53, G - 53, C}));
+  CHECK(f.blank(1));
   f.up('v');
   f.up('z');
-  // The other way about: the first key has none, so the second adds none, even with Shift.
+  // The other way about.
   ChordFixture g;
   g.group();
   g.down('z');
   g.wait();
   g.downShift('v');
   g.wait();
-  CHECK(g.row(1) == (V{F - kBassOffset}));
+  CHECK(g.row(0) == (V{C - kBassOffset, F - 53, C, F}));
 }
 
 // A column with no target gets an OFF; a chord key under only a bass key is no hammer.
@@ -3352,6 +3355,347 @@ TEST(a_tenor_replaces_the_tenor_and_the_alto_and_nothing_else) {
         }
       }
     }
+  }
+}
+
+namespace {
+// Everything a note holds that an entry could change.
+using Full = std::tuple<int, int, int, bool, double, std::string>;
+Full fullNote(RegisterFixture & f, int column, int row = 0) {
+  const auto cell = f.cell(column);
+  const auto note = f.patternOf(cell.first).getNote(row, cell.second);
+  return {note.getValue(), note.getVelocity(), note.getDelay(), note.hasTuningCorrection(), note.getTuningCorrectionCents(), std::string(note.getFx())};
+}
+std::vector<Full> fullRow(RegisterFixture & f, int row = 0) {
+  std::vector<Full> out;
+  for (int column = 0; column < chords::kAltoWidth; column++) out.push_back(fullNote(f, column, row));
+  return out;
+}
+// A stack whose every note has a velocity, a delay and a correction of its own.
+void fillDetailed(RegisterFixture & f) {
+  f.fill({9, 26, 40, 50});
+  for (int column = 0; column < chords::kAltoWidth; column++) {
+    const auto cell = f.cell(column);
+    Note note(f.patternOf(cell.first).getNote(0, cell.second).getValue(), static_cast<short>(41 + 7 * column), static_cast<short>(13 + column));
+    note.setTuningCorrection(1.5 + column);
+    f.write(column, note);
+  }
+}
+} // namespace
+
+// A Bass takes the place of the Bass alone: every other note of the stack stays as it is, to the velocity.
+TEST(a_bass_replaces_the_bass_and_nothing_else) {
+  for (auto writing : {Writing::STOPPED, Writing::TRANSPORT, Writing::TAKE}) {
+    RegisterFixture f(writing);
+    fillDetailed(f);
+    const auto before = fullRow(f);
+    f.downPlain('z');
+    f.wait();
+    const auto after = fullRow(f);
+    CHECK(f.cells()[0].first == C - kBassOffset);
+    CHECK(after[0] != before[0]);
+    CHECK(std::equal(before.begin() + 1, before.end(), after.begin() + 1));
+    f.upPlain('z');
+    CHECK(fullRow(f) == after);
+    if (writing == Writing::TAKE) continue;
+    f.execute("undo");
+    CHECK(fullRow(f) == before);
+  }
+}
+
+TEST(a_tenor_leaves_every_detail_of_the_bass_and_the_soprano) {
+  for (auto writing : {Writing::STOPPED, Writing::TRANSPORT, Writing::TAKE}) {
+    for (auto from : {From::PAD, From::KEY, From::BASS_KEY}) {
+      RegisterFixture f(writing);
+      f.from = from;
+      fillDetailed(f);
+      const auto before = fullRow(f);
+      f.hold();
+      CHECK(fullRow(f).front() == before.front() && fullRow(f).back() == before.back());
+      CHECK(f.cells()[1].first == C - 53);
+      f.letGo();
+      CHECK(fullRow(f).front() == before.front() && fullRow(f).back() == before.back());
+    }
+  }
+}
+
+namespace {
+// How notes are entered while two Tenors overlap; PLAYED writes nothing.
+enum class Way { STOPPED,
+                 TRANSPORT,
+                 TAKE,
+                 PLAYED };
+struct OverlapFixture : RegisterFixture {
+  Way way;
+  std::map<std::pair<int, int>, int> sounding; // by track and column
+  explicit OverlapFixture(Way way_, Scale scale = Scale::OTONAL) : RegisterFixture(way_ == Way::TRANSPORT ? Writing::TRANSPORT : way_ == Way::STOPPED ? Writing::STOPPED
+                                                                                                                                                      : Writing::TAKE,
+                                                                                   scale),
+                                                                   way(way_) {
+    if (way != Way::PLAYED) fill({});
+    listen();
+  }
+  bool rows() const { return way == Way::TRANSPORT || way == Way::TAKE; }
+  void listen() {
+    auto & queue = controller->getPlaybackEventQueue();
+    while (queue.hasEvents()) {
+      auto event = queue.pop();
+      auto * e = dynamic_cast<PlaybackControlEvent *>(event.get());
+      if (!e) continue;
+      const std::pair<int, int> at{e->getParameter1(), e->getParameter2()};
+      if (e->getType() == PlaybackControlEvent::PLAY_NOTE || e->getType() == PlaybackControlEvent::GLIDE_NOTE) sounding[at] = e->getParameter3() - kC;
+      if (e->getType() == PlaybackControlEvent::STOP_NOTE) sounding.erase(at);
+    }
+  }
+  void settle() {
+    for (int i = 0; i < 8; i++) advance(std::chrono::milliseconds(10));
+    listen();
+  }
+  std::multiset<int> heard() {
+    listen();
+    std::multiset<int> out;
+    for (auto & [at, value] : sounding) out.insert(value);
+    return out;
+  }
+  void go(int row) {
+    if (rows()) at(row);
+  }
+  // The first Tenor of a pair is C's, the second another's.
+  void enter(From by, bool second, bool down) {
+    if (by == From::PAD) pads.pad(down ? LaunchpadPadEvent::PRESS : LaunchpadPadEvent::RELEASE, down ? 100 : 0, second ? 4 : 3, 1);
+    if (by == From::KEY) down ? downPlain(second ? 'w' : 'q') : upPlain(second ? 'w' : 'q');
+    if (by == From::BASS_KEY) down ? downShift(second ? 'v' : 'z') : upShift(second ? 'v' : 'z');
+  }
+};
+constexpr Way kWays[] = {Way::STOPPED, Way::TRANSPORT, Way::TAKE, Way::PLAYED};
+} // namespace
+
+// A Tenor is one thing however it is entered: a new one ends the one that sounds, notes still to sound included, and the key of
+// that one has no more say. A Bass held under both is its own.
+TEST(a_tenor_replaces_one_entered_another_way) {
+  for (auto way : kWays) {
+    for (auto first : {From::PAD, From::KEY, From::BASS_KEY}) {
+      for (auto second : {From::PAD, From::KEY, From::BASS_KEY}) {
+        if (first == second) continue;
+        if (first == From::PAD && second == From::KEY) continue; // tested as chord keys are
+        for (bool quick : {false, true}) {
+          OverlapFixture alone(way);
+          alone.enter(second, true, true);
+          alone.settle();
+          const auto tenor = alone.heard();
+          CHECK(tenor.size() == 3);
+
+          OverlapFixture f(way);
+          f.go(1);
+          f.downPlain('x');
+          f.settle();
+          const auto bass = f.heard();
+          CHECK(bass.size() == 1);
+          auto both = tenor;
+          both.insert(bass.begin(), bass.end());
+          f.enter(first, false, true);
+          if (!quick) f.settle(); // else the last of its notes are still to come
+          f.go(3);
+          f.enter(second, true, true);
+          f.settle();
+          CHECK(f.heard() == both);
+          std::vector<std::vector<RegisterFixture::Cell>> later;
+          if (f.rows()) {
+            const auto cells = f.cells(3);
+            CHECK((std::multiset<int>{cells[1].first, cells[2].first, cells[3].first}) == tenor);
+            for (int row = 4; row < 7; row++) later.push_back(f.cells(row));
+          }
+          const auto written = way == Way::PLAYED ? std::vector<RegisterFixture::Cell>() : f.cells(f.rows() ? 3 : 0);
+          f.go(6);
+          f.enter(first, false, false);
+          f.settle();
+          CHECK(f.heard() == both);
+          if (f.rows()) {
+            for (int row = 4; row < 7; row++) CHECK(f.cells(row) == later[static_cast<std::size_t>(row - 4)]);
+          }
+          f.go(8);
+          f.enter(second, true, false);
+          f.settle();
+          CHECK(f.heard() == bass);
+          if (f.rows()) {
+            const auto cells = f.cells(8);
+            CHECK(cells[0] == RegisterFixture::kNone && cells[1] == RegisterFixture::kOff && cells[2] == RegisterFixture::kOff && cells[3] == RegisterFixture::kOff);
+          }
+          if (way != Way::PLAYED) CHECK(f.cells(f.rows() ? 3 : 0) == written);
+          f.go(9);
+          f.upPlain('x');
+          f.settle();
+          CHECK(f.heard().empty());
+          if (f.rows()) CHECK(f.cells(9)[0] == RegisterFixture::kOff);
+        }
+      }
+    }
+  }
+}
+
+// The same for a line of bass keys with Shift: its keys let go later touch nothing.
+TEST(a_pad_replaces_a_hammered_tenor) {
+  for (auto way : kWays) {
+    OverlapFixture f(way);
+    f.go(1);
+    f.downShift('z');
+    f.settle();
+    f.go(2);
+    f.downShift('v');
+    f.settle();
+    CHECK(f.heard() == (std::multiset<int>{F - 53, C, F}));
+    f.go(4);
+    f.enter(From::PAD, false, true);
+    f.settle();
+    const std::multiset<int> tenor{C - 53, G - 53, C};
+    CHECK(f.heard() == tenor);
+    f.go(5);
+    f.upShift('v');
+    f.settle();
+    f.upShift('z');
+    f.settle();
+    CHECK(f.heard() == tenor);
+    if (f.rows()) {
+      for (auto & cell : f.cells(5)) CHECK(cell == RegisterFixture::kNone);
+    }
+    f.enter(From::PAD, false, false);
+    f.settle();
+    CHECK(f.heard().empty());
+  }
+}
+
+// A Tenor without a fifth ends the fifth of the one before it, over a note recorded there before too. The diamond has no bass keys on
+// the keyboard: its Tenor is played as another device's.
+TEST(a_lone_tenor_ends_the_fifth_of_a_bass_keys_tenor) {
+  for (bool occupied : {false, true}) {
+    OverlapFixture f(Way::TAKE, Scale::DIAMOND);
+    f.go(1);
+    f.controller->chordPlayer().press(1, f.stack_id, 0, kC - kBassOffset, 0, true, true, true);
+    f.settle();
+    CHECK(f.cells(1)[2].first == G - 53);
+    f.go(4);
+    if (occupied) f.write(2, Note(kC - 9, 100, 0), 4);
+    f.pads.pad(LaunchpadPadEvent::PRESS, 100, 5, 3); // F♯↑ 7/5
+    f.settle();
+    CHECK(f.cells(4)[1].first == Fsu - 53 && f.cells(4)[2] == RegisterFixture::kOff && f.cells(4)[3].first == Fsu);
+    CHECK(f.heard() == (std::multiset<int>{Fsu - 53, Fsu}));
+  }
+}
+
+// The closing note is left to an Alto only where the Alto's anchor is that note. Any other Alto is replaced as by every Tenor.
+TEST(a_held_alto_stays_under_a_tenor_only_where_it_has_the_closing_note) {
+  for (auto way : kWays) {
+    for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
+      for (bool matching : {true, false}) {
+        for (bool later : {false, true}) {
+          if (later && (way == Way::STOPPED || way == Way::PLAYED)) continue;
+          OverlapFixture alone(way, scale);
+          alone.downShift(matching ? 'z' : 'v');
+          alone.settle();
+          const auto tenor = alone.heard();
+          CHECK(tenor.size() == 3);
+          OverlapFixture f(way, scale);
+          f.go(1);
+          f.downShift('q');
+          f.settle();
+          const auto alto = f.heard();
+          const auto entered = way == Way::PLAYED ? std::vector<RegisterFixture::Cell>() : f.cells(f.rows() ? 1 : 0);
+          CHECK(alto.size() == 5 && alto.count(C) == 1);
+          f.go(later ? 3 : 1);
+          f.downShift(matching ? 'z' : 'v');
+          f.settle();
+          auto expected = tenor;
+          if (matching) {
+            expected = alto;
+            for (int value : tenor) {
+              if (value != C) expected.insert(value);
+            }
+          }
+          CHECK(f.heard() == expected);
+          if (way != Way::PLAYED) {
+            const auto cells = f.cells(f.rows() ? (later ? 3 : 1) : 0);
+            CHECK(tenor.count(cells[1].first) == 1 && tenor.count(cells[2].first) == 1);
+            if (matching && !later) CHECK(std::equal(entered.begin() + 3, entered.end(), cells.begin() + 3));
+            if (matching && later) CHECK(std::all_of(cells.begin() + 3, cells.end(), [](const auto & cell) { return cell == RegisterFixture::kNone; }));
+            if (!matching) CHECK(tenor.count(cells[3].first) == 1);
+            if (!matching) CHECK(std::all_of(cells.begin() + 4, cells.begin() + 7, [&](const auto & cell) { return cell == (later ? RegisterFixture::kOff : RegisterFixture::kNone); }));
+          }
+          f.go(5);
+          f.upShift('q');
+          f.settle();
+          expected = tenor;
+          if (matching) expected.erase(C); // it was the Alto's
+          CHECK(f.heard() == expected);
+          f.upShift(matching ? 'z' : 'v');
+          f.settle();
+          CHECK(f.heard().empty());
+        }
+      }
+    }
+  }
+}
+
+// The boundary is a pitch in its octave and a ratio: neither an octave off nor the same key at another ratio is the same note.
+TEST(a_closing_note_is_supplied_by_value_and_ratio) {
+  StackFixture f(4, false, Scale::DIAMOND, false);
+  auto & player = f.controller->chordPlayer();
+  auto valueOf = [](std::size_t index) {
+    const auto ratio = gamut::kExtendedDiamond[index].ratio;
+    return kC + static_cast<int>(std::lround(53.0 * std::log2(static_cast<double>(ratio.num) / ratio.den)));
+  };
+  auto held = [&](int value, std::size_t alto, int bass, std::size_t tenor) {
+    player.press(1, f.stack_id, 0, value, alto, true, false, true);
+    f.wait();
+    f.events(PlaybackControlEvent::PLAY_NOTE);
+    player.press(2, f.stack_id, 0, bass, tenor, true, true, true);
+    f.wait();
+    int struck = 0;
+    for (auto & e : f.events(PlaybackControlEvent::PLAY_NOTE)) struck += e[2] == bass + 2 * 53;
+    player.release(1);
+    player.release(2);
+    f.wait();
+    return struck == 0;
+  };
+  CHECK(held(kC, 0, kC - 2 * 53, 0));
+  CHECK(!held(kC + 53, 0, kC - 2 * 53, 0));
+  CHECK(!held(kC - 53, 0, kC - 2 * 53, 0));
+  int pairs = 0;
+  for (std::size_t a = 0; a < gamut::kExtendedDiamond.size(); a++) {
+    for (std::size_t b = 0; b < gamut::kExtendedDiamond.size(); b++) {
+      const int value = valueOf(a);
+      if (a == b || valueOf(b) != value) continue;
+      pairs++;
+      CHECK(!held(value, a, value - 2 * 53, b));
+    }
+  }
+  CHECK(pairs > 0);
+}
+
+// Hammered on to a Tenor the held Alto has no closing note for, the line writes its own and the Alto ends.
+TEST(a_hammered_tenor_gets_its_closing_note_when_the_alto_no_longer_has_it) {
+  for (auto way : kWays) {
+    OverlapFixture f(way);
+    f.go(1);
+    f.downShift('q');
+    f.settle();
+    f.downShift('z');
+    f.settle();
+    f.go(3);
+    f.downShift('v');
+    f.settle();
+    CHECK(f.heard() == (std::multiset<int>{F - 53, C, F}));
+    if (way != Way::PLAYED) {
+      const auto cells = f.cells(f.rows() ? 3 : 1);
+      CHECK((std::multiset<int>{cells[1].first, cells[2].first, cells[3].first}) == (std::multiset<int>{F - 53, C, F}));
+      CHECK(cells[0] == RegisterFixture::kNone); // nothing is put in the Bass
+    }
+    f.upShift('q');
+    f.settle();
+    CHECK(f.heard().size() == 3);
+    f.upShift('v');
+    f.upShift('z');
+    f.settle();
+    CHECK(f.heard().empty());
   }
 }
 

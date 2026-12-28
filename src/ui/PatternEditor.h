@@ -495,7 +495,7 @@ private:
   // sounding together.
   bool isKeyColumnLiveHeld(int track_id, int note_column) const {
     for (auto & [ id, note ] : active_keyboard_notes_) {
-      if (note.track_id == track_id && note.note_column == note_column) return true;
+      if (note.track_id == track_id && note.note_column == note_column && !note.silent_bass) return true;
     }
     return false;
   }
@@ -578,6 +578,7 @@ private:
     std::optional<int> value; // the note sounding in it
     int written = -1;         // the note column it is written in
     int live = -1;            // the column it sounds in
+    std::optional<std::size_t> ratio; // of the value
   };
   struct HammerKey {
     int key;
@@ -601,8 +602,8 @@ private:
     bool active() const { return !keys.empty(); }
   };
   HammerLine hammer_bass_, hammer_chord_;
-  bool hammerOn(int key, int track_id, int note, std::optional<std::size_t> ratio, bool bass, bool transport_owns_row);
-  bool startHammerLine(HammerLine & line, bool bass, int track_id);
+  bool hammerOn(int key, int track_id, int note, std::optional<std::size_t> ratio, bool bass, bool shifted, bool transport_owns_row);
+  bool startHammerLine(HammerLine & line, bool bass, int track_id, bool shifted);
   void hammerTo(HammerLine & line, bool bass, const HammerKey & target, bool transport_owns_row);
   // Makes the hammer-off that waited for the other keys' release.
   // The width a chord key writes at: its Tenor without Shift, with Shift the Alto, each as far as the cursor reaches.
@@ -667,15 +668,30 @@ private:
   ActiveKeyboardNote * lowestBass(int track_id);
   // Writes the Tenor in the columns after a bass column (an empty column where the scale lacks the note), in an open
   // Song::Edit, and sounds it with `held`.
-  void writeBassMid(ActiveKeyboardNote * held, int track_id, RowAddress row, int bass_column, int bass_value, std::optional<std::size_t> ratio, int delay, int velocity);
-  // A Bass or an Alto written on a row: the notes of the other registers go (a Bass and an Alto leave each other), less those of
-  // the same entry (`own`, absolute columns). An Alto entered over several rows clears them all, its arpeggio's rectangle.
-  void clearUnfitting(int track_id, RowAddress row, int first_column, bool alto, const std::vector<int> & own);
+  void writeBassMid(ActiveKeyboardNote * held, int track_id, RowAddress row, int bass_column, const chords::Levels & levels, bool closing, int delay, int velocity);
+  // An Alto written on a row: the Tenor goes, less the notes of the same entry (`own`, absolute columns); the Bass stays. Entered
+  // over several rows it clears them all, its arpeggio's rectangle.
+  void clearForAlto(int track_id, RowAddress row, int first_column, const std::vector<int> & own);
   // Clears what a Tenor replaces: the Tenor and the whole Alto, whose anchor its closing note is, in `rows` rows. The Bass and
   // the Soprano stay.
   void clearForTenor(int track_id, RowAddress row, int rows, int first_column, const std::vector<int> & own = {});
-  // The columns of an Alto held on the row, which a bass key's Tenor entered with it leaves.
+  // The columns of an Alto held on the row, which a bass key's Tenor leaves where the Alto supplies its closing note.
   std::vector<int> heldAlto(int track_id, RowAddress row) const;
+  // Whether the Alto held on the track has this very note, value and ratio, in its first column.
+  bool altoSupplies(int track_id, const chords::Column & closing) const;
+  // One Tenor sounds on a track, whichever way it was entered: a new one ends the one before it, its notes still to sound
+  // included, and its key, still down, owns nothing more. What was ended: the columns written, and by whom from which row.
+  struct Ended {
+    int column, row;
+    NoteOwner owner;
+  };
+  std::vector<Ended> endBassTenors(int track_id);
+  // The same for the chord entry the chord keys hold, hammered or not.
+  std::vector<Ended> endHeldChord(int track_id);
+  // The offs of what was ended on an earlier row, once the new notes are written: in the columns they leave empty.
+  void writeEnds(int track_id, int row, int delay, const std::vector<Ended> & ended);
+  // What a bass key with Shift enters.
+  chords::Levels bassTenorLevels(int track_id, int bass_value, std::optional<std::size_t> ratio);
   // Deletes the notes of a column in `rows` rows from `row`; note-offs stay.
   void clearColumn(int track_id, RowAddress row, int rows, int column);
   void logBassName(int track_id, int bass_value, std::optional<std::size_t> ratio);

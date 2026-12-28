@@ -55,7 +55,8 @@ plays changes nothing on the row.
 A chord pad pressed while another is held strikes its chord and ends the other's, armed or not and in a take; pads do not glide
 as the computer keyboard's keys do. Once the transport has moved on, the new chord is written on the row reached. The first pad
 is then out of play: holding it on or letting it go changes nothing. A pad let go ends its notes with note-offs on the row
-reached, never over a note that is there. The same goes for a pad pressed while a key's Alto is held.
+reached, never over a note that is there. The same goes for a pad pressed while a key's Alto or Tenor is
+held, a Tenor of a bass key with Shift included, and the other way about; a Bass that is held goes on.
 
 On a Launchpad X or Pro MK3, pressing harder on a held pad is heard in the notes it sounds, those of a chord and of a
 group track's stack included. To have pressure move a filter, the pitch or the volume, route aftertouch to it
