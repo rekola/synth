@@ -3,6 +3,7 @@
 #include <atomic>
 #include <thread>
 #include "../src/effects/EffectRegistry.h"
+#include "../src/model/DefaultSong.h"
 #include "../src/model/SendFader.h"
 #include "TestFramework.h"
 #include <cellui/SurfacePlane.h>
@@ -3357,6 +3358,36 @@ TEST(terminal_ui_dragging_a_track_header_in_the_clip_grid_reorders_the_tracks) {
   song.undo();
   f.ui->step();
   CHECK(song.getPlayableTrackIds() == before);
+}
+
+// A click on a heading selects its track, a group's or one of the group's own, also when the pointer moves a little under it.
+TEST(terminal_ui_a_click_on_a_clip_grid_header_selects_the_track_or_the_group) {
+  auto plain = Controller::new_song_content;
+  Controller::new_song_content = fillDefaultSong;
+  UIFixture f("", UI::View::LIVE, dragDisplay());
+  Controller::new_song_content = plain;
+  auto & song = f.controller->getSong();
+  const auto columns = song.getClipColumnIds(); // percussion, the group, its two tracks
+  CHECK(columns.size() == 4 && song.isGroupTrack(columns[1]));
+  for (int drift : {0, 2}) {
+    for (size_t column : {1u, 3u, 1u, 2u, 0u, 1u}) {
+      const int x = slotX(static_cast<int>(column));
+      f.terminal.pushMouse(1, x, cellui::Key::Button1);
+      f.ui->step();
+      if (drift > 0) f.terminal.pushMotion(1, x + drift);
+      f.ui->step();
+      f.terminal.pushMouse(1, x + drift, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
+      f.ui->step();
+      f.ui->step();
+      CHECK(song.getCurrentTrackId() == columns[column]);
+      // The pattern editor has taken it over: its focus does not bring another selection back.
+      f.otherWindow();
+      f.ui->step();
+      CHECK(song.getCurrentTrackId() == columns[column]);
+      for (int i = 0; i < 4 && f.terminal.info().focus != "clip-grid"; i++) f.otherWindow();
+    }
+  }
+  CHECK(song.getClipColumnIds() == columns);
 }
 
 TEST(terminal_ui_dragging_a_track_name_in_the_arrangement_grid_reorders_the_tracks) {

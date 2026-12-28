@@ -738,7 +738,7 @@ removing or reordering the tracks changes it:
 | 4 | B | T | A | S |
 
 Each track's heading shows its registers. To reach the group, move left or right by tracks: it is a stop just before its
-first track. A click on the group's heading selects it too.
+first track. A click on the group's heading selects it too, here or in the clip grid.
 
 On the group the cursor covers every column of the stack and is as high as the edit step, and nothing changes its width.
 The keys write what they write at the widest cursor of one track (8 columns): a bass key the Bass, a chord key the

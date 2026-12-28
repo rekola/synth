@@ -708,10 +708,11 @@ bool ClipGrid::handleMouse(int row, int col, float fy, bool shift, bool release)
   }
 
   cursor_track_index_ = target.column;
-  if (target.logical_row == 0) { // the header, or a label/divider row: only the track is picked
-    if (target.column < num_tracks && song.isGroupTrack(track_ids[static_cast<size_t>(target.column)])) {
-      selectColumn(track_ids[static_cast<size_t>(target.column)]);
-      if (target.launch && target.physical == -1) getController().toggleTrackCollapsed(track_ids[static_cast<size_t>(target.column)]);
+  if (target.logical_row == 0) { // the header, or a label/divider row: selects the track and leaves the cursor its row
+    if (target.column < num_tracks) {
+      const auto track_id = track_ids[static_cast<size_t>(target.column)];
+      selectColumn(track_id);
+      if (song.isGroupTrack(track_id) && target.launch && target.physical == -1) getController().toggleTrackCollapsed(track_id);
     }
     return true;
   }
@@ -914,7 +915,10 @@ bool ClipGrid::trackDrop(const cellui::Drop & e) {
   if (!drag || hit.column < 0 || hit.column >= static_cast<int>(track_ids.size())) return false;
   auto onto = track_ids[static_cast<size_t>(hit.column)];
   if (!song.canMoveTrack(drag->track_id, onto)) return false;
-  if (onto == drag->track_id) return true;
+  if (onto == drag->track_id) { // a click whose pointer moved a little
+    selectColumn(onto);
+    return true;
+  }
   song.moveTrack(drag->track_id, onto);
   song.setCurrentTrackId(drag->track_id);
   getController().log("Moved track");

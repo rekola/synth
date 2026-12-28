@@ -1776,8 +1776,10 @@ PatternEditor::render(const StyleProvider & styles, bool refresh, bool focused) 
   // is never set on a cursor, only current_scroll_) - one comparison
   // instead of a field-by-field list that has to be remembered and kept
   // in sync by hand whenever GridPosition itself gains a new field.
-  // Something else made a group the current track: the cursor goes to its stack.
-  if (const int current = song.getCurrentTrackId(); current != seen_current_ && current != group_id_) showGroup(current);
+  // Something else changed the current track: the cursor goes to a group's stack, and a group shown here gives way to a track.
+  if (const int current = song.getCurrentTrackId(); current != seen_current_ && current != group_id_ && !showGroup(current) && group_id_ >= 0) {
+    if (auto at = std::find(track_ids.begin(), track_ids.end(), current); at != track_ids.end()) setCursorTrack(static_cast<int>(at - track_ids.begin()));
+  }
   // A group that is gone, or whose stack the cursor no longer stands on, is no longer selected.
   if (group_id_ >= 0) {
     auto stops = groupsBefore(song, track_ids, new_cursor.track);
