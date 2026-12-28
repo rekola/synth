@@ -195,6 +195,32 @@ TEST(track_state_set_azimuth_reaches_an_already_active_voice) {
   CHECK(rmsDifference(mixer->encode()) > 0.05f);
 }
 
+// A distance set while the song plays is heard from the next note on.
+TEST(track_state_set_distance_reaches_the_next_note) {
+  auto level = [](float distance) {
+    Song song;
+    song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+    auto track_to_add = make_unique<InstrumentTrack>(0);
+    track_to_add->setDistance(1.0f);
+    auto & track = song.addTrack(std::move(track_to_add));
+    song.getArrangement().setNote(1, track.getInternalId(), 0, Note(60, 100));
+
+    ChannelConfiguration config(44100, 1);
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setIsPlaying(true);
+    int row_samples = config.getSampleInterval(song.getTempo());
+    state.renderBlock(row_samples / 2, song, *mixer);
+    mixer->encode();
+    dynamic_cast<InstrumentTrackState &>(*state.getChildByInternalId(track.getInternalId())).setDistance(distance);
+    state.renderBlock(row_samples, song, *mixer);
+    return mixer->encode().calculateMainRMS();
+  };
+  CHECK(level(1.0f) > 0.0f);
+  CHECK(level(4.0f) < 0.5f * level(1.0f));
+}
+
 // 0Pxx - see docs/commands.md and Command.h's own comments. An absolute
 // set, not a slide (unlike YLxx/YRxx) - matches Renoise's own 0Pxx "Track
 // Pan" exactly, half-circle limitation included: xx only reaches -90..+90

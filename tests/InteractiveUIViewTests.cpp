@@ -1105,6 +1105,54 @@ TEST(terminal_ui_clip_grid_dial_edit_sets_the_send_it_is_on) {
   CHECK_NEAR(sendLinearToDb(sends().a), -6.0f, 0.01f);
 }
 
+// Azimuth, elevation and distance are each typed into their own field, by a click or from the keyboard.
+TEST(terminal_ui_clip_grid_direction_fields_are_edited) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  f.terminal.resize(70, 120); // room for every row of the grid
+  f.ui->step();
+  auto rows = dialRows(f);
+  CHECK(rows.caption > 0);
+  const int column = kOutlineCols + 1, row = rows.main_bottom() + 4;
+  CHECK(f.line(static_cast<size_t>(row - 1)).find("Dist") != std::string::npos);
+  auto position = [&]() {
+    auto & song = f.controller->getSong();
+    return dynamic_cast<const LeafTrack &>(*song.getMasterTrack().getChildByInternalId(song.getPlayableTrackIds()[0])).getPosition();
+  };
+  auto enter = [&](const char * text) {
+    f.type(text);
+    f.press(cellui::Key::Enter);
+  };
+  const auto before = position();
+  clickCell(f, row, column + 6);
+  enter("35");
+  CHECK_NEAR(position().elevation, 35.0f, 1e-4f);
+  CHECK(position().azimuth == before.azimuth && position().distance == before.distance);
+  CHECK(f.line(static_cast<size_t>(row)).find("35") != std::string::npos);
+
+  f.press(cellui::Key::Right);
+  f.press(cellui::Key::Enter);
+  enter("2.5");
+  CHECK_NEAR(position().distance, 2.5f, 1e-4f);
+
+  f.press(cellui::Key::Left);
+  f.press(cellui::Key::Left);
+  f.press(cellui::Key::Enter);
+  enter("-200"); // the same direction as 160
+  CHECK_NEAR(position().azimuth, 160.0f, 1e-4f);
+
+  // What is no number, and a cancelled edit, change nothing.
+  f.press(cellui::Key::Enter);
+  enter("x");
+  f.press(cellui::Key::Enter);
+  f.type("12");
+  f.ctrl('g');
+  CHECK_NEAR(position().azimuth, 160.0f, 1e-4f);
+  CHECK_NEAR(position().elevation, 35.0f, 1e-4f);
+
+  f.controller->getSong().undo();
+  CHECK_NEAR(position().azimuth, before.azimuth, 1e-4f);
+}
+
 namespace {
 float sendDbOfFirstTrack(UIFixture & f, int send) {
   auto & song = f.controller->getSong();

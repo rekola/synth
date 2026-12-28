@@ -1572,6 +1572,22 @@ Controller::setTrackAzimuth(int track_id, float value) {
   getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_AZIMUTH, getCurrentSongName(), track_id, static_cast<int>(value * 10.0f + (value >= 0.0f ? 0.5f : -0.5f))));
 }
 
+void Controller::setTrackElevation(int track_id, float value) {
+  auto song = getCurrentSong();
+  if (!asLeafTrack(song->getMasterTrack().getChildByInternalId(track_id))) return;
+  Song::Edit edit(*song, "set elevation");
+  song->editTrack(track_id, [&](Track & track) { leafOf(track).setElevation(value); });
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_ELEVATION, getCurrentSongName(), track_id, static_cast<int>(std::lround(value * 10.0f))));
+}
+
+void Controller::setTrackDistance(int track_id, float value) {
+  auto song = getCurrentSong();
+  if (!asLeafTrack(song->getMasterTrack().getChildByInternalId(track_id))) return;
+  Song::Edit edit(*song, "set distance");
+  song->editTrack(track_id, [&](Track & track) { leafOf(track).setDistance(value); });
+  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_DISTANCE, getCurrentSongName(), track_id, static_cast<int>(std::lround(value * 1000.0f))));
+}
+
 void
 Controller::addNoteColumn(int track_id) {
   auto song = getCurrentSong();
@@ -1903,6 +1919,8 @@ Controller::resendTrackStateToAudio() {
     queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_SOLO, buffer, track_id, leaf->isSolo() ? 1 : 0));
     auto azimuth = leaf->getAzimuth();
     queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_AZIMUTH, buffer, track_id, static_cast<int>(azimuth * 10.0f + (azimuth >= 0.0f ? 0.5f : -0.5f))));
+    queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_ELEVATION, buffer, track_id, static_cast<int>(std::lround(leaf->getElevation() * 10.0f))));
+    queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::SET_TRACK_DISTANCE, buffer, track_id, static_cast<int>(std::lround(leaf->getDistance() * 1000.0f))));
   }
 }
 

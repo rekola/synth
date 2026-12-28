@@ -992,6 +992,9 @@ class Controller {
   void setTrackSendB(int track_id, float value);
   void setTrackSendMain(int track_id, float value);
   void setTrackAzimuth(int track_id, float value);
+  // Degrees, and meters (0: no position). Heard from the next note on.
+  void setTrackElevation(int track_id, float value);
+  void setTrackDistance(int track_id, float value);
 
   // Song edits between begin and end undo as one step (a drag).
   void beginEffectGesture(const std::string & label);
