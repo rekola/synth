@@ -574,7 +574,7 @@ void EffectsRack::sync() {
   bool same = wanted.size() == units_.size();
   for (size_t i = 0; i < wanted.size(); i++) {
     auto & [node, model] = wanted[i];
-    auto kept = std::find_if(units_.begin(), units_.end(), [&, &model = model](auto & unit) { return unit && unit->model == model; });
+    auto kept = std::find_if(units_.begin(), units_.end(), [&, &made_of = model](auto & unit) { return unit && unit->model == made_of; });
     same &= kept != units_.end() && static_cast<size_t>(kept - units_.begin()) == i;
     if (folds(model.kind)) fold_.try_emplace(keyOf(model), first && node > 0 && !path_.contains(node) ? Fold::AUTO : Fold::OPEN);
     units.push_back(kept != units_.end() ? std::move(*kept) : make(node, model));
@@ -1154,20 +1154,20 @@ void EffectsRack::place(bool all) {
 
 void EffectsRack::drawWires() {
   auto & styles = synthStyles();
-  const auto [rows, cols] = body_.getDim();
+  const int rows = body_.getDim().first, cols = body_.getDim().second;
   const int top = view_.rows.offset(), left = view_.cols.offset();
   body_.setBgColor(styles.window_bg_color);
   body_.erase();
   body_.fill();
-  auto put = [&, rows = rows, cols = cols](int row, int col, const char * glyph) {
+  auto put = [&](int row, int col, const char * glyph) {
     row -= top;
     col -= left;
     if (row >= 0 && row < rows && col >= 0 && col < cols) body_.putstr(row, col, glyph);
   };
-  auto down = [&, rows = rows](int col, int from, int to) {
+  auto down = [&](int col, int from, int to) {
     for (int row = std::max(from, top); row < std::min(to, top + rows); row++) put(row, col, glyph::kVerticalLine);
   };
-  auto across = [&, cols = cols](int row, int from, int to) {
+  auto across = [&](int row, int from, int to) {
     for (int col = std::max(from, left); col < std::min(to, left + cols); col++) put(row, col, glyph::kHorizontalLine);
   };
   body_.setFgColor(styles.panel(PanelLook::PLAIN).quiet);
