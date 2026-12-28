@@ -977,7 +977,7 @@ OutlineView::runDetailsAction(DetailsAction action) {
     case DetailsAction::STOP:
       held_preview_key_ = -1;
       getController().chordPlayer().stopAll();
-      getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_STOP));
+      getController().sendNoteEvent(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_STOP));
       break;
     case DetailsAction::TOGGLE_TARGET_PICKER:
       openTargetPicker();
@@ -1064,7 +1064,7 @@ bool OutlineView::keyUp(const cellui::KeyUp & e) {
   }
   if (note_key != held_preview_key_) return false;
   held_preview_key_ = -1;
-  getController().getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_STOP));
+  getController().sendNoteEvent(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_STOP));
   return true;
 }
 
@@ -1199,7 +1199,7 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
       auto event = make_unique<PlaybackControlEvent>(
           PlaybackControlEvent::PREVIEW_POOL_NOTE, "", row.ref_id, midi_note, constants::DEFAULT_NOTE_ON_VELOCITY);
       if (key_ratio) event->setTuningCorrection(ratioCorrectionCents(key_tuning, preview_song.getScale(), *key_ratio));
-      getController().getPlaybackEventQueue().push(std::move(event));
+      getController().sendNoteEvent(std::move(event));
     }
     // A terminal with no Kitty keyboard protocol reports every keystroke
     // as InputEvent::Kind::UNKNOWN (see PatternEditor.cpp's own identical

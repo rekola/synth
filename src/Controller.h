@@ -10,6 +10,7 @@
 #include "instruments/InstrumentProvider.h"
 #include "model/DefaultSong.h"
 #include "playback/AudioBlockEvent.h"
+#include "playback/LiveNotes.h"
 #include "playback/MessageQueue.h"
 #include "playback/PlaybackControlEvent.h"
 #include "playback/ClipPlayer.h"
@@ -669,6 +670,12 @@ class Controller {
   }
 
   MessageQueue<PlaybackControlEvent> & getPlaybackEventQueue() { return playback_event_queue; }
+  // Sends the player an event that begins or ends a note someone plays, and keeps liveNotes(). UI thread only.
+  void sendNoteEvent(std::unique_ptr<PlaybackControlEvent> event) {
+    live_notes_.apply(*event);
+    playback_event_queue.push(std::move(event));
+  }
+  const LiveNotes & liveNotes() const { return live_notes_; }
 
   // Live View clip launching and its clock - see ClipPlayer.h.
   ClipPlayer & getClipPlayer() { return clip_player_; }
@@ -1505,6 +1512,7 @@ class Controller {
   std::shared_ptr<AudioBuffer> current_sample;
   InstrumentProvider instrument_provider;
   MessageQueue<PlaybackControlEvent> playback_event_queue;
+  LiveNotes live_notes_;
   MessageQueue<AudioBlockEvent> visualization_queue;
   std::mutex ui_inbox_mutex_;
   cellui::ThreadInbox * ui_inbox_ = nullptr;

@@ -2,6 +2,7 @@
 
 #include "../model/DegreeGraph.h"
 #include "../model/Song.h"
+#include "../playback/LiveNotes.h"
 
 #include <algorithm>
 #include <cmath>
@@ -51,13 +52,16 @@ int DegreeGraphPanel::squareCols(int rows) const {
   return static_cast<int>(std::lround((rows - kContentRow) * cols_per_row));
 }
 
-void DegreeGraphPanel::show(const Song & song, const std::vector<TrackRow> & places) {
+void DegreeGraphPanel::show(const Song & song, const std::vector<TrackRow> & places, const LiveNotes * live) {
   const bool other_song = song_ != &song;
   const bool other_scale = other_song || !model_ || scale_ != song.getScale() || tuning_ != song.getTuning() || key_ != song.getKey();
   const bool edited = other_scale || version_ != song.getVersion();
   std::vector<std::pair<doc::NodeId, int>> at;
   for (auto & place : places) at.push_back({place.pattern.node(), place.row});
-  if (!edited && at == places_) return;
+  const auto strikes = live ? std::optional(live->strikes()) : std::nullopt;
+  if (!edited && at == places_ && strikes == strikes_) return;
+  const bool live_before = strikes_.has_value();
+  strikes_ = strikes;
   song_ = &song;
   version_ = song.getVersion();
   places_ = std::move(at);
@@ -83,6 +87,17 @@ void DegreeGraphPanel::show(const Song & song, const std::vector<TrackRow> & pla
     }
   }
   std::vector<chords::SoundingNote> sounding;
+  if (live) {
+    if (!live_before || other_scale || live->chords() != live_chord_) before_chord_ = position_;
+    live_chord_ = live->chords();
+    for (auto & note : live->lastStruck()) {
+      if (note.track_id != LiveNotes::kPreview && !chords::playsDegrees(song, note.track_id)) continue;
+      if (auto ratio = scale.noteAt(note.value, note.correction)) sounding.push_back({note.value, *ratio});
+    }
+    if (auto degree = chords::degreeOf(scale, sounding, before_chord_)) position_ = degree;
+    moveCursor();
+    return;
+  }
   for (auto & place : places) {
     if (!chords::playsDegrees(song, place.track_id)) continue;
     auto notes = chords::soundingNotes(scale, place.pattern, place.row);

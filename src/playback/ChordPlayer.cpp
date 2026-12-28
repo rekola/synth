@@ -61,7 +61,6 @@ std::optional<double> ChordPlayer::correctionForRatio(int track_id, std::optiona
 }
 
 void ChordPlayer::sendNote(int track_id, int column, int note, int velocity, bool recorded, std::optional<double> correction) {
-  auto & queue = controller_.getPlaybackEventQueue();
   if (track_id == kPreviewTrack) {
     // Prepared here, on the UI thread, as the single-note preview does.
     auto & provider = controller_.getInstrumentProvider();
@@ -70,7 +69,7 @@ void ChordPlayer::sendNote(int track_id, int column, int note, int velocity, boo
     controller_.prewarmInstrumentForPreview(instrument.get(), note);
     auto event = make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_COLUMN_NOTE, preview_instrument_, note, velocity, column);
     if (correction) event->setTuningCorrection(*correction);
-    queue.push(std::move(event));
+    controller_.sendNoteEvent(std::move(event));
     return;
   }
   const auto cell = noteColumnOf(controller_.getSong(), track_id, column);
@@ -78,15 +77,14 @@ void ChordPlayer::sendNote(int track_id, int column, int note, int velocity, boo
   if (silencedChild(track_id, cell.first)) return;
   auto event = make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, controller_.getCurrentSongName(), cell.first, cell.second, note, velocity);
   if (correction) event->setTuningCorrection(*correction);
-  queue.push(std::move(event));
+  controller_.sendNoteEvent(std::move(event));
 }
 
 void ChordPlayer::glideNote(int track_id, int column, int note, int code, std::optional<double> correction) {
-  auto & queue = controller_.getPlaybackEventQueue();
   if (track_id == kPreviewTrack) {
     auto event = make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_COLUMN_GLIDE, "", column, note, code);
     if (correction) event->setTuningCorrection(*correction);
-    queue.push(std::move(event));
+    controller_.sendNoteEvent(std::move(event));
     return;
   }
   const auto cell = noteColumnOf(controller_.getSong(), track_id, column);
@@ -95,7 +93,7 @@ void ChordPlayer::glideNote(int track_id, int column, int note, int code, std::o
   if (silencedChild(track_id, cell.first)) return; // the player would strike a silent column's glide as a note
   auto event = make_unique<PlaybackControlEvent>(PlaybackControlEvent::GLIDE_NOTE, controller_.getCurrentSongName(), cell.first, cell.second, note, code, constants::DEFAULT_NOTE_ON_VELOCITY);
   if (correction) event->setTuningCorrection(*correction);
-  queue.push(std::move(event));
+  controller_.sendNoteEvent(std::move(event));
 }
 
 void ChordPlayer::playNote(int track_id, int column, int note, std::optional<double> correction) {
@@ -104,12 +102,12 @@ void ChordPlayer::playNote(int track_id, int column, int note, std::optional<dou
 
 void ChordPlayer::stopNote(int track_id, int column, bool recorded) {
   if (track_id == kPreviewTrack) {
-    controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_COLUMN_STOP, "", column));
+    controller_.sendNoteEvent(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_COLUMN_STOP, "", column));
     return;
   }
   const auto cell = noteColumnOf(controller_.getSong(), track_id, column);
   if (recorded && track_id != listening_ && cell.first != track_id) controller_.recordTakeOff(cell.first, cell.second);
-  controller_.getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller_.getCurrentSongName(), cell.first, cell.second));
+  controller_.sendNoteEvent(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, controller_.getCurrentSongName(), cell.first, cell.second));
 }
 
 bool ChordPlayer::columnInUse(int track_id, int column) const {

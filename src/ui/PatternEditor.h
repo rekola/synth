@@ -167,6 +167,13 @@ class PatternEditor : public UIElement {
   int getLiveScene(int track_id) const { return scene_source_->trackBlock(track_id).value_or(0); }
   // `track_id`'s own live-mode position: its playhead while it plays.
   RowAddress getLivePosition(int track_id) const { return scene_source_->trackAddress(track_id, scene_source_->trackCursor(track_id)); }
+  // Where note entry last wrote a note in Live View: the track, or each of a group's chord stack, and the row of its clip.
+  struct Entered {
+    std::vector<std::pair<int, RowAddress>> at;
+    unsigned long long notes = 0; // written so far
+    unsigned long long steps = 0; // cursor moves that entry made, which are not the user's
+  };
+  const Entered & lastEntered() const { return entered_; }
   std::optional<int> selectedLiveScene(int track_id) const {
     return scene_source_->hasClipSelected(track_id) ? scene_source_->trackBlock(track_id) : std::nullopt;
   }
@@ -538,6 +545,10 @@ private:
   NoteCell noteCell(int track_id, RowAddress row, int column);
   Note noteAt(int track_id, RowAddress row, int column);
   void setNoteAt(int track_id, RowAddress row, int column, const Note & note);
+  void noteEntered(int track_id, RowAddress row);
+  // Moves the cursor on from what was entered.
+  void stepFromEntry(int rows);
+  Entered entered_;
   // Gives a track (or each child of a stack) the note columns up to `columns`.
   void ensureColumns(int track_id, int columns);
   void syncNoteColumns(const Song & song);

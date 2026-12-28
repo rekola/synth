@@ -2024,6 +2024,7 @@ void PatternEditor::handleMidiEvent(const MidiEvent & ev) {
   // keyDown()'s own raw-key note entry for the same resolution.
   if (midi_input_.handle(ev, getController(), track_id, options, [this](int id) { return source_->edit(id, source_->cursor()); })) {
     row_edited = true;
+    if (ev.getType() == MidiEvent::NOTE_ON && ev.getVelocity() > 0) noteEntered(track_id, source_->cursor());
   }
 }
 
@@ -2604,7 +2605,7 @@ bool PatternEditor::keyUp(const cellui::KeyUp & e) {
   // handles only actually stopping if it's still genuinely playing
   // (the user may have manually stopped it in the meantime).
   if (active_keyboard_notes_.empty() && pending_step_ != 0) {
-    source_->moveCursor(limitToSelectionPattern(pending_step_));
+    stepFromEntry(pending_step_);
     pending_step_ = 0;
   }
   if (auto_started_playback_ && active_keyboard_notes_.empty()) {
@@ -2766,6 +2767,20 @@ Note PatternEditor::noteAt(int track_id, RowAddress row, int column) {
 void PatternEditor::setNoteAt(int track_id, RowAddress row, int column, const Note & note) {
   auto cell = noteCell(track_id, row, column);
   cell.target.pattern->setNote(cell.target.effective_row, cell.column, note);
+  if (note.isNoteOn()) noteEntered(track_id, row);
+}
+
+void PatternEditor::noteEntered(int track_id, RowAddress row) {
+  if (!isLiveMode()) return;
+  const auto stack = ChordStack::of(getController().getSong(), track_id);
+  entered_.at.clear();
+  for (int id : stack ? stack->children() : std::vector<int>{track_id}) entered_.at.emplace_back(id, source_->trackAddress(id, row));
+  entered_.notes++;
+}
+
+void PatternEditor::stepFromEntry(int rows) {
+  source_->moveCursor(limitToSelectionPattern(rows));
+  entered_.steps++;
 }
 
 bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio, bool root, chords::Register at) {
@@ -3419,7 +3434,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
 	      // key to be released.
 	      if (!auto_started_playback_) pending_step_ = n * edit_step_size; // one step per chord, not per key
 	    } else if (n) {
-              source_->moveCursor(limitToSelectionPattern(n * edit_step_size));
+              stepFromEntry(n * edit_step_size);
             }
 	  }
           if (!hold_tracked_note) settleLastEntry();
@@ -5590,7 +5605,7 @@ bool PatternEditor::enterChordKey(const cellui::KeyDown & e, int key, bool shift
   if (!s.hold) {
     // With no releases to wait for, the entry ends here and the cursor steps on.
     finishChordEntry();
-    if (!transport_owns_row) source_->moveCursor(limitToSelectionPattern(edit_step_size));
+    if (!transport_owns_row) stepFromEntry(edit_step_size);
     settleLastEntry();
   } else if (!transport_owns_row) {
     pending_step_ = edit_step_size;
@@ -6038,7 +6053,7 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
     const int owed = line.rows * step - line.moved;
     line.moved = line.rows * step;
     pending_step_ = std::max(0, pending_step_ - owed);
-    if (owed > 0) source_->moveCursor(limitToSelectionPattern(owed));
+    if (owed > 0) stepFromEntry(owed);
   }
 
   // What is heard uses the very same selected ratio as the written cell.

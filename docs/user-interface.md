@@ -878,13 +878,15 @@ square, as high as the grid, and shows where the grid keeps at least 80 columns 
 
 - **The cursor is the song's position**: the degree whose chord, harmonic or subharmonic, best accounts for the notes that sound
   in all the tracks together. A bass note that is a degree itself decides between chords that fit equally well, and a melody
-  within the present chord does not move the cursor. While the transport is stopped it is the degree at the tracks' own positions
-  in the pattern editor. When nothing sounds it stays.
+  within the present chord does not move the cursor. When nothing sounds it stays.
+- **While the transport is stopped** it is the degree of the chord last played on keys, pads or as a preview, or, on an armed
+  track, of the chord last written, whether or not it sounds. It stays there after the release and when entry steps the cursor on. Once a track's
+  position in the pattern editor is moved it is the degree at the tracks' positions.
 - **The degrees the song goes through** stand out from the rest: those of each scene, its clips
   played together from their start, and of the arrangement's own notes.
 
-It is a guess from the written notes: percussion, audio and tracks in a tuning of their own are left out, and so is what is played live
-without being recorded. A click neither moves the cursor nor plays; the wheel and a drag move the map.
+It is a guess from the written notes: percussion, audio and tracks in a tuning of their own are left out, and so is what is played over a
+running transport without being recorded. A click neither moves the cursor nor plays; the wheel and a drag move the map.
 
 ## Just intonation
 

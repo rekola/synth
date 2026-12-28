@@ -473,7 +473,7 @@ Controller::dropBufferState(const string & name) {
 void
 Controller::stopFocusedClipPreview() {
   if (focused_clip_track_id_ < 0) return;
-  getPlaybackEventQueue().push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_ALL_NOTES, getCurrentSongName(), focused_clip_track_id_));
+  sendNoteEvent(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_ALL_NOTES, getCurrentSongName(), focused_clip_track_id_));
 }
 
 bool
