@@ -142,3 +142,13 @@ Found 2026-07-11, not yet fixed.
   fixed - would need querying the 256 entries at start-up to build the table,
   or an opt-in that sets the theme's own colours and restores the user's on
   exit, including after a crash.
+
+- **A bass key played without writing rings on where the display reports no key releases**
+  (`ChordPlayer::press()`). With edit arm off on such a terminal, a chord key's notes end by
+  themselves after a moment, but a bass key's Bass, or its Tenor with Shift, has no
+  such end and sounds until something else stops it. Not fixed: a bass key would need the
+  chord key's timed audition.
+- **A Bass recorded over two overlapping ones replaces only the first.** Two bass pads
+  held together in a group take are recorded in the Bass's column and in its second voice;
+  a Bass recorded on that row later takes the place of the first and leaves the second
+  voice (`ChordPlayer::press()`; a Tenor clears both, `Controller::clearTakeTenor()`).
