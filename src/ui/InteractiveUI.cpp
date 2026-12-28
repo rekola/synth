@@ -1684,12 +1684,16 @@ void InteractiveUI::updateDegreePanel() {
     places.push_back({track_id, clip.getLeafPattern(), row % length});
   };
   if (degree_source_.kind == DegreeSource::Kind::STRUCK) {
-    degree_panel_->show(song, places, &getController().liveNotes());
+    const auto & live = getController().liveNotes();
+    const bool on_degrees = live.lastTrack() == LiveNotes::kPreview || chords::playsDegrees(song, live.lastTrack());
+    degree_panel_->show(song, places, &live, on_degrees ? live.chordDegree() : std::nullopt);
     return;
   }
   if (degree_source_.kind == DegreeSource::Kind::ENTERED) {
-    for (auto & [track_id, at] : pattern_editor_->lastEntered().at) addClip(track_id, at.block, at.row);
-    degree_panel_->show(song, places);
+    const auto & entered = pattern_editor_->lastEntered();
+    for (auto & [track_id, at] : entered.at) addClip(track_id, at.block, at.row);
+    const bool on_degrees = std::any_of(entered.at.begin(), entered.at.end(), [&](const auto & at) { return chords::playsDegrees(song, at.first); });
+    degree_panel_->show(song, places, nullptr, on_degrees ? entered.degree : std::nullopt);
     return;
   }
   for (int track_id : song.getPlayableTrackIds()) {

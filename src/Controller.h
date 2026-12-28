@@ -676,9 +676,9 @@ class Controller {
     live_notes_.apply(*event);
     playback_event_queue.push(std::move(event));
   }
-  // The same for several the player takes together, such as a chord's.
-  void sendNoteEvents(std::vector<std::unique_ptr<PlaybackControlEvent>> events) {
-    for (auto & event : events) live_notes_.apply(*event);
+  // The same for several the player takes together, such as a chord's; `degree` is LiveNotes::chordDegree().
+  void sendNoteEvents(std::vector<std::unique_ptr<PlaybackControlEvent>> events, std::optional<std::size_t> degree = std::nullopt) {
+    for (auto & event : events) live_notes_.apply(*event, degree);
     playback_event_queue.pushAll(std::move(events));
   }
   const LiveNotes & liveNotes() const { return live_notes_; }

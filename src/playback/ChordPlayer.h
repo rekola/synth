@@ -83,8 +83,9 @@ class ChordPlayer {
   // Sounds a chord given as its notes, all together, in place of one sounded so before: for kChordTime, or `held` until
   // releaseChord(). On a stack the notes are in the columns of the register, in their order, so the track that has the register
   // plays them. To hear it, nothing is written or recorded.
+  // `degree` is the one it is a chord of (LiveNotes::chordDegree()).
   // False where the track is not one that plays notes of the song's tuning (percussion, an effect, a group with no instrument).
-  bool soundChord(int track_id, chords::Register at, const std::vector<chords::Placed> & notes, bool held = false);
+  bool soundChord(int track_id, chords::Register at, const std::vector<chords::Placed> & notes, bool held = false, std::optional<std::size_t> degree = std::nullopt);
   void releaseChord();
   // Ends it at once, held or not.
   void stopChord();
@@ -247,5 +248,9 @@ class ChordPlayer {
   Audition audition_;
   int gathering_ = 0; // the Togethers alive
   std::vector<std::unique_ptr<PlaybackControlEvent>> gathered_;
+  std::optional<std::size_t> gathered_degree_; // LiveNotes::chordDegree() of them
+  // Says which degree's key the chord being gathered is of. A held bass key is under it: a Bass is no part of the key's chord,
+  // and a bass key's Tenor is its lowest.
+  void gatherDegree(int track_id, const chords::ScaleChords & scale, int note, std::optional<std::size_t> ratio);
   Line bass_line_, chord_line_;
 };

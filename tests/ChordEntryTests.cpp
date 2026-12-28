@@ -5185,3 +5185,34 @@ TEST(the_live_degree_graph_leaves_the_auditioned_chord_when_the_transport_starts
   f.play('q'); // played over the song: not part of it
   CHECK(f.degree() == "G");
 }
+
+// The harmonic fifth of E and the subharmonic one of B are the same two notes: the key tells them apart.
+TEST(the_live_degree_graph_shows_the_degree_whose_key_played_a_fifth) {
+  for (bool armed : {false, true}) {
+    DegreeGraphFixture f(armed);
+    f.chord_keys_shifted = false; // Tenors
+    const char b = static_cast<char>(keyFor("B")), e = static_cast<char>(keyFor("E"));
+    f.play(b);
+    CHECK(f.shows("B subharmonic fifth"));
+    CHECK(f.degree() == "B");
+    f.play(e);
+    CHECK(f.shows("E subharmonic fifth"));
+    CHECK(f.degree() == "E");
+    // Hammered on from E, and back.
+    f.down(e);
+    f.wait();
+    f.down(b);
+    f.wait();
+    CHECK(f.degree() == "B");
+    f.up(b);
+    f.wait();
+    CHECK(f.degree() == "E");
+    f.up(e);
+    f.wait();
+    // The Tenor of a bass key.
+    f.downShift('m');
+    f.wait();
+    CHECK(f.degree() == "A");
+    f.upShift('m');
+  }
+}

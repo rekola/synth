@@ -881,7 +881,8 @@ square, as high as the grid, and shows where the grid keeps at least 80 columns 
   in all the tracks together. A bass note that is a degree itself decides between chords that fit equally well, and a melody
   within the present chord does not move the cursor. When nothing sounds it stays.
 - **While the transport is stopped** it is the degree of the chord last played on keys, pads or as a preview, or, on an armed
-  track, of the chord last written, whether or not it sounds. It stays there after the release and when entry steps the cursor on. Once a track's
+  track, of the chord last written, whether or not it sounds. A chord played by one key shows that key's degree: B's subharmonic fifth and E's
+  harmonic fifth are the same two notes. Over a held bass note the notes decide, as in the song. It stays there after the release and when entry steps the cursor on. Once a track's
   position in the pattern editor is moved it is the degree at the tracks' positions.
 - **The degrees the song goes through** stand out from the rest: those of each scene, its clips
   played together from their start, and of the arrangement's own notes.
