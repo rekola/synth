@@ -95,5 +95,8 @@ such a note at its key's own ratio.
 6. **The Launchpad.** Whether the lattice suits the hands, and which registers a Launchpad plays: one device to a register, a grid split between
    registers, a register selector, or something else. A pad always plays the Tenor's closing note, which is the Alto's anchor, a boundary the two
    registers share; it sounds on the Alto's track. Which instrument a shared note should finally have is open.
+   Who owns it is open too. An Alto held under a bass key's Tenor supplies the Tenor's closing note where its anchor is that very note, and the
+   note stays the Alto's: let go of the Alto first and the held Tenor goes on without its closing note. No shared ownership is built for this;
+   the exception for a matching Alto may instead be removed after musical testing, so that every Tenor replaces every Alto.
 7. **Modulation between the scales**, and how it meets the degree graph.
 8. **The structural model of the degree graph** (`plans/degree-graph.md`).

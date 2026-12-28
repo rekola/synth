@@ -3477,7 +3477,6 @@ TEST(a_tenor_replaces_one_entered_another_way) {
     for (auto first : {From::PAD, From::KEY, From::BASS_KEY}) {
       for (auto second : {From::PAD, From::KEY, From::BASS_KEY}) {
         if (first == second) continue;
-        if (first == From::PAD && second == From::KEY) continue; // tested as chord keys are
         for (bool quick : {false, true}) {
           OverlapFixture alone(way);
           alone.enter(second, true, true);
