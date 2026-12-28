@@ -25,7 +25,6 @@ constexpr int kScreenMarginRows = 3, kScreenMarginCols = 6, kMinRows = 24, kMinC
 constexpr int kMovementRows = 3;
 // Rows that are not the graph: the title, the degree, what it leads to, what was played, the keys and the gaps.
 constexpr int kOtherRows = 9 + kMovementRows;
-constexpr std::size_t kNearestOfEach = 2; // how many of the nearest degrees of each are always joined to it
 constexpr int kOctave = 4;                // the octave a degree is first sounded in from the graph
 constexpr double kZoomStep = 1.25;
 
@@ -70,7 +69,7 @@ class DegreeGraphModel : public cellui::GraphModel {
     std::vector<float> weights;
     std::vector<std::size_t> ratios;
     for (auto & degree : degrees) ratios.push_back(degree.ratio);
-    for (auto & edge : chords::degreeEdges(ratios, kNearestOfEach)) {
+    for (auto & edge : chords::degreeEdges(ratios, chords::kNearestOfEach)) {
       joined.push_back({static_cast<uint32_t>(edge.a), static_cast<uint32_t>(edge.b)});
       weights.push_back(static_cast<float>(std::clamp(edge.affinity, 0.0, 1.0)));
     }

@@ -71,6 +71,7 @@ Transition transition(const Degree & from, Register sounding, const Degree & to,
 // The pairs of notes worth an edge, by degreeAffinity(): those with fewer than `most` nearer ones at either end, and the nearest
 // that join notes these leave apart, so that every note can be reached. Pairs equally near are taken or left together, so the
 // order of the notes does not matter. By the indices into `ratios` (the lower first), the nearest first.
+constexpr std::size_t kNearestOfEach = 2; // what the degree graph is drawn with
 struct DegreeEdge {
   std::size_t a = 0, b = 0;
   double affinity = 0.0;

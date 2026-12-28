@@ -190,6 +190,7 @@ add_library(synth_engine STATIC
 	src/model/PatternBlockOps.cpp
 	src/model/JustIntonation.cpp
 	src/model/DegreeGraph.cpp
+	src/model/SongDegrees.cpp
 	src/model/Chords.cpp
 	src/model/ChordStack.cpp
 	src/model/PatternGrid.cpp
@@ -414,6 +415,7 @@ if(SYNTH_BUILD_INTERACTIVE)
     endif()
     target_sources(synth_ui PRIVATE
       src/ui/DegreeGraphDialog.cpp
+      src/ui/DegreeGraphPanel.cpp
       src/ui/ClipProperties.cpp
       src/ui/EffectsRack.cpp
       src/ui/RackLayout.cpp

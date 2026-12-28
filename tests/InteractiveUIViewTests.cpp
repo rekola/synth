@@ -3950,3 +3950,58 @@ TEST(a_nested_track_is_named_in_the_arrangement_grid) {
   f.step();
   CHECK(f.text().find("T0 Lead") != std::string::npos);
 }
+
+// Beside the clip grid on a large display, with the cursor on the degree of what the playing clip sounds.
+TEST(live_view_shows_the_songs_degree_on_a_map_where_there_is_room) {
+  DriverUI f;
+  auto & song = f.controller->getSong();
+  const int track = song.getPlayableTrackIds().front();
+  auto setScale = [&](Scale scale) {
+    song.setScale(scale);
+    f.step();
+  };
+  {
+    Song::Edit edit(song, "clip");
+    song.setTuning(Tuning::EDO53);
+    song.setScale(Scale::OTONAL);
+    auto clip = song.ensureClipAt(track, 0);
+    clip.setId(song.generateUniqueClipId());
+    clip.setLength(16);
+    clip.setLooping(true);
+    clip.getLeafPattern().setNote(0, 0, Note("C", Tuning::EDO53, 128, 0, 2));
+    clip.getLeafPattern().setNote(4, 0, Note("G", Tuning::EDO53, 128, 0, 2));
+  }
+  auto shown = [&] { return f.text().find("Degrees") != std::string::npos; };
+  auto degree = [&] {
+    const auto parts = f.driver.parts(f.driver.find(cellui::Role::Graph, "Degrees"));
+    return parts.empty() ? std::string() : parts.front().name;
+  };
+  auto play = [&](int clock) {
+    PlaybackInfo info;
+    info.setIsPlaying(true);
+    info.setTempo(120);
+    LiveTrackInfo live;
+    live.clip_index = 0;
+    info.setLiveTracks({{track, live}});
+    info.setLiveClock(clock);
+    f.controller->setPlaybackInfo(info);
+    f.step();
+  };
+  f.step();
+  CHECK(!shown());
+  f.resize(70, 220);
+  CHECK(shown());
+  CHECK(degree().empty()); // no clip is chosen and nothing plays
+  play(1);
+  CHECK(degree() == "C");
+  play(5);
+  CHECK(degree() == "G");
+  play(16); // the clip's next pass
+  CHECK(degree() == "C");
+  setScale(Scale::MAJOR); // no chords, and so no degrees to find
+  CHECK(!shown());
+  setScale(Scale::OTONAL);
+  CHECK(shown());
+  f.execute("toggle-scopes");
+  CHECK(!shown());
+}

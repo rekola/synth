@@ -137,7 +137,7 @@ commandDescription(std::string_view name) {
       {"toggle-edit-arm", "Arm or disarm writing notes from a pad controller into the pattern editor"},
       {"toggle-record-quantize", "Snap recorded notes to rows, or keep their raw timing"},
       {"toggle-fullscreen", "Fill the screen with the window, or leave fullscreen"},
-      {"toggle-scopes", "Show or hide the spectrum and direction scopes"},
+      {"toggle-scopes", "Show or hide the scopes and the degree graph"},
       {"next-instrument", "Give the current instrument track the next instrument of the pool"},
       {"previous-instrument", "Give the current instrument track the previous instrument of the pool"},
       {"toggle-solo", "Solo or unsolo the current track"},

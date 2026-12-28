@@ -32,7 +32,7 @@ Each shows only where there is room for it. In Arrangement view the grid
 keeps at least 40 columns, and the scopes are added in the order Level,
 Spectrum, DirAC, Waveform (all four from 156 columns). In Live View the
 outline keeps at least 20 rows, and the order is Spectrum, DirAC, Waveform
-(all three from 41 rows).
+(all three from 41 rows). The degree graph goes with them ([below](#the-degree-graph-in-live-view)).
 
 All of them show the current song before the limiter, so they show what it
 is given to limit.
@@ -863,6 +863,22 @@ to elaborate the harmony is to change the *register*, and to modulate is to chan
 | Ctrl with `+` / `-` / `0` | zoom in / out / show the whole graph |
 | `+` / `-` / `0`, `q` | zoom, or close with `q`, where the key has no note |
 | Escape, C-g | close |
+
+### The degree graph in Live View
+
+Live View has a small copy of the graph at the right of the clip grid, which follows the song. It is
+square, as high as the grid, and shows where the grid keeps at least 80 columns beside it and is at least 14 rows high.
+`toggle-scopes` hides it with the scopes. The dialog above is separate: it knows nothing of the song.
+
+- **The cursor is the song's position**: the degree whose chord, harmonic or subharmonic, best accounts for the notes that sound
+  in all the tracks together. A bass note that is a degree itself decides between chords that fit equally well, and a melody
+  within the present chord does not move the cursor. While the transport is stopped it is the degree at the tracks' own positions
+  in the pattern editor. When nothing sounds it stays.
+- **The degrees the song goes through** stand out from the rest: those of each scene, its clips
+  played together from their start, and of the arrangement's own notes.
+
+It is a guess from the written notes: percussion, audio and tracks in a tuning of their own are left out, and so is what is played live
+without being recorded. A click neither moves the cursor nor plays; the wheel and a drag move the map.
 
 ## Just intonation
 
