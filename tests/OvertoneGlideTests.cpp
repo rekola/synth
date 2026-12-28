@@ -75,6 +75,16 @@ TEST(shared_overtones_come_from_the_gamut_ratios) {
   CHECK(shared_overtones::step(scale, 53, key(t, "E4"), key(t, "G4")) == 6);
 }
 
+// Two ratios on a key: the note's correction says which it is. From A♭ (8/5), 28/15 is 7/6 above, and 15/8 is not.
+TEST(shared_overtones_are_of_the_ratio_a_note_is_tuned_to) {
+  auto scale = just_intonation::scaleCorrectionsFor(Tuning::EDO53, Scale::OTONAL, 0);
+  const Ratio from{8, 5}, borrowed{28, 15}, native{15, 8};
+  const int base = 5 * 53, sounding = base + from.steps(53), target = base + native.steps(53);
+  CHECK(shared_overtones::step(scale, 53, sounding, target, from.correctionCents(53), borrowed.correctionCents(53)) == 7);
+  CHECK(shared_overtones::step(scale, 53, sounding, target, from.correctionCents(53), native.correctionCents(53)) == 75);
+  CHECK(shared_overtones::step(scale, 53, sounding, target) == 75);
+}
+
 // The ratios are the key's, so a song in D finds D-A a fifth.
 TEST(shared_overtones_follow_the_songs_key) {
   const Tuning t = Tuning::EDO12;

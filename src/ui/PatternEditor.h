@@ -16,7 +16,6 @@
 #include "PatternSource.h"
 #include "ChordGrouper.h"
 #include "ScenePatternSource.h"
-#include <cellui/Checkbox.h>
 #include <cellui/ChoiceList.h>
 #include <cellui/InlineEditor.h>
 #include "LevelMeter.h"
@@ -91,7 +90,7 @@ class PatternEditor : public UIElement {
   // The 7-bit pressure on a pad whose press padNoteInput() took: heard in the notes it sounds, and stored after
   // the ones it wrote while the transport runs.
   void padPressure(int pad_id, int velocity);
-  bool padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio = std::nullopt, bool root = false);
+  bool padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio = std::nullopt, bool root = false, chords::Register at = chords::Register::TENOR);
   // The focus level is still easing: the loop keeps drawing frames.
   bool isAnimating() const {
     return fades_.active(uiNow()) || focus_fade_drawn_ || rowsShifted() || flash_decaying_ || chord_entry_.pending || hammerBackWaiting() || palette_drawn_ != chord_palette_.open || (chord_palette_.open && chord_palette_.window.animating()) || audition_.active || !arpeggio_.values.empty();
@@ -462,6 +461,8 @@ private:
     bool root = false;                // a root key's note: a chord key played with it joins it
     std::vector<int> mid_columns;     // a bass key's Tenor: the columns it writes and sounds in
     std::vector<int> mid_values;      // the note sounding in each of them, -1 for none
+    NoteOwner owner = 0;              // of the note columns it wrote; 0 once another entry has taken its place
+    bool pad = false;                 // a Launchpad pad: no key hammers from it
     int off_column = -1;              // a bass key: the bass column its release ends (-2: it wrote none), else the sounding column
     std::optional<std::size_t> ratio; // the root's gamut note
     bool shifted = false;             // pressed with Shift (a bass key's Tenor, a chord key's Soprano)
@@ -494,7 +495,7 @@ private:
   // sounding together.
   bool isKeyColumnLiveHeld(int track_id, int note_column) const {
     for (auto & [ id, note ] : active_keyboard_notes_) {
-      if (note.track_id == track_id && note.note_column == note_column) return true;
+      if (note.track_id == track_id && note.note_column == note_column && !note.silent_bass) return true;
     }
     return false;
   }
@@ -546,12 +547,12 @@ private:
     bool hold = false;    // the display reports key releases
     bool pending = false; // the completion is still to come
     bool applied = false; // a completion is written
+    NoteOwner owner = 0;  // of the columns it wrote
     int track_id = -1;
     RowAddress row;
     int column = 0;           // the first column the chord key writes (after the bass key's)
     int bass_column = 0;      // the cursor's first note column: the bass's
     int width = 1;            // the columns the chord key writes: the cursor's, less the bass key's
-    chords::Completion chord; // what the Chord level was read from, if anything
     bool has_chord = false;
     int delay = 0;
     int written = 0; // note columns written, from `column`
@@ -577,6 +578,7 @@ private:
     std::optional<int> value; // the note sounding in it
     int written = -1;         // the note column it is written in
     int live = -1;            // the column it sounds in
+    std::optional<std::size_t> ratio; // of the value
   };
   struct HammerKey {
     int key;
@@ -586,6 +588,7 @@ private:
   struct HammerLine {
     int track_id = -1;
     bool shifted = false;
+    NoteOwner owner = 0;         // its first key's
     std::optional<int> root;     // the note the notes are moved from, once one has been hammered
     RowAddress first_row;        // where the first key wrote
     int rows = 1;                // rows written, the first included
@@ -599,13 +602,20 @@ private:
     bool active() const { return !keys.empty(); }
   };
   HammerLine hammer_bass_, hammer_chord_;
-  bool hammerOn(int key, int track_id, int note, std::optional<std::size_t> ratio, bool bass, bool transport_owns_row);
-  bool startHammerLine(HammerLine & line, bool bass, int track_id);
+  bool hammerOn(int key, int track_id, int note, std::optional<std::size_t> ratio, bool bass, bool shifted, bool transport_owns_row);
+  bool startHammerLine(HammerLine & line, bool bass, int track_id, bool shifted);
   void hammerTo(HammerLine & line, bool bass, const HammerKey & target, bool transport_owns_row);
   // Makes the hammer-off that waited for the other keys' release.
   // The width a chord key writes at: its Tenor without Shift, with Shift the Alto, each as far as the cursor reaches.
   int chordKeyWidth(int track_id, bool shifted) const;
-  void writeReleaseOff(int row, int track_id, int column, int delay);
+  void writeReleaseOff(int row, int track_id, int column, int delay, NoteOwner owner);
+  // Controller::claimNoteColumn() for a column of the track, or of the group's stack.
+  void claimColumn(int track_id, int column, NoteOwner owner);
+  bool ownsColumn(int track_id, int column, NoteOwner owner) const;
+  // A chord key whose notes another entry has taken the place of: down as a key, it owns nothing.
+  void supersedeChordKeys();
+  // Ends a hammer line of chord keys, whose keys are still down, for a pad's chord to be struck.
+  void endChordHammer();
   void hammerBackDue(std::chrono::steady_clock::time_point now, bool force);
   bool hammerBackWaiting() const { return hammer_bass_.back || hammer_chord_.back; }
   // A release of a key of a line: true where it was one and the line has dealt with it.
@@ -658,11 +668,32 @@ private:
   ActiveKeyboardNote * lowestBass(int track_id);
   // Writes the Tenor in the columns after a bass column (an empty column where the scale lacks the note), in an open
   // Song::Edit, and sounds it with `held`.
-  void writeBassMid(ActiveKeyboardNote * held, int track_id, RowAddress row, int bass_column, int bass_value, std::optional<std::size_t> ratio, int delay, int velocity);
-  bool registerEmpty(int track_id, RowAddress row, int from, int to, const std::vector<int> & own);
-  // A key's register (0 Bass, 1 Tenor, 2 Alto) written on a row: the notes of the other registers (the first eight columns) go unless they fit it
-  // (a Bass fits an Alto) or belong to the same entry (`own`, absolute columns).
-  void clearUnfitting(int track_id, RowAddress row, int first_column, int writes, const std::vector<int> & own, bool rectangle);
+  void writeBassMid(ActiveKeyboardNote * held, int track_id, RowAddress row, int bass_column, const chords::Levels & levels, bool closing, int delay, int velocity);
+  // An Alto written on a row: the Tenor goes, less the notes of the same entry (`own`, absolute columns); the Bass stays. Entered
+  // over several rows it clears them all, its arpeggio's rectangle.
+  void clearForAlto(int track_id, RowAddress row, int first_column, const std::vector<int> & own);
+  // Clears what a Tenor replaces: the Tenor and the whole Alto, whose anchor its closing note is, in `rows` rows. The Bass and
+  // the Soprano stay.
+  void clearForTenor(int track_id, RowAddress row, int rows, int first_column, const std::vector<int> & own = {});
+  // The columns of an Alto held on the row, which a bass key's Tenor leaves where the Alto supplies its closing note.
+  std::vector<int> heldAlto(int track_id, RowAddress row) const;
+  // Whether the Alto held on the track has this very note, value and ratio, in its first column.
+  bool altoSupplies(int track_id, const chords::Column & closing) const;
+  // One Tenor sounds on a track, whichever way it was entered: a new one ends the one before it, its notes still to sound
+  // included, and its key, still down, owns nothing more. What was ended: the columns written, and by whom from which row.
+  struct Ended {
+    int column, row;
+    NoteOwner owner;
+  };
+  std::vector<Ended> endBassTenors(int track_id);
+  // The same for the chord entry the chord keys hold, hammered or not.
+  std::vector<Ended> endHeldChord(int track_id);
+  // The offs of what was ended on an earlier row, once the new notes are written: in the columns they leave empty.
+  void writeEnds(int track_id, int row, int delay, const std::vector<Ended> & ended);
+  // What a bass key with Shift enters.
+  chords::Levels bassTenorLevels(int track_id, int bass_value, std::optional<std::size_t> ratio);
+  // Deletes the notes of a column in `rows` rows from `row`; note-offs stay.
+  void clearColumn(int track_id, RowAddress row, int rows, int column);
   void logBassName(int track_id, int bass_value, std::optional<std::size_t> ratio);
   void writeStack(int track_id, RowAddress row, int first_column, const std::vector<chords::Column> & columns, const std::vector<chords::Spread> & spreads, int delay, int velocity, ActiveKeyboardNote * held);
 
@@ -675,6 +706,7 @@ private:
     int track_id = -1;
     RowAddress row;
     int column = 0;
+    int register_column = 0; // the first column of the register the entry wrote, from the Bass column; 0 for a note
     std::vector<int> given;
     std::map<int, std::size_t> ratios; // the gamut note of a given note, where known
     Version version;
@@ -698,6 +730,9 @@ private:
     std::map<int, std::size_t> ratios; // the gamut note of a given note, where known
     int bass = -1;                     // the note in the bass column, which the palette leaves alone and names the chord over
     int size = 4;
+    bool tenor = false; // on the Tenor's columns, whose chords are the note's power chords
+    // The fewest notes a chord may have: an Alto is a triad or more, and a cursor of one column has no registers.
+    static int leastSize(int width) { return width > 1 ? chords::kTriadColumns : chords::kTenorColumns; }
     int span = 0; // note columns the session rewrites, from `column`
     std::vector<Note> original;
     std::vector<Note> original_prefix; // preceding registers, saved for multi-row palette cancellation
@@ -711,7 +746,6 @@ private:
     bool pressing = false, press_on_line = false;
     std::chrono::steady_clock::time_point last_tick; // the list eases where the display scrolls smoothly
     bool unrecognised = false; // opened on a row that is no chord of the list: nothing is offered as the current one
-    bool on_checkbox = false; // the keyboard focus is on the "Borrowed chords" check box, not the list
   };
   ChordPalette chord_palette_;
   static constexpr int kPaletteColumns = chords::kMaxSize;
@@ -720,9 +754,6 @@ private:
   bool palette_drawn_ = false;
   std::unique_ptr<cellui::Plane> palette_plane_;
   std::unique_ptr<cellui::Plane> palette_list_plane_; // the chords' rows over the panel's, so the display can shift them
-  std::unique_ptr<cellui::Checkbox> palette_box_; // on palette_plane_
-  // Sets the song's borrowed-chords setting and rebuilds the open palette's candidates at once.
-  void setBorrowedChords(bool enabled);
   // Moves the open palette's selection on (1) or back (-1); opens a closed one, `direction` lines from the chord in the pattern.
   void stepChordPalette(int direction);
   void readBass(int track_id, RowAddress row, int column, ChordPalette & palette);
@@ -744,8 +775,8 @@ private:
   bool chordPaletteKey(const cellui::KeyDown & e);
   void renderChordPalette();
   // The pitched notes side by side from a note column, at most kPaletteColumns.
-  // The notes of the chord at the cursor; with `ratios`, the gamut note each one stands for (by its correction).
-  std::vector<int> chordAt(int track_id, RowAddress row, int column, std::map<int, std::size_t> * ratios = nullptr);
+  // The notes of the chord at the cursor; with `ratios`, the gamut note each one stands for (by its correction). `tenor`: of a Tenor.
+  std::vector<int> chordAt(int track_id, RowAddress row, int column, std::map<int, std::size_t> * ratios = nullptr, bool tenor = false);
   // Writes a chord's notes (in column order) from `column`, each in its own column: on the cursor's first row, or
   // with a cursor of more rows as an arpeggio, note i in row i (the last row takes the notes beyond it).
   // Everything else under the cursor (`columns` columns, at least its width, in every row it covers) is
@@ -766,6 +797,7 @@ private:
     int velocity;
     std::optional<std::size_t> ratio; // the pad's gamut note, where the scale has one
     bool root = false;                // a root device's pad: never completed to a chord
+    chords::Register at = chords::Register::TENOR; // where its chord is played otherwise
   };
   std::optional<PadNote> pad_note_;
   void setEditArmed(bool armed, bool announce = true);

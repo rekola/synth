@@ -38,7 +38,7 @@ static inline std::string to_string(Tuning tuning) {
 // isomorphic grid's own layout math) and Song::getScaleDegreesWindow() (the step
 // sequencer's own scale-to-pitch-class resolution) both need this and
 // must never drift apart.
-static inline int edoStepsFor(Tuning tuning) {
+constexpr int edoStepsFor(Tuning tuning) {
   switch (tuning) {
   case Tuning::EDO12: return 12;
   case Tuning::EDO19: return 19;

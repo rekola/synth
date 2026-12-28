@@ -425,7 +425,7 @@
                         addVoice(column, move(voice));
                         // A later glide in this column is measured from this note.
                         glide_anchors_[column] = {static_cast<double>(getFrequencyFor(tuning, note_value)), note_override_.has_detune ? note_override_.detune_cents : 0.0f};
-                        sounding_notes_[column] = note_value;
+                        sounding_notes_[column] = {note_value, ownCorrection()};
                       }
 
                       // noteOn() with a per-note override, as a pattern note's fx gives one.
@@ -639,7 +639,7 @@
                         const float fine = note_override_.has_detune ? note_override_.detune_cents : 0.0f;
                         const double cents = 1200.0 * std::log2(static_cast<double>(getFrequencyFor(tuning, note_value)) / anchor->second.hz) + static_cast<double>(fine - anchor->second.fine_cents);
                         target->setPitchGlideTarget(cents);
-                        sounding_notes_[column] = note_value; // the pitch it is going to
+                        sounding_notes_[column] = {note_value, ownCorrection()}; // the pitch it is going to
                         glide_in_use_ = true;
                         setGlideRate(column, {column, note_override_.glide_cents_per_frame, note_override_.glide_frames, note_override_.glide_instant});
                         return true;
@@ -694,7 +694,7 @@
                         auto sounding = sounding_notes_.find(column);
                         VoiceState * target = soundingVoice(column);
                         if (sounding == sounding_notes_.end() || !target) return false;
-                        target->setOvertoneTarget(shared_overtones::step(scale, edoStepsFor(tuning), sounding->second, note_value));
+                        target->setOvertoneTarget(shared_overtones::step(scale, edoStepsFor(tuning), sounding->second.value, note_value, sounding->second.correction, ownCorrection()));
                         overtone_in_use_ = true;
                         setOvertoneRate(column, {column, note_override_.overtone_per_frame, note_override_.overtone_frames, note_override_.overtone_instant});
                         return true;
@@ -745,7 +745,13 @@
                       std::unordered_map<int, GlideRate> overtone_rates_;
                       bool overtone_in_use_ = false;
                       // Per column: the note whose pitch its newest voice sounds (or glides to).
-                      std::unordered_map<int, int> sounding_notes_;
+                      struct SoundingNote {
+                        int value = 0;
+                        std::optional<double> correction;
+                      };
+                      // The correction the note being started is written with.
+                      std::optional<double> ownCorrection() const { return note_override_.has_detune ? std::optional<double>(note_override_.detune_cents) : std::nullopt; }
+                      std::unordered_map<int, SoundingNote> sounding_notes_;
                       bool glide_in_use_ = false;
 
                       // The slide position (cents) `extra` frames into the coming chunk: the

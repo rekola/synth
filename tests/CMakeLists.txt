@@ -29,11 +29,11 @@ add_executable(synth_tests
 	DeviceLabelsTests.cpp
 	PatternBlockOpsTests.cpp
 	JustIntonationTests.cpp
-	ChordMovementTests.cpp
+	DegreeGraphTests.cpp
 	ChordsTests.cpp
 	ChordLevelsTests.cpp
 	HammerTests.cpp
-	BorrowedChordsTests.cpp
+	AnchoredChordsTests.cpp
 	GamutTests.cpp
 	DiamondScaleTests.cpp
 	SeikilosTests.cpp

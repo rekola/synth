@@ -29,9 +29,34 @@ above it. It is described in [drums-and-sequencer.md](drums-and-sequencer.md).
 
 With nothing recording and no clip open for step editing, a pad also reaches the pattern editor, whichever widget has
 the keyboard (see [Edit arm](user-interface.md#edit-arm)). Armed, it enters its note at the cursor: the
-cursor steps down by the edit step, and on a group track pads held together make a chord. Disarmed, a group track
-still completes the pads held together to a chord, which is named and played and not written. Neither the device's
+cursor steps down by the edit step, and on a group track a pad enters the Tenor of its note, the power chord, in the Tenor's columns and so on the track that has
+that register. Disarmed, a pad plays the same and nothing is written, and a take on the group records the same. The Tenor is
+provisional, as the one register every degree of otonal and utonal has: which registers a Launchpad, or each of several, should play is not decided. A
+pad whose note has no fifth (the Diamond's tritones) plays that note alone, and never another register. On a track of its own
+a pad plays one note, and the root device of two grouped Launchpads plays the Bass. Neither the device's
 mode nor where the notes go follows the window's focus. `toggle-edit-arm` arms and disarms it.
+
+The Tenor always comes with its closing note, which balances it, whether the chord stands on its root or hangs from it. That note is a
+boundary the two registers share: it closes the Tenor and is the Alto's anchor, and it sounds on the Alto's track. (Which
+instrument should finally have a shared note is open.) The registers are played and let go independently, but a new
+Tenor moves the Alto's anchor, so entering one replaces, in every row of the cursor:
+
+| Register | |
+|---|---|
+| Bass | stays |
+| Tenor | replaced |
+| Alto | cleared, whatever it was, and the closing note written as its anchor |
+| Soprano | stays |
+
+It is the same with the transport stopped or running and in a take over a group's clips, and for a Tenor from the computer
+keyboard. An entry is one undo step (a take is one as a whole). Note-offs stay, as they end earlier notes. A pad that only
+plays changes nothing on the row.
+
+A chord pad pressed while another is held strikes its chord and ends the other's, armed or not and in a take; pads do not glide
+as the computer keyboard's keys do. Once the transport has moved on, the new chord is written on the row reached. The first pad
+is then out of play: holding it on or letting it go changes nothing. A pad let go ends its notes with note-offs on the row
+reached, never over a note that is there. The same goes for a pad pressed while a key's Alto or Tenor is
+held, a Tenor of a bass key with Shift included, and the other way about; a Bass that is held goes on.
 
 On a Launchpad X or Pro MK3, pressing harder on a held pad is heard in the notes it sounds, those of a chord and of a
 group track's stack included. To have pressure move a filter, the pitch or the volume, route aftertouch to it
@@ -267,7 +292,9 @@ Arming a group that has a chord stack arms the group as one. A press on an empty
 every track of the stack, at the next bar. The pads then play the stack, and each note is recorded in the clip of the
 track that sounds it; the clips loop at one length. Pressing the slot again stops the take. A press on a slot that
 already holds clips launches them. A scene button treats the group's tracks the same way, and picking one of them in the
-Record Arm picker disarms the group. Glides are recorded as new notes.
+Record Arm picker disarms the group. A chord is recorded whole on the row its pad or
+key was pressed on, though its notes start a little apart: without quantizing, their delays say when, and a delay ends with its
+row. The glides of the computer keyboard's hammer-ons are recorded as new notes.
 
 ### Session Record (98)
 

@@ -23,7 +23,7 @@ struct Call {
   int pad_id;
 };
 
-LaunchpadPadEvent pad(LaunchpadPadEvent::Kind kind, int x = 4, int y = 0) {
+LaunchpadPadEvent pad(LaunchpadPadEvent::Kind kind, int x = 3, int y = 1) {
   return LaunchpadPadEvent(0, x, y, kind, 100, LaunchpadProtocol::Model::MINI_MK3);
 }
 
@@ -37,7 +37,7 @@ TEST(launchpad_pad_is_offered_to_the_editor_and_its_release_follows) {
   LaunchpadManager manager;
   std::vector<Call> calls;
   bool take = true;
-  manager.setEditorNoteInput([&](int note, int velocity, bool press, int pad_id, std::optional<std::size_t>, bool) {
+  manager.setEditorNoteInput([&](int note, int velocity, bool press, int pad_id, std::optional<std::size_t>, bool, chords::Register) {
     calls.push_back({note, velocity, press, pad_id});
     return take && press;
   });
@@ -65,7 +65,6 @@ TEST(an_untaken_pad_plays_a_chord_at_a_wide_chord_width) {
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
   controller.getSong().setScale(Scale::OTONAL);
-  controller.getSong().setBorrowedChords(false);
   // The pad plays the first track, which is the selected (live) one.
   controller.getSong().setCurrentTrackId(controller.getSong().wrapTrack(controller.getSong().getPlayableTrackIds()[0], std::make_unique<Group>()));
   LaunchpadManager manager;
@@ -87,7 +86,7 @@ TEST(an_untaken_pad_plays_a_chord_at_a_wide_chord_width) {
   std::this_thread::sleep_for(std::chrono::milliseconds(40));
   controller.chordPlayer().tick();
   later += count_starts();
-  CHECK(later == 4); // the rest of the chord (the Alto and the closing note) follows the pad's own note
+  CHECK(later == 2); // the rest of the chord (the Tenor and its closing note) follows the pad's own note
   manager.handlePadEvent(pad(LaunchpadPadEvent::RELEASE), controller, 0, 1);
   CHECK(!controller.chordPlayer().holds(4)); // the pad is let go
 }
@@ -98,7 +97,6 @@ TEST(a_held_key_chord_sounds_every_note_on_a_column_of_its_own) {
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
   controller.getSong().setScale(Scale::OTONAL);
-  controller.getSong().setBorrowedChords(false);
   const int track = controller.getSong().wrapTrack(controller.getSong().getPlayableTrackIds()[0], std::make_unique<Group>());
   controller.getSong().setCurrentTrackId(track);
   std::vector<int> started;
@@ -139,7 +137,6 @@ TEST(a_library_preview_chord_key_sounds_the_tenor_or_with_shift_the_alto_whateve
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
   controller.getSong().setScale(Scale::OTONAL);
-  controller.getSong().setBorrowedChords(false);
   auto & player = controller.chordPlayer();
   player.setPreviewInstrument("pad.warm");
   std::vector<int> columns;
@@ -187,13 +184,12 @@ TEST(a_library_preview_chord_key_sounds_the_tenor_or_with_shift_the_alto_whateve
   }
 }
 
-// With a group track selected, a grouped pair plays its chord stack: the root device the Bass, the chord device the Alto.
+// With a group track selected, a grouped pair plays its chord stack: the root device the Bass, the chord device the Tenor.
 TEST(grouped_launchpads_play_the_stack_of_the_selected_group_track) {
   ChannelConfiguration config{44100, 1};
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
   controller.getSong().setScale(Scale::OTONAL);
-  controller.getSong().setBorrowedChords(false);
   auto group = std::make_unique<Group>();
   const int bass = group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId();
   const int upper = group->addChild(std::make_unique<InstrumentTrack>(0)).getInternalId();
@@ -213,14 +209,14 @@ TEST(grouped_launchpads_play_the_stack_of_the_selected_group_track) {
     return by_track;
   };
   tracks_started();
-  manager.handlePadEvent(LaunchpadPadEvent(0, 4, 0, LaunchpadPadEvent::PRESS, 100, LaunchpadProtocol::Model::MINI_MK3), controller, 0, 1);
+  manager.handlePadEvent(LaunchpadPadEvent(0, 3, 1, LaunchpadPadEvent::PRESS, 100, LaunchpadProtocol::Model::MINI_MK3), controller, 0, 1);
   auto root = tracks_started();
   CHECK(root.size() == 1 && root[bass] == 1);
-  manager.handlePadEvent(LaunchpadPadEvent(1, 4, 0, LaunchpadPadEvent::PRESS, 100, LaunchpadProtocol::Model::MINI_MK3), controller, 0, 1);
+  manager.handlePadEvent(LaunchpadPadEvent(1, 3, 1, LaunchpadPadEvent::PRESS, 100, LaunchpadProtocol::Model::MINI_MK3), controller, 0, 1);
   std::this_thread::sleep_for(std::chrono::milliseconds(80));
   controller.chordPlayer().tick();
   auto chord = tracks_started();
-  CHECK(chord.size() == 1 && chord[upper] >= 4);
+  CHECK(chord.size() == 1 && chord[upper] == 3);
 }
 
 // A selected group does not stop the pads from editing a clip opened on them.

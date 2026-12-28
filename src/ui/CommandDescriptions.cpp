@@ -110,7 +110,7 @@ commandDescription(std::string_view name) {
       {"edit-routings", "Show the routings of the current track in the effects rack"},
       {"show-sources", "Show the song's sources in the effects rack"},
       {"edit-equalizer", "Edit the equalizer on the current track"},
-      {"chord-graph", "Show the chords of the scale as a graph of which lead well to which, and play them"},
+      {"degree-graph", "Show the degrees of the scale as a graph of how near they are to each other, and move among them hearing their Tenors, with Shift their Altos"},
       {"song-settings", "Show the song's key, scale, tuning, time signature, launch quantization, tempo and limiter on one page"},
       {"set-song-key", "Set the song's key"},
       {"set-song-scale", "Set the song's scale"},

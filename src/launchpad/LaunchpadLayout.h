@@ -83,28 +83,27 @@ namespace LaunchpadLayout {
     int enharmonic_depth = 0;
   };
 
-  // The 53-EDO layout of the extended diamond gamut: a lattice with the small step x = 5 (about 16/15) and
-  // y = 12 (7/6, a septimal minor third), the fourth running along the diagonal. The 4 playing rows (a clip
-  // open) hold all 21 notes of the scale (18 and the 3 borrowed), and in 8 rows the tonic and its octave
-  // both lie on a pad. Utonal has the same lattice with its tonic on another pad. Other tunings keep the
-  // layout of computeBasis().
+  // The 53-EDO layout of the extended diamond gamut: a pad right is 4 steps (about 21/20), a pad up 9 (9/8). One geometry for
+  // both scales: every pitch class of the gamut has a pad between the tonic's and that of its octave, in either song. A note is
+  // told by its step alone, so of two ratios on one step the pad plays the song's own. Provisional: how it lies under the hands
+  // is not known. Other tunings keep the layout of computeBasis().
   struct Lattice {
-    int x_step = 5;
-    int y_step = 12;
-    int origin_x = 4; // the pad of the tonic (base_note)
-    int origin_y = 0;
+    int x_step, y_step;
+    int origin_x, origin_y; // the pad of the tonic (base_note)
   };
-  Lattice latticeFor(bool utonal);
-  int noteForPad(const Lattice & lattice, int x, int y, int base_note);
-  // How early the pitch class (steps above the tonic) comes in the scale's generation, which is what colours its
-  // pad: 1 the tonic (and its octave), 2 the fourth and fifth, 3 the rest of the 7-note core, 4 the 15-note
-  // step, 5 the 18-note step, 6 a borrowed note; 0 a pitch class of no note of the scale.
+  inline constexpr Lattice kGamutLattice{4, 9, 3, 1};
+  constexpr int noteForPad(const Lattice & lattice, int x, int y, int base_note) {
+    return base_note + (x - lattice.origin_x) * lattice.x_step + (y - lattice.origin_y) * lattice.y_step;
+  }
+  // Which part of the scale's structure the pitch class (steps above the tonic) is, which is what colours its pad:
+  // 1 the tonic (and its octave), 2 the fourth and fifth, 3 the rest of the 7-note core, 4 another note of the
+  // scale; 0 a pitch class of no note of the scale.
   int latticeTier(int pitch_class, bool utonal);
 
-  // What a pad of the lattice shows: which side of the gamut its pitch class belongs to and how early it comes in
-  // that side's own scale (1 tonic, 2 fourth/fifth, 3-5 as latticeTier()); tier 0 is a pitch class outside the
-  // whole gamut. Notes of the other scale are included, so the pads tell otonal from utonal. A key that carries one
-  // ratio per scale takes the side of the song's scale.
+  // What a pad of the lattice shows. BOTH is a ratio the two scales share exactly. OTONAL or UTONAL is a note of one
+  // of them alone: the song's own, or the other's, whose chord there is that scale's. A pitch class
+  // that carries another ratio in each scale takes the side of the song's. `tier` is the note's in that scale, 0
+  // for a pitch class outside the whole gamut. `native` is whether the song's own scale has the note.
   enum class LatticeSide { NONE,
                            BOTH,
                            OTONAL,
@@ -112,6 +111,7 @@ namespace LaunchpadLayout {
   struct LatticeNote {
     LatticeSide side = LatticeSide::NONE;
     int tier = 0;
+    bool native = false;
   };
   LatticeNote latticeNote(int pitch_class, bool utonal);
 

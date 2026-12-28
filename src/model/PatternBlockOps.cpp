@@ -48,15 +48,12 @@ bool untuneNote(Note & note) {
 }
 
 // Writes the gamut corrections onto the pitched notes of `pattern_rows` in note
-// columns [note_lo, note_hi]; with `only_tuned`, only onto notes that already
-// carry one. A key with no gamut note gets +00, which marks it as tuned; a note
-// whose correction needs more than 255 cents is left untuned and counted. A
-// scale with no gamut tunes nothing: an apply writes nothing, and a retune
-// (`only_tuned`) removes the corrections it finds.
+// columns [note_lo, note_hi]. A key with no gamut note gets +00, which marks it as
+// tuned; a note whose correction needs more than 255 cents is left untuned and
+// counted. A scale with no gamut tunes nothing.
 void writeCorrections(PatternView pattern, const set<int> & pattern_rows, const IntonationContext & context,
-                      int note_lo, int note_hi, bool only_tuned, TuningSummary & summary) {
-  bool tempered = context.scale.empty();
-  if (tempered && !only_tuned) return;
+                      int note_lo, int note_hi, TuningSummary & summary) {
+  if (context.scale.empty()) return;
   for (int row : pattern_rows) {
     auto notes = pattern.getNotes(row);
     if (notes.empty()) continue;
@@ -64,15 +61,12 @@ void writeCorrections(PatternView pattern, const set<int> & pattern_rows, const 
     auto hi = min(note_hi, static_cast<int>(notes.size()) - 1);
     for (int i = note_lo; i <= hi; i++) {
       auto & note = notes[static_cast<size_t>(i)];
-      if (!isPitched(note) || (only_tuned && !note.hasTuningCorrection())) continue;
-      if (tempered) {
-        if (untuneNote(note)) {
-          summary.notes++;
-          changed = true;
-        }
-        continue;
-      }
+      if (!isPitched(note)) continue;
       auto cents = context.scale.forNote(note.getValue()).value_or(0.0);
+      // A note that sounds at a ratio of the gamut is in tune: a chord's may have the second one of its key.
+      if (note.hasTuningCorrection()) {
+        if (auto tuned = context.scale.tunedTo(note.getValue(), note.getTuningCorrectionCents())) cents = tuned->cents;
+      }
       auto fx = Note::tuningCorrectionFx(cents);
       if (!fx) {
         // Beyond even the coarse correction: never clamped, so the note is left
@@ -99,7 +93,7 @@ void writeCorrections(PatternView pattern, const set<int> & pattern_rows, const 
 // Tunes the notes of one track in rows [row_lo, row_hi] and note columns
 // [note_lo, note_hi].
 TuningSummary tuneTrackRows(PatternGrid & grid, int row_lo, int row_hi, int track_id, int note_lo, int note_hi,
-                            const IntonationContext & context, bool only_tuned) {
+                            const IntonationContext & context) {
   map<doc::NodeId, pair<PatternView, set<int> > > patterns;
   for (int row = row_lo; row <= row_hi; row++) {
     int pattern_row;
@@ -111,7 +105,7 @@ TuningSummary tuneTrackRows(PatternGrid & grid, int row_lo, int row_hi, int trac
   }
   TuningSummary summary;
   for (auto & [node, entry] : patterns) {
-    writeCorrections(entry.first, entry.second, context, note_lo, note_hi, only_tuned, summary);
+    writeCorrections(entry.first, entry.second, context, note_lo, note_hi, summary);
   }
   return summary;
 }
@@ -174,14 +168,14 @@ bool isPercussionTrack(const Song & song, int track_id) {
 }
 
 // Tunes every pitched note of every pattern of the song (percussion tracks
-// excepted); with `only_tuned`, only the ones that already carry a correction.
-TuningSummary tuneSongPatterns(Song & song, SongScope scope, const IntonationContext & context, bool only_tuned) {
+// excepted).
+TuningSummary tuneSongPatterns(Song & song, SongScope scope, const IntonationContext & context) {
   TuningSummary summary;
   forEachSongPattern(song, scope, [&](int track_id, PatternView pattern) {
     if (isPercussionTrack(song, track_id)) return;
     set<int> rows;
     for (auto & [row, notes] : pattern.getNotesByRow()) rows.insert(row);
-    writeCorrections(pattern, rows, context, 0, numeric_limits<int>::max(), only_tuned, summary);
+    writeCorrections(pattern, rows, context, 0, numeric_limits<int>::max(), summary);
   });
   return summary;
 }
@@ -220,11 +214,9 @@ clearPatternBlock(PatternGrid & grid, int row_lo, int row_hi,
   }
 }
 
-void
-transposePatternBlock(PatternGrid & grid, int row_lo, int row_hi,
-		      const vector<int> & track_ids, int track_lo, int track_hi, bool up,
-		      const std::function<bool(int track_id)> & is_percussion,
-		      const IntonationContext * retune) {
+void transposePatternBlock(PatternGrid & grid, int row_lo, int row_hi,
+                           const vector<int> & track_ids, int track_lo, int track_hi, bool up,
+                           const std::function<bool(int track_id)> & is_percussion) {
   for (int row = row_lo; row <= row_hi; row++) {
     for (int t = track_lo; t <= track_hi; t++) {
       auto track_id = track_ids[static_cast<size_t>(t)];
@@ -237,11 +229,6 @@ transposePatternBlock(PatternGrid & grid, int row_lo, int row_hi,
       for (auto & note : notes) note.transpose(up ? 1 : -1);
       pattern->setNotes(pattern_row, notes);
     }
-  }
-  if (!retune) return;
-  for (int t = track_lo; t <= track_hi; t++) {
-    auto track_id = track_ids[static_cast<size_t>(t)];
-    if (!is_percussion(track_id)) tuneTrackRows(grid, row_lo, row_hi, track_id, 0, numeric_limits<int>::max(), *retune, true);
   }
 }
 
@@ -321,10 +308,8 @@ clearPatternBlockNotes(PatternGrid & grid, int row_lo, int row_hi,
   }
 }
 
-void
-transposePatternBlockNotes(PatternGrid & grid, int row_lo, int row_hi,
-			   int track_id, int note_lo, int note_hi, bool up, bool is_percussion,
-			   const IntonationContext * retune) {
+void transposePatternBlockNotes(PatternGrid & grid, int row_lo, int row_hi,
+                                int track_id, int note_lo, int note_hi, bool up, bool is_percussion) {
   if (is_percussion) return;
   for (int row = row_lo; row <= row_hi; row++) {
     int pattern_row;
@@ -343,7 +328,6 @@ transposePatternBlockNotes(PatternGrid & grid, int row_lo, int row_hi,
     pattern->setNotes(pattern_row, notes);
 #pragma GCC diagnostic pop
   }
-  if (retune) tuneTrackRows(grid, row_lo, row_hi, track_id, note_lo, note_hi, *retune, true);
 }
 
 void
@@ -388,7 +372,7 @@ applyJustIntonationBlockNotes(PatternGrid & grid, int row_lo, int row_hi,
 			      int track_id, int note_lo, int note_hi,
 			      const IntonationContext & context, bool is_percussion) {
   if (is_percussion) return {};
-  return tuneTrackRows(grid, row_lo, row_hi, track_id, note_lo, note_hi, context, false);
+  return tuneTrackRows(grid, row_lo, row_hi, track_id, note_lo, note_hi, context);
 }
 
 int
@@ -426,7 +410,7 @@ clearTuningCorrectionBlockNotes(PatternGrid & grid, int row_lo, int row_hi,
 
 TuningSummary
 applyJustIntonationToSong(Song & song, SongScope scope) {
-  return tuneSongPatterns(song, scope, intonationContextOf(song), false);
+  return tuneSongPatterns(song, scope, intonationContextOf(song));
 }
 
 int clearTuningCorrectionsInSong(Song & song, SongScope scope) {
@@ -461,13 +445,7 @@ void transposeSong(Song & song, SongScope scope, bool up) {
       return true;
     });
   });
-  // Moving the tonic with the notes preserves their intervals, including a
-  // correction explicitly chosen for a key shared by several ratios.
-  if (move_key) {
-    song.setKey(key + delta);
-  } else {
-    tuneSongPatterns(song, scope, intonationContextOf(song), true);
-  }
+  if (move_key) song.setKey(key + delta);
 }
 
 // The step of an EDO of `edo` steps nearest `cents`; an exact tie takes the
@@ -536,18 +514,6 @@ int convertSongTuning(Song & song, Tuning to) {
   song.setTuning(to);
   if (key >= 0) song.setKey(new_anchor);
   return converted;
-}
-
-int retuneSong(Song & song) {
-  auto context = intonationContextOf(song);
-  TuningSummary summary;
-  for (auto & entry : songPatterns(song)) {
-    if (isPercussionTrack(song, entry.track_id)) continue;
-    set<int> rows;
-    for (auto & [row, notes] : entry.pattern.getNotesByRow()) rows.insert(row);
-    writeCorrections(entry.pattern, rows, context, 0, numeric_limits<int>::max(), true, summary);
-  }
-  return summary.notes;
 }
 
 void humanizePattern(PatternView pattern, const HumanizeAmount & amount, NoiseGenerator & rng) {

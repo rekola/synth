@@ -2,6 +2,7 @@
 #define _MIDINOTEINPUT_H_
 
 #include "MidiEvent.h"
+#include "NoteOwner.h"
 #include "../model/ArrangementOps.h"
 
 #include <functional>
@@ -41,6 +42,7 @@ class MidiNoteInput {
   struct Held {
     int column;
     int track_id;
+    NoteOwner owner = 0; // of the note it wrote
   };
   // Lowest voice slot on `track_id` no held note uses.
   int freeColumn(int track_id) const;

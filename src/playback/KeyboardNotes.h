@@ -109,24 +109,23 @@ inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale)
         return "C'";
     }
   } else if (scale == Scale::OTONAL || scale == Scale::UTONAL) {
-    // The scale's eighteen notes, on a Finnish keyboard. The keys of the q row and the number
-    // row play a note's whole chord on a group track; the bottom row and the home row play
-    // roots alone (rootKeyName()). The q row has the core and the tritone: the seven of the
-    // core with the tritone (otonal F♯↑, utonal G♭↓) between F and G on q w e r t y u i, then
-    // the tonic and the next note of the row an octave up on o p. The number row has the other
-    // ten notes in rising order on 1 to 0, then the first of them an octave up on +. A digit
-    // lies above and between two letters, so each of these notes is at, or one key from, its
-    // place between the notes of the q row. The layouts run in parallel: each key holds an
-    // otonal note or the utonal note nearest to it in pitch, and neither is the other reversed.
-    // C, F and G are the same ratios in both scales; D𝄫, D♭↓, B and B♯ are the same names and
-    // 53-EDO keys that stand for a different ratio in each (D♭↓ is 15/14 otonal, 16/15 utonal),
-    // and they are on the same keys in both: 1, 2, 9 and 0.
+    // The scale's seventeen notes, on a Finnish keyboard. The keys of the q row and the number
+    // row play a note's chord on a group track; the bottom row and the home row play roots
+    // alone (rootKeyName()). The q row has the seven notes of the core with the principal tritone
+    // (otonal F♯↑, utonal G♭↓) between F and G on q w e r t y u i, then the tonic and the next
+    // note of the row an octave up on o p. The number row has the other nine notes in rising
+    // order, each at, or one key from, its place between the notes of the q row: the edge notes
+    // above the tonic on 1 to 3 and below its octave on 8 to 0, the shared 9/7 and 14/9 on 4 and
+    // 7, the other tritone on 6, and the first of them an octave up on +. No note lies between
+    // 9/7 and the tritone, and 5 is unused. Each key holds an otonal note or the utonal note
+    // nearest to it in pitch, so a hand keeps its place when the scale changes; neither layout
+    // is the other reversed.
     const bool otonal = scale == Scale::OTONAL;
     switch (key) {
       case 'q':
         return "C";
       case '1':
-        return "D𝄫";
+        return otonal ? "C♯↑" : "C♯";
       case '2':
         return "D♭↓";
       case 'w':
@@ -136,19 +135,17 @@ inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale)
       case 'e':
         return otonal ? "E" : "E♭";
       case '4':
-        return otonal ? "D𝄪" : "F𝄫";
+        return "F♭";
       case 'r':
         return "F";
-      case '5':
-        return otonal ? "F♭" : "G𝄫";
       case 't':
         return otonal ? "F♯↑" : "G♭↓";
       case '6':
-        return otonal ? "F𝄪" : "G♯";
+        return otonal ? "G♭↓" : "F♯↑";
       case 'y':
         return "G";
       case '7':
-        return otonal ? "G𝄪" : "A♭↑";
+        return "G♯";
       case 'u':
         return otonal ? "A" : "A♭";
       case '8':
@@ -158,11 +155,11 @@ inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale)
       case '9':
         return "B";
       case '0':
-        return "B♯";
+        return otonal ? "B♯↓" : "B↑";
       case 'o':
         return "C'";
       case '+':
-        return "D𝄫'";
+        return otonal ? "C♯↑'" : "C♯'";
       case 'p':
         return otonal ? "D♯'" : "E𝄫'";
     }

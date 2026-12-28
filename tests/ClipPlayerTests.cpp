@@ -712,10 +712,10 @@ TEST(clip_player_group_take_keeps_a_second_voice_within_the_note_columns) {
     now += std::chrono::milliseconds(100);
     player.tick();
   };
-  // The Tenor of a bass key with Shift, then a chord key's Tenor in the same columns.
+  // The Tenor of a bass key with Shift, then an Alto whose anchor goes where its closing note sounds.
   player.press(1, stack.group, 0, 94, std::nullopt, true, true, true);
   settle();
-  player.press(2, stack.group, 0, 200, std::nullopt, true, false, false);
+  player.press(2, stack.group, 0, 200, std::nullopt, true, false, true);
   settle();
   player.release(2);
   player.release(1);
@@ -732,5 +732,5 @@ TEST(clip_player_group_take_keeps_a_second_voice_within_the_note_columns) {
     }
   }
   CHECK(first > 0);
-  CHECK(second == first);
+  CHECK(second > 0);
 }

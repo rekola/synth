@@ -88,7 +88,7 @@ class InteractiveUI : public UI {
                         std::function<void(int)> on_choose) override;
   void showSongSettings() override;
   void showEffectSettings(int effect_id) override;
-  void showChordGraph() override;
+  void showDegreeGraph() override;
   void showRoutings(int track_id) override;
   void showContextMenu(const struct OpenContextMenu & request);
 

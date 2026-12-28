@@ -1,6 +1,6 @@
 #include "SongSettings.h"
 #include "ContextMenu.h"
-#include "ChordGraphDialog.h"
+#include "DegreeGraphDialog.h"
 #include "EffectsRack.h"
 #include "../effects/EffectRegistry.h"
 #include <cellui/PopupMenu.h>
@@ -273,7 +273,7 @@ static vector<MenuSectionSpec> menuSpec(vector<MenuItemSpec> buffer_items) {
       // Song-wide settings.
       {"Song", 's', {
                         {"Song Settings...", "song-settings"},
-                        {"Chord Graph...", "chord-graph"},
+                        {"Degree Graph...", "degree-graph"},
                         {"Toggle Binaural Mixer", "toggle-mixer-type"},
                         {nullptr, nullptr},
                         {"Set Signature Change...", "set-signature-change"},
@@ -1913,9 +1913,9 @@ void InteractiveUI::showEffectSettings(int effect_id) {
   force_next_render_ = true;
 }
 
-void InteractiveUI::showChordGraph() {
+void InteractiveUI::showDegreeGraph() {
   {
-    ChordGraphDialog dialog(*this, getPlane(), eventLoop(), charts_, getController());
+    DegreeGraphDialog dialog(*this, getPlane(), eventLoop(), charts_, getController());
     if (dialog.empty()) {
       reply(chords::hasChords(getController().getSong().getScale()) ? "The tuning holds none of the scale's chords" : "The scale has no chords: otonal, utonal and diamond have");
       return;
@@ -2221,9 +2221,9 @@ InteractiveUI::wireLaunchpad(LaunchpadManager & launchpad_manager) {
     if (new_track_index >= 0 && new_track_index < static_cast<int>(playable.size())) clip_grid_->setCursorTrack(playable[static_cast<size_t>(new_track_index)]);
   });
   // A NOTES pad is entered in the pattern editor whichever widget has the keyboard (armed it writes; disarmed it only plays, chords completed).
-  launchpad_manager.setEditorNoteInput([this](int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio, bool root) {
+  launchpad_manager.setEditorNoteInput([this](int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio, bool root, chords::Register at) {
     if (press && (activeModal() || app_.commandPaletteOpen() || status_line_->isReaderActive())) return false;
-    return pattern_editor_->padNoteInput(note_value, velocity, press, pad_id, ratio, root);
+    return pattern_editor_->padNoteInput(note_value, velocity, press, pad_id, ratio, root, at);
   });
   launchpad_manager.setEditorPadPressure([this](int pad_id, int velocity) { pattern_editor_->padPressure(pad_id, velocity); });
   // A launch that writes into the arrangement starts the transport the

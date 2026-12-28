@@ -431,20 +431,21 @@ Color padTrackColor(int ordinal) {
   }
 
   // A pad of the 53-EDO lattice over the whole gamut (LaunchpadLayout::latticeNote()): hue says which side the note is
-  // on (yellow and orange for the tonic, fourth and fifth, which both scales share), saturation how early its scale
-  // generates it, and a pitch class of no note grey. Only hue and saturation survive padColor(), and green stays out
-  // of it (see consonanceColor()).
+  // on (yellow to orange for the notes both scales share), saturation whether the song's own scale has it and then whether
+  // it is in the core, and a pitch class of no note grey. Only hue and saturation survive padColor(), and green stays out of it (see
+  // consonanceColor()).
   Rgb latticeColor(const LaunchpadLayout::LatticeNote & note, int pitch_class) {
     using Side = LaunchpadLayout::LatticeSide;
     if (note.side == Side::NONE) return hslToRgb({0.0f, 0.0f, 0.5f});
     if (note.side == Side::BOTH) {
       if (note.tier == 1) return hslToRgb({50.0f, 1.0f, 0.5f});          // yellow, as the tonic always was
+      if (note.tier >= 4) return hslToRgb({36.0f, 0.45f, 0.5f});         // the tritones and the shared 9/7 and 14/9
       return hslToRgb({pitch_class <= 26 ? 12.0f : 24.0f, 0.85f, 0.5f}); // the fourth and the fifth, apart in hue
     }
-    // The side is the hue (otonal magenta, utonal blue) and the step of the generation the saturation.
+    // The side is the hue (otonal magenta, utonal blue), the song's own core the full saturation and the other scale's notes the palest.
     auto hue = note.side == Side::OTONAL ? 320.0f : 210.0f;
-    auto saturation = note.tier <= 3 ? 0.9f : note.tier == 4 ? 0.6f
-                                                             : 0.4f;
+    auto saturation = !note.native ? 0.4f : note.tier <= 3 ? 1.0f
+                                                           : 0.7f;
     return hslToRgb({hue, saturation, 0.5f});
   }
 
@@ -1713,10 +1714,9 @@ LaunchpadManager::resolveKeyboardNotes(const Song & song, int device_id, bool st
   // lowest key, and one further octave on top of that keeps the Launchpad's
   // lowest pad comfortably audible.
   auto base_note = tonic + (octave(device_id) + 1) * edo_steps;
-  auto lattice_layout = LaunchpadLayout::latticeFor(song.getScale() == Scale::UTONAL);
   for (int y = 0; y < 8; y++) {
     for (int x = 0; x < 8; x++) {
-      notes[static_cast<size_t>(x + 8 * y)] = lattice ? LaunchpadLayout::noteForPad(lattice_layout, x, y, base_note)
+      notes[static_cast<size_t>(x + 8 * y)] = lattice ? LaunchpadLayout::noteForPad(LaunchpadLayout::kGamutLattice, x, y, base_note)
                                                       : LaunchpadLayout::noteForPad(basis, x - GRID_ORIGIN_X, y - GRID_ORIGIN_Y, base_note);
     }
   }
@@ -1861,7 +1861,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   if (ev.getKind() != LaunchpadPadEvent::PRESS && editor_pads_.count(editor_pad)) {
     if (ev.getKind() == LaunchpadPadEvent::RELEASE) {
       editor_pads_.erase(editor_pad);
-      if (editor_note_input_) editor_note_input_(0, 0, false, chordPadKey(static_cast<int>(device_id), ev), std::nullopt, false);
+      if (editor_note_input_) editor_note_input_(0, 0, false, chordPadKey(static_cast<int>(device_id), ev), std::nullopt, false, chordRegister(static_cast<int>(device_id)));
     } else if (editor_pad_pressure_ && LaunchpadProtocol::getModelInfo(ev.getModel()).poly_aftertouch) {
       editor_pad_pressure_(chordPadKey(static_cast<int>(device_id), ev), padPressure(ev));
     }
@@ -1920,10 +1920,10 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   if (take_group && ev.getKind() == LaunchpadPadEvent::PRESS) {
     std::optional<std::size_t> ratio;
     if (auto track = song.getMasterTrack().getChildByInternalId(track_id)) {
-      ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords()).noteAt(note_value);
+      ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey()).noteAt(note_value);
     }
     const bool root = role(device_id) == Role::ROOT;
-    controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), track_id, 0, note_value, ratio, true, root, !root);
+    controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), track_id, 0, note_value, ratio, true, root, !root && chordRegister(static_cast<int>(device_id)) == chords::Register::ALTO, true);
     chord_pads_.insert(editor_pad);
     return;
   }
@@ -1936,18 +1936,19 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
     // The pad's gamut note, so a chord is built on its ratio: the scale's own, or the other side's for a pad out of the scale.
     std::optional<std::size_t> ratio;
     if (auto track = song.getMasterTrack().getChildByInternalId(track_id)) {
-      ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey(), song.getBorrowedChords()).noteAt(note_value);
+      ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey()).noteAt(note_value);
     }
     // Grouped, a device is a root or a chord one, which is the bass or the chord of a group's stack.
     const bool root = role(device_id) == Role::ROOT;
-    if (editor_note_input_ && editor_note_input_(note_value, velocity7, true, chordPadKey(static_cast<int>(device_id), ev), ratio, root)) {
+    const auto at = chordRegister(static_cast<int>(device_id));
+    if (editor_note_input_ && editor_note_input_(note_value, velocity7, true, chordPadKey(static_cast<int>(device_id), ev), ratio, root, at)) {
       editor_pads_.insert(editor_pad);
       return;
     }
     // Not written (disarmed, or the editor has no input): a stack, and a grouped root device, play through the chord
     // player.
     if (root || controller.chordPlayer().completes(track_id)) {
-      controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), track_id, 0, note_value, ratio, true, root, !root); // a pad has no Shift: its chord is the Alto
+      controller.chordPlayer().press(chordPadKey(static_cast<int>(device_id), ev), track_id, 0, note_value, ratio, true, root, !root && at == chords::Register::ALTO, true);
       chord_pads_.insert(editor_pad);
       return;
     }
@@ -2057,12 +2058,15 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
 
     auto velocity = LaunchpadProtocol::getModelInfo(ev.getModel()).velocity_sensitive ? static_cast<short>(velocity::from7(ev.getVelocity())) : static_cast<short>(constants::DEFAULT_NOTE_ON_VELOCITY); // same default as keyboard entry
 
-    recordActiveNote(device_id, ev.getX(), ev.getY(), {note_column, row, track_id});
+    const bool writes = clip_recording_here || controller.isArrangementRecordArmed();
+    const auto owner = writes ? controller.newNoteOwner() : 0;
+    recordActiveNote(device_id, ev.getX(), ev.getY(), {note_column, row, track_id, owner});
 
     // clip_recording_here is its own permission to write - an active
     // take is armed independently of the ordinary (non-Live-View)
     // arrangement recording flag, and must not depend on it.
-    if (clip_recording_here || controller.isArrangementRecordArmed()) {
+    if (writes) {
+      controller.claimNoteColumn(track_id, note_column, owner);
       // A clip take uses take_step's own delay (0 once quantized),
       // not current_delay, which reads the global transport's own delay
       // tracking - meaningless while it never advances during one.
@@ -2126,8 +2130,11 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
         if (release_row >= 0 && release_row != held.row &&
             clip_index >= 0 && clip_index < static_cast<int>(clips.size())) {
           auto clip = clips[static_cast<size_t>(clip_index)];
+          auto pattern = clip.getLeafPattern();
+          const auto clip_row = release_row % std::max(1, clip.getLength());
+          if (!controller.ownsNoteColumn(held.track_id, held.note_column, held.owner) || !Controller::takesOff(pattern.getNote(clip_row, held.note_column))) continue;
           Song::Edit edit(song, "record note release");
-          clip.getLeafPattern().setNote(release_row % std::max(1, clip.getLength()), held.note_column, Note::off(constants::NEUTRAL_VELOCITY, static_cast<short>(take_step.delay)));
+          pattern.setNote(clip_row, held.note_column, Note::off(constants::NEUTRAL_VELOCITY, static_cast<short>(take_step.delay)));
         }
       } else if (controller.isArrangementRecordArmed() && info.isPlaying()) {
         // Live performance recording: write an explicit OFF at the row the
@@ -2139,7 +2146,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
         // instantly erase the note it belongs to.
         auto release_row = info.getAbsolutePosition();
         if (release_row != held.row) {
-          controller.writeReleaseOff(auto_record_cleared_rows_, auto_started_playback_, release_row, held.track_id, held.note_column, current_delay);
+          controller.writeReleaseOff(auto_record_cleared_rows_, auto_started_playback_, release_row, held.track_id, held.note_column, current_delay, held.owner);
         }
       }
     }

@@ -135,14 +135,14 @@ entry. Defaults to `LIVE`.
   `docs/drums-and-sequencer.md`); there is no per-track drum list, the rack is
   the one kit. A pitched track gets the isomorphic keyboard
   (`LaunchpadLayout::noteForPad()`): the song's key at the anchor pad at this
-  device's octave. In 53-EDO the keyboard is the extended diamond lattice
-  (`LaunchpadLayout::Lattice`: x = 5 steps, y = 12, tonic at pad (4,0), or (3,3) for a
-  utonal song; the 4 playing rows hold all 21 notes of the scale, 8 hold the tonic
-  and its octave) and the pads are coloured over the whole gamut (`latticeNote()`, `latticeColor()`): hue
-  is the side (otonal magenta, utonal blue, the shared tonic/fourth/fifth yellow/orange),
-  saturation the step of its scale's generation the note comes in (`latticeTier()`); any other tuning keeps the
+  device's octave. In 53-EDO the keyboard is the Extended Diamond lattice
+  (`LaunchpadLayout::kGamutLattice`: x = 4 steps, y = 9, tonic at pad (3,1), the same for both scales and provisional; every pitch class
+  of the gamut has a pad between the tonic and its octave) and the pads are coloured over the whole gamut (`latticeNote()`, `latticeColor()`): hue
+  is the side (otonal magenta, utonal blue, the seven shared notes yellow/orange),
+  saturation whether the note is the song's own and then in its core (`latticeTier()`), and a key with a ratio of each scale takes the song's; every pad on a note of the gamut is a chord root, one of the other scale with that scale's chord (`chords::scaleOfRoot()`).
+  Which register a chord pad plays is `LaunchpadManager::chordRegister()` alone (the Tenor, provisionally), passed on to the editor and to `ChordPlayer::press()`: neither the pitch of a pad nor a degree without that register changes it. A pad's Tenor replaces the Tenor and the Alto of its row(s) and keeps the Bass and the Soprano: as a key's does (`src/ui/CLAUDE.md`). A pad strikes and never hammers (`ChordPlayer::press()`'s `strikes`, `ActiveKeyboardNote::pad`), and ends a chord line that is under way. Any other tuning keeps the
   whole-tone/semitone keyboard coloured by consonance class from the tonic. The
-  song's scale does not change the playing keyboard except for that anchor. In
+  song's scale does not move a note of the playing keyboard. In
   the step view (below) the playing rows are the song's scale degrees in order,
   tonic first, left to right and then bottom to top (`resolveKeyboardNotes()` with
   `step_view`), and the scale picks the degrees 91 and 92 step through.

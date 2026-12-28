@@ -9,6 +9,7 @@
 #include "util/Paths.h"
 
 #include "model/ChordStack.h"
+#include "model/Chords.h"
 #include "model/PatternBlockOps.h"
 #include "model/Song.h"
 #include "model/TrackType.h"
@@ -1156,27 +1157,83 @@ void Controller::trimGroupTakes(int group_id) {
   for (auto id : stack->children()) trimClipRecordingClip(id);
 }
 
+ClipPlayer::Step Controller::takeClock() const {
+  auto song = getCurrentSong();
+  return song && song->getRecordQuantize() ? clip_player_.quantizedStep() : clip_player_.rawStep();
+}
+
+int Controller::takeStep(int group_id) const {
+  auto song = getCurrentSong();
+  auto stack = song ? ChordStack::of(*song, group_id) : std::nullopt;
+  if (!stack) return -1;
+  const bool taken = std::any_of(stack->children().begin(), stack->children().end(), [&](int id) { return clip_recording_takes_.count(id) != 0; });
+  return taken ? takeClock().step : -1;
+}
+
 void Controller::recordTakeNote(int track_id, int column, int value, int velocity, std::optional<double> correction) {
+  writeTakeNote(track_id, column, takeClock(), value, velocity, correction);
+}
+
+void Controller::writeTakeNote(int track_id, int column, const ClipPlayer::Step & at, int value, int velocity, std::optional<double> correction) {
   column = ChordStack::writtenColumn(column);
   if (column < 0) return;
   auto it = clip_recording_takes_.find(track_id);
   auto song = getCurrentSong();
   if (it == clip_recording_takes_.end() || !song) return;
-  const auto take_step = song->getRecordQuantize() ? clip_player_.quantizedStep() : clip_player_.rawStep();
   // Every track of the take gets its clip with the first note, so each has one to play back.
   for (auto id : it->second.group_tracks) {
-    if (id != track_id) ensureClipRecordingClip(id, take_step.step, take_step.bar_start);
+    if (id != track_id) ensureClipRecordingClip(id, at.step, at.bar_start);
   }
-  const auto row = ensureClipRecordingClip(track_id, take_step.step, take_step.bar_start);
+  const auto row = ensureClipRecordingClip(track_id, at.step, at.bar_start);
   auto clips = song->getClips(track_id);
   const auto clip_index = getClipRecordingClipIndex(track_id);
   if (row < 0 || clip_index < 0 || clip_index >= static_cast<int>(clips.size())) return;
   auto clip = clips[static_cast<size_t>(clip_index)];
-  Note note(value, static_cast<short>(velocity), static_cast<short>(take_step.delay));
+  Note note(value, static_cast<short>(velocity), static_cast<short>(at.delay));
   if (correction) note.setTuningCorrection(*correction);
   else tuneNewNote(*song, track_id, note);
   Song::Edit edit(*song, "record note");
   clip.getLeafPattern().setNote(row % std::max(1, clip.getLength()), column, note);
+}
+
+int Controller::recordTakeChord(int group_id, const std::vector<TakeVoice> & voices, bool tenor, const std::vector<int> & keep) {
+  if (takeStep(group_id) < 0) return -1;
+  auto song = getCurrentSong();
+  const auto clock = takeClock();
+  const double row_seconds = 15.0 / std::max<int>(song->getTempo(), 1);
+  Song::Edit edit(*song, "record chord");
+  if (tenor) clearTakeTenor(group_id, keep);
+  for (auto & voice : voices) {
+    const auto cell = noteColumnOf(*song, group_id, voice.column);
+    auto at = clock;
+    // Quantized, the notes are on the row; else a delay reaches no further than the end of it.
+    if (!song->getRecordQuantize()) at.delay = std::min(255, clock.delay + static_cast<int>(std::lround(255.0 * voice.seconds / row_seconds)));
+    writeTakeNote(cell.first, cell.second, at, voice.value, voice.velocity, voice.correction);
+  }
+  return clock.step;
+}
+
+void Controller::clearTakeTenor(int group_id, const std::vector<int> & keep) {
+  if (takeStep(group_id) < 0) return;
+  auto song = getCurrentSong();
+  const auto at = takeClock();
+  Song::Edit edit(*song, "record note");
+  for (int column = chords::kBassColumns; column < chords::kSopranoFirst; column++) {
+    // The column and the second voice of it.
+    for (int sounding : {column, column + ChordStack::kVoiceStride}) {
+      if (std::find(keep.begin(), keep.end(), sounding) != keep.end()) continue;
+      const auto cell = noteColumnOf(*song, group_id, sounding);
+      const int written = ChordStack::writtenColumn(cell.second);
+      const auto row = ensureClipRecordingClip(cell.first, at.step, at.bar_start);
+      auto clips = song->getClips(cell.first);
+      const auto clip_index = getClipRecordingClipIndex(cell.first);
+      if (written < 0 || row < 0 || clip_index < 0 || clip_index >= static_cast<int>(clips.size())) continue;
+      auto clip = clips[static_cast<size_t>(clip_index)];
+      auto pattern = clip.getLeafPattern();
+      const auto clip_row = row % std::max(1, clip.getLength());
+      if (!pattern.getNote(clip_row, written).isOff()) pattern.deleteNote(clip_row, written);
+    }
+  }
 }
 
 void Controller::recordTakeOff(int track_id, int column) {
@@ -1195,8 +1252,7 @@ void Controller::recordTakeOff(int track_id, int column) {
   auto pattern = clip.getLeafPattern();
   const auto clip_row = row % std::max(1, clip.getLength());
   // A row holds the note or its off, and the note is kept.
-  const auto at = pattern.getNote(clip_row, column);
-  if (at.isDefined() && !at.isOff() && !at.isAftertouch()) return;
+  if (!takesOff(pattern.getNote(clip_row, column))) return;
   Song::Edit edit(*song, "record note release");
   pattern.setNote(clip_row, column, Note::off(constants::NEUTRAL_VELOCITY, static_cast<short>(take_step.delay)));
 }
@@ -2003,14 +2059,25 @@ Controller::stopAutoRecordSession(bool & auto_started_playback, std::set<std::pa
   updateUndoGroup();
 }
 
-void
-Controller::writeReleaseOff(std::set<std::pair<int, int>> & cleared_rows, bool auto_started_playback, int row, int track_id, int note_column, int delay) {
+void Controller::writeReleaseOff(std::set<std::pair<int, int>> & cleared_rows, bool auto_started_playback, int row, int track_id, int note_column, int delay, NoteOwner owner) {
+  if (!ownsNoteColumn(track_id, note_column, owner)) return;
   endNotePressure(track_id, note_column);
   if (auto_started_playback) ensureRowCleared(cleared_rows, row, track_id);
   auto song = getCurrentSong();
   auto target = resolveEditTarget(*song, track_id, row, getFocusedClip());
+  if (!takesOff(target.pattern->getNote(target.effective_row, note_column))) return;
   Song::Edit edit(*song, "release note");
   target.pattern->setNote(target.effective_row, note_column, Note::off(constants::NEUTRAL_VELOCITY, delay));
+}
+
+void Controller::claimNoteColumn(int track_id, int note_column, NoteOwner owner) {
+  endNotePressure(track_id, note_column); // the note before it is over
+  note_owners_[{track_id, note_column}] = owner;
+}
+
+bool Controller::ownsNoteColumn(int track_id, int note_column, NoteOwner owner) const {
+  const auto it = note_owners_.find({track_id, note_column});
+  return owner != 0 && it != note_owners_.end() && it->second == owner;
 }
 
 void

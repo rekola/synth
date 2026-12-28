@@ -114,9 +114,9 @@ when it is exactly an overtone of the target too. That is found from the
 notes' just ratios, not from the frequencies they sound at, so the match is
 exact. Where the song's scale has a gamut, each note's ratio is the one its
 key carries in that scale, as `apply-just-intonation-region` uses it, with
-its octave. The target's ratio divided by the sounding note's, in lowest
+its octave, or the other ratio of its key if its tuning correction is that one's. The target's ratio divided by the sounding note's, in lowest
 terms, is p/q; the shared overtones are the sounding note's p-th, 2p-th,
-3p-th and so on. Tuning corrections on either note change nothing: the
+3p-th and so on. No other tuning correction changes anything: the
 command raises the sounding note's own overtones by number. With p = 1 (the
 target at the note's own pitch or any octave below it) every overtone is
 shared, which is the plain profile. Where a note has no gamut ratio (a scale

@@ -70,6 +70,16 @@ struct Ratio {
   static void badRatio() { std::abort(); }
 };
 
+// The two means that divide an interval: the arithmetic one splits it as
+// consecutive harmonics do (1/1 and 2/1 at 3/2), the harmonic one as
+// consecutive subharmonics do (at 4/3).
+constexpr Ratio arithmeticMean(Ratio a, Ratio b) {
+  return Ratio{std::int64_t{a.num} * b.den + std::int64_t{b.num} * a.den, 2 * std::int64_t{a.den} * b.den};
+}
+constexpr Ratio harmonicMean(Ratio a, Ratio b) {
+  return Ratio{2 * std::int64_t{a.num} * b.num, std::int64_t{a.num} * b.den + std::int64_t{b.num} * a.den};
+}
+
 namespace ratio_literals {
 // 7/6_r is 7 / Ratio{6, 1} == Ratio{7, 6}. Without the suffix, 7/6 is
 // integer division; static_assert your scale tables.

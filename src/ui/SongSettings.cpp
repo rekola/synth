@@ -112,30 +112,33 @@ std::string summary(const std::vector<std::string> & values) {
 
 std::string apply(Song & song, const std::vector<std::string> & values) {
   if (!check(values).empty()) return {};
-  auto tuning = *tuningNamed(values[TUNING]);
-  auto scale = *scaleNamed(values[SCALE]);
-  auto signature = *TimeSignature::parse(values[TIME_SIGNATURE]);
-  int quantization = *wholeNumber(values[LAUNCH_QUANTIZATION]);
-  int tempo = *wholeNumber(values[TEMPO]);
+  const auto new_tuning = tuningNamed(values[TUNING]);
+  const auto new_scale = scaleNamed(values[SCALE]);
+  const auto new_signature = TimeSignature::parse(values[TIME_SIGNATURE]);
+  const auto new_quantization = wholeNumber(values[LAUNCH_QUANTIZATION]);
+  const auto new_tempo = wholeNumber(values[TEMPO]);
+  if (!new_tuning || !new_scale || !new_signature || !new_quantization || !new_tempo) return {}; // check() has refused these
+  const auto tuning = *new_tuning;
+  const auto scale = *new_scale;
+  const auto signature = *new_signature;
+  const int quantization = *new_quantization, tempo = *new_tempo;
 
   const bool limiter = values[LIMITER] == "1";
   std::vector<std::string> done;
   Song::Edit edit(song, "song settings");
-  // The tuning first, which moves the notes and the key; then the scale, which retunes against both; then the key, spelled in the tuning.
+  // The tuning first, which moves the notes and the key; then the scale; then the key, spelled in the tuning. Neither of those
+  // touches a note.
   if (tuning != song.getTuning()) {
     int converted = convertSongTuning(song, tuning);
     done.push_back(fmt::format("Tuning {}, {} notes converted", tuningLabel(tuning), converted));
   }
   if (scale != song.getScale()) {
     song.setScale(scale);
-    int retuned = retuneSong(song);
-    done.push_back("Scale " + scaleLabel(scale) + (retuned > 0 ? fmt::format(", {} notes retuned", retuned) : ""));
+    done.push_back("Scale " + scaleLabel(scale));
   }
   if (auto key = keyName(tuning, values[KEY])) {
     if (song.getKey() < 0 || Note::keyToString(tuning, song.getKey()) != *key) {
       song.setKey(Note::stringToKey(tuning, *key));
-      // The notes that carry a correction against the key are tuned for the new one.
-      retuneSong(song);
       done.push_back("Key " + *key);
     }
   }

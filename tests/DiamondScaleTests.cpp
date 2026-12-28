@@ -173,40 +173,51 @@ TEST(seventh_chords_are_named_by_their_root) {
   CHECK(name_of(setOf({1 / 1_r, 5 / 4_r, 3 / 2_r, 7 / 4_r})) == "C harmonic seventh");
 }
 
-// A note's list is in the order of its table: otonal's chords, utonal's, then those of both.
-TEST(a_notes_chords_are_those_it_names_then_those_of_its_scales_then_those_of_both) {
-  auto name_of = [](Scale scale, std::size_t note, std::size_t at) {
-    ScaleChords chords(scale, Tuning::EDO53, 0);
-    auto list = chords.chordsOf(note);
-    return at < list.size() ? chords.chordName(*list[at]) : std::string();
+// The diamond's Altos are the sevenths its notes anchor (a tie goes to the harmonic direction). The six notes that anchor none have
+// no Alto: a larger chord they are in belongs to another note.
+TEST(a_diamond_note_has_the_alto_that_extends_its_tenor_or_none) {
+  ScaleChords chords(Scale::DIAMOND, Tuning::EDO53, 0);
+  auto offered = [&](Ratio ratio) {
+    const int value = kC + chords.stepOf(index(ratio));
+    return complete(chords, {value}, 4, {{value, index(ratio)}}).chords;
   };
-  // C's first chord is otonal's in the diamond and utonal's in utonal.
-  CHECK(name_of(Scale::DIAMOND, index(1 / 1_r), 0) == "C harmonic seventh");
-  CHECK(name_of(Scale::DIAMOND, index(1 / 1_r), 1) == "F harmonic seventh from C");
-  CHECK(name_of(Scale::DIAMOND, index(1 / 1_r), 2) == "A♯↑ subharmonic seventh from C");
-  CHECK(name_of(Scale::UTONAL, index(1 / 1_r), 0) == "C subharmonic seventh");
-  CHECK(name_of(Scale::OTONAL, index(1 / 1_r), 0) == "C harmonic seventh");
-  // The chords that take notes from both scales come last: A♭ C E♭ F♯↑ for A♭, G♭↓ A C E for E.
-  auto at_of = [](Scale scale, std::size_t note, const std::string & name) {
-    ScaleChords chords(scale, Tuning::EDO53, 0);
-    auto list = chords.chordsOf(note);
-    for (std::size_t i = 0; i < list.size(); i++) {
-      if (chords.chordName(*list[i]) == name) return static_cast<int>(i);
-    }
-    return -1;
+  auto first = [&](Ratio ratio) {
+    const auto all = offered(ratio);
+    return all.empty() || !all.front().preferred ? std::string() : all.front().name;
   };
-  CHECK(at_of(Scale::DIAMOND, index(8 / 5_r), "A♭ harmonic seventh") > 0);
-  CHECK(at_of(Scale::DIAMOND, index(5 / 4_r), "E subharmonic seventh") > 0);
-  // The chords a note does not name keep their order: otonal's before utonal's.
-  auto of_c = degreeChords(Scale::DIAMOND, index(1 / 1_r));
-  auto position = [&](std::vector<std::size_t> notes) {
-    for (std::size_t i = 0; i < of_c.size(); i++) {
-      if (of_c[i].notes == notes) return static_cast<int>(i);
-    }
-    return -1;
+  CHECK(first(1 / 1_r) == "C harmonic seventh");
+  CHECK(first(4 / 3_r) == "F harmonic seventh");
+  CHECK(first(5 / 4_r) == "E subharmonic seventh");
+  CHECK(first(3 / 2_r) == "G subharmonic seventh");
+  CHECK(first(8 / 5_r) == "A♭ harmonic seventh");
+  // The chords of the library that hold the others are still offered to pick from.
+  const std::vector<std::pair<Ratio, std::string>> held = {
+      {12 / 7_r, "C subharmonic 7♯9 from B𝄫"},
+      {7 / 6_r, "C 7♯9 from D♯"},
+      {6 / 5_r, "A♭ major seventh from E♭"},
+      {5 / 3_r, "F major seventh from A"},
+      {7 / 5_r, "A♯↑ subharmonic 7♯9 from F♯↑"},
+      {10 / 7_r, "E𝄫 7♯9 from G♭↓"},
   };
-  int otonal = position({index(1 / 1_r), index(7 / 6_r), index(4 / 3_r), index(5 / 3_r)});  // C D♯ F A
-  int utonal = position({index(1 / 1_r), index(6 / 5_r), index(3 / 2_r), index(12 / 7_r)}); // C E♭ G B𝄫
-  CHECK(otonal >= 0 && utonal >= 0);
-  CHECK(otonal < utonal);
+  for (const auto & [ratio, name] : held) {
+    const auto all = offered(ratio);
+    CHECK(first(ratio).empty());
+    CHECK(std::any_of(all.begin(), all.end(), [&](const Completion & chord) { return chord.name == name; }));
+    CHECK(std::none_of(all.begin(), all.end(), [](const Completion & chord) { return chord.preferred; }));
+  }
+  std::size_t altos = 0;
+  for (auto degree : scaleGamutIndices(Scale::DIAMOND)) {
+    const int value = kC + chords.stepOf(degree);
+    const auto alto = chordLevels(chords, std::nullopt, value, kAltoWidth, {{value, degree}});
+    if (alto.status != Status::OK) continue;
+    altos++;
+    // The Alto holds the whole Tenor of the degree.
+    const auto tenor = chordLevels(chords, std::nullopt, value, kTenorWidth, {{value, degree}});
+    CHECK(tenor.chord.ratios.size() == 2);
+    for (auto note : tenor.chord.ratios) CHECK(std::count(alto.chord.ratios.begin(), alto.chord.ratios.end(), note) == 1);
+  }
+  CHECK(altos == 7);
+  // The tritones have no fifth in the diamond, so they have no Tenor.
+  CHECK(anchoredChords(Scale::DIAMOND, index(7 / 5_r)).empty());
+  CHECK(anchoredChords(Scale::DIAMOND, index(10 / 7_r)).empty());
 }

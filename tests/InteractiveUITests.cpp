@@ -18,7 +18,7 @@
 
 #include "../src/instruments/Oscillator.h"
 #include "../src/model/Clip.h"
-#include "../src/model/ChordMovement.h"
+#include "../src/model/DegreeGraph.h"
 #include "../src/model/DefaultSong.h"
 #include "../src/model/Group.h"
 #include "../src/instruments/FM.h"
@@ -1302,8 +1302,8 @@ TEST(terminal_ui_equalizer_opens_in_the_rack_with_the_focus_on_it) {
   CHECK(f.control("Response", cellui::Role::Group).valid());
 }
 
-// The chord graph shows the scale's chords, moves among them and sounds them on the current track.
-TEST(terminal_ui_chord_graph_shows_and_sounds_the_scales_chords) {
+// The degree graph shows the scale's notes, and moving to one sounds its Tenor on the current track.
+TEST(terminal_ui_degree_graph_shows_and_sounds_the_scales_degrees) {
   DriverUI f;
   f.controller->getSong().setScale(Scale::OTONAL);
   std::chrono::steady_clock::time_point now{};
@@ -1323,64 +1323,43 @@ TEST(terminal_ui_chord_graph_shows_and_sounds_the_scales_chords) {
     shown = true;
     f.step();
     struck();
-    CHECK(f.text().find("Chords of the Otonal scale") != std::string::npos);
-    CHECK(f.text().find("C harmonic seventh") != std::string::npos);
+    CHECK(f.text().find("Degrees of the Otonal scale") != std::string::npos);
     const auto dialog = f.driver.modal();
     CHECK(dialog.valid());
-    // The chord under the cursor is the dialog's first part.
+    // The degree under the cursor is the dialog's first part.
     auto cursor = [&] {
       const auto parts = f.driver.parts(dialog);
       return parts.empty() ? std::string() : parts.front().name;
     };
-    // Its chords have found their places, named with the degrees that play them.
-    for (int frame = 0; frame < 300; frame++) f.step();
-    CHECK(f.text().find("C harmonic seventh (C)") != std::string::npos);
-    // The denser layout can hide unselected labels to prevent overlaps.
-    // Visit F using the graph's sequential navigation rather than assuming
-    // its label has room in the initial viewport, and check its details.
-    const auto & song = f.controller->getSong();
-    const chords::ScaleChords scale(song.getScale(), song.getTuning(), song.getKey(), song.getBorrowedChords());
-    const auto count = chords::chordsOffered(scale).size();
+    for (int frame = 0; frame < 300; frame++) f.step(); // the degrees find their places
     f.press(cellui::Key::Home);
-    bool found_f = false;
-    for (std::size_t node = 0; node < count; ++node) {
-      if (cursor().rfind("F harmonic seventh (", 0) == 0) {
-        found_f = true;
-        CHECK(f.text().find("F harmonic seventh:") != std::string::npos);
-        break;
-      }
-      f.press(cellui::Key::PageDown);
-    }
-    CHECK(found_f);
-    f.press(cellui::Key::Home);
-    const auto first = cursor();
-    f.press(cellui::Key::End); // looking at another chord sounds nothing
-    CHECK(cursor() != first);
-    CHECK(struck().empty());
-    f.press(cellui::Key::Enter);
+    CHECK(cursor().rfind("C 1/1", 0) == 0);
+    CHECK(f.text().find("Tenor: C harmonic fifth, C G") != std::string::npos);
+    CHECK(f.text().find("Alto: C harmonic seventh, C E G A♯↑") != std::string::npos);
+    struck();
+    f.press(cellui::Key::PageDown);
+    CHECK(cursor().rfind("C♯↑ 21/20", 0) == 0);
+    CHECK(f.text().find("Alto: none") != std::string::npos);
     now += std::chrono::seconds(1);
     f.controller->chordPlayer().tick();
-    CHECK(struck().size() >= 3); // the whole chord, or triad
-    // Following an edge sounds the chord at its other end, whichever way that lies.
-    const auto heard = cursor();
-    for (int key : {cellui::Key::Left, cellui::Key::Right, cellui::Key::Up, cellui::Key::Down}) {
-      if (cursor() == heard) f.press(key, cellui::kModShift);
-    }
-    CHECK(cursor() != heard);
+    CHECK(struck().size() == 2);
+    // With Shift the way goes on to a degree with an Alto, which is heard whole.
+    f.press(cellui::Key::PageDown, cellui::kModShift);
+    CHECK(cursor().rfind("D♭↓ 15/14", 0) == 0);
     now += std::chrono::seconds(1);
     f.controller->chordPlayer().tick();
-    CHECK(struck().size() >= 3); // the whole chord, or triad
+    CHECK(struck().size() == 3);
   });
-  f.execute("chord-graph");
+  f.execute("degree-graph");
   CHECK(shown);
 }
 
-TEST(terminal_ui_chord_graph_of_a_scale_without_chords_says_so) {
+TEST(terminal_ui_degree_graph_of_a_scale_without_chords_says_so) {
   DriverUI f;
   f.controller->getSong().setScale(Scale::MAJOR);
   bool shown = false;
   f.inModal([&] { shown = true; });
-  f.execute("chord-graph");
+  f.execute("degree-graph");
   CHECK(!shown);
   CHECK(f.text().find("The scale has no chords") != std::string::npos);
 }

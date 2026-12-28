@@ -2,6 +2,7 @@
 #ifndef _CONTROLLER_H_
 #define _CONTROLLER_H_
 
+#include "playback/NoteOwner.h"
 #include "playback/NoteRoute.h"
 #include "audio/AudioBuffer.h"
 #include "audio/DeviceSettings.h"
@@ -467,7 +468,7 @@ class Controller {
   }
   void toggleTrackArmed(int track_id) {
     // A track armed with its group is disarmed with it.
-    if (isTrackArmed(track_id))
+    if (armed_track_ && isTrackArmed(track_id))
       disarmTrack(*armed_track_);
     else armTrack(track_id);
   }
@@ -517,6 +518,23 @@ class Controller {
   // `column` is the one it sounds in (ChordStack::locate()); a voice past the last note column is not recorded.
   void recordTakeNote(int track_id, int column, int value, int velocity, std::optional<double> correction = std::nullopt);
   void recordTakeOff(int track_id, int column);
+  // A note of a chord entered on a group while a take runs there. `column` is the stack's, as it sounds; `seconds` is how long
+  // after the key it starts.
+  struct TakeVoice {
+    int column;
+    int value;
+    int velocity;
+    double seconds;
+    std::optional<double> correction;
+  };
+  // Records a chord as one entry, in one edit: every note on the row the key fell on, however its notes are spread, with the
+  // time after the key in its delay (a delay ends with its row). A Tenor first replaces what the row holds, as clearTakeTenor().
+  // Returns the step recorded at; -1 where no take runs on the group.
+  int recordTakeChord(int group_id, const std::vector<TakeVoice> & voices, bool tenor, const std::vector<int> & keep = {});
+  // Clears the notes (not the offs) of the Tenor and the Alto on the row being recorded, less the stack columns `keep`.
+  void clearTakeTenor(int group_id, const std::vector<int> & keep = {});
+  // The step of the live clock a take on the group records at now; -1 where none runs.
+  int takeStep(int group_id) const;
   // Pressure on such a note: stored in the take's rows after it. Returns what to sound.
   short recordTakePressure(int track_id, int column, short pressure);
   // Every track currently mid-take, for a caller (LaunchpadManager's own
@@ -1247,7 +1265,15 @@ class Controller {
   // unconditionally would erase the note it belongs to instead of ending
   // it. Sweeps the row clean first (like every other live write site) when
   // this caller's own session started the transport.
-  void writeReleaseOff(std::set<std::pair<int, int>> & cleared_rows, bool auto_started_playback, int row, int track_id, int note_column, int delay);
+  // Only for the entry that still owns the column, and never over a note.
+  void writeReleaseOff(std::set<std::pair<int, int>> & cleared_rows, bool auto_started_playback, int row, int track_id, int note_column, int delay, NoteOwner owner);
+  // Which entry (a key's note, a chord) wrote a note column last. The key that made it can still be down once another entry has
+  // written there: it then has no more say over the column, neither while it is held nor when it is let go.
+  NoteOwner newNoteOwner() { return ++last_note_owner_; }
+  void claimNoteColumn(int track_id, int note_column, NoteOwner owner);
+  bool ownsNoteColumn(int track_id, int note_column, NoteOwner owner) const;
+  // Whether an off can be written in place of `at`: not over a note, whoever entered it.
+  static bool takesOff(const Note & at) { return !at.isDefined() || at.isOff() || at.isAftertouch(); }
   // Empties one note cell - what a held note clears ahead of its release.
   void clearNoteCell(int row, int track_id, int note_column);
 
@@ -1610,6 +1636,10 @@ class Controller {
   void trimGroupTakes(int group_id);
   void trimTakenClip(int track_id, const ClipRecordingTake & take);
   std::unordered_map<int, ClipRecordingTake> clip_recording_takes_;
+  ClipPlayer::Step takeClock() const;
+  void writeTakeNote(int track_id, int column, const ClipPlayer::Step & at, int value, int velocity, std::optional<double> correction);
+  NoteOwner last_note_owner_ = 0;
+  std::map<std::pair<int, int>, NoteOwner> note_owners_; // by (track, note column)
   // takeCompletedClipRecording()'s own backing queue - see its shared
   // doc comment.
   std::deque<CompletedClipRecording> completed_clip_recordings_;

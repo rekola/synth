@@ -11,10 +11,7 @@ Left: the Launchpad keyboard for these scales (a decision, below).
 ## Launchpad keyboard: chromatic or in-key (to decide)
 
 The pitched Note mode keyboard is isomorphic over every step of the tuning
-(`resolveKeyboardNotes()`). In 31-EDO only 11-13 of its 64 pads land on a note
-of one 7-note scale (20 on the 11 notes of both), and no other pair of
-isomorphic steps does much better for one scale (at most 19, checked over every
-step pair and tonic position). The tonic pad stays where it is. The alternative is an in-key
+(`resolveKeyboardNotes()`), so with a 7-note scale most pads are notes outside it. The tonic pad stays where it is. The alternative is an in-key
 layout that shows only scale notes.
 
 **What existed.** An in-key keyboard was built and then replaced
@@ -28,21 +25,9 @@ gone from the code, but restoring it is small: `getScaleDegreesWindow()` is
 still there, and only `resolveKeyboardNotes()` needs a second branch.
 
 **Is the old one suitable?** For major and minor, yes: 7 degrees, rows a
-fourth apart, every pad a scale note, four octaves on the grid. For
-otonal and utonal played together it is not: it lays out only the song's own 7
-notes, so an otonal song's E𝄫, E♭, A♭ and B𝄫 (the utonal notes) cannot be
-played at all. For a just scale it should lay out the notes of both, the same
-11 the tuner uses:
-
-| 31-EDO step | 0 | 6 | 7 | 8 | 10 | 13 | 18 | 21 | 23 | 24 | 25 |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Note | C | E𝄫 | D♯ | E♭ | E | F | G | A♭ | A | B𝄫 | A♯↑ |
-
-Each row is 8 of them; the next row starts a fourth higher, which is 5 degrees
-here (F is the sixth note), so a row overlaps the next by three notes and the
-grid spans about 3.8 octaves. In general the row stride is the number of
-degrees below the fourth (3 for a 7-note scale, 5 for the 11, 4 for the 9 that
-remain where the scales share steps in 12 and 19-EDO). The cost of any in-key
+fourth apart, every pad a scale note, four octaves on the grid. Otonal and utonal have 17
+notes, so an in-key grid spans fewer octaves (the step view already lays the scale out
+in order), and in 53-EDO the lattice has every note of the scale on the four playing rows. The cost of any in-key
 layout is that it is not isomorphic: a chord's shape depends on which degree
 it starts on. Pad colours stay the consonance colours by pitch class.
 
@@ -58,8 +43,7 @@ gets no command: only a pad controller has the keyboard, so it would be a
 `pad-` command at most.
 
 **To decide.**
-- In-key for a just scale: both scales' 11 notes (recommended), or only the
-  song's own 7.
+- Whether otonal and utonal get an in-key layout at all, given the lattice.
 - `Scale::NONE` in-key: play as major (as before), or keep the toggle off with
   a status message.
 - Whether the toggle also applies in the step view's bottom rows.

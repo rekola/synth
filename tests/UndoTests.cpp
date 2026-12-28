@@ -329,12 +329,14 @@ TEST(a_chord_entered_during_an_auto_record_session_is_one_undo_step) {
   int last_cleared = -1;
   std::unordered_map<int, std::string> clip_ids;
   controller.startAutoRecordSession(auto_started, cleared, last_cleared, clip_ids);
+  const auto owner = controller.newNoteOwner();
   // Three keys of a chord, then their releases a few rows on.
   for (int column = 0; column < 3; column++) {
     controller.ensureRowCleared(cleared, 20, track_id);
     song.getArrangement().setNote(20, track_id, column, Note(60 + column * 4, 100));
+    controller.claimNoteColumn(track_id, column, owner);
   }
-  for (int column = 0; column < 3; column++) controller.writeReleaseOff(cleared, auto_started, 22, track_id, column, 0);
+  for (int column = 0; column < 3; column++) controller.writeReleaseOff(cleared, auto_started, 22, track_id, column, 0, owner);
   PlaybackInfo info;
   controller.stopAutoRecordSession(auto_started, cleared, info, clip_ids);
 
