@@ -122,19 +122,6 @@ noteForPad(const Basis & basis, int x, int y, int base_note) {
   return base_note + x * basis.whole_tone + y * basis.semitone;
 }
 
-Lattice latticeFor(bool utonal) {
-  Lattice lattice;
-  if (utonal) {
-    lattice.origin_x = 3;
-    lattice.origin_y = 3;
-  }
-  return lattice;
-}
-
-int noteForPad(const Lattice & lattice, int x, int y, int base_note) {
-  return base_note + (x - lattice.origin_x) * lattice.x_step + (y - lattice.origin_y) * lattice.y_step;
-}
-
 namespace {
 // The note of the otonal or utonal scale on a 53-EDO pitch class, which holds one at most.
 const GamutNote * scaleNoteAt(int pitch_class, bool utonal) {
@@ -162,8 +149,8 @@ LatticeNote latticeNote(int pitch_class, bool utonal) {
   if (!note) note = scaleNoteAt(pitch_class, side = !utonal);
   if (!note) return {};
   const int tier = latticeTier(pitch_class, side);
-  if (note->side == GamutSide::BOTH) return {LatticeSide::BOTH, tier};
-  return {side ? LatticeSide::UTONAL : LatticeSide::OTONAL, tier};
+  if (note->side == GamutSide::BOTH) return {LatticeSide::BOTH, tier, true};
+  return {side ? LatticeSide::UTONAL : LatticeSide::OTONAL, tier, side == utonal};
 }
 
 vector<PadClassification>

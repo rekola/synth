@@ -324,12 +324,8 @@ TEST(a_key_gives_the_triad_it_anchors) {
       const auto anchored = anchoredChords(which, i);
       CHECK(levels.upper.size() == 4 && levels.upper[0] && valueOf(levels.upper[0]) == value);
       if (anchored.empty() || anchored[0].notes.size() < 3) {
-        // The diamond's notes without a third have a chord of the library that holds them.
-        CHECK(levels.status == (which == Scale::DIAMOND ? Status::OK : Status::NO_CHORD));
-        if (which == Scale::DIAMOND)
-          CHECK(levels.upper[1] && levels.upper[2]);
-        else
-          CHECK(!levels.upper[1] && !levels.upper[2] && !levels.upper[3]);
+        CHECK(levels.status == Status::NO_CHORD);
+        CHECK(!levels.upper[1] && !levels.upper[2] && !levels.upper[3]);
         continue;
       }
       CHECK(levels.status == Status::OK && levels.upper[1] && levels.upper[2]);
@@ -478,8 +474,10 @@ TEST(no_bass_keeps_a_chord_key_from_its_chord) {
           CHECK(over.status == alone.status && over.message == alone.message);
           CHECK(over.upper.size() == alone.upper.size());
           for (std::size_t i = 0; i < std::min(over.upper.size(), alone.upper.size()); i++) {
-            CHECK(over.upper[i].has_value() == alone.upper[i].has_value());
-            if (over.upper[i] && alone.upper[i]) CHECK(over.upper[i]->value == alone.upper[i]->value && over.upper[i]->ratio == alone.upper[i]->ratio);
+            const auto & with_bass = over.upper[i];
+            const auto & without = alone.upper[i];
+            CHECK(with_bass.has_value() == without.has_value());
+            if (with_bass && without) CHECK(with_bass->value == without->value && with_bass->ratio == without->ratio);
           }
           CHECK(over.chord.name.rfind(alone.chord.name, 0) == 0);
         }

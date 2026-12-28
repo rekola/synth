@@ -204,7 +204,13 @@ void DegreeGraphDialog::drawDetails() {
   graph_->invalidate();
 }
 
-bool DegreeGraphDialog::isDestination(uint32_t degree, chords::Register at) const { return at == chords::Register::TENOR || degrees_[degree].alto; }
+const chords::RootedChord * DegreeGraphDialog::structureOf(uint32_t degree, chords::Register at) const {
+  if (at == chords::Register::TENOR) return &degrees_[degree].tenor;
+  const auto & alto = degrees_[degree].alto;
+  return alto ? &*alto : nullptr;
+}
+
+bool DegreeGraphDialog::isDestination(uint32_t degree, chords::Register at) const { return structureOf(degree, at) != nullptr; }
 
 void DegreeGraphDialog::setShifted(bool shifted) {
   if (shifted == shifted_ || !model_ || !graph_) return;
@@ -221,15 +227,16 @@ void DegreeGraphDialog::refuse(uint32_t degree) {
 }
 
 void DegreeGraphDialog::sound(uint32_t node, chords::Register at, bool held) {
-  if (!isDestination(node, at)) return refuse(node);
-  const auto & chord = at == chords::Register::ALTO ? *degrees_[node].alto : degrees_[node].tenor;
+  const auto * structure = structureOf(node, at);
+  if (!structure) return refuse(node);
+  const auto & chord = *structure;
   const auto & song = controller_.getSong();
   const int edo = scale_.edo(), key = std::max<int>(song.getKey(), 0);
   auto notes = chords::voicedAfter(scale_, heard_.chord, heard_.notes, chord, (kOctave + 1) * edo, key);
   controller_.chordPlayer().stopAll(); // what the keys hold gives way
-  std::map<int, std::size_t> ratios;
-  for (size_t i = 0; i < notes.size(); i++) ratios[notes[i]] = chord.notes[i];
-  if (controller_.chordPlayer().soundChord(song.getCurrentTrackId(), notes, held, ratios)) {
+  std::vector<chords::Placed> placed;
+  for (size_t i = 0; i < notes.size(); i++) placed.push_back({notes[i], chord.notes[i]});
+  if (controller_.chordPlayer().soundChord(song.getCurrentTrackId(), at, placed, held)) {
     heard_ = {&chord, std::move(notes)};
     played_ = "Played: " + (chord.notes.size() < 2 ? chord.name : chord.name + ", " + namesOf(scale_, chord.notes));
     played_from_ = {node, at};
@@ -244,12 +251,26 @@ void DegreeGraphDialog::show(const ChordPlayer::Sounding & sounding) {
   if (!sounding.ratio) return;
   played_ = "Played: " + (sounding.notes.size() < 2 ? sounding.name : sounding.name + ", " + namesOf(scale_, sounding.notes));
   played_from_.reset();
+  // A bass under a held chord leaves the chord sounding, which the next move still goes on from.
+  if (!sounding.over_chord) heard_ = {};
   const auto found = std::find_if(degrees_.begin(), degrees_.end(), [&](const chords::Degree & degree) { return degree.ratio == *sounding.ratio; });
   // A bass under a held chord leaves the cursor with the chord, and the note of an Alto there is none of leaves it where it was.
   if (!sounding.over_chord && found != degrees_.end()) {
     const auto node = static_cast<uint32_t>(found - degrees_.begin());
     const bool alone = sounding.notes.size() < 2;
-    if (!alone) played_from_ = {node, sounding.notes.size() > 2 ? chords::Register::ALTO : chords::Register::TENOR};
+    for (auto at : {chords::Register::TENOR, chords::Register::ALTO}) {
+      const auto * structure = structureOf(node, at);
+      if (!structure || sounding.values.size() != structure->notes.size()) continue;
+      std::vector<int> values;
+      for (auto note : structure->notes) {
+        const auto place = std::find(sounding.notes.begin(), sounding.notes.end(), note);
+        if (place != sounding.notes.end()) values.push_back(sounding.values[static_cast<size_t>(place - sounding.notes.begin())]);
+      }
+      if (values.size() != structure->notes.size()) continue;
+      heard_ = {structure, std::move(values)};
+      if (!alone) played_from_ = {node, at};
+      break;
+    }
     if (!alone || sounding.bass || isDestination(node, target())) graph_->setCursor(node);
   }
   drawDetails();
@@ -287,13 +308,15 @@ void DegreeGraphDialog::go(cellui::KeyDown e) {
   // From the first or the last degree the way goes on inward.
   if (e.key == Key::Home) e.key = Key::PageDown;
   if (e.key == Key::End) e.key = Key::PageUp;
-  for (std::size_t i = 0; i < degrees_.size() && graph_->cursor() && !isDestination(*graph_->cursor(), at) && (i == 0 || graph_->cursor() != last); i++) {
-    last = graph_->cursor();
+  auto now = graph_->cursor();
+  for (std::size_t i = 0; i < degrees_.size() && now && !isDestination(*now, at) && (i == 0 || now != last); i++) {
+    last = now;
     graph_->postDirect(e);
+    now = graph_->cursor();
   }
-  if (!graph_->cursor()) return;
-  if (!isDestination(*graph_->cursor(), at)) return graph_->setCursor(before);
-  if (graph_->cursor() != before) sound(*graph_->cursor(), at);
+  if (!now) return;
+  if (!isDestination(*now, at)) return graph_->setCursor(before);
+  if (now != before) sound(*now, at);
 }
 
 void DegreeGraphDialog::keyDown(const cellui::KeyDown & e) {
@@ -310,13 +333,13 @@ void DegreeGraphDialog::keyDown(const cellui::KeyDown & e) {
   if (e.key == 'q' && !e.mods.ctrl && !e.mods.alt && !e.mods.meta) return done(0);
   if (movesCursor(e.key)) return go(e);
   if (e.key == Key::Enter && e.mods.shift) {
-    if (graph_->cursor()) sound(*graph_->cursor(), chords::Register::ALTO);
+    if (const auto now = graph_->cursor()) sound(*now, chords::Register::ALTO);
     return;
   }
   const auto before = graph_->cursor();
   graph_->postDirect(e);
   // The keymap may have other keys that move it.
-  if (graph_->cursor() && graph_->cursor() != before) sound(*graph_->cursor(), chords::Register::TENOR);
+  if (const auto now = graph_->cursor(); now && now != before) sound(*now, chords::Register::TENOR);
 }
 
 void DegreeGraphDialog::keyUp(const cellui::KeyUp & e) {

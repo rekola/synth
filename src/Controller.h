@@ -467,7 +467,7 @@ class Controller {
   }
   void toggleTrackArmed(int track_id) {
     // A track armed with its group is disarmed with it.
-    if (isTrackArmed(track_id))
+    if (armed_track_ && isTrackArmed(track_id))
       disarmTrack(*armed_track_);
     else armTrack(track_id);
   }

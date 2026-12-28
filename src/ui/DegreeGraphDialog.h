@@ -45,6 +45,8 @@ class DegreeGraphDialog : public cellui::ModalDialog {
   void close() override;
 
  private:
+  // What a degree has at a register; none where it has no Alto.
+  const chords::RootedChord * structureOf(uint32_t degree, chords::Register at) const;
   // Whether a degree can be gone to at a register: any at the Tenor, those that have an Alto there.
   bool isDestination(uint32_t degree, chords::Register at) const;
   // The register a move plays now.

@@ -2745,7 +2745,7 @@ void PatternEditor::setNoteAt(int track_id, RowAddress row, int column, const No
   cell.target.pattern->setNote(cell.target.effective_row, cell.column, note);
 }
 
-bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio, bool root) {
+bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio, bool root, chords::Register at) {
   auto key = kPadKeyBase + pad_id;
   if (!press) {
     if (active_keyboard_notes_.find(key) == active_keyboard_notes_.end() && !getController().chordPlayer().holds(key)) return false;
@@ -2756,7 +2756,7 @@ bool PatternEditor::padNoteInput(int note_value, int velocity, bool press, int p
   e.key = key;
   e.release_reported = true; // a pad reports its release
   e.timestamp = getController().now();
-  pad_note_ = PadNote{note_value, velocity, ratio, root};
+  pad_note_ = PadNote{note_value, velocity, ratio, root, at};
   bool taken = keyDown(e);
   pad_note_.reset();
   return taken;
@@ -3156,8 +3156,8 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
 	}
 
         // Shift moves a note key up a register, on any layout: the key is the one without Shift where the display says which.
-        // A pad has no Shift: a chord pad gives the Alto, as where it only plays.
-        const bool shifted = pad_note_ ? !pad_note_->root : e.mods.shift && !e.mods.ctrl && !e.mods.alt && !e.mods.meta;
+        // A pad has no Shift: its controller says the register.
+        const bool shifted = pad_note_ ? !pad_note_->root && pad_note_->at == chords::Register::ALTO : e.mods.shift && !e.mods.ctrl && !e.mods.alt && !e.mods.meta;
         const int note_key = shifted && e.base_key > 0 ? e.base_key : e.key;
         bool is_off = e.key == Key::CapsLock || e.key == '`' || e.key == 0xA7; // backtick or §, left of 1: where a terminal sends no Caps Lock
         bool is_lost = e.key == '?'; // a note whose pitch is gone
@@ -5403,7 +5403,7 @@ void PatternEditor::writeStack(int track_id, RowAddress row, int first_column, c
     if (monitoring && held->mid_values[i] >= 0) controller.chordPlayer().stopNote(track_id, held->mid_columns[i]);
     held->mid_columns[i] = column;
     held->mid_values[i] = values[i];
-    if (monitoring && values[i] >= 0) controller.chordPlayer().playLater(track_id, column, values[i], velocity * used[i].percent / 100, used[i].seconds, ratioCorrectionCents(song.getTuning(), song.getScale(), columns[i]->ratio));
+    if (const auto & placed = columns[i]; placed && monitoring) controller.chordPlayer().playLater(track_id, column, values[i], velocity * used[i].percent / 100, used[i].seconds, ratioCorrectionCents(song.getTuning(), song.getScale(), placed->ratio));
   }
 }
 
@@ -5924,8 +5924,9 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
   auto & player = controller.chordPlayer();
   for (size_t i = 0; i < moves.size(); i++) {
     auto & slot = line.slots[i];
+    const int to = moves[i].to.value_or(0);
     if (moves[i].glides()) {
-      if (monitoring && slot.live >= 0) player.glideNote(line.track_id, slot.live, moves[i].to.value_or(0), code.value_or(1), correctionAt(*moves[i].to));
+      if (monitoring && slot.live >= 0) player.glideNote(line.track_id, slot.live, to, code.value_or(1), correctionAt(to));
       slot.value = moves[i].to;
     } else if (moves[i].ends()) {
       if (slot.live >= 0) {
@@ -5945,7 +5946,7 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
       };
       int column = freeVoiceColumn(line.track_id, std::max(slot.written, 0));
       while (taken(column)) column = freeVoiceColumn(line.track_id, column + player.voiceStep(line.track_id));
-      player.sendNote(line.track_id, column, moves[i].to.value_or(0), constants::DEFAULT_NOTE_ON_VELOCITY, true, correctionAt(*moves[i].to));
+      player.sendNote(line.track_id, column, to, constants::DEFAULT_NOTE_ON_VELOCITY, true, correctionAt(to));
       slot.live = column;
     }
   }

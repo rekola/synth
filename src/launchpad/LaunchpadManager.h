@@ -3,6 +3,7 @@
 
 #include "PressureFloor.h"
 #include "../doc/Document.h"
+#include "../model/Chords.h"
 #include "../model/Tuning.h"
 #include "../model/Color.h"
 #include "LaunchpadProtocol.h"
@@ -76,6 +77,8 @@ class LaunchpadManager {
   // the chord device plays chords. Ungrouped devices follow the one shared cursor as before.
   enum class Role { NONE, ROOT, CHORD };
   Role role(int device_id) const;
+  // The register a chord pad plays, whatever its degree has at it. Provisional: the Tenor is the one register every degree has.
+  chords::Register chordRegister(int /* device_id */) const { return chords::Register::TENOR; }
   // Reads the keyboard's octave from the controller (once per refresh()).
   void cacheOctaves(const Controller & controller);
   // The two lowest connected devices become the root and the chord device; false with fewer than two.
@@ -201,10 +204,11 @@ class LaunchpadManager {
   void setTrackMoveCallback(std::function<void(int new_track_index)> cb) { track_move_callback_ = std::move(cb); }
 
   // Offers a NOTES-mode pad to the pattern editor, which enters the note at its cursor when it has the
-  // input focus and is armed. Called with the note, its 7-bit velocity, press or release and a pad id; returns
+  // input focus and is armed. Called with the note, its 7-bit velocity, press or release, a pad id, the note's ratio, whether
+  // it is a root device's and the register its chord is played in otherwise; returns
   // whether the editor took a press (a release is only offered for a press it took). Only when nothing records
   // and no clip is open for step editing: those paths keep their own writing. Unset where there is no editor.
-  using EditorNoteInput = std::function<bool(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio, bool root)>;
+  using EditorNoteInput = std::function<bool(int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio, bool root, chords::Register at)>;
   void setEditorNoteInput(EditorNoteInput cb) { editor_note_input_ = std::move(cb); }
   // The pressure on a pad the editor took: its pad id and 7-bit value.
   void setEditorPadPressure(std::function<void(int pad_id, int velocity)> cb) { editor_pad_pressure_ = std::move(cb); }
@@ -569,7 +573,7 @@ class LaunchpadManager {
     bool connected = false;
     Tuning tuning = Tuning::EDO12;
     int key = -1;
-    bool utonal = false; // the song's scale is utonal: the 53-EDO lattice anchors its tonic on another pad
+    bool utonal = false; // the song's scale is utonal: which notes of the 53-EDO lattice are its own
     // note_value -> loudness (0..1) for the assigned track's currently
     // sounding notes, used to brighten pads above LAUNCHPAD_IDLE_BRIGHTNESS.
     std::unordered_map<int, float> active_note_loudness;

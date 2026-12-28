@@ -26,6 +26,12 @@ const Degree & named(const std::vector<Degree> & degrees, const ScaleChords & sc
   return degrees.front();
 }
 
+RootedChord altoOf(const std::vector<Degree> & degrees, const std::string & name) {
+  const auto & alto = named(degrees, otonal(), name).alto;
+  CHECK(alto.has_value());
+  return alto.value_or(RootedChord());
+}
+
 // Every structure the graph can sound.
 std::vector<RootedChord> structures(const std::vector<Degree> & degrees) {
   std::vector<RootedChord> out;
@@ -95,7 +101,7 @@ TEST(degree_graph_a_transition_tells_the_degrees_the_tenors_and_the_altos_apart)
           CHECK_NEAR(alto.degree, tenor.degree, 1e-12);
           CHECK(alto.alto.has_value() == to.alto.has_value());
           // An Alto is heard after what sounds: the Tenor where the degree left has no Alto.
-          if (alto.alto) CHECK_NEAR(alto.alto->score, movement(sounding == Register::ALTO && from.alto ? *from.alto : from.tenor, *to.alto).score, 1e-12);
+          if (alto.alto && to.alto) CHECK_NEAR(alto.alto->score, movement(sounding == Register::ALTO && from.alto ? *from.alto : from.tenor, *to.alto).score, 1e-12);
         }
       }
     }
@@ -124,7 +130,7 @@ TEST(degree_graph_affinity_is_the_simplicity_of_the_interval) {
 }
 
 // The paths of the diamond each keep one of its harmonic identities: two of its notes p/q that are joined have the p or the q in
-// common, though the affinity knows only the interval between them.
+// common, though the affinity knows only the interval between them. The fourth and the fifth, a 9/8 apart, are the exception.
 TEST(degree_graph_joins_diamond_notes_that_share_an_identity) {
   const auto ratios = scaleGamutIndices(Scale::DIAMOND);
   auto places = [&](std::size_t at) {
@@ -137,11 +143,12 @@ TEST(degree_graph_joins_diamond_notes_that_share_an_identity) {
     return out;
   };
   for (auto & edge : degreeEdges(ratios, 2)) {
+    const Ratio interval = (gamut::kExtendedDiamond[ratios[edge.b]].ratio / gamut::kExtendedDiamond[ratios[edge.a]].ratio).reduced();
     bool shared = false;
     for (auto [p, q] : places(edge.a)) {
       for (auto [r, t] : places(edge.b)) shared = shared || p == r || q == t;
     }
-    CHECK(shared);
+    CHECK(shared != (interval == Ratio{9, 8}));
   }
 }
 
@@ -164,7 +171,7 @@ TEST(chord_movement_is_the_same_both_ways_and_whole_to_itself) {
 TEST(chord_movement_counts_the_notes_kept_and_how_far_the_others_go) {
   const auto degrees = degreesOf(otonal());
   // C E G A♯↑ to F A C D♯: the C stays.
-  const auto fourth = movement(*named(degrees, otonal(), "C").alto, *named(degrees, otonal(), "F").alto);
+  const auto fourth = movement(altoOf(degrees, "C"), altoOf(degrees, "F"));
   CHECK(fourth.kept == 1);
   CHECK_NEAR(fourth.root, 1.0, 1e-9);
   CHECK(fourth.cents > 0.0);
@@ -184,6 +191,31 @@ TEST(degree_graph_of_the_utonal_scale_is_the_mirror_of_the_otonal) {
   };
   CHECK(pathsOf(Scale::OTONAL, true) == pathsOf(Scale::UTONAL, false));
   CHECK(pathsOf(Scale::DIAMOND, true) == pathsOf(Scale::DIAMOND, false));
+}
+
+// Every pair a simple interval apart is joined, however many nearer notes either has, and in the scales that makes 27 paths.
+TEST(degree_graph_joins_every_simple_interval) {
+  auto index = [](Ratio ratio) {
+    const auto at = std::find_if(gamut::kExtendedDiamond.begin(), gamut::kExtendedDiamond.end(), [&](const GamutNote & note) { return note.ratio == ratio; });
+    CHECK(at != gamut::kExtendedDiamond.end());
+    return static_cast<std::size_t>(at - gamut::kExtendedDiamond.begin());
+  };
+  const std::set<Ratio> simple = {{3, 2}, {4, 3}, {5, 4}, {8, 5}, {7, 4}, {8, 7}, {9, 8}, {16, 9}};
+  for (auto kind : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
+    const auto ratios = scaleGamutIndices(kind);
+    std::set<std::pair<std::size_t, std::size_t>> joined;
+    for (auto & edge : degreeEdges(ratios, 2)) joined.emplace(edge.a, edge.b);
+    for (std::size_t a = 0; a < ratios.size(); a++) {
+      for (std::size_t b = a + 1; b < ratios.size(); b++) {
+        const Ratio interval = (gamut::kExtendedDiamond[ratios[b]].ratio / gamut::kExtendedDiamond[ratios[a]].ratio).reduced();
+        if (simple.contains(interval)) CHECK(joined.contains({a, b}));
+      }
+    }
+    if (kind != Scale::DIAMOND) CHECK(joined.size() == 27);
+    if (kind != Scale::OTONAL) continue;
+    auto place = [&](Ratio ratio) { return static_cast<std::size_t>(std::find(ratios.begin(), ratios.end(), index(ratio)) - ratios.begin()); };
+    for (auto [low, high] : std::vector<std::pair<Ratio, Ratio>>{{{1, 1}, {9, 8}}, {{4, 3}, {3, 2}}, {{5, 3}, {15, 8}}}) CHECK(joined.contains({place(low), place(high)}));
+  }
 }
 
 TEST(degree_graph_each_degree_is_joined_to_its_nearest) {
@@ -308,7 +340,7 @@ TEST(chord_movement_all_components_are_reciprocal) {
       CHECK_NEAR(up.structure, down.structure, 1e-8);
       CHECK_NEAR(up.score, down.score, 1e-8);
     }
-  const auto same_shape = movement(*named(degrees, otonal(), "C").alto, *named(degrees, otonal(), "F").alto);
+  const auto same_shape = movement(altoOf(degrees, "C"), altoOf(degrees, "F"));
   CHECK_NEAR(same_shape.structure, 1.0, 1e-9);
   CHECK_NEAR(same_shape.root, 1.0, 1e-9);
 }
@@ -322,6 +354,8 @@ TEST(degree_graph_does_not_depend_on_the_song_key) {
     CHECK(c[i].ratio == d[i].ratio);
     CHECK(c[i].tenor.notes == d[i].tenor.notes && c[i].tenor.direction == d[i].tenor.direction);
     CHECK(c[i].alto.has_value() == d[i].alto.has_value());
-    if (c[i].alto && d[i].alto) CHECK(c[i].alto->notes == d[i].alto->notes && c[i].alto->direction == d[i].alto->direction);
+    const auto & at_c = c[i].alto;
+    const auto & at_d = d[i].alto;
+    if (at_c && at_d) CHECK(at_c->notes == at_d->notes && at_c->direction == at_d->direction);
   }
 }

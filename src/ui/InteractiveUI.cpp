@@ -2273,9 +2273,9 @@ InteractiveUI::wireLaunchpad(LaunchpadManager & launchpad_manager) {
     if (new_track_index >= 0 && new_track_index < static_cast<int>(playable.size())) clip_grid_->setCursorTrack(playable[static_cast<size_t>(new_track_index)]);
   });
   // A NOTES pad is entered in the pattern editor whichever widget has the keyboard (armed it writes; disarmed it only plays, chords completed).
-  launchpad_manager.setEditorNoteInput([this](int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio, bool root) {
+  launchpad_manager.setEditorNoteInput([this](int note_value, int velocity, bool press, int pad_id, std::optional<std::size_t> ratio, bool root, chords::Register at) {
     if (press && (activeModal() || app_.commandPaletteOpen() || status_line_->isReaderActive())) return false;
-    return pattern_editor_->padNoteInput(note_value, velocity, press, pad_id, ratio, root);
+    return pattern_editor_->padNoteInput(note_value, velocity, press, pad_id, ratio, root, at);
   });
   launchpad_manager.setEditorPadPressure([this](int pad_id, int velocity) { pattern_editor_->padPressure(pad_id, velocity); });
   // A launch that writes into the arrangement starts the transport the

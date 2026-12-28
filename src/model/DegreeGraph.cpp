@@ -110,18 +110,23 @@ RootedChord rootedChord(const Completion & chord) {
   return out;
 }
 
+// The product of the two sides of the reduced interval between two notes, the powers of two left out.
+long oddProduct(std::size_t from, std::size_t to) {
+  const Ratio interval = (ratioOf(to) / ratioOf(from)).reduced();
+  auto odd = [](long n) {
+    while (n % 2 == 0) n /= 2;
+    return n;
+  };
+  return odd(interval.num) * odd(interval.den);
+}
+
 } // namespace
 
 // Octave-independent height of an exact local interval: the number of
 // prime-lattice steps weighted by log2(prime), with the octave axis removed.
 // Equivalently log2 of the product of the odd parts of its reduced fraction.
 double degreeAffinity(std::size_t from, std::size_t to) {
-  const Ratio interval = ratioOf(to) / ratioOf(from);
-  auto odd = [](int n) {
-    while (n % 2 == 0) n /= 2;
-    return n;
-  };
-  const double height = std::log2(static_cast<double>(odd(interval.num)) * odd(interval.den));
+  const double height = std::log2(static_cast<double>(oddProduct(from, to)));
   return height <= std::log2(3.0) ? 1.0 : std::log2(3.0) / height;
 }
 
@@ -186,7 +191,7 @@ std::vector<DegreeEdge> degreeEdges(const std::vector<std::size_t> & ratios, std
   for (auto level = all.begin(); level != all.end();) {
     const auto end = std::find_if(level, all.end(), [&](const DegreeEdge & edge) { return level->affinity - edge.affinity > kSame; });
     const auto from = out.size();
-    std::copy_if(level, end, std::back_inserter(out), [&](const DegreeEdge & edge) { return nearer[edge.a] < most || nearer[edge.b] < most || part[edge.a] != part[edge.b]; });
+    std::copy_if(level, end, std::back_inserter(out), [&](const DegreeEdge & edge) { return oddProduct(ratios[edge.a], ratios[edge.b]) <= kEdgeOddProduct || nearer[edge.a] < most || nearer[edge.b] < most || part[edge.a] != part[edge.b]; });
     for (auto i = from; i < out.size(); i++) {
       const auto joined = part[out[i].b];
       std::replace(part.begin(), part.end(), joined, part[out[i].a]);

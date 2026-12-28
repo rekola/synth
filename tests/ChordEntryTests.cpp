@@ -42,6 +42,12 @@ using namespace terminal_ui_test;
 namespace {
 
 const int kC = 5 * 53; // C-4 in 53-EDO
+
+std::size_t ratioIndex(Ratio ratio) {
+  const auto at = std::find_if(gamut::kExtendedDiamond.begin(), gamut::kExtendedDiamond.end(), [&](const GamutNote & note) { return note.ratio == ratio; });
+  CHECK(at != gamut::kExtendedDiamond.end());
+  return static_cast<std::size_t>(at - gamut::kExtendedDiamond.begin());
+}
 // Steps of 53-EDO above C; the otonal keys are z C, x D♯, c E, v F, n G, m A, comma A♯↑.
 enum Step { C = 0,
             Ds = 12,
@@ -2966,7 +2972,7 @@ struct Pads {
     f.ui->wireLaunchpad(manager);
     manager.handleRawButton(96, 0, controller);
   }
-  void pad(LaunchpadPadEvent::Kind kind, int velocity = 100, int x = 4, int y = 0) {
+  void pad(LaunchpadPadEvent::Kind kind, int velocity = 100, int x = 3, int y = 1) {
     manager.handlePadEvent(LaunchpadPadEvent(0, x, y, kind, velocity, LaunchpadProtocol::Model::X), controller, 0, 1);
   }
   void channel(int velocity) { manager.handleChannelPressureEvent(LaunchpadChannelPressureEvent(0, velocity, LaunchpadProtocol::Model::X), controller); }
@@ -3097,7 +3103,7 @@ TEST(pads_in_a_group_take_record_into_the_clips_of_its_tracks) {
   CHECK(!f.controller->getSong().getClips(f.parts[1]).empty());
 }
 
-// Every pad on a note of the gamut plays and writes the chord of that note in the scale it is a root of, whatever the song's
+// Every pad on a note of the gamut plays and writes the Tenor of that note in the scale it is a root of, whatever the song's
 // scale, and changes no scale.
 TEST(a_pad_plays_the_chord_of_any_root_of_the_gamut) {
   for (auto kind : {Scale::OTONAL, Scale::UTONAL}) {
@@ -3107,13 +3113,14 @@ TEST(a_pad_plays_the_chord_of_any_root_of_the_gamut) {
     Pads pads(f);
     const chords::ScaleChords scale(kind, song.getTuning(), song.getKey());
     const chords::ScaleChords other(kind == Scale::OTONAL ? Scale::UTONAL : Scale::OTONAL, song.getTuning(), song.getKey());
-    const auto lattice = LaunchpadLayout::latticeFor(kind == Scale::UTONAL);
     std::set<std::size_t> roots;
     for (int y = 0; y < 8; y++) {
       for (int x = 0; x < 8; x++) {
-        const int step = ((LaunchpadLayout::noteForPad(lattice, x, y, 0) % 53) + 53) % 53;
-        const auto ratio = scale.noteAt(5 * 53 + step);
-        if (!ratio || !roots.insert(*ratio).second) continue;
+        const int step = ((LaunchpadLayout::noteForPad(LaunchpadLayout::kGamutLattice, x, y, 0) % 53) + 53) % 53;
+        const auto found = scale.noteAt(5 * 53 + step);
+        if (!found) continue;
+        const std::size_t ratio = *found;
+        if (!roots.insert(ratio).second) continue;
         const int row = static_cast<int>(roots.size()) - 1; // each entry steps the cursor on
         f.events(PlaybackControlEvent::PLAY_NOTE);
         pads.pad(LaunchpadPadEvent::PRESS, 100, x, y);
@@ -3127,9 +3134,9 @@ TEST(a_pad_plays_the_chord_of_any_root_of_the_gamut) {
           if (note.isNoteOn()) written.emplace(((note.getValue() - kC) % 53 + 53) % 53, std::string(note.getFx()));
         }
         // What the key of that note gives in a song of the scale it belongs to.
-        const auto & home = scale.contains(*ratio) ? scale : other;
+        const auto & home = scale.contains(ratio) ? scale : other;
         const int value = 5 * 53 + step;
-        const auto levels = chords::chordLevels(home, std::nullopt, value, chords::kAltoWidth, {{value, *ratio}});
+        const auto levels = chords::chordLevels(home, std::nullopt, value, chords::kTenorWidth, {{value, ratio}});
         std::size_t voices = 0;
         for (auto & column : levels.upper) {
           if (!column) continue;
@@ -3141,11 +3148,92 @@ TEST(a_pad_plays_the_chord_of_any_root_of_the_gamut) {
         CHECK(f.events(PlaybackControlEvent::PLAY_NOTE).empty());
       }
     }
-    // The 8 by 8 pads reach all the scale's notes and most of the other's.
-    CHECK(roots.size() == (kind == Scale::OTONAL ? 21u : 23u));
+    // The pads reach every step of the gamut: 27 ratios, less the other scale's two that share a step with the song's own.
+    CHECK(roots.size() == 25);
     for (auto ratio : scaleGamutIndices(kind)) CHECK(roots.contains(ratio));
     CHECK(song.getScale() == kind);
   }
+}
+
+namespace {
+// The part of a stack that has a register, by its letter.
+int partWith(StackFixture & f, char letter) {
+  const auto stack = ChordStack::of(f.controller->getSong(), f.stack_id);
+  CHECK(stack.has_value());
+  for (int id : f.parts) {
+    if (stack && stack->registersOf(id).find(letter) != std::string::npos) return id;
+  }
+  CHECK(false);
+  return -1;
+}
+using Cells = std::set<std::array<int, 3>>; // track, note column, note value
+} // namespace
+
+// Written, only played or taken, a chord pad's Tenor is played by the Tenor's track, and the closing note by the next one up.
+TEST(a_chord_pad_plays_its_tenor_on_the_tenors_track_whatever_is_armed) {
+  enum class How { WRITTEN,
+                   PLAYED,
+                   TAKEN };
+  for (auto how : {How::WRITTEN, How::PLAYED, How::TAKEN}) {
+    StackFixture f(3, false, Scale::OTONAL, how == How::WRITTEN);
+    Pads pads(f);
+    if (how == How::TAKEN) {
+      f.controller->armTrack(f.stack_id);
+      for (auto id : f.parts) f.controller->armClipTrackRecording(id, 0, f.parts);
+    }
+    f.events(PlaybackControlEvent::PLAY_NOTE);
+    pads.pad(LaunchpadPadEvent::PRESS);
+    for (int i = 0; i < 20; i++) f.advance(std::chrono::milliseconds(20));
+    const auto struck = f.events(PlaybackControlEvent::PLAY_NOTE);
+    pads.pad(LaunchpadPadEvent::RELEASE);
+    for (int i = 0; i < 20; i++) f.advance(std::chrono::milliseconds(20));
+    const auto stopped = f.events(PlaybackControlEvent::STOP_NOTE);
+    Cells cells;
+    // A note that is written may sound as a second voice of its column.
+    for (auto & e : struck) cells.insert({e[0], e[1] % ChordStack::kVoiceStride, e[2]});
+    CHECK(struck.size() == 3 && cells.size() == 3);
+    const int tenor = partWith(f, 'T'), alto = partWith(f, 'A');
+    CHECK(tenor != alto);
+    const int root = struck.empty() ? 0 : std::min_element(struck.begin(), struck.end(), [](const auto & a, const auto & b) { return a[2] < b[2]; })->at(2);
+    CHECK(cells == Cells({{tenor, 0, root}, {tenor, 1, root + G}, {alto, 0, root + 53}}));
+    for (auto & cell : cells) CHECK(std::any_of(stopped.begin(), stopped.end(), [&](const auto & e) { return e[0] == cell[0] && e[1] % ChordStack::kVoiceStride == cell[1]; }));
+    if (how != How::WRITTEN) continue;
+    // The pad writes what the computer keyboard's chord key does.
+    StackFixture g(3);
+    g.events(PlaybackControlEvent::PLAY_NOTE);
+    g.downPlain('q');
+    for (int i = 0; i < 20; i++) g.advance(std::chrono::milliseconds(20));
+    g.upPlain('q');
+    for (std::size_t part = 0; part < f.parts.size(); part++) CHECK(f.rowOf(f.parts[part], 0) == g.rowOf(g.parts[part], 0));
+    CHECK(f.rowOf(tenor, 0).size() == 2);
+  }
+}
+
+// A note without a fifth sounds alone in the Tenor: no other register stands in for the one the pad plays.
+TEST(a_chord_pad_keeps_its_register_where_the_degree_has_no_chord_there) {
+  StackFixture f(3, false, Scale::DIAMOND, false);
+  Pads pads(f);
+  f.events(PlaybackControlEvent::PLAY_NOTE);
+  pads.pad(LaunchpadPadEvent::PRESS, 100, 5, 3); // F♯↑ 7/5, 26 steps above the tonic
+  for (int i = 0; i < 20; i++) f.advance(std::chrono::milliseconds(20));
+  Cells cells;
+  for (auto & e : f.events(PlaybackControlEvent::PLAY_NOTE)) cells.insert({e[0], e[1], (e[2] - kC + 530) % 53});
+  CHECK(cells == Cells({{partWith(f, 'T'), 0, Fsu}, {partWith(f, 'A'), 0, Fsu}})); // and its closing note
+  pads.pad(LaunchpadPadEvent::RELEASE, 0, 5, 3);
+}
+
+// A pad on a track of its own plays one note.
+TEST(a_pad_on_an_instrument_track_plays_a_single_note) {
+  ChordFixture f;
+  Pads pads(f);
+  auto & queue = f.controller->getPlaybackEventQueue();
+  while (queue.hasEvents()) queue.pop();
+  pads.pad(LaunchpadPadEvent::PRESS);
+  for (int i = 0; i < 20; i++) f.advance(std::chrono::milliseconds(20));
+  int struck = 0;
+  while (queue.hasEvents()) struck += queue.pop()->getType() == PlaybackControlEvent::PLAY_NOTE;
+  CHECK(struck == 1);
+  pads.pad(LaunchpadPadEvent::RELEASE);
 }
 
 // A chord sounded only to be heard is on the group's tracks but not in the take that runs on them.
@@ -3155,7 +3243,7 @@ TEST(a_chord_sounded_to_be_heard_stays_out_of_a_group_take) {
   for (auto id : f.parts) f.controller->armClipTrackRecording(id, 0, f.parts);
   auto & queue = f.controller->getPlaybackEventQueue();
   while (queue.hasEvents()) queue.pop();
-  CHECK(f.controller->chordPlayer().soundChord(f.stack_id, {kC, kC + 17, kC + 31}));
+  CHECK(f.controller->chordPlayer().soundChord(f.stack_id, chords::Register::ALTO, {{kC, 0}, {kC + 17, ratioIndex({5, 4})}, {kC + 31, ratioIndex({3, 2})}}));
   for (int i = 0; i < 100; i++) f.advance(std::chrono::milliseconds(20));
   int struck = 0, stopped = 0;
   while (queue.hasEvents()) {
@@ -3183,7 +3271,7 @@ TEST(a_chord_to_be_heard_is_refused_where_nothing_plays_it) {
   auto & queue = f.controller->getPlaybackEventQueue();
   while (queue.hasEvents()) queue.pop();
   for (int id : {drums_only, f.drum, sample, song.getMasterTrack().getInternalId()}) {
-    CHECK(!f.controller->chordPlayer().soundChord(id, {kC, kC + 17, kC + 31}));
+    CHECK(!f.controller->chordPlayer().soundChord(id, chords::Register::ALTO, {{kC, 0}, {kC + 17, ratioIndex({5, 4})}, {kC + 31, ratioIndex({3, 2})}}));
   }
   while (queue.hasEvents()) CHECK(queue.pop()->getType() != PlaybackControlEvent::PLAY_NOTE);
 }
@@ -3310,6 +3398,7 @@ struct GraphFixtureOn : StackFixtureOn<Host> {
   cellui::Graph * graph = nullptr;
   int on = 0, off = 0, glides = 0;
   std::set<std::pair<int, int>> sounding; // (track, column)
+  std::vector<std::array<int, 3>> struck; // since the last count(): (track, column, value)
   void open(std::function<void()> body) {
     bool shown = false;
     inModal([&] {
@@ -3329,13 +3418,14 @@ struct GraphFixtureOn : StackFixtureOn<Host> {
   }
   void count() {
     on = off = glides = 0;
+    struck.clear();
     auto & queue = controller->getPlaybackEventQueue();
     while (queue.hasEvents()) {
       auto event = queue.pop();
       auto * e = dynamic_cast<PlaybackControlEvent *>(event.get());
       if (!e) continue;
       const std::pair cell{e->getParameter1(), e->getParameter2()};
-      if (e->getType() == PlaybackControlEvent::PLAY_NOTE) on++, sounding.insert(cell);
+      if (e->getType() == PlaybackControlEvent::PLAY_NOTE) on++, sounding.insert(cell), struck.push_back({cell.first, cell.second, e->getParameter3()});
       if (e->getType() == PlaybackControlEvent::STOP_NOTE) off++, sounding.erase(cell);
       glides += e->getType() == PlaybackControlEvent::GLIDE_NOTE;
     }
@@ -3601,9 +3691,9 @@ TEST(degree_graph_bass_keys_play_the_bass_and_with_shift_its_tenor) {
 }
 
 TEST(degree_graph_note_keys_hammer_on_and_off) {
-  for (int first : {'q', 'z'}) {
+  for (int first : {int{'q'}, int{'z'}}) {
     GraphFixture f;
-    const int second = first == 'q' ? 't' : 'b';
+    const int second = first == 'q' ? int{'t'} : int{'b'};
     f.open([&] {
       f.hold(first);
       const auto from = f.graph->cursor();
@@ -3652,7 +3742,7 @@ TEST(degree_graph_button_takes_over_from_the_keys) {
 }
 
 TEST(degree_graph_note_key_without_releases_sounds_for_a_moment) {
-  for (int key : {'q', 'z'}) {
+  for (int key : {int{'q'}, int{'z'}}) {
     GraphFixture f;
     f.open([&] {
       f.press(key);
@@ -3689,7 +3779,7 @@ TEST(degree_graph_closing_leaves_nothing_sounding_and_writes_nothing) {
     GraphFixture f;
     f.open([&] {
       const auto kind = releases ? cellui::Input::Kind::PRESS : cellui::Input::Kind::UNKNOWN;
-      for (int key : {'z', 'q', 't'}) f.key(key, kind);
+      for (int key : {int{'z'}, int{'q'}, int{'t'}}) f.key(key, kind);
       CHECK(!f.sounding.empty());
       f.press(cellui::Key::Escape);
       f.settleEscape();
@@ -3697,6 +3787,72 @@ TEST(degree_graph_closing_leaves_nothing_sounding_and_writes_nothing) {
     f.count();
     CHECK(f.sounding.empty());
     CHECK(f.blank(0));
+  }
+}
+
+// What a move plays goes to the track of its register, at that track's own columns.
+TEST(degree_graph_plays_each_register_on_its_own_track) {
+  GraphFixture f;
+  const int tenor = partWith(f, 'T'), alto = partWith(f, 'A');
+  CHECK(tenor != alto);
+  auto cells = [&] {
+    std::set<std::pair<int, int>> out;
+    for (auto & note : f.struck) out.emplace(note[0], note[1]);
+    return out;
+  };
+  using Columns = std::set<std::pair<int, int>>;
+  f.open([&] {
+    f.graph->setCursor(0u);
+    f.press(cellui::Key::Enter);
+    f.count();
+    CHECK(f.on == 2 && cells() == Columns({{tenor, 0}, {tenor, 1}}));
+    f.press(cellui::Key::Enter, cellui::kModShift);
+    f.count();
+    CHECK(f.on == 4 && cells() == Columns({{alto, 0}, {alto, 1}, {alto, 2}, {alto, 3}}));
+    f.rest();
+    CHECK(f.sounding.empty());
+  });
+}
+
+// The voices of a move go on from what was heard last, whichever way it was played; after a lone bass they start anew.
+TEST(degree_graph_moves_go_on_from_what_the_keys_played) {
+  for (bool bass : {false, true}) {
+    for (bool shifted : {false, true}) {
+      GraphFixture f;
+      auto & song = f.controller->getSong();
+      const int key = std::max<int>(song.getKey(), 0), middle = 5 * 53;
+      const chords::ScaleChords scale(Scale::OTONAL, song.getTuning(), song.getKey());
+      const auto degrees = chords::degreesOf(scale);
+      f.open([&] {
+        // Something else first, which must be forgotten.
+        f.graph->setCursor(3u);
+        f.press(cellui::Key::Enter);
+        f.rest();
+        const unsigned mods = shifted && !bass ? cellui::kModShift : 0u;
+        f.hold(bass ? 'z' : 'q', mods);
+        std::vector<int> values;
+        for (auto & note : f.struck) values.push_back(note[2]);
+        std::sort(values.begin(), values.end());
+        f.lift(bass ? 'z' : 'q', mods);
+        const auto from = f.graph->cursor();
+        CHECK(from == 0u);
+        const auto & alto = degrees[0].alto;
+        CHECK(alto.has_value());
+        const chords::RootedChord * before = bass ? nullptr : shifted && alto ? &*alto
+                                                                              : &degrees[0].tenor;
+        if (before)
+          values.resize(before->notes.size()); // less the closing note
+        else
+          values.clear();
+        f.graph->setCursor(8u);
+        f.count();
+        f.press(cellui::Key::Enter);
+        f.count();
+        std::vector<int> heard;
+        for (auto & note : f.struck) heard.push_back(note[2]);
+        CHECK(heard == chords::voicedAfter(scale, before, values, degrees[8].tenor, middle, key));
+      });
+    }
   }
 }
 
@@ -3726,15 +3882,11 @@ TEST(chord_audition_keeps_the_explicit_ratio_on_a_shared_key) {
   auto & song = f.controller->getSong();
   song.setScale(Scale::OTONAL);
   const Ratio alternate{28, 15};
-  std::size_t ratio = 0;
-  for (; ratio < gamut::kExtendedDiamond.size(); ++ratio) {
-    if (gamut::kExtendedDiamond[ratio].ratio == alternate) break;
-  }
-  CHECK(ratio < gamut::kExtendedDiamond.size());
+  const std::size_t ratio = ratioIndex(alternate);
   auto & queue = f.controller->getPlaybackEventQueue();
   while (queue.hasEvents()) queue.pop();
   int note = kC + alternate.steps(53);
-  CHECK(f.controller->chordPlayer().soundChord(f.stack_id, {note}, false, {{note, ratio}}));
+  CHECK(f.controller->chordPlayer().soundChord(f.stack_id, chords::Register::ALTO, {{note, ratio}}));
   int struck = 0;
   while (queue.hasEvents()) {
     auto event = queue.pop();
@@ -3964,9 +4116,9 @@ TEST(a_take_records_the_chord_of_a_pad_on_a_borrowed_root) {
   f.controller->armTrack(f.stack_id);
   for (auto id : f.parts) f.controller->armClipTrackRecording(id, 0, f.parts);
   auto & song = f.controller->getSong();
-  pads.pad(LaunchpadPadEvent::PRESS, 100, 6, 0); // E𝄫 8/7, two steps right of the tonic
+  pads.pad(LaunchpadPadEvent::PRESS, 100, 1, 3); // E𝄫 8/7, ten steps above the tonic
   for (int i = 0; i < 100; i++) f.advance(std::chrono::milliseconds(20));
-  pads.pad(LaunchpadPadEvent::RELEASE, 0, 6, 0);
+  pads.pad(LaunchpadPadEvent::RELEASE, 0, 1, 3);
   std::set<std::pair<int, std::string>> recorded, expected;
   for (auto id : f.parts) {
     for (auto clip : song.getClips(id)) {
@@ -3977,7 +4129,7 @@ TEST(a_take_records_the_chord_of_a_pad_on_a_borrowed_root) {
       }
     }
   }
-  for (auto ratio : {Ratio{8, 7}, Ratio{10, 7}, Ratio{12, 7}, Ratio{1, 1}}) expected.emplace(ratio.steps(53), fxOf(ratio));
+  for (auto ratio : {Ratio{8, 7}, Ratio{12, 7}}) expected.emplace(ratio.steps(53), fxOf(ratio));
   CHECK(recorded == expected);
   CHECK(song.getScale() == Scale::OTONAL);
 }

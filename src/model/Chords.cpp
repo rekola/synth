@@ -434,16 +434,6 @@ void markBorrowed(const ScaleChords & scale, Completion & chord) {
     chord.name += " (borrowed)";
 }
 
-// The Alto of a diamond note that anchors none: the library's first major seventh or 7♯9 (or its mirror) that has the note.
-// The diamond's thirteen notes leave six of them without a third or a fifth to build on.
-const Entry * sharedAlto(const ScaleChords & scale, size_t note) {
-  if (scale.lists() != Scale::DIAMOND) return nullptr;
-  for (auto entry : scale.chordsOf(note)) {
-    if (entry->kind == Kind::MAJOR_SEVENTH || entry->kind == Kind::SEVEN_SHARP_NINE || entry->kind == Kind::SUBHARMONIC_SEVEN_SHARP_NINE) return entry;
-  }
-  return nullptr;
-}
-
 } // namespace
 
 Result complete(const ScaleChords & scale, vector<int> given, int size, const map<int, size_t> & known) {
@@ -602,12 +592,6 @@ Result complete(const ScaleChords & scale, vector<int> given, int size, const ma
       if (chord.notes.empty()) continue;
       chord.preferred = i == 0;
       result.chords.push_back(std::move(chord));
-    }
-    if (result.chords.empty() && least > static_cast<size_t>(kTenorColumns)) {
-      if (auto entry = sharedAlto(scale, *low_degree)) {
-        add(entry);
-        if (!result.chords.empty()) result.chords.front().preferred = true;
-      }
     }
   }
   // Ninth chords come first at a width of six or more, then the seventh chords; at five columns
@@ -972,7 +956,7 @@ Hammered hammeredChord(const ScaleChords & scale, std::optional<int> bass, int k
     // The key's note alone.
     out.ok = true;
     if (count > 0) out.columns[0] = levels.upper[0];
-    if (levels.upper[0]) out.name = scale.noteName(levels.upper[0]->ratio);
+    if (const auto & alone = levels.upper[0]) out.name = scale.noteName(alone->ratio);
     return out;
   }
   if (levels.status != Status::OK) return out;

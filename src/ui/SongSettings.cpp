@@ -112,11 +112,16 @@ std::string summary(const std::vector<std::string> & values) {
 
 std::string apply(Song & song, const std::vector<std::string> & values) {
   if (!check(values).empty()) return {};
-  auto tuning = *tuningNamed(values[TUNING]);
-  auto scale = *scaleNamed(values[SCALE]);
-  auto signature = *TimeSignature::parse(values[TIME_SIGNATURE]);
-  int quantization = *wholeNumber(values[LAUNCH_QUANTIZATION]);
-  int tempo = *wholeNumber(values[TEMPO]);
+  const auto new_tuning = tuningNamed(values[TUNING]);
+  const auto new_scale = scaleNamed(values[SCALE]);
+  const auto new_signature = TimeSignature::parse(values[TIME_SIGNATURE]);
+  const auto new_quantization = wholeNumber(values[LAUNCH_QUANTIZATION]);
+  const auto new_tempo = wholeNumber(values[TEMPO]);
+  if (!new_tuning || !new_scale || !new_signature || !new_quantization || !new_tempo) return {}; // check() has refused these
+  const auto tuning = *new_tuning;
+  const auto scale = *new_scale;
+  const auto signature = *new_signature;
+  const int quantization = *new_quantization, tempo = *new_tempo;
 
   const bool limiter = values[LIMITER] == "1";
   std::vector<std::string> done;
