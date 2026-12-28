@@ -35,6 +35,11 @@ class VoiceState : public TreeNode<VoiceState> {
   bool isLive() const { return live_; }
   void setLive(bool live) { live_ = live; }
 
+  // Frames until the voice starts: it is not rendered before then, and one stopped meanwhile never sounds.
+  int framesToStart() const { return frames_to_start_; }
+  void setFramesToStart(int frames) { frames_to_start_ = std::max(0, frames); }
+  bool isWaiting() const { return frames_to_start_ > 0; }
+
  protected:
   // Kills only the children, for a voice whose own killNote() has nothing
   // else of the base's to do.
@@ -407,6 +412,7 @@ class VoiceState : public TreeNode<VoiceState> {
   bool pressure_frozen_ = false;
   float aftertouch_ = 1.0f;
   bool live_ = false;
+  int frames_to_start_ = 0;
 };
 
 #endif

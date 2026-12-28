@@ -487,8 +487,9 @@ the playhead are drawn in the recording red while it is on, from the moment it i
 
 Edit arm is the one **armed track**, the same arm the Launchpad's track picker and Live View use: arming selects the
 track, only one track is armed, and a Launchpad shows it armed too. While you only enter notes the arm follows the
-cursor from track to track. A clip take on the Launchpad pins it: the cursor cannot leave the take's track, and
-disarming (Escape) is how the take ends. Live input, monitoring and recording all go to the selected track.
+cursor from track to track. A clip take, running or waiting for its bar, pins it: while the transport plays
+the cursor cannot leave the take's track (the status line says so), and disarming (Escape) is how the take ends. With the
+transport paused the cursor is free, and arming another track, as entering notes there does, ends the take. Live input, monitoring and recording all go to the selected track.
 
 | Shortcut | Keymap |
 |---|---|
@@ -737,7 +738,7 @@ removing or reordering the tracks changes it:
 | 4 | B | T | A | S |
 
 Each track's heading shows its registers. To reach the group, move left or right by tracks: it is a stop just before its
-first track. A click on the group's heading selects it too.
+first track. A click on the group's heading selects it too, here or in the clip grid.
 
 On the group the cursor covers every column of the stack and is as high as the edit step, and nothing changes its width.
 The keys write what they write at the widest cursor of one track (8 columns): a bass key the Bass, a chord key the

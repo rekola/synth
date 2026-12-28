@@ -79,14 +79,7 @@ TEST(an_untaken_pad_plays_a_chord_at_a_wide_chord_width) {
     return starts;
   };
   manager.handlePadEvent(pad(LaunchpadPadEvent::PRESS), controller, 0, 1);
-  CHECK(count_starts() == 1);
-  std::this_thread::sleep_for(std::chrono::milliseconds(60));
-  controller.chordPlayer().tick();
-  int later = count_starts();
-  std::this_thread::sleep_for(std::chrono::milliseconds(40));
-  controller.chordPlayer().tick();
-  later += count_starts();
-  CHECK(later == 2); // the rest of the chord (the Tenor and its closing note) follows the pad's own note
+  CHECK(count_starts() == 3); // the pad's note, the Tenor and its closing note, sent together
   manager.handlePadEvent(pad(LaunchpadPadEvent::RELEASE), controller, 0, 1);
   CHECK(!controller.chordPlayer().holds(4)); // the pad is let go
 }

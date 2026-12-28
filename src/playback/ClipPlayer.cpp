@@ -245,12 +245,13 @@ void ClipPlayer::launchClips(int clip_index, const vector<int> & track_ids) {
 void ClipPlayer::triggerTracks(int clip_index, const vector<int> & track_ids) {
   // The stack of an armed group goes as one, however its tracks came to be launched together.
   vector<int> parts;
-  if (auto armed = controller_.getArmedTrack()) {
+  const auto armed = controller_.getArmedTrack();
+  if (armed) {
     if (auto stack = ChordStack::of(controller_.getSong(), *armed)) parts = stack->children();
   }
   auto among = [](const vector<int> & ids, int id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); };
-  const bool as_group = !parts.empty() && std::all_of(parts.begin(), parts.end(), [&](int id) { return among(track_ids, id); });
-  if (as_group) triggerGroup(*controller_.getArmedTrack(), clip_index);
+  const bool as_group = armed && !parts.empty() && std::all_of(parts.begin(), parts.end(), [&](int id) { return among(track_ids, id); });
+  if (armed && as_group) triggerGroup(*armed, clip_index);
   for (auto track_id : track_ids) {
     if (!as_group || !among(parts, track_id)) triggerClip(track_id, clip_index);
   }
@@ -263,8 +264,8 @@ void ClipPlayer::launchSlot(int column_id, int clip_index) {
     return;
   }
   const auto under = song.getPlayableTrackIdsUnder(column_id);
-  if (controller_.getArmedTrack() == column_id && ChordStack::of(song, column_id)) {
-    const auto parts = ChordStack::of(song, column_id)->children();
+  if (const auto stack = ChordStack::of(song, column_id); stack && controller_.getArmedTrack() == column_id) {
+    const auto parts = stack->children();
     const bool recording = std::any_of(parts.begin(), parts.end(), [&](int id) { return controller_.isClipRecording(id); });
     const bool has_clip = std::any_of(under.begin(), under.end(), [&](int id) { return hasClipAt(song.getClips(id), clip_index); });
     // A take, or the end of one, is the stack's alone: the group's other tracks play on.
@@ -278,7 +279,9 @@ void ClipPlayer::launchSlot(int column_id, int clip_index) {
 
 void ClipPlayer::triggerGroup(int group_id, int clip_index) {
   auto & song = controller_.getSong();
-  const auto parts = ChordStack::of(song, group_id)->children();
+  const auto stack = ChordStack::of(song, group_id);
+  if (!stack) return;
+  const auto parts = stack->children();
   // Pressing the slot being recorded into stops the take; nothing else launches over one.
   bool recording = false;
   for (auto id : parts) recording = recording || controller_.isClipRecording(id);
@@ -362,8 +365,22 @@ void ClipPlayer::holdTakeTrack(int track_id) {
   auto & song = controller_.getSong();
   // A track recording with its group keeps the group selected.
   if (auto armed = controller_.getArmedTrack(); armed && ChordStack::holds(song, *armed, track_id)) track_id = *armed;
+  paused_ = false; // a take starts the transport
+  song.setTrackPinned(false);
   song.setCurrentTrackId(track_id);
   controller_.syncTrackPin();
+}
+
+void ClipPlayer::dropQueuedTake(int track_id) {
+  if (queued_recording_.erase(track_id) > 0) controller_.syncTrackPin();
+}
+
+// The transport plays on after a pause: a take still there has its track selected again.
+void ClipPlayer::resumeTakes() {
+  paused_ = false;
+  auto taking = controller_.getClipRecordingTrackIds();
+  for (auto & [track_id, queued] : queued_recording_) taking.push_back(track_id);
+  if (!taking.empty()) holdTakeTrack(taking.front());
 }
 
 void
@@ -459,9 +476,14 @@ ClipPlayer::tick() {
 
   auto & info = controller_.getPlaybackInfo();
   if (!info.isPlaying()) {
+    if (last_step_ >= 0) {
+      paused_ = true;
+      controller_.syncTrackPin();
+    }
     last_step_ = -1;
     return;
   }
+  if (paused_) resumeTakes();
   // Every row played since the last frame, each on the live clock and
   // in the arrangement - they advance together between two snapshots.
   auto step = info.getLiveClock();

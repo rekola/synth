@@ -214,6 +214,9 @@
                             const float * volume = modulation[kVolumeCurve];
                             for (auto * wobble : {&vibrato_, &tremolo_})
                               if (wobble->framesLeft() > 0) render_size = std::min(render_size, wobble->framesLeft());
+                            for (auto & [column, voices] : voices_)
+                              for (auto & voice : voices)
+                                if (voice->isWaiting()) render_size = std::min(render_size, voice->framesToStart());
                             const bool bent = pitch || vibrato_.active() || own_pitch, shaken = tremolo_.active();
                             if (bent || shaken) render_size = std::min(render_size, kPitchChunk);
 
@@ -396,7 +399,8 @@
                       // place). `note_coord` identifies this note event for HashField purposes
                       // (NoteCoordinate.h) - threaded through rather than fixed here since the
                       // two callers build it differently (see each call site's own comment).
-                      void noteOn(int column, const Track & instrument, Tuning tuning, float velocity, int note_value, const NoteCoordinate & note_coord) {
+                      // `delay`: the frames until it starts, for a note of a chord that follows another.
+                      void noteOn(int column, const Track & instrument, Tuning tuning, float velocity, int note_value, const NoteCoordinate & note_coord, int delay = 0) {
                         freezePressure(column); // what is here now is no longer the held note
                         retriggerVoices(column, note_value);
 
@@ -422,6 +426,7 @@
                         double origin = slidePosition(0) + global_cents_;
                         voice->setPitchRamp(origin, origin);
                         voice->setLive(note_override_.live);
+                        voice->setFramesToStart(delay);
                         addVoice(column, move(voice));
                         // A later glide in this column is measured from this note.
                         glide_anchors_[column] = {static_cast<double>(getFrequencyFor(tuning, note_value)), note_override_.has_detune ? note_override_.detune_cents : 0.0f};
@@ -430,9 +435,9 @@
 
                       // noteOn() with a per-note override, as a pattern note's fx gives one.
                       void noteOn(int column, const Track & instrument, Tuning tuning, float velocity, int note_value, const NoteCoordinate & note_coord,
-                                  const NoteOverride & note_override) {
+                                  const NoteOverride & note_override, int delay = 0) {
                         note_override_ = note_override;
-                        noteOn(column, instrument, tuning, velocity, note_value, note_coord);
+                        noteOn(column, instrument, tuning, velocity, note_value, note_coord, delay);
                         note_override_ = {};
                       }
 
@@ -550,6 +555,7 @@
                       // more than one voice - every match is handled, not just the first.
                       void retriggerVoices(int column, int note_value) {
                         for (auto & [col, voices] : voices_) {
+                          std::erase_if(voices, [&, here = col == column](const auto & voice) { return voice->isWaiting() && (here || voice->getNoteValue() == note_value); });
                           for (auto & voice : voices) {
                             if (!voice->isActive()) continue;
                             if (voice->getNoteValue() == note_value) {

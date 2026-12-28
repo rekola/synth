@@ -909,3 +909,66 @@ TEST(preview_pool_plays_the_selected_comma_variant_at_its_frequency) {
     CHECK_NEAR(1200.0 * std::log2(b1 / b2), (Ratio{225, 224}).cents(), 0.07);
   }
 }
+
+// A chord's later notes carry their delay to the audio thread, which starts them on the frame, within a block or blocks later.
+TEST(a_delayed_live_note_starts_on_its_frame_and_a_stop_before_it_forgets_it) {
+  ChannelConfiguration config(44100, 1);
+  for (int delay : {100, 256, 600}) {
+    for (bool stopped : {false, true}) {
+      Controller controller(config);
+      controller.switchToBuffer(controller.freshBufferName());
+      const auto buffer = controller.getCurrentSongName();
+      auto & song = controller.getSong();
+      song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+      const int track = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+      Player player(config, &controller);
+      PlaybackControlEvent note(PlaybackControlEvent::PLAY_NOTE, buffer, track, 0, 60, 100);
+      note.setStartDelay(delay / 44100.0);
+      player.handlePlaybackControlEvent(note);
+      auto * state = player.getLiveStateForTest(buffer);
+      CHECK(state && state->getVoiceCount() > 0);
+      if (!state) return;
+      PlaybackControlEvent stop(PlaybackControlEvent::STOP_NOTE, buffer, track, 0);
+      if (stopped) player.handlePlaybackControlEvent(stop);
+      auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO, true);
+      int first = -1;
+      for (int block = 0; block < 6; block++) {
+        state->renderBlock(256, song, *mixer);
+        const auto out = mixer->encode();
+        for (int i = 0; i < out.numberOfFrames() && first < 0; i++) {
+          if (std::fabs(out.getChannelData(0)[i]) > 1e-7f) first = block * 256 + i;
+        }
+      }
+      if (stopped) {
+        CHECK(first < 0 && state->getVoiceCount() == 0);
+      } else {
+        CHECK(first >= delay && first < delay + 64);
+      }
+    }
+  }
+}
+
+TEST(a_delayed_preview_note_starts_on_its_frame_and_a_stop_before_it_forgets_it) {
+  ChannelConfiguration config(44100, 1);
+  for (bool stopped : {false, true}) {
+    Controller controller(config);
+    controller.switchToBuffer(controller.freshBufferName());
+    Player player(config, &controller);
+    PlaybackControlEvent note(PlaybackControlEvent::PREVIEW_COLUMN_NOTE, "pad.warm", 60, 100, 0);
+    note.setStartDelay(300 / 44100.0);
+    player.handlePlaybackControlEvent(note);
+    CHECK(player.renderPreview(256).numberOfChannels() == 0);
+    if (stopped) {
+      PlaybackControlEvent stop(PlaybackControlEvent::PREVIEW_COLUMN_STOP, "", 0);
+      player.handlePlaybackControlEvent(stop);
+      CHECK(player.getPreviewVoiceCountForTest() == 0);
+      continue;
+    }
+    const auto out = player.renderPreview(256);
+    CHECK(out.numberOfChannels() > 0 && out.numberOfFrames() == 256);
+    if (out.numberOfChannels() == 0) continue;
+    float before = 0.0f, after = 0.0f;
+    for (int i = 0; i < 256; i++) (i < 44 ? before : after) += std::fabs(out.getChannelData(0)[i]);
+    CHECK(before == 0.0f && after > 0.0f);
+  }
+}
