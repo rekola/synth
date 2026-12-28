@@ -62,6 +62,11 @@ void compileTrack(CompiledTracks & tracks, const InstrumentTrack & track) {
     for (auto & source : tracks.sources) {
       if (source.id() != routing.source) continue;
       const CurveTerm term{source.settings, routing.depth, routing.two_sided};
+      if (restartsWithNotes(source.settings)) {
+        // As for pressure: a filter around the track has no note of its own.
+        if (!target->around_track) tracks.curves[track_id].note[static_cast<size_t>(voiceCurveOf(target->parameter->target))].add(term);
+        return;
+      }
       if (!target->around_track) {
         tracks.curves[track_id].voice[static_cast<size_t>(voiceCurveOf(target->parameter->target))].add(term);
         return;

@@ -49,6 +49,10 @@ struct TrackCurves {
   std::array<CurveSpec, kVoiceCurves> voice;
   // How far full pressure moves each, in the parameter's offset unit.
   std::array<float, kVoiceCurves> pressure{};
+  // The terms that count from each note's start, so each voice has its own.
+  std::array<CurveSpec, kVoiceCurves> note;
+
+  bool perVoice(size_t curve) const { return pressure[curve] != 0.0f || !note[curve].empty(); }
 };
 
 // The filter around a track, and the track whose position its curve follows.

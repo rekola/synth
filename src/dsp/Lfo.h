@@ -15,9 +15,19 @@ struct LfoSettings {
                      SAW_DOWN,
                      SQUARE };
 
+  // What the speed is given in: the rows of a cycle, or cycles in a second.
+  enum class Rate { ROWS,
+                    HERTZ };
+  // What the phase counts from: row 0 of the song, or the start of each note.
+  enum class Restart { SONG,
+                       NOTE };
+
   Shape shape = Shape::SINE;
   float rows = 16.0f; // the length of a cycle
-  float phase = 0.0f; // where row 0 is in the cycle, in degrees
+  float phase = 0.0f; // where the phase counts from, in degrees
+  Rate rate = Rate::ROWS;
+  float hertz = 5.0f;
+  Restart restart = Restart::SONG;
 
   bool operator==(const LfoSettings &) const = default;
 };
@@ -29,7 +39,8 @@ constexpr double kLfoJumpSeconds = 0.005;
 
 // Cycles per row, at `rows_per_second`.
 inline double lfoCyclesPerRow(const LfoSettings & settings, double rows_per_second) {
-  const double cycles = settings.rows > 0.0f ? 1.0 / static_cast<double>(settings.rows) : 0.0;
+  double cycles = settings.rows > 0.0f ? 1.0 / static_cast<double>(settings.rows) : 0.0;
+  if (settings.rate == LfoSettings::Rate::HERTZ) cycles = rows_per_second > 0.0 ? static_cast<double>(settings.hertz) / rows_per_second : 0.0;
   return rows_per_second > 0.0 ? std::min(cycles, kMaxLfoHertz / rows_per_second) : cycles;
 }
 

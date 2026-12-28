@@ -342,8 +342,11 @@ changes every routing that uses it; the panel's title says how many there are.
 | LFO setting | |
 |---|---|
 | Shape | sine, triangle, saw up, saw down, square; a jump of the last three takes 5 ms |
+| Rate in | rows or hertz: which of the next two sets the speed |
 | Rows | the length of one cycle in rows, fractions allowed (`3/2`); no cycle is faster than 30 Hz |
-| Phase | where row 0 is in the cycle, in degrees |
+| Hertz | cycles in a second, 0.05 to 30, whatever the tempo |
+| Restart | with the song, or with each note |
+| Phase | where row 0, or the note's start, is in the cycle, in degrees |
 
 A routing is shown in the rack at its destination: in the unit of the resonant
 filter around the track, or in the instrument's unit for a parameter inside the
@@ -388,7 +391,11 @@ it, in one undo step, and says how many went.
 The outline shows a track's routings as rows under it, the instrument's marked
 "(inst)". Enter on a row shows it in the rack; Delete removes it.
 
-A source's value follows the position in the song, so playing from any row gives
+A source that restarts with each note counts from that note's start, so every
+note of a chord or a melody has its own. A filter around a track is one for all
+its notes and does not take such a source.
+
+Otherwise a source's value follows the position in the song, so playing from any row gives
 what playing from the start does there. A launched clip counts from its launch,
 so two tracks that use one source can be out of phase. With the transport
 stopped it runs on at the song's tempo.

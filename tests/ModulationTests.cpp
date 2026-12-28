@@ -598,11 +598,14 @@ TEST(an_active_lfo_allocates_nothing_on_the_audio_thread) {
     const string around = with_lfo ? routing("resonantFilter.cutoff", "on=\"track\" depth=\"-3\"") : "";
     const string voice = with_lfo ? routing("resonantFilter.cutoff", "depth=\"-3\"") +
                                         (variant == 2 ? routing("note.pitch", "depth=\"40\" sides=\"two\"") + routing("track.volume", "depth=\"-6\"") : "") +
-                                        (variant == 3 ? pressed("resonantFilter.cutoff", "2") + pressed("note.pitch", "100") + pressed("track.volume", "6") : "") : "";
+                                        (variant == 3 ? pressed("resonantFilter.cutoff", "2") + pressed("note.pitch", "100") + pressed("track.volume", "6") : "") +
+                                        (variant == 4 ? routing("resonantFilter.cutoff", "depth=\"-2\"", "lfo2") + routing("note.pitch", "depth=\"40\"", "lfo2") +
+                                                            routing("track.volume", "depth=\"-6\"", "lfo2")
+                                                      : "") : "";
     auto song = makeSong(kFilteredSaw + "<fm id=\"i2\" index=\"4\"/><oscillator id=\"i3\" type=\"saw\"/>",
                          "<track id=\"0\" instrument=\"i1\">" + voice + "</track><track id=\"1\" instrument=\"i2\">" + fm + "</track>" +
                              "<resonantFilter cut=\"3000\"><track id=\"2\" instrument=\"i3\">" + around + "</track></resonantFilter>",
-                         source("rows=\"3\""));
+                         source("rows=\"3\"") + source("rate=\"hertz\" hertz=\"5\" restart=\"note\"", "lfo2"));
     auto arrangement = song.getArrangement();
     vector<int> ids = {song.getMasterTrack().getChildren()[0]->getInternalId(), song.getMasterTrack().getChildren()[1]->getInternalId(),
                        song.getMasterTrack().getChildren()[2]->getChildren()[0]->getInternalId()};
@@ -638,6 +641,9 @@ TEST(an_active_lfo_allocates_nothing_on_the_audio_thread) {
   const auto pressed_by_hand = counted(3);
   CHECK(pressed_by_hand.misses == 0);
   CHECK(pressed_by_hand.foreign_frees == 0);
+  const auto from_the_note = counted(4);
+  CHECK(from_the_note.misses == 0);
+  CHECK(from_the_note.foreign_frees == 0);
 }
 
 // The widest square on the SoundFont filter: a 110 Hz sine, two octaves either
@@ -920,4 +926,61 @@ TEST(aftertouch_does_not_move_a_filter_around_the_track) {
   auto song = makeSong(kSaw, routed);
   const Routing aimed{"aftertouch", "resonantFilter.cutoff", true, 4.0f, false};
   CHECK(!routingtext::obstacle(song, firstTrack(song), aimed).empty());
+}
+
+namespace {
+
+// A sine with one note from `from` to row 31.
+Song noteAt(int from, const string & settings, const string & routings, int tempo = 120) {
+  static int counter = 0;
+  const string path = scratch("modulation_restart" + to_string(counter++) + ".xml");
+  ofstream(path) << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song temperament=\"12edo\" tempo=\"" << tempo << "\">"
+                 << "<sources>" << source(settings) << "</sources><instruments>" << kSine << "</instruments><tracks>" << track(routings) << "</tracks>"
+                 << "<arrangement><pattern track=\"0\"><note row=\"" << from << "\" velocity=\"161\" value=\"C-4\"/><note row=\"31\" value=\"OFF\"/></pattern></arrangement></song>\n";
+  return loadFrom(path);
+}
+
+const string kQuieter = routing("track.volume", "depth=\"-12\"");
+
+} // namespace
+
+TEST(an_lfo_in_hertz_keeps_its_time_at_any_tempo) {
+  for (int tempo : {90, 120}) {
+    const auto plain = render(noteAt(0, "shape=\"square\"", "", tempo));
+    const auto x = render(noteAt(0, "shape=\"square\" rate=\"hertz\" hertz=\"1\"", kQuieter, tempo));
+    CHECK_NEAR(level(x, 0.1, 0.4) - level(plain, 0.1, 0.4), -12.0, 0.2);
+    CHECK_NEAR(level(x, 0.6, 0.9) - level(plain, 0.6, 0.9), 0.0, 0.2);
+    CHECK_NEAR(level(x, 1.1, 1.4) - level(plain, 1.1, 1.4), -12.0, 0.2);
+  }
+}
+
+// The note starts at 1.25 s, where the song's square of two seconds is in its second half.
+TEST(an_lfo_that_restarts_counts_from_each_note) {
+  const string square = "shape=\"square\" rows=\"16\"";
+  const auto plain = render(noteAt(10, square, ""));
+  const auto with_song = render(noteAt(10, square, kQuieter));
+  const auto with_note = render(noteAt(10, square + " restart=\"note\"", kQuieter));
+  CHECK_NEAR(level(with_song, 1.4, 1.9) - level(plain, 1.4, 1.9), 0.0, 0.2);
+  CHECK_NEAR(level(with_note, 1.4, 1.9) - level(plain, 1.4, 1.9), -12.0, 0.2);
+  CHECK_NEAR(level(with_note, 2.4, 2.9) - level(plain, 2.4, 2.9), 0.0, 0.2);
+  const auto a = render(noteAt(10, square + " restart=\"note\"", kQuieter), 171);
+  CHECK_NEAR(level(a, 1.4, 1.9), level(with_note, 1.4, 1.9), 0.05);
+}
+
+TEST(a_restarting_lfo_does_not_move_a_filter_around_the_track) {
+  const string around = "<resonantFilter cut=\"500\" res=\"1\">" + track("") + "</resonantFilter>";
+  const string routed = "<resonantFilter cut=\"500\" res=\"1\">" + track(routing("resonantFilter.cutoff", "on=\"track\" depth=\"4\"")) + "</resonantFilter>";
+  const string restarting = source("shape=\"square\" restart=\"note\"");
+  CHECK(render(makeSong(kSaw, routed, restarting)) == render(makeSong(kSaw, around, restarting)));
+  auto song = makeSong(kSaw, routed, restarting);
+  CHECK(!routingtext::obstacle(song, firstTrack(song), {"lfo1", "resonantFilter.cutoff", true, 4.0f, false}).empty());
+}
+
+TEST(rate_and_restart_are_saved_and_loaded) {
+  auto song = noteAt(0, "rate=\"hertz\" hertz=\"6.5\" restart=\"note\"", "");
+  const auto sources = song.getSources();
+  CHECK(sources.size() == 1 && restartsWithNotes(sources[0].settings) && timedInSeconds(sources[0].settings));
+  const string path = scratch("modulation_restart_saved.xml");
+  CHECK(song.save(path));
+  CHECK(loadFrom(path).getSources() == sources);
 }

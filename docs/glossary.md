@@ -218,8 +218,8 @@ there is no per-clip value yet.
 
 **LFO**
 A low-frequency oscillator, a kind of source: its value follows the position in
-the song, or the rows since a clip was launched (user-interface.md, Sources and
-routings).
+the song, the rows since a clip was launched, or the start of each note
+(user-interface.md, Sources and routings).
 
 **Lift**
 An OFF's velocity: how fast the key is let go. It scales the release time of
