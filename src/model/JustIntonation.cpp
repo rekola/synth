@@ -48,7 +48,6 @@ ScaleCorrections scaleCorrectionsFor(Tuning tuning, Scale scale, int key) {
   out.edo = edo;
   out.key = ((std::max(key, 0) % edo) + edo) % edo;
 
-
   // Each note goes to its nearest step. A step several share is held by the one
   // in the scale, else the one closer to it.
   std::array<bool, ScaleCorrections::kMaxSteps> in_scale{};
@@ -61,7 +60,7 @@ ScaleCorrections scaleCorrectionsFor(Tuning tuning, Scale scale, int key) {
     double off = std::fabs(correction);
     // A ratio whose nearest step is the octave stands for the step at 0.
     const Ratio ratio = note.ratio.steps(edo) >= edo ? note.ratio / 2 : note.ratio;
-    if (out.note_count < ScaleCorrections::kMaxNotes) out.notes[static_cast<size_t>(out.note_count++)] = {step, correction, ratio};
+    out.notes[static_cast<size_t>(out.note_count++)] = {step, correction, ratio};
     if (out.present[index]) {
       bool better = member != in_scale[index] ? member : off < error[index] - 1e-9;
       if (!better) continue;

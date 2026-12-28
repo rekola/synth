@@ -3,6 +3,7 @@
 #include "../src/model/ArrangementOps.h"
 #include "../src/model/Clip.h"
 #include "../src/model/ClipView.h"
+#include "../src/model/Gamut.h"
 #include "../src/model/InstrumentTrack.h"
 #include "../src/model/JustIntonation.h"
 #include "../src/model/PercussionTrack.h"
@@ -92,44 +93,84 @@ TEST(clear_tuning_correction_removes_only_the_correction) {
   CHECK(clearTuningCorrectionBlockNotes(grid, 0, 0, 10, 0, 1) == 0);
 }
 
-TEST(transposing_a_tuned_note_retunes_it_against_the_key) {
-  Song song(Tuning::EDO31, kKey);
-  auto arrangement = song.getArrangement();
-  ArrangementBackgroundGrid grid(arrangement);
-  vector<int> track_ids = { 10 };
-  arrangement.setNote(0, 10, 0, Note(kKey, 100));
-  arrangement.setNote(0, 10, 1, Note(kKey + 8, 100));
-  arrangement.setNote(0, 10, 2, Note(kKey + 13, 100));
-  applyJustIntonationBlock(grid, 0, 0, track_ids, 0, 0, context(), never);
-
-  auto ctx = context();
-  for (int i = 0; i < 18; i++) transposePatternBlock(grid, 0, 0, track_ids, 0, 0, true, never, &ctx);
-
-  auto notes = arrangement.getNotes(0, 10);
-  CHECK(notes[0].getValue() == kKey + 18); // C became G ...
-  CHECK(notes[0].getTuningCorrectionCents() == 83.0 / 16);  // ... and is the key's perfect fifth
-  CHECK(notes[1].getTuningCorrectionCents() == 178.0 / 16); // E♭ became B♭: 9/5
-  CHECK(notes[2].getTuningCorrectionCents() == 0);  // F became the tonic
-
-  // Without a context the corrections stay where they were.
-  transposePatternBlock(grid, 0, 0, track_ids, 0, 0, true, never);
-  CHECK(arrangement.getNotes(0, 10)[0].getTuningCorrectionCents() == 83.0 / 16);
+// Transposition moves notes, it does not tune them: the intervals stay, up and down any number of steps, through every degree.
+TEST(transposing_keeps_every_written_correction) {
+  for (auto scale : {Scale::OTONAL, Scale::UTONAL, Scale::MAJOR, Scale::RAST}) {
+    for (auto tuning : {Tuning::EDO31, Tuning::EDO53}) {
+      const int key = 5 * edoStepsFor(tuning);
+      Song song(tuning, key);
+      song.setScale(scale);
+      auto arrangement = song.getArrangement();
+      ArrangementBackgroundGrid grid(arrangement);
+      vector<int> track_ids = {10};
+      // Every ratio of the gamut, one set by hand and one with none.
+      vector<Note> written;
+      for (auto & entry : gamut::kExtendedDiamond) {
+        Note note(key + entry.ratio.steps(edoStepsFor(tuning)), 100);
+        note.setTuningCorrection(entry.ratio.correctionCents(edoStepsFor(tuning)));
+        written.push_back(note);
+      }
+      written.push_back(Note(key, 100));
+      written.back().setTuningCorrection(7.5);
+      written.push_back(Note(key + 4, 100));
+      const int last = static_cast<int>(written.size()) - 1;
+      for (int i = 0; i <= last; i++) arrangement.setNote(0, 10, i, written[static_cast<size_t>(i)]);
+      auto check = [&](int moved) {
+        auto notes = arrangement.getNotes(0, 10);
+        for (size_t i = 0; i < written.size(); i++) {
+          CHECK(notes[i].getValue() == written[i].getValue() + moved);
+          CHECK(notes[i].getFx() == written[i].getFx());
+        }
+      };
+      const int octave = edoStepsFor(tuning);
+      for (int i = 1; i <= octave; i++) {
+        transposePatternBlock(grid, 0, 0, track_ids, 0, 0, true, never);
+        check(i);
+      }
+      for (int i = octave - 1; i >= -octave; i--) {
+        transposePatternBlockNotes(grid, 0, 0, 10, 0, last, false, false);
+        check(i);
+      }
+    }
+  }
 }
 
-TEST(transposing_a_tuned_note_in_a_scale_without_a_gamut_removes_its_correction) {
+// 28/15 and 7/5 are written with corrections 1/16 cent apart in 53-EDO: a note that passes the other's key is not taken for it.
+TEST(near_equal_corrections_say_nothing_of_where_a_note_came_from) {
+  const Ratio borrowed{28, 15}, native{7, 5};
+  Note a(5 * 53 + borrowed.steps(53), 100), b(5 * 53 + native.steps(53), 100);
+  a.setTuningCorrection(borrowed.correctionCents(53));
+  b.setTuningCorrection(native.correctionCents(53));
+  CHECK_NEAR(a.getTuningCorrectionCents(), b.getTuningCorrectionCents(), 1.0 / 16 + 1e-9);
+  Song song(Tuning::EDO53, 5 * 53);
+  song.setScale(Scale::OTONAL);
+  auto arrangement = song.getArrangement();
+  ArrangementBackgroundGrid grid(arrangement);
+  vector<int> track_ids = {10};
+  arrangement.setNote(0, 10, 0, a);
+  const int apart = borrowed.steps(53) - native.steps(53);
+  for (int i = 0; i < apart; i++) transposePatternBlock(grid, 0, 0, track_ids, 0, 0, false, never);
+  for (int i = 0; i < 3; i++) transposePatternBlock(grid, 0, 0, track_ids, 0, 0, false, never); // past 7/5
+  for (int i = 0; i < apart + 3; i++) transposePatternBlock(grid, 0, 0, track_ids, 0, 0, true, never);
+  CHECK(arrangement.getNotes(0, 10)[0].getValue() == a.getValue());
+  CHECK(arrangement.getNotes(0, 10)[0].getFx() == a.getFx());
+}
+
+// Tuning to the scale is asked for: a transposed note is tuned to its new key by an apply.
+TEST(a_transposed_note_is_retuned_when_asked) {
   Song song(Tuning::EDO31, kKey);
   auto arrangement = song.getArrangement();
   ArrangementBackgroundGrid grid(arrangement);
   vector<int> track_ids = {10};
-  arrangement.setNote(0, 10, 0, Note(kKey + 8, 100));
+  arrangement.setNote(0, 10, 0, Note(kKey, 100));
+  arrangement.setNote(0, 10, 1, Note(kKey + 8, 100));
   applyJustIntonationBlock(grid, 0, 0, track_ids, 0, 0, context(), never);
-  CHECK(arrangement.getNotes(0, 10)[0].hasTuningCorrection());
-
-  IntonationContext tempered{Tuning::EDO31, kKey};
-  transposePatternBlock(grid, 0, 0, track_ids, 0, 0, true, never, &tempered);
-  CHECK(!arrangement.getNotes(0, 10)[0].hasFx());
-  CHECK(applyJustIntonationBlock(grid, 0, 0, track_ids, 0, 0, tempered, never).notes == 0);
-  CHECK(!arrangement.getNotes(0, 10)[0].hasFx());
+  for (int i = 0; i < 18; i++) transposePatternBlock(grid, 0, 0, track_ids, 0, 0, true, never);
+  applyJustIntonationBlock(grid, 0, 0, track_ids, 0, 0, context(), never);
+  auto notes = arrangement.getNotes(0, 10);
+  CHECK(notes[0].getValue() == kKey + 18);
+  CHECK(notes[0].getTuningCorrectionCents() == 83.0 / 16);  // the key's perfect fifth
+  CHECK(notes[1].getTuningCorrectionCents() == 178.0 / 16); // E♭ became B♭: 9/5
 }
 
 // 28/15 on the key of the otonal 15/8: a chord's note, whose ratio nothing but the note says.
@@ -154,11 +195,9 @@ TEST(a_borrowed_ratio_survives_transposing_and_applying) {
     CHECK(applyJustIntonationBlock(grid, 0, 0, track_ids, 0, 0, ctx, never).notes == 2);
     CHECK(arrangement.getNotes(0, 10)[0].getFx() == chord_fx);
     CHECK(arrangement.getNotes(0, 10)[1].getFx() == scale_fx);
-    // A step up and down again: the scale's note is tuned to where it is, the chord's keeps its own.
-    transposePatternBlock(grid, 0, 0, track_ids, 0, 0, true, never, &ctx);
-    CHECK(arrangement.getNotes(0, 10)[0].getFx() == chord_fx);
-    CHECK(arrangement.getNotes(0, 10)[1].getFx() != scale_fx);
-    transposePatternBlockNotes(grid, 0, 0, 10, 0, 1, false, false, &ctx);
+    // A step up and down again changes neither.
+    transposePatternBlock(grid, 0, 0, track_ids, 0, 0, true, never);
+    transposePatternBlockNotes(grid, 0, 0, 10, 0, 1, false, false);
     CHECK(arrangement.getNotes(0, 10)[0].getFx() == chord_fx);
     CHECK(arrangement.getNotes(0, 10)[1].getFx() == scale_fx);
     // A correction that is no ratio's is the scale's after an apply; clearing takes either away.
@@ -177,7 +216,7 @@ TEST(transposing_leaves_an_untuned_note_untuned) {
   ArrangementBackgroundGrid grid(arrangement);
   arrangement.setNote(0, 10, 0, Note(kKey + 8, 100));
   auto ctx = context();
-  transposePatternBlockNotes(grid, 0, 0, 10, 0, 0, true, false, &ctx);
+  transposePatternBlockNotes(grid, 0, 0, 10, 0, 0, true, false);
   CHECK(arrangement.getNotes(0, 10)[0].getValue() == kKey + 9);
   CHECK(!arrangement.getNotes(0, 10)[0].hasFx());
 }
@@ -255,7 +294,7 @@ TEST(the_key_moves_with_a_transpose_only_when_nothing_pitched_is_left_behind) {
   transposeSong(partial.song, SongScope::SCENES, true);
   CHECK(partial.song.getKey() == kKey);
   CHECK(partial.placed.getLeafPattern().getNote(0, 0).getValue() == kKey + 14);
-  CHECK(partial.placed.getLeafPattern().getNote(0, 0).getFx() == "+00"); // F moved to a key no gamut note has
+  CHECK(partial.placed.getLeafPattern().getNote(0, 0).getFx() == "-53"); // F keeps its correction
   CHECK(partial.song.getArrangement()->getNotes(0, partial.track_id)[0].getValue() == kKey + 7);
 
   // With only clips, Live View's select-all covers everything: the key goes along.
@@ -328,8 +367,8 @@ TEST(a_scale_without_a_gamut_writes_nothing) {
   song.setScale(Scale::MAJOR);
   CHECK(applyJustIntonationToSong(song, SongScope::ARRANGEMENT).notes == 1);
   song.setScale(Scale::RAST);
-  CHECK(retuneSong(song) == 1); // the tuned note loses its correction
-  CHECK(!arrangement.getNotes(0, track_id)[0].hasFx());
+  CHECK(applyJustIntonationToSong(song, SongScope::ARRANGEMENT).notes == 0);
+  CHECK(arrangement.getNotes(0, track_id)[0].hasTuningCorrection()); // the note keeps the pitch it has
 }
 
 TEST(a_percussion_track_is_left_alone) {
@@ -418,35 +457,31 @@ TEST(a_new_note_of_a_just_scale_is_written_with_its_correction) {
   CHECK(!off.hasFx());
 }
 
-TEST(changing_the_scale_retunes_the_tuned_notes_and_leaves_the_rest) {
-  Song song(Tuning::EDO31, kKey);
+// Another scale or tonic is another frame for the notes there are, not other pitches.
+TEST(changing_the_scale_or_the_key_keeps_every_note) {
+  Song song(Tuning::EDO53, 5 * 53);
   song.setScale(Scale::OTONAL);
   auto track_id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
   auto arrangement = song.getArrangement();
-  arrangement.setNote(0, track_id, 0, Note(kKey + 13, 100));      // F
-  arrangement.setNote(0, track_id, 1, Note(kKey + 23, 100));      // A
-  arrangement.setNote(0, track_id, 2, Note(kKey + 31, 100));      // C
-  arrangement.setNote(0, track_id, 3, Note(kKey + 31 + 10, 100)); // E
-  Clip clip(track_id);
-  clip.setLength(4);
-  clip.getLeafPattern().setNote(0, 0, Note(kKey + 10, 100)); // E, in a clip nothing places
-  auto unplaced = song.addClip(move(clip));
+  arrangement.setNote(0, track_id, 0, Note(5 * 53 + 17, 100)); // E
+  arrangement.setNote(0, track_id, 1, Note(5 * 53 + 39, 100)); // A
+  arrangement.setNote(0, track_id, 2, Note(5 * 53 + 31, 100)); // G
   applyJustIntonationToSong(song, SongScope::ARRANGEMENT);
-  applyJustIntonationToSong(song, SongScope::SCENES);
-  auto untuned = unplaced.getLeafPattern();
-  untuned.setNote(2, 0, Note(kKey + 18, 100));
-  CHECK(arrangement.getNotes(0, track_id)[3].getFx() == "-0D"); // 5/4, the scale's ratio
-
-  song.setScale(Scale::MAJOR);
-  CHECK(retuneSong(song) == 5);
-  CHECK(arrangement.getNotes(0, track_id)[3].getFx() == "-0D"); // 5/4 in the duodene too
-  CHECK(unplaced.getLeafPattern().getNote(0, 0).hasTuningCorrection());
-  CHECK(!unplaced.getLeafPattern().getNote(2, 0).hasFx()); // an untuned note stays untuned
-
-  song.setScale(Scale::RAST); // no gamut: the corrections go
-  CHECK(retuneSong(song) == 5);
-  CHECK(!arrangement.getNotes(0, track_id)[3].hasFx());
-  CHECK(!unplaced.getLeafPattern().getNote(0, 0).hasFx());
+  arrangement.setNote(0, track_id, 3, Note(5 * 53 + 43, 100)); // untuned
+  const auto before = arrangement.getNotes(0, track_id);
+  auto unchanged = [&] {
+    auto now = arrangement.getNotes(0, track_id);
+    for (size_t i = 0; i < before.size(); i++) {
+      if (now[i].getValue() != before[i].getValue() || now[i].getFx() != before[i].getFx()) return false;
+    }
+    return true;
+  };
+  for (auto scale : {Scale::UTONAL, Scale::DIAMOND, Scale::MAJOR, Scale::RAST, Scale::NONE, Scale::OTONAL}) {
+    song.setScale(scale);
+    CHECK(unchanged());
+  }
+  song.setKey(5 * 53 + 9);
+  CHECK(unchanged());
 }
 
 TEST(transposing_a_just_scale_song_keeps_its_scale_ratios) {

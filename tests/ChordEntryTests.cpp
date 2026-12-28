@@ -7,13 +7,15 @@
 #include <set>
 
 #include "../src/model/ArrangementOps.h"
-#include "../src/model/ChordMovement.h"
+#include "../src/model/DegreeGraph.h"
 #include "../src/model/ChordStack.h"
 #include "../src/effects/Amplifier.h"
 #include "../src/model/DefaultSong.h"
 #include "../src/model/Group.h"
+#include "../src/model/PatternBlockOps.h"
 #include "../src/model/PercussionTrack.h"
 #include "../src/launchpad/LaunchpadChannelPressureEvent.h"
+#include "../src/launchpad/LaunchpadLayout.h"
 #include "../src/launchpad/LaunchpadManager.h"
 #include "../src/launchpad/LaunchpadPadEvent.h"
 #include "../src/playback/MidiEvent.h"
@@ -32,6 +34,7 @@
 
 #include <chrono>
 #include <cstring>
+#include <filesystem>
 #include <thread>
 
 using namespace terminal_ui_test;
@@ -139,7 +142,7 @@ struct ChordFixtureOn : Host {
   bool chord_keys_shifted = true;
   static bool isChordKey(char key) { return std::strchr("qwertyuiop1234567890", key) != nullptr && key != 0; }
   // The shifted character of a digit key on a US layout, which a terminal reports with the key's base key.
-  static int shiftedDigit(char key) {
+  static int shiftedDigit(int key) {
     static const char kShifted[] = ")!@#$%^&*(";
     return kShifted[key - '0'];
   }
@@ -224,6 +227,11 @@ struct ChordFixtureOn : Host {
     for (auto & note : target.pattern->getNotes(target.effective_row)) out.push_back(note.getDelay());
     return out;
   }
+  std::vector<Note> leafNotes(int r) {
+    auto target = resolveEditTarget(controller->getSong(), track_id, r);
+    auto view = target.pattern->getNotes(target.effective_row);
+    return {view.begin(), view.end()};
+  }
   int columns() {
     auto track = dynamic_cast<const LeafTrack *>(controller->getSong().getMasterTrack().getChildByInternalId(track_id));
     return track ? track->getMinNoteColumns() : 0;
@@ -238,6 +246,13 @@ using V = std::vector<int>;
 V lowered(V steps) {
   for (auto & step : steps) step -= 53;
   return steps;
+}
+
+// The effect cell a ratio's correction is written as.
+std::string fxOf(Ratio ratio) {
+  Note note(kC, 100);
+  note.setTuningCorrection(ratio.correctionCents(53));
+  return std::string(note.getFx());
 }
 
 // A row without its empty columns at the end.
@@ -1342,22 +1357,20 @@ TEST(a_bass_never_inverts_the_chord) {
   CHECK(sorted(body) == (V{0, E, G, Asu, 53 + C})); // the whole chord and the closing note
 }
 
-// A bass that shares no interval of the gamut with the chord key's note gives no chord: the two notes alone sound and are written.
-TEST(a_bass_that_fits_no_chord_of_the_key_plays_only_the_two_notes) {
+// The bass decides nothing of the chord: one that shares no interval of the gamut with it is only in the name.
+TEST(a_bass_far_from_the_chord_key_leaves_its_chord_whole) {
   for (bool armed : {false, true}) {
+    ChordFixture alone(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, armed);
+    alone.group();
+    const auto chord = sorted(playedValues(soundOf(alone, "t"))); // F♯↑
     ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, armed);
     f.group();
-    auto events = soundOf(f, "j6");                  // the root G♯, then the chord key G♭↓
-    CHECK(sorted(playedValues(events)).size() == 2); // the bass and the key
-    CHECK(f.shows("No chord over the bass G♯ with G♭↓"));
-    if (armed) {
-      f.up('6');
-      f.up('j');
-      auto row = f.row(0);
-      CHECK(std::count_if(row.begin(), row.end(), [](int v) { return v != -1; }) == 2);
-    }
+    auto body = sorted(playedValues(soundOf(f, "jt"))); // over the root G♯
+    CHECK(body.size() == chord.size() + 1);
+    if (!body.empty()) body.erase(body.begin()); // the bass is the lowest
+    CHECK(body == chord);
+    CHECK(f.shows("F♯↑ harmonic triad / G♯"));
   }
-  // Over a bass that fits, the chord is named for both.
   ChordFixture g(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, false);
   g.group();
   soundOf(g, "vq"); // F, then the chord key C
@@ -2475,6 +2488,11 @@ struct StackFixtureOn : ChordFixtureOn<Host> {
     auto target = resolveEditTarget(controller->getSong(), id, r);
     target.pattern->setNote(target.effective_row, column, Note(value, 100, 0));
   }
+  std::vector<Note> leafNotesOf(int id, int r) {
+    auto target = resolveEditTarget(controller->getSong(), id, r);
+    auto view = target.pattern->getNotes(target.effective_row);
+    return {view.begin(), view.end()};
+  }
   LeafTrack::Monitor monitorOf(int id) { return leaf(id).getMonitor(); }
   const LeafTrack & leaf(int id) { return dynamic_cast<const LeafTrack &>(*controller->getSong().getMasterTrack().getChildByInternalId(id)); }
   void midi(MidiEvent::Type type, int note = 60, int velocity = 100) {
@@ -2948,8 +2966,8 @@ struct Pads {
     f.ui->wireLaunchpad(manager);
     manager.handleRawButton(96, 0, controller);
   }
-  void pad(LaunchpadPadEvent::Kind kind, int velocity = 100) {
-    manager.handlePadEvent(LaunchpadPadEvent(0, 4, 0, kind, velocity, LaunchpadProtocol::Model::X), controller, 0, 1);
+  void pad(LaunchpadPadEvent::Kind kind, int velocity = 100, int x = 4, int y = 0) {
+    manager.handlePadEvent(LaunchpadPadEvent(0, x, y, kind, velocity, LaunchpadProtocol::Model::X), controller, 0, 1);
   }
   void channel(int velocity) { manager.handleChannelPressureEvent(LaunchpadChannelPressureEvent(0, velocity, LaunchpadProtocol::Model::X), controller); }
 };
@@ -3079,6 +3097,57 @@ TEST(pads_in_a_group_take_record_into_the_clips_of_its_tracks) {
   CHECK(!f.controller->getSong().getClips(f.parts[1]).empty());
 }
 
+// Every pad on a note of the gamut plays and writes the chord of that note in the scale it is a root of, whatever the song's
+// scale, and changes no scale.
+TEST(a_pad_plays_the_chord_of_any_root_of_the_gamut) {
+  for (auto kind : {Scale::OTONAL, Scale::UTONAL}) {
+    StackFixture f(1, false, kind, true);
+    f.controller->ensureNoteColumns(f.parts[0], 8);
+    auto & song = f.controller->getSong();
+    Pads pads(f);
+    const chords::ScaleChords scale(kind, song.getTuning(), song.getKey());
+    const chords::ScaleChords other(kind == Scale::OTONAL ? Scale::UTONAL : Scale::OTONAL, song.getTuning(), song.getKey());
+    const auto lattice = LaunchpadLayout::latticeFor(kind == Scale::UTONAL);
+    std::set<std::size_t> roots;
+    for (int y = 0; y < 8; y++) {
+      for (int x = 0; x < 8; x++) {
+        const int step = ((LaunchpadLayout::noteForPad(lattice, x, y, 0) % 53) + 53) % 53;
+        const auto ratio = scale.noteAt(5 * 53 + step);
+        if (!ratio || !roots.insert(*ratio).second) continue;
+        const int row = static_cast<int>(roots.size()) - 1; // each entry steps the cursor on
+        f.events(PlaybackControlEvent::PLAY_NOTE);
+        pads.pad(LaunchpadPadEvent::PRESS, 100, x, y);
+        for (int i = 0; i < 20; i++) f.advance(std::chrono::milliseconds(20));
+        const auto started = f.events(PlaybackControlEvent::PLAY_NOTE);
+        const auto cells = f.leafNotesOf(f.parts[0], row);
+        pads.pad(LaunchpadPadEvent::RELEASE, 0, x, y);
+        for (int i = 0; i < 20; i++) f.advance(std::chrono::milliseconds(20));
+        std::multiset<std::pair<int, std::string>> written, expected;
+        for (auto & note : cells) {
+          if (note.isNoteOn()) written.emplace(((note.getValue() - kC) % 53 + 53) % 53, std::string(note.getFx()));
+        }
+        // What the key of that note gives in a song of the scale it belongs to.
+        const auto & home = scale.contains(*ratio) ? scale : other;
+        const int value = 5 * 53 + step;
+        const auto levels = chords::chordLevels(home, std::nullopt, value, chords::kAltoWidth, {{value, *ratio}});
+        std::size_t voices = 0;
+        for (auto & column : levels.upper) {
+          if (!column) continue;
+          voices++;
+          expected.emplace(((column->value - kC) % 53 + 53) % 53, fxOf(gamut::kExtendedDiamond[column->ratio].ratio));
+        }
+        CHECK(written == expected);
+        CHECK(started.size() == voices);
+        CHECK(f.events(PlaybackControlEvent::PLAY_NOTE).empty());
+      }
+    }
+    // The 8 by 8 pads reach all the scale's notes and most of the other's.
+    CHECK(roots.size() == (kind == Scale::OTONAL ? 21u : 23u));
+    for (auto ratio : scaleGamutIndices(kind)) CHECK(roots.contains(ratio));
+    CHECK(song.getScale() == kind);
+  }
+}
+
 // A chord sounded only to be heard is on the group's tracks but not in the take that runs on them.
 TEST(a_chord_sounded_to_be_heard_stays_out_of_a_group_take) {
   StackFixture f(2);
@@ -3158,8 +3227,8 @@ TEST(group_track_has_a_shortcut_on_both_keymaps) {
   }
 }
 
-// The chord graph: an entry for a chord by its id, a click and an edge followed each sound one on the current track.
-TEST(chord_graph_sounds_chords_by_id_and_by_click) {
+// An entry for a degree by its id and a click each sound its Tenor on the current track.
+TEST(degree_graph_sounds_degrees_by_id_and_by_click) {
   StackFixtureOn<TerminalHost> f(3);
   auto & queue = f.controller->getPlaybackEventQueue();
   const auto struck = [&] {
@@ -3179,15 +3248,13 @@ TEST(chord_graph_sounds_chords_by_id_and_by_click) {
     if (!graph) return;
     shown = true;
     struck();
-    CHECK(graph->performPart("n1", {cellui::Action::Select, {}}) == cellui::ActionResult::Applied);
+    const auto part = [](std::size_t degree) { return "k" + std::to_string(scaleGamutIndices(Scale::OTONAL)[degree]); };
+    CHECK(graph->performPart(part(1), {cellui::Action::Select, {}}) == cellui::ActionResult::Applied);
     CHECK(graph->cursor() == 1u && struck() == 0);
-    CHECK(graph->performPart("n2", {cellui::Action::Press, {}}) == cellui::ActionResult::Applied);
+    CHECK(graph->performPart(part(2), {cellui::Action::Press, {}}) == cellui::ActionResult::Applied);
     CHECK(graph->cursor() == 2u && struck() > 0);
     f.ui->step();
-    const auto cell = graph->cellOf(0);
-    CHECK(cell.has_value());
-    if (!cell) return;
-    // The button sounds the whole chord as it goes down, with no frame between its notes, for as long as it is held.
+    // The button sounds both notes as it goes down, with no frame between its notes, for as long as it is held.
     int on = 0, off = 0;
     const auto count = [&] {
       on = off = 0;
@@ -3199,33 +3266,36 @@ TEST(chord_graph_sounds_chords_by_id_and_by_click) {
     };
     for (int i = 0; i < 200; i++) f.advance(std::chrono::milliseconds(20));
     count();
+    const auto cell = graph->cellOf(0); // where the layout has come to rest
+    CHECK(cell.has_value());
+    if (!cell) return;
     f.terminal.pushMouse(cell->first, cell->second, cellui::Key::Button1);
     f.ui->step();
     count();
-    CHECK(graph->cursor() == 0u && on == 4 && off == 0);
+    CHECK(graph->cursor() == 0u && on == 2 && off == 0);
     for (int i = 0; i < 200; i++) f.advance(std::chrono::milliseconds(20));
     count();
     CHECK(on == 0 && off == 0);
     f.terminal.pushMouse(cell->first, cell->second, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
     f.ui->step();
     count();
-    CHECK(on == 0 && off == 4);
+    CHECK(on == 0 && off == 2);
     // One held as the dialog goes is let go.
     f.terminal.pushMouse(cell->first, cell->second, cellui::Key::Button1);
     f.ui->step();
     count();
-    CHECK(on == 4);
+    CHECK(on == 2);
   });
-  f.execute("chord-graph");
+  f.execute("degree-graph");
   CHECK(shown);
   int stopped = 0;
   while (queue.hasEvents()) stopped += queue.pop()->getType() == PlaybackControlEvent::STOP_NOTE;
-  CHECK(stopped == 4);
+  CHECK(stopped == 2);
 }
 
 namespace {
 
-// The chord graph open over a stack (or a lone instrument track), with what it strikes, glides and stops.
+// The degree graph open over a stack (or a lone instrument track), with what it strikes, glides and stops.
 template <class Host>
 struct GraphFixtureOn : StackFixtureOn<Host> {
   using Base = StackFixtureOn<Host>;
@@ -3254,7 +3324,7 @@ struct GraphFixtureOn : StackFixtureOn<Host> {
       count();
       body();
     });
-    execute("chord-graph");
+    execute("degree-graph");
     CHECK(shown);
   }
   void count() {
@@ -3286,63 +3356,57 @@ struct GraphFixtureOn : StackFixtureOn<Host> {
   }
   void hold(int k, unsigned mods = 0) { key(k, cellui::Input::Kind::PRESS, mods); }
   void lift(int k, unsigned mods = 0) { key(k, cellui::Input::Kind::RELEASE, mods); }
-  // What the graph calls the chord at its cursor.
+  // The degree at the graph's cursor.
   std::string label() {
     auto * dialog = ui->activeModal();
     return dialog ? dialog->semanticParts().front().name : std::string();
   }
-  bool named(const std::string & chord) { return label().rfind(chord, 0) == 0; }
+  // What the dialog says was played last.
+  bool played(const std::string & what) {
+    ui->step();
+    return this->text().find("Played: " + what) != std::string::npos;
+  }
 };
 
 using GraphFixture = GraphFixtureOn<DriverHost>;
 
 } // namespace
 
-TEST(chord_graph_note_keys_go_to_the_chord_their_note_enters) {
+TEST(degree_graph_note_keys_go_to_the_degree_of_their_note) {
   for (auto kind : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
-    {
-      GraphFixture f(kind);
-      auto & song = f.controller->getSong();
-      const chords::ScaleChords scale(kind, song.getTuning(), song.getKey());
-      const auto nodes = chords::chordsOffered(scale);
-      f.open([&] {
-        std::vector<int> keys{0xF6, 0xE4};
-        for (int k = 33; k < 127; k++) keys.push_back(k);
-        int mapped = 0;
-        for (int k : keys) {
-          const auto note = keyToNote(k, song.getTuning(), kind, song.getKey(), 4);
-          if (!note) continue;
-          mapped++;
-          const auto entered = chords::chordLevels(scale, std::nullopt, note->value, chords::kAltoWidth, {{note->value, note->gamut_index}});
-          f.graph->setCursor(std::nullopt);
-          f.press(k);
-          f.count();
-          const auto at = f.graph->cursor();
-          CHECK(at.has_value() == (entered.status == chords::Status::OK));
-          CHECK(f.on > 0); // a key whose chord ends at the Tenor is on no node, and still plays
-          if (!at || entered.status != chords::Status::OK) continue;
-          auto wanted = entered.chord.whole.empty() ? entered.chord.ratios : entered.chord.whole;
-          auto notes = nodes[*at].notes;
-          std::sort(wanted.begin(), wanted.end());
-          std::sort(notes.begin(), notes.end());
-          CHECK(notes == wanted);
-        }
-        CHECK(mapped >= 14);
-        CHECK(f.ui->activeModal() != nullptr); // q and the other note keys leave it open
-      });
-    }
+    GraphFixture f(kind);
+    auto & song = f.controller->getSong();
+    const chords::ScaleChords scale(kind, song.getTuning(), song.getKey());
+    const auto degrees = chords::degreesOf(scale);
+    f.open([&] {
+      std::vector<int> keys{0xF6, 0xE4};
+      for (int k = 33; k < 127; k++) keys.push_back(k);
+      std::set<std::size_t> reached;
+      for (int k : keys) {
+        const auto note = keyToNote(k, song.getTuning(), kind, song.getKey(), 4);
+        if (!note) continue;
+        f.graph->setCursor(std::nullopt);
+        f.press(k);
+        f.count();
+        const auto at = f.graph->cursor();
+        CHECK(at.has_value() && f.on > 0);
+        if (!at) continue;
+        CHECK(degrees[*at].ratio == note->gamut_index);
+        reached.insert(note->gamut_index);
+      }
+      CHECK(reached.size() == degrees.size()); // every degree has a key
+      CHECK(f.ui->activeModal() != nullptr);   // q and the other note keys leave it open
+    });
   }
 }
 
-TEST(chord_graph_keys_name_their_chords_and_others_do_nothing) {
+TEST(degree_graph_keys_that_play_no_note_do_nothing) {
   GraphFixture f;
-  const chords::ScaleChords scale(Scale::OTONAL, f.controller->getSong().getTuning(), f.controller->getSong().getKey());
-  const auto nodes = chords::chordsOffered(scale);
   f.open([&] {
     f.press('t');
-    CHECK(f.graph->cursor() && nodes[*f.graph->cursor()].name == "F♯↑ harmonic triad");
+    CHECK(f.label().rfind("F♯↑ 7/5", 0) == 0);
     f.press('q');
-    CHECK(f.graph->cursor() && nodes[*f.graph->cursor()].name == "C harmonic seventh");
+    CHECK(f.label().rfind("C 1/1", 0) == 0);
     CHECK(f.ui->activeModal() != nullptr);
     const auto at = f.graph->cursor();
     f.count();
@@ -3355,12 +3419,142 @@ TEST(chord_graph_keys_name_their_chords_and_others_do_nothing) {
   CHECK(f.ui->activeModal() == nullptr);
 }
 
-TEST(chord_graph_note_keys_play_the_tenor_and_with_shift_the_alto_of_one_chord) {
+namespace {
+// How the places and the colours of the graph's nodes stand.
+std::vector<std::optional<std::pair<int, int>>> placesOf(cellui::Graph & graph, std::size_t count) {
+  std::vector<std::optional<std::pair<int, int>>> out;
+  for (std::size_t i = 0; i < count; i++) out.push_back(graph.cellOf(static_cast<uint32_t>(i)));
+  return out;
+}
+} // namespace
+
+// Moving plays the Tenor of any degree; with Shift only the degrees with an Alto are gone to, and their Alto plays.
+TEST(degree_graph_moves_play_the_tenor_and_with_shift_the_alto) {
+  for (auto kind : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
+    GraphFixture f(kind);
+    auto & song = f.controller->getSong();
+    const auto degrees = chords::degreesOf(chords::ScaleChords(kind, song.getTuning(), song.getKey()));
+    f.open([&] {
+      std::set<std::size_t> plain{0}, shifted;
+      f.press(cellui::Key::Home);
+      for (std::size_t i = 1; i < degrees.size(); i++) {
+        f.settle();
+        f.press(cellui::Key::PageDown);
+        f.count();
+        const auto at = f.graph->cursor();
+        CHECK(at && f.on == static_cast<int>(degrees[*at].tenor.notes.size()));
+        if (at) plain.insert(*at);
+        if (at) CHECK(f.played(degrees[*at].tenor.name));
+      }
+      CHECK(plain.size() == degrees.size());
+      const auto eligible = static_cast<std::size_t>(std::count_if(degrees.begin(), degrees.end(), [](const auto & d) { return d.alto.has_value(); }));
+      f.press(cellui::Key::Home, cellui::kModShift);
+      if (f.graph->cursor()) shifted.insert(*f.graph->cursor());
+      for (std::size_t i = 1; i < degrees.size(); i++) {
+        f.settle();
+        const auto before = f.graph->cursor();
+        f.press(cellui::Key::PageDown, cellui::kModShift);
+        f.count();
+        const auto at = f.graph->cursor();
+        if (!at || at == before) {
+          CHECK(f.on == 0); // no degree with an Alto lies further on
+          continue;
+        }
+        CHECK(degrees[*at].alto.has_value());
+        CHECK(f.on == static_cast<int>(degrees[*at].alto->notes.size()));
+        CHECK(f.played(degrees[*at].alto->name));
+        shifted.insert(*at);
+      }
+      CHECK(shifted.size() == eligible);
+      // From a degree without an Alto one can still leave, and the arrows skip those on the way.
+      for (int key : {cellui::Key::Left, cellui::Key::Right, cellui::Key::Up, cellui::Key::Down}) {
+        for (uint32_t from = 0; from < degrees.size(); from++) {
+          f.graph->setCursor(from);
+          f.press(key, cellui::kModShift);
+          const auto at = f.graph->cursor();
+          CHECK(at.has_value());
+          if (at && *at != from) CHECK(degrees[*at].alto.has_value());
+        }
+      }
+    });
+  }
+}
+
+// Holding Shift shows which degrees are destinations: nothing moves, and letting it go shows them all again.
+TEST(degree_graph_shift_filters_and_moves_nothing) {
+  GraphFixture f;
+  auto & song = f.controller->getSong();
+  const chords::ScaleChords scale(Scale::OTONAL, song.getTuning(), song.getKey());
+  const auto degrees = chords::degreesOf(scale);
+  f.open([&] {
+    f.graph->setCursor(0u);
+    const auto places = placesOf(*f.graph, degrees.size());
+    CHECK(f.text().find("their Tenors") != std::string::npos);
+    f.hold(cellui::Key::LeftShift, cellui::kModShift);
+    CHECK(f.text().find("those with an Alto") != std::string::npos);
+    CHECK(placesOf(*f.graph, degrees.size()) == places);
+    CHECK(f.graph->cursor() == 0u && f.on == 0);
+    // Only degrees with an Alto are listed as where the one at the cursor leads.
+    for (auto & degree : degrees) {
+      if (!degree.alto) CHECK(f.text().find("to " + scale.noteName(degree.ratio) + " ") == std::string::npos);
+    }
+    f.lift(cellui::Key::LeftShift);
+    CHECK(f.text().find("their Tenors") != std::string::npos);
+    CHECK(placesOf(*f.graph, degrees.size()) == places);
+  });
+}
+
+// A degree with only a Tenor refuses Shift: nothing sounds, nothing is said to, and the alternative chord is not taken for one.
+TEST(degree_graph_a_degree_without_an_alto_is_no_destination_with_shift) {
+  GraphFixtureOn<TerminalHost> f;
+  auto & song = f.controller->getSong();
+  const chords::ScaleChords scale(Scale::OTONAL, song.getTuning(), song.getKey());
+  const auto degrees = chords::degreesOf(scale);
+  uint32_t tritone = 0;
+  while (tritone < degrees.size() && scale.noteName(degrees[tritone].ratio) != "G♭↓") tritone++;
+  f.open([&] {
+    f.graph->setCursor(tritone);
+    f.press(cellui::Key::Enter, cellui::kModShift);
+    f.count();
+    CHECK(f.on == 0 && !f.played("G♭↓") && f.text().find("G♭↓ 10/7 has no Alto") != std::string::npos);
+    f.press(cellui::Key::Enter);
+    f.count();
+    CHECK(f.on == 2 && f.played("G♭↓ harmonic fifth"));
+    f.rest();
+    // A click with Shift leaves the cursor where it was.
+    f.graph->setCursor(0u);
+    const auto cell = f.graph->cellOf(tritone);
+    CHECK(cell.has_value());
+    if (!cell) return;
+    f.terminal.pushMouse(cell->first, cell->second, cellui::Key::Button1, cellui::kModShift);
+    f.terminal.pushMouse(cell->first, cell->second, cellui::Key::Button1, cellui::kModShift, cellui::Input::Kind::RELEASE);
+    f.ui->step();
+    f.count();
+    CHECK(f.on == 0 && f.graph->cursor() == 0u);
+    // A key with Shift sounds its note alone, and the graph says no more than that.
+    f.hold('T', cellui::kModShift); // F♯↑, which has an Alto
+    const auto at = f.graph->cursor();
+    f.lift('T', cellui::kModShift);
+    int alone = 0;
+    for (int k = 33; k < 127 && !alone; k++) {
+      const auto note = keyToNote(k, song.getTuning(), Scale::OTONAL, song.getKey(), 4);
+      if (note && note->gamut_index == degrees[tritone].ratio) alone = k;
+    }
+    CHECK(alone != 0);
+    f.send(f.stamped(ChordFixture::shiftedDigit(alone), cellui::kModShift, cellui::Input::Kind::PRESS).withBaseId(alone));
+    f.ui->step();
+    f.settle();
+    CHECK(f.on == 1 && f.graph->cursor() == at);
+    CHECK(f.played("G♭↓") && !f.played("G♭↓ harmonic fifth"));
+  });
+}
+
+TEST(degree_graph_note_keys_play_the_tenor_and_with_shift_the_alto_of_one_degree) {
   GraphFixture f;
   f.open([&] {
     f.hold('q');
     const auto node = f.graph->cursor();
-    CHECK(f.named("C harmonic fifth"));
+    CHECK(f.played("C harmonic fifth, C G"));
     CHECK(f.on == 3 && f.off == 0); // the Tenor and its closing note
     f.rest();
     CHECK(f.on == 0 && f.off == 0);
@@ -3370,20 +3564,15 @@ TEST(chord_graph_note_keys_play_the_tenor_and_with_shift_the_alto_of_one_chord) 
     CHECK(f.off == 3 && f.sounding.empty());
     f.hold('q', cellui::kModShift);
     CHECK(f.graph->cursor() == node);
-    CHECK(f.named("C harmonic seventh"));
+    CHECK(f.played("C harmonic seventh, C E G A♯↑"));
     CHECK(f.on == 5);
     f.lift('q', cellui::kModShift);
     CHECK(f.sounding.empty());
-    // Looking elsewhere gives the node its own name back.
-    f.hold('q');
-    f.lift('q');
-    f.press(cellui::Key::End);
-    f.graph->setCursor(node);
-    CHECK(f.named("C harmonic seventh"));
+    CHECK(f.label().rfind("C 1/1", 0) == 0); // the degree has one name, whatever sounds
   });
 }
 
-TEST(chord_graph_bass_keys_play_the_bass_and_with_shift_its_tenor) {
+TEST(degree_graph_bass_keys_play_the_bass_and_with_shift_its_tenor) {
   GraphFixture f;
   f.open([&] {
     f.hold('q');
@@ -3391,12 +3580,12 @@ TEST(chord_graph_bass_keys_play_the_bass_and_with_shift_its_tenor) {
     f.lift('q');
     f.graph->setCursor(std::nullopt);
     f.hold('z');
-    CHECK(f.graph->cursor() == node && f.named("C (C)"));
+    CHECK(f.graph->cursor() == node && f.played("C") && !f.played("C harmonic"));
     CHECK(f.on == 1);
     f.lift('z');
     CHECK(f.off == 1 && f.sounding.empty());
     f.hold('z', cellui::kModShift);
-    CHECK(f.graph->cursor() == node && f.named("C harmonic fifth"));
+    CHECK(f.graph->cursor() == node && f.played("C harmonic fifth"));
     CHECK(f.on == 3);
     f.lift('z', cellui::kModShift);
     CHECK(f.sounding.empty());
@@ -3411,21 +3600,20 @@ TEST(chord_graph_bass_keys_play_the_bass_and_with_shift_its_tenor) {
   });
 }
 
-TEST(chord_graph_note_keys_hammer_on_and_off) {
+TEST(degree_graph_note_keys_hammer_on_and_off) {
   for (int first : {'q', 'z'}) {
     GraphFixture f;
     const int second = first == 'q' ? 't' : 'b';
     f.open([&] {
       f.hold(first);
       const auto from = f.graph->cursor();
-      const auto name = f.label();
       const auto size = f.sounding.size();
       f.hold(second);
       CHECK(f.glides > 0 && f.on == 0);
       CHECK(f.graph->cursor() != from);
       f.lift(second);
       CHECK(f.glides > 0);
-      CHECK(f.graph->cursor() == from && f.label() == name);
+      CHECK(f.graph->cursor() == from);
       CHECK(f.sounding.size() == size);
       f.lift(first);
       CHECK(f.sounding.empty());
@@ -3441,7 +3629,7 @@ TEST(chord_graph_note_keys_hammer_on_and_off) {
   }
 }
 
-TEST(chord_graph_button_takes_over_from_the_keys) {
+TEST(degree_graph_button_takes_over_from_the_keys) {
   GraphFixtureOn<TerminalHost> f;
   f.open([&] {
     f.hold('z');
@@ -3452,10 +3640,10 @@ TEST(chord_graph_button_takes_over_from_the_keys) {
     f.terminal.pushMouse(cell->first, cell->second, cellui::Key::Button1);
     f.ui->step();
     f.settle();
-    CHECK(f.sounding.size() == 4);
+    CHECK(f.sounding.size() == 2);
     f.lift('r');
     f.lift('z');
-    CHECK(f.off == 0 && f.sounding.size() == 4);
+    CHECK(f.off == 0 && f.sounding.size() == 2);
     f.terminal.pushMouse(cell->first, cell->second, cellui::Key::Button1, 0, cellui::Input::Kind::RELEASE);
     f.ui->step();
     f.settle();
@@ -3463,7 +3651,7 @@ TEST(chord_graph_button_takes_over_from_the_keys) {
   });
 }
 
-TEST(chord_graph_note_key_without_releases_sounds_for_a_moment) {
+TEST(degree_graph_note_key_without_releases_sounds_for_a_moment) {
   for (int key : {'q', 'z'}) {
     GraphFixture f;
     f.open([&] {
@@ -3483,7 +3671,7 @@ TEST(chord_graph_note_key_without_releases_sounds_for_a_moment) {
   }
 }
 
-TEST(chord_graph_plays_a_lone_instrument_track_as_it_plays_a_group) {
+TEST(degree_graph_plays_a_lone_instrument_track_as_it_plays_a_group) {
   GraphFixture f;
   f.press(cellui::Key::Left, kModCtrl); // the percussion track
   f.press(cellui::Key::Left, kModCtrl); // the fresh song's piano
@@ -3496,7 +3684,7 @@ TEST(chord_graph_plays_a_lone_instrument_track_as_it_plays_a_group) {
   });
 }
 
-TEST(chord_graph_closing_leaves_nothing_sounding_and_writes_nothing) {
+TEST(degree_graph_closing_leaves_nothing_sounding_and_writes_nothing) {
   for (bool releases : {true, false}) {
     GraphFixture f;
     f.open([&] {
@@ -3512,7 +3700,7 @@ TEST(chord_graph_closing_leaves_nothing_sounding_and_writes_nothing) {
   }
 }
 
-TEST(chord_graph_brings_a_keys_chord_into_a_zoomed_view) {
+TEST(degree_graph_brings_a_keys_degree_into_a_zoomed_view) {
   GraphFixture f;
   f.open([&] {
     for (int i = 0; i < 12; i++) {
@@ -3526,7 +3714,7 @@ TEST(chord_graph_brings_a_keys_chord_into_a_zoomed_view) {
       const auto at = f.graph->cursor();
       if (!at) continue;
       CHECK(f.graph->cellOf(*at).has_value());
-      // Another of the chords is now out of view, or the zoom did nothing.
+      // Another of the degrees is now out of view, or the zoom did nothing.
       if (before && *before != *at) out_of_view += !f.graph->cellOf(*before).has_value();
     }
     CHECK(out_of_view > 0);
@@ -3571,11 +3759,6 @@ std::set<std::string> correctionsAt(const Song & song, int track_id, int step) {
   for (int row = 0; row < 4; row++) add(song.getArrangement()->getNotes(row, track_id));
   return out;
 }
-std::string fxOf(Ratio ratio) {
-  Note note(kC, 100);
-  note.setTuningCorrection(ratio.correctionCents(53));
-  return std::string(note.getFx());
-}
 } // namespace
 
 // Two ratios on a key: the key of one gives the scale's own, a chord that borrows the other is written with its own.
@@ -3607,6 +3790,134 @@ TEST(a_chord_is_written_with_the_ratio_it_borrows_on_a_shared_key) {
     note.up(own);
     CHECK(correctionsAt(note.controller->getSong(), note.track_id, c.step) == (std::set<std::string>{fxOf(c.native_ratio)}));
   }
+}
+
+// The Tenor that otonal F♯↑ (7/5) has downward ends on 28/15, on the key of the scale's own 15/8 and with a correction 1/16
+// cent from that of 7/5 itself: chosen, played, moved, saved and undone it stays that note until tuning is asked for.
+TEST(a_borrowed_tenor_keeps_its_ratio_through_everything_done_to_it) {
+  const Ratio root{7, 5}, borrowed{28, 15};
+  ChordFixture f;
+  f.group();
+  auto & song = f.controller->getSong();
+  const int key = keyFor("F♯↑");
+  f.downPlain(static_cast<char>(key));
+  f.wait();
+  f.upPlain(static_cast<char>(key));
+  f.meta('/');
+  CHECK(f.shows("F♯↑ harmonic fifth"));
+  f.press(cellui::Key::Down);
+  CHECK(f.shows("F♯↑ subharmonic fifth (borrowed)"));
+  f.press(cellui::Key::Enter);
+  auto notes = [&] {
+    std::vector<std::pair<int, std::string>> out;
+    for (auto & note : f.leafNotes(0)) {
+      if (note.isNoteOn()) out.emplace_back(note.getValue(), std::string(note.getFx()));
+    }
+    return out;
+  };
+  const auto written = notes();
+  // F♯↑ and B in the Tenor's octave, and the closing F♯↑.
+  CHECK(written == (std::vector<std::pair<int, std::string>>{{kC - 53 + 26, fxOf(root)}, {kC - 53 - 5, fxOf(borrowed)}, {kC + 26, fxOf(root)}}));
+  auto moved = [&](int steps) {
+    auto out = written;
+    for (auto & note : out) note.first += steps;
+    return out;
+  };
+  // What playback adds up, the key and the correction, is each ratio above the tonic; the two are a pure fifth apart.
+  std::vector<double> cents;
+  for (auto & note : f.leafNotes(0)) {
+    if (note.isNoteOn()) cents.push_back((note.getValue() - kC) * 1200.0 / 53 + note.getTuningCorrectionCents());
+  }
+  CHECK(cents.size() == 3);
+  if (cents.size() == 3) {
+    CHECK_NEAR(cents[0], 1200 * std::log2(7.0 / 5) - 1200, 1.0 / 32 + 1e-6);
+    CHECK_NEAR(cents[1], 1200 * std::log2(28.0 / 15) - 2400, 1.0 / 32 + 1e-6);
+    CHECK_NEAR(cents[0] - cents[1], 1200 * std::log2(3.0 / 2), 1.0 / 16 + 1e-6);
+  }
+  // Up and down a region, past the degrees with a like correction.
+  f.press(cellui::Key::Up);
+  f.execute("transpose-region-up");
+  f.execute("undo");
+  CHECK(notes() == written);
+  f.execute("mark-whole-buffer");
+  const auto key_before = song.getKey();
+  for (int i = 1; i <= 25; i++) f.execute("transpose-region-up");
+  CHECK(notes() == moved(25));
+  CHECK(song.getKey() - key_before == 25 || song.getKey() == key_before);
+  for (int i = 1; i <= 25; i++) f.execute("transpose-region-down");
+  CHECK(notes() == written && song.getKey() == key_before);
+  f.execute("undo");
+  CHECK(notes() == moved(1));
+  f.execute("undo-redo");
+  CHECK(notes() == written);
+  // Another scale or key leaves it.
+  {
+    Song::Edit edit(song, "test scale");
+    song.setScale(Scale::UTONAL);
+    song.setKey(9);
+  }
+  CHECK(notes() == written);
+  {
+    Song::Edit edit(song, "test scale");
+    song.setScale(Scale::OTONAL);
+    song.setKey(key_before);
+  }
+  // An apply finds both notes at ratios of the gamut.
+  applyJustIntonationToSong(song, SongScope::ARRANGEMENT);
+  CHECK(notes() == written);
+  const auto path = (std::filesystem::temp_directory_path() / "synth_borrowed_tenor.xml").string();
+  CHECK(f.controller->saveSongAs(path));
+  UIFixture loaded(path, UI::View::ARRANGEMENT);
+  std::filesystem::remove(path);
+  auto & again = loaded.controller->getSong();
+  std::vector<std::pair<int, std::string>> read;
+  for (auto id : again.getPlayableTrackIds()) {
+    for (auto & note : again.getArrangement()->getNotes(0, id)) {
+      if (note.isNoteOn()) read.emplace_back(note.getValue(), std::string(note.getFx()));
+    }
+  }
+  CHECK(read == written);
+  // The palette knows it again by its corrections.
+  f.press(cellui::Key::Home);
+  f.execute("chord-palette");
+  CHECK(f.shows("F♯↑ subharmonic fifth (borrowed)"));
+}
+
+// On the Tenor's columns the palette has the note's power chords, on the Alto's no power chord.
+TEST(the_palette_offers_each_register_its_own_chords) {
+  ChordFixture f;
+  f.group();
+  const char tritone = static_cast<char>(keyFor("G♭↓"));
+  f.downPlain(tritone);
+  f.wait();
+  f.upPlain(tritone);
+  const auto tenor = f.row(0);
+  f.meta('/');
+  CHECK(f.shows("G♭↓ harmonic fifth"));
+  CHECK(!f.shows("triad") && !f.shows("seventh"));
+  CHECK(f.row(0) == tenor);  // the closing note included
+  f.execute("widen-cursor"); // a Tenor is two notes
+  CHECK(f.row(0) == tenor && !f.shows("triad"));
+  f.press(cellui::Key::Down);
+  CHECK(f.shows("G♭↓ subharmonic fifth"));
+  CHECK(f.alto(0) == V{} || trimmed(f.alto(0)).size() <= 1); // nothing but a closing note in the Alto
+  f.press(cellui::Key::Enter);
+
+  // With Shift the key has no Alto: its note is alone, and the palette has the alternatives.
+  f.down(tritone);
+  f.wait();
+  f.up(tritone);
+  CHECK(trimmed(f.alto(1)).size() == 1);
+  f.meta('/');
+  CHECK(!f.shows("G♭↓ harmonic fifth") && !f.shows("G♭↓ subharmonic fifth"));
+  CHECK(f.shows("G♭↓ subharmonic triad (borrowed)"));
+  CHECK(trimmed(f.triad(1)).size() == 3);
+  f.execute("narrow-cursor");
+  f.execute("narrow-cursor");
+  f.execute("narrow-cursor");
+  CHECK(f.shows("Chord: 3 notes")); // no smaller in the Alto
+  f.ctrl('g');
+  CHECK(trimmed(f.alto(1)).size() == 1);
 }
 
 // Held on a group during a take, the chord sounds and is recorded with the borrowed ratio.
@@ -3644,6 +3955,31 @@ TEST(a_take_records_the_ratio_a_chord_borrows) {
     }
   }
   CHECK(recorded == (std::set<std::string>{fxOf(Ratio{28, 15})}));
+}
+
+// A pad on a root that only the other scale has records that scale's chord, and the song keeps its own.
+TEST(a_take_records_the_chord_of_a_pad_on_a_borrowed_root) {
+  StackFixture f(2, false, Scale::OTONAL, false);
+  Pads pads(f);
+  f.controller->armTrack(f.stack_id);
+  for (auto id : f.parts) f.controller->armClipTrackRecording(id, 0, f.parts);
+  auto & song = f.controller->getSong();
+  pads.pad(LaunchpadPadEvent::PRESS, 100, 6, 0); // E𝄫 8/7, two steps right of the tonic
+  for (int i = 0; i < 100; i++) f.advance(std::chrono::milliseconds(20));
+  pads.pad(LaunchpadPadEvent::RELEASE, 0, 6, 0);
+  std::set<std::pair<int, std::string>> recorded, expected;
+  for (auto id : f.parts) {
+    for (auto clip : song.getClips(id)) {
+      for (const auto & [row, notes] : clip.getLeafPattern().getNotesByRow()) {
+        for (const auto & note : notes) {
+          if (note.isNoteOn()) recorded.emplace((note.getValue() - kC + 530) % 53, note.getFx());
+        }
+      }
+    }
+  }
+  for (auto ratio : {Ratio{8, 7}, Ratio{10, 7}, Ratio{12, 7}, Ratio{1, 1}}) expected.emplace(ratio.steps(53), fxOf(ratio));
+  CHECK(recorded == expected);
+  CHECK(song.getScale() == Scale::OTONAL);
 }
 
 // A pad has one sensor: what it reads just after the strike is the strike.

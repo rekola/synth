@@ -173,8 +173,9 @@ TEST(seventh_chords_are_named_by_their_root) {
   CHECK(name_of(setOf({1 / 1_r, 5 / 4_r, 3 / 2_r, 7 / 4_r})) == "C harmonic seventh");
 }
 
-// The diamond's Altos are the chords of its own notes; a tie goes to the harmonic direction.
-TEST(a_diamond_note_gives_the_chord_it_anchors) {
+// The diamond's Altos are the sevenths its notes anchor (a tie goes to the harmonic direction); the six notes that anchor none
+// share a major seventh or a 7♯9 of another note.
+TEST(every_diamond_note_has_an_alto) {
   ScaleChords chords(Scale::DIAMOND, Tuning::EDO53, 0);
   auto first = [&](Ratio ratio) {
     const int value = kC + chords.stepOf(index(ratio));
@@ -186,8 +187,18 @@ TEST(a_diamond_note_gives_the_chord_it_anchors) {
   CHECK(first(5 / 4_r) == "E subharmonic seventh");
   CHECK(first(3 / 2_r) == "G subharmonic seventh");
   CHECK(first(8 / 5_r) == "A♭ harmonic seventh");
-  CHECK(first(7 / 6_r) == "D♯ harmonic fifth");
-  // The tritones have no fifth in the diamond, so they anchor nothing.
+  CHECK(first(12 / 7_r) == "C subharmonic 7♯9 from B𝄫");
+  CHECK(first(7 / 6_r) == "C 7♯9 from D♯");
+  CHECK(first(6 / 5_r) == "A♭ major seventh from E♭");
+  CHECK(first(5 / 3_r) == "F major seventh from A");
+  CHECK(first(7 / 5_r) == "A♯↑ subharmonic 7♯9 from F♯↑");
+  CHECK(first(10 / 7_r) == "E𝄫 7♯9 from G♭↓");
+  for (auto degree : scaleGamutIndices(Scale::DIAMOND)) {
+    const int value = kC + chords.stepOf(degree);
+    CHECK(chordLevels(chords, std::nullopt, value, kAltoWidth, {{value, degree}}).status == Status::OK);
+    CHECK(chordLevels(chords, std::nullopt, value, kTriadWidth, {{value, degree}}).status == Status::OK);
+  }
+  // The tritones have no fifth in the diamond, so they have no Tenor.
   CHECK(anchoredChords(Scale::DIAMOND, index(7 / 5_r)).empty());
   CHECK(anchoredChords(Scale::DIAMOND, index(10 / 7_r)).empty());
 }

@@ -116,7 +116,7 @@ class UI : public UIElement {
   // The editor of the effect with this internal id, where its kind has one.
   virtual void showEffectSettings(int /*effect_id*/) { reply("The effect settings need a screen"); }
   // The chords of the song's scale and which lead well to which.
-  virtual void showChordGraph() { reply("The chord graph needs a screen"); }
+  virtual void showDegreeGraph() { reply("The degree graph needs a screen"); }
 
   // Shows the routings of the track with this internal id, or with a negative one the song's sources.
   virtual void showRoutings(int /*track_id*/) { reply("The routings need a screen"); }

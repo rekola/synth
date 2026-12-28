@@ -160,25 +160,66 @@ TEST(anchored_chords_prefer_the_scales_own_notes) {
   }
 }
 
-TEST(a_borrowed_note_anchors_nothing_and_changes_no_scale) {
+// A root of the other scale has that scale's chords, whichever is the song's; the song's own roots have the song's.
+TEST(every_note_of_the_gamut_is_a_root_with_the_chords_of_its_scale) {
   for (auto scale : kBothScales) {
-    const ScaleChords chords(scale, Tuning::EDO53, 0);
+    const auto other = scale == Scale::OTONAL ? Scale::UTONAL : Scale::OTONAL;
+    const ScaleChords chords(scale, Tuning::EDO53, 0), others(other, Tuning::EDO53, 0);
     int borrowed = 0;
     for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
       CHECK(chords.offers(i));
       CHECK(chords.isBorrowed(i) == !chords.contains(i));
+      CHECK(scaleOfRoot(scale, i) == (chords.contains(i) ? scale : other));
+      const auto anchored = anchoredChords(scale, i);
+      CHECK(!anchored.empty()); // a Tenor at the least
       if (chords.contains(i)) continue;
       borrowed++;
-      CHECK(anchoredChords(scale, i).empty());
-      // It is a member of library chords, each named after a note of the scale.
-      for (auto & entry : degreeChords(scale, i)) CHECK(chords.contains(entry.root));
+      const auto native_chords = anchoredChords(other, i);
+      CHECK(anchored.size() == native_chords.size());
+      for (std::size_t n = 0; n < std::min(anchored.size(), native_chords.size()); n++) CHECK(anchored[n].notes == native_chords[n].notes && anchored[n].direction == native_chords[n].direction);
+      // Played as a chord key would, with the pad's ratio: the same notes in both songs, the name saying whose the root is.
       const int value = 5 * 53 + chords.stepOf(i);
-      auto result = complete(chords, {value}, 4, {{value, i}});
-      for (auto & chord : result.chords) CHECK(!chord.anchored && chord.borrowed);
-      CHECK(chordLevels(chords, std::nullopt, value, kAltoWidth, {{value, i}}).status == Status::NO_CHORD);
+      const auto played = chordLevels(chords, std::nullopt, value, kAltoWidth, {{value, i}});
+      const auto at_home = chordLevels(others, std::nullopt, value, kAltoWidth, {{value, i}});
+      CHECK(played.status == at_home.status);
+      CHECK(played.upper.size() == at_home.upper.size());
+      for (std::size_t n = 0; n < std::min(played.upper.size(), at_home.upper.size()); n++) {
+        CHECK(played.upper[n].has_value() == at_home.upper[n].has_value());
+        if (played.upper[n] && at_home.upper[n]) CHECK(played.upper[n]->value == at_home.upper[n]->value && played.upper[n]->ratio == at_home.upper[n]->ratio);
+      }
+      if (played.status == Status::OK) CHECK(played.chord.name.find("(" + to_string(other) + ")") != std::string::npos);
+      const auto tenor = bassTenor(chords, value, {{value, i}});
+      CHECK(tenor.columns.size() == 2 && tenor.columns[1].has_value());
     }
     CHECK(borrowed == 10);
   }
+}
+
+// A chord that ends at the fifth is a Tenor: an Alto's size offers it nowhere, only the note's other direction and the library.
+TEST(a_power_chord_is_offered_as_a_tenor_only) {
+  for (auto scale : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
+    const ScaleChords chords(scale, Tuning::EDO53, 0);
+    for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
+      if (!chords.offers(i)) continue;
+      const int value = 5 * 53 + chords.stepOf(i);
+      for (int size : {3, 4, 5, 6}) {
+        const auto result = complete(chords, {value}, size, {{value, i}});
+        for (auto & chord : result.chords) CHECK(chord.notes.size() >= 3);
+      }
+      const auto anchored = anchoredChords(scale, i);
+      const auto tenors = complete(chords, {value}, kTenorColumns, {{value, i}});
+      CHECK(static_cast<std::size_t>(std::count_if(tenors.chords.begin(), tenors.chords.end(), [](const Completion & c) { return c.anchored; })) == anchored.size());
+      if (!anchored.empty()) CHECK(!tenors.chords.empty() && tenors.chords[0].preferred && tenors.chords[0].notes.size() == 2);
+    }
+  }
+  // The otonal G♭↓: a harmonic power chord, and a subharmonic triad to choose.
+  const ScaleChords chords(Scale::OTONAL, Tuning::EDO53, 0);
+  const auto root = indexOf(10 / 7_r);
+  const int value = 5 * 53 + chords.stepOf(root);
+  CHECK(complete(chords, {value}, 2, {{value, root}}).chords.front().name == "G♭↓ harmonic fifth");
+  const auto alto = complete(chords, {value}, 4, {{value, root}});
+  CHECK(!alto.chords.empty() && alto.chords[0].name == "G♭↓ subharmonic triad (borrowed)" && !alto.chords[0].preferred);
+  CHECK(chordLevels(chords, std::nullopt, value, kAltoWidth, {{value, root}}).status == Status::NO_CHORD);
 }
 
 // The diamond has the same construction over its own thirteen notes, and borrows none.
@@ -243,7 +284,8 @@ TEST(the_other_direction_is_offered_after_the_preferred_one) {
       const auto root = indexOf(row.root);
       const int value = 5 * 53 + chords.stepOf(root);
       const auto result = complete(chords, {value}, 4, {{value, root}});
-      const auto anchored = anchoredChords(scale, root);
+      auto anchored = anchoredChords(scale, root);
+      std::erase_if(anchored, [](const AnchoredChord & chord) { return chord.notes.size() < 3; }); // a Tenor is no Alto
       CHECK(result.status == Status::OK);
       for (std::size_t i = 0; i < anchored.size() && i < result.chords.size(); i++) {
         CHECK(result.chords[i].anchored);

@@ -267,8 +267,14 @@ const vector<Entry> & degreeChords(Scale scale, size_t gamut_index, int size) {
   return it == table.end() ? none : it->second;
 }
 
-vector<AnchoredChord> anchoredChords(Scale scale, size_t anchor) {
+Scale scaleOfRoot(Scale scale, size_t gamut_index) {
+  if (isNative(scale, gamut_index) || !isAvailable(scale, gamut_index)) return scale;
+  return scale == Scale::OTONAL ? Scale::UTONAL : Scale::OTONAL;
+}
+
+vector<AnchoredChord> anchoredChords(Scale song_scale, size_t anchor) {
   vector<AnchoredChord> out;
+  const Scale scale = scaleOfRoot(song_scale, anchor);
   if (!isNative(scale, anchor)) return out;
   const Direction named_for = scale == Scale::UTONAL ? Direction::DOWNWARD : Direction::UPWARD;
   auto natives = [&](const AnchoredChord & chord) {
@@ -418,9 +424,24 @@ Completion anchoredCompletion(const ScaleChords & scale, const AnchoredChord & a
   return chord;
 }
 
+// Says in the name what is not the song's scale: members borrowed by one of its chords, or the whole chord of a root of the
+// other scale.
 void markBorrowed(const ScaleChords & scale, Completion & chord) {
   chord.borrowed = any_of(chord.ratios.begin(), chord.ratios.end(), [&](size_t note) { return scale.isBorrowed(note); });
-  if (chord.borrowed) chord.name += " (borrowed)";
+  if (scale.isBorrowed(chord.root))
+    chord.name += " (" + to_string(scaleOfRoot(scale.lists(), chord.root)) + ")";
+  else if (chord.borrowed)
+    chord.name += " (borrowed)";
+}
+
+// The Alto of a diamond note that anchors none: the library's first major seventh or 7♯9 (or its mirror) that has the note.
+// The diamond's thirteen notes leave six of them without a third or a fifth to build on.
+const Entry * sharedAlto(const ScaleChords & scale, size_t note) {
+  if (scale.lists() != Scale::DIAMOND) return nullptr;
+  for (auto entry : scale.chordsOf(note)) {
+    if (entry->kind == Kind::MAJOR_SEVENTH || entry->kind == Kind::SEVEN_SHARP_NINE || entry->kind == Kind::SUBHARMONIC_SEVEN_SHARP_NINE) return entry;
+  }
+  return nullptr;
 }
 
 } // namespace
@@ -571,10 +592,22 @@ Result complete(const ScaleChords & scale, vector<int> given, int size, const ma
     return out;
   };
   // The chords anchored on the note come first, the preferred one before the other, whatever larger chord the list has.
+  // Two notes are a Tenor, three and more an Alto: a chord that ends at the fifth is none.
   if (single) {
-    for (auto & anchored : anchoredChords(scale.lists(), *low_degree)) {
-      auto chord = anchoredCompletion(scale, anchored, given.front(), static_cast<size_t>(size));
-      if (!chord.notes.empty()) result.chords.push_back(std::move(chord));
+    const size_t least = size > kTenorColumns ? static_cast<size_t>(kTriadColumns) : static_cast<size_t>(kTenorColumns);
+    const auto anchors = anchoredChords(scale.lists(), *low_degree);
+    for (size_t i = 0; i < anchors.size(); i++) {
+      if (anchors[i].notes.size() < least) continue;
+      auto chord = anchoredCompletion(scale, anchors[i], given.front(), static_cast<size_t>(size));
+      if (chord.notes.empty()) continue;
+      chord.preferred = i == 0;
+      result.chords.push_back(std::move(chord));
+    }
+    if (result.chords.empty() && least > static_cast<size_t>(kTenorColumns)) {
+      if (auto entry = sharedAlto(scale, *low_degree)) {
+        add(entry);
+        if (!result.chords.empty()) result.chords.front().preferred = true;
+      }
     }
   }
   // Ninth chords come first at a width of six or more, then the seventh chords; at five columns
@@ -667,9 +700,6 @@ optional<size_t> noteOfValue(const ScaleChords & scale, int value, const map<int
   }
   return scale.noteAt(value);
 }
-
-// Whether two notes are at an interval of the gamut, whatever their octaves.
-bool atGamutInterval(size_t a, size_t b) { return gamutIndexOf(ratioOf(b) / ratioOf(a)).has_value(); }
 
 // The note's preferred anchored chord; nothing for a note that anchors none.
 optional<AnchoredChord> preferredChord(const ScaleChords & scale, size_t note) {
@@ -837,15 +867,6 @@ Levels chordLevels(const ScaleChords & scale, optional<int> bass, int key_note, 
   auto nameUnder = [&](Completion & chord) {
     if (bass && chord.root != bass_note) nameOverBass(scale, chord, *bass, known);
   };
-  if (bass && bass_note && key_ratio) {
-    // A bass and a key's note at no interval of the gamut give no chord: the key's note alone.
-    if (!atGamutInterval(*bass_note, *key_ratio)) {
-      out.status = Status::NO_CHORD_OVER_BASS;
-      out.message = "No chord over the bass " + scale.noteName(*bass_note) + " with " + scale.noteName(*key_ratio);
-      key_alone();
-      return out;
-    }
-  }
   if (width == kTenorWidth) {
     // The bass key writes one note and decides nothing: the chord key's Tenor is of its own kind.
     if (!key_ratio || tenor_anchor < 0) {
@@ -877,16 +898,14 @@ Levels chordLevels(const ScaleChords & scale, optional<int> bass, int key_note, 
   }
   // The Alto is the preferred chord of the key's note, whatever the bass; a chord that ends at the Tenor has none.
   const size_t notes = static_cast<size_t>(width == kTriadWidth ? kTriadColumns : kAltoColumns);
-  auto anchored = preferredChord(scale, *key_ratio);
-  Completion chord;
-  if (anchored && anchored->notes.size() >= 3) chord = anchoredCompletion(scale, *anchored, key_note, notes);
-  if (chord.notes.empty()) {
+  auto offered = complete(scale, {key_note}, static_cast<int>(notes), {{key_note, *key_ratio}});
+  if (offered.chords.empty() || !offered.chords.front().preferred) {
     out.status = Status::NO_CHORD;
-    out.message = scale.noteName(*key_ratio) + (anchored ? " has no Alto: its chord ends at the Tenor" : " anchors no chord of the scale");
+    out.message = scale.noteName(*key_ratio) + " has no Alto: its chord ends at the Tenor";
     key_alone();
     return out;
   }
-  markBorrowed(scale, chord);
+  Completion chord = std::move(offered.chords.front());
   nameUnder(chord);
   out.status = Status::OK;
   for (size_t i = 0; i < chord.notes.size(); i++) out.upper[i] = Placed{chord.notes[i], chord.ratios[i]};

@@ -140,7 +140,7 @@ entry. Defaults to `LIVE`.
   utonal song; the 4 playing rows hold all 17 notes of the scale, 8 hold the tonic
   and its octave) and the pads are coloured over the whole gamut (`latticeNote()`, `latticeColor()`): hue
   is the side (otonal magenta, utonal blue, the seven shared notes yellow/orange),
-  saturation whether the note is in its scale's core (`latticeTier()`), and a key with a ratio of each scale takes the song's; any other tuning keeps the
+  saturation whether the note is in its scale's core (`latticeTier()`), and a key with a ratio of each scale takes the song's; every pad on a note of the gamut is a chord root, one of the other scale with that scale's chord (`chords::scaleOfRoot()`); any other tuning keeps the
   whole-tone/semitone keyboard coloured by consonance class from the tonic. The
   song's scale does not change the playing keyboard except for that anchor. In
   the step view (below) the playing rows are the song's scale degrees in order,

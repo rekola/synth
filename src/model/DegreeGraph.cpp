@@ -1,4 +1,4 @@
-#include "ChordMovement.h"
+#include "DegreeGraph.h"
 
 #include "Gamut.h"
 
@@ -6,10 +6,8 @@
 #include <cmath>
 #include <iterator>
 #include <limits>
-#include <map>
 #include <numeric>
 #include <set>
-#include <tuple>
 
 namespace chords {
 
@@ -27,7 +25,7 @@ double centsBetween(std::size_t from, std::size_t to) {
 // different sizes the notes of the larger that are left go to (or come from) the nearest.
 struct Pairing {
   std::vector<std::pair<std::size_t, std::size_t>> pairs; // indices into the two chords' notes; every note of both is in one
-  std::size_t primary = 0; // the one-to-one assignment, before the split/merged voices
+  std::size_t primary = 0;                                // the one-to-one assignment, before the split/merged voices
   double cents = 0.0;
   double largest = 0.0;
 };
@@ -77,20 +75,7 @@ Pairing pair(const std::vector<std::size_t> & from, const std::vector<std::size_
   return out;
 }
 
-// Octave-independent height of an exact local interval: the number of
-// prime-lattice steps weighted by log2(prime), with the octave axis removed.
-// Equivalently log2 of the product of the odd parts of its reduced fraction.
-double rootAffinity(std::size_t from, std::size_t to) {
-  const Ratio interval = ratioOf(to) / ratioOf(from);
-  auto odd = [](int n) {
-    while (n % 2 == 0) n /= 2;
-    return n;
-  };
-  const double height = std::log2(static_cast<double>(odd(interval.num)) * odd(interval.den));
-  return height <= std::log2(3.0) ? 1.0 : std::log2(3.0) / height;
-}
-
-std::set<Ratio> structure(const ChordNode & node) {
+std::set<Ratio> structure(const RootedChord & node) {
   std::set<Ratio> out;
   for (auto note : node.notes) {
     if (note == node.root) continue;
@@ -100,7 +85,7 @@ std::set<Ratio> structure(const ChordNode & node) {
   return out;
 }
 
-double structureAffinity(const ChordNode & a, const ChordNode & b) {
+double structureAffinity(const RootedChord & a, const RootedChord & b) {
   const auto x = structure(a), y = structure(b);
   std::size_t shared = 0;
   for (Ratio r : x) shared += y.contains(r);
@@ -110,58 +95,64 @@ double structureAffinity(const ChordNode & a, const ChordNode & b) {
 
 } // namespace
 
-std::vector<ChordNode> chordsOffered(const ScaleChords & scale) {
-  std::vector<ChordNode> out;
-  if (!scale.hasChords()) return out;
-  using Identity = std::tuple<std::set<std::size_t>, std::size_t, Direction>;
-  std::map<Identity, std::size_t> at;
-  auto nodeOf = [&](const Completion & chord) {
-    const auto direction = chord.downward ? Direction::DOWNWARD : Direction::UPWARD;
-    const std::set<std::size_t> pitches(chord.ratios.begin(), chord.ratios.end());
-    const auto [found, added] = at.try_emplace(Identity{pitches, chord.root, direction}, out.size());
-    if (!added) return found->second;
-    ChordNode node;
-    node.notes.assign(pitches.begin(), pitches.end());
-    node.root = chord.root;
-    node.direction = direction;
-    std::sort(node.notes.begin(), node.notes.end(), [&](std::size_t a, std::size_t b) {
-      return (ratioOf(a) / ratioOf(node.root)).reduced() < (ratioOf(b) / ratioOf(node.root)).reduced();
-    });
-    // A harmonic interpretation and its reciprocal may have exactly the
-    // same pitch classes. Preserve their actual root and top as separate
-    // nodes rather than silently giving one reading the other's name.
-    node.name = chord.anchored ? chord.name : scale.chordName(Entry{node.notes, chord.kind, chord.root}) + (chord.borrowed ? " (borrowed)" : "");
-    out.push_back(std::move(node));
-    return out.size() - 1;
-  };
-  std::vector<Completion> others;
-  for (auto degree : scaleGamutIndices(scale.lists())) {
-    // An octave high enough for a chord to hang from the note.
-    const int value = scale.key() + 5 * scale.edo() + scale.stepOf(degree);
-    auto result = complete(scale, {value}, kAltoColumns, {{value, degree}});
-    if (result.status != Status::OK) continue;
-    for (auto & chord : result.chords) {
-      if (chord.notes.size() < static_cast<std::size_t>(kTriadColumns)) continue; // it ends at the Tenor
-      if (chord.anchored && &chord == &result.chords.front())
-        out[nodeOf(chord)].degrees.push_back(degree);
-      else
-        others.push_back(chord);
-    }
-  }
-  // A chord that a note anchors is named for it, whichever note's list it is also in.
-  std::stable_partition(others.begin(), others.end(), [](const Completion & chord) { return chord.anchored; });
-  for (auto & chord : others) nodeOf(chord);
+namespace {
+
+RootedChord rootedChord(const Completion & chord) {
+  RootedChord out;
+  out.name = chord.name;
+  out.root = chord.root;
+  out.direction = chord.downward ? Direction::DOWNWARD : Direction::UPWARD;
+  const std::set<std::size_t> pitches(chord.ratios.begin(), chord.ratios.end());
+  out.notes.assign(pitches.begin(), pitches.end());
+  std::sort(out.notes.begin(), out.notes.end(), [&](std::size_t a, std::size_t b) {
+    return (ratioOf(a) / ratioOf(out.root)).reduced() < (ratioOf(b) / ratioOf(out.root)).reduced();
+  });
   return out;
 }
 
-Movement movement(const ChordNode & from, const ChordNode & to) {
+} // namespace
+
+// Octave-independent height of an exact local interval: the number of
+// prime-lattice steps weighted by log2(prime), with the octave axis removed.
+// Equivalently log2 of the product of the odd parts of its reduced fraction.
+double degreeAffinity(std::size_t from, std::size_t to) {
+  const Ratio interval = ratioOf(to) / ratioOf(from);
+  auto odd = [](int n) {
+    while (n % 2 == 0) n /= 2;
+    return n;
+  };
+  const double height = std::log2(static_cast<double>(odd(interval.num)) * odd(interval.den));
+  return height <= std::log2(3.0) ? 1.0 : std::log2(3.0) / height;
+}
+
+std::vector<Degree> degreesOf(const ScaleChords & scale) {
+  std::vector<Degree> out;
+  if (!scale.hasChords()) return out;
+  for (auto ratio : scaleGamutIndices(scale.lists())) {
+    // An octave high enough for a chord to hang from the note.
+    const int value = scale.key() + 5 * scale.edo() + scale.stepOf(ratio);
+    auto preferred = [&](int size) -> std::optional<RootedChord> {
+      const auto result = complete(scale, {value}, size, {{value, ratio}});
+      if (result.chords.empty() || !result.chords.front().preferred) return std::nullopt;
+      return rootedChord(result.chords.front());
+    };
+    Degree degree;
+    degree.ratio = ratio;
+    degree.tenor = preferred(kTenorColumns).value_or(RootedChord{{ratio}, scale.noteName(ratio), Direction::UPWARD, ratio});
+    degree.alto = preferred(kAltoColumns);
+    out.push_back(std::move(degree));
+  }
+  return out;
+}
+
+Movement movement(const RootedChord & from, const RootedChord & to) {
   Movement out;
   if (from.notes.empty() || to.notes.empty()) return out;
   for (auto note : from.notes) out.kept += std::find(to.notes.begin(), to.notes.end(), note) != to.notes.end();
   const auto assigned = pair(from.notes, to.notes);
   out.cents = assigned.cents;
   out.largest = assigned.largest;
-  out.root = rootAffinity(from.root, to.root);
+  out.root = degreeAffinity(from.root, to.root);
   out.structure = structureAffinity(from, to);
   const double kept = static_cast<double>(out.kept) / static_cast<double>(std::max(from.notes.size(), to.notes.size()));
   out.smooth = std::exp(-0.5 * (out.cents / kMeanCents + out.largest / kLargestCents));
@@ -170,42 +161,42 @@ Movement movement(const ChordNode & from, const ChordNode & to) {
   return out;
 }
 
-std::vector<ChordEdge> bestMovements(const std::vector<ChordNode> & nodes, std::size_t most) {
-  std::vector<ChordEdge> all;
-  for (std::size_t a = 0; a < nodes.size(); a++) {
-    for (std::size_t b = a + 1; b < nodes.size(); b++) all.push_back({a, b, movement(nodes[a], nodes[b])});
-  }
-  std::stable_sort(all.begin(), all.end(), [](const ChordEdge & x, const ChordEdge & y) { return x.movement.score > y.movement.score; });
-  std::vector<ChordEdge> out;
-  std::set<std::pair<std::size_t, std::size_t>> shown;
-  auto select = [&](bool preferred_only) {
-    std::vector<std::size_t> part(nodes.size());
-    std::iota(part.begin(), part.end(), std::size_t{0});
-    std::vector<std::size_t> better(nodes.size(), 0);
-    for (const auto & edge : all) {
-      if (preferred_only && (nodes[edge.a].degrees.empty() || nodes[edge.b].degrees.empty())) continue;
-      const auto a = part[edge.a], b = part[edge.b];
-      // The best `most` edges per node, plus a maximum-spanning tree.
-      if (better[edge.a] < most || better[edge.b] < most || a != b) {
-        if (shown.emplace(edge.a, edge.b).second) out.push_back(edge);
-        std::replace(part.begin(), part.end(), b, a);
-      }
-      ++better[edge.a];
-      ++better[edge.b];
-    }
-  };
-  select(false);
-  // Alternative voicings/interpretations can otherwise consume all of a
-  // degree's best edges. Keep a sparse backbone among actual key choices too.
-  select(true);
-  std::sort(out.begin(), out.end(), [](const ChordEdge & a, const ChordEdge & b) {
-    if (a.movement.score != b.movement.score) return a.movement.score > b.movement.score;
-    return std::pair{a.a, a.b} < std::pair{b.a, b.b};
-  });
+Transition transition(const Degree & from, Register sounding, const Degree & to, Register heard) {
+  Transition out;
+  out.degree = degreeAffinity(from.ratio, to.ratio);
+  out.tenor = movement(from.tenor, to.tenor);
+  if (heard == Register::ALTO && to.alto) out.alto = movement(sounding == Register::ALTO && from.alto ? *from.alto : from.tenor, *to.alto);
   return out;
 }
 
-std::vector<int> voicedAfter(const ScaleChords & scale, const ChordNode * before, const std::vector<int> & before_notes, const ChordNode & chord, int middle, int key) {
+std::vector<DegreeEdge> degreeEdges(const std::vector<std::size_t> & ratios, std::size_t most) {
+  // Two affinities this near are of intervals equally simple, which rounding tells apart differently in different builds.
+  constexpr double kSame = 1e-9;
+  std::vector<DegreeEdge> all;
+  for (std::size_t a = 0; a < ratios.size(); a++) {
+    for (std::size_t b = a + 1; b < ratios.size(); b++) all.push_back({a, b, degreeAffinity(ratios[a], ratios[b])});
+  }
+  std::sort(all.begin(), all.end(), [](const DegreeEdge & x, const DegreeEdge & y) {
+    if (std::fabs(x.affinity - y.affinity) > kSame) return x.affinity > y.affinity;
+    return std::pair(x.a, x.b) < std::pair(y.a, y.b);
+  });
+  std::vector<DegreeEdge> out;
+  std::vector<std::size_t> part(ratios.size()), nearer(ratios.size(), 0);
+  std::iota(part.begin(), part.end(), std::size_t{0});
+  for (auto level = all.begin(); level != all.end();) {
+    const auto end = std::find_if(level, all.end(), [&](const DegreeEdge & edge) { return level->affinity - edge.affinity > kSame; });
+    const auto from = out.size();
+    std::copy_if(level, end, std::back_inserter(out), [&](const DegreeEdge & edge) { return nearer[edge.a] < most || nearer[edge.b] < most || part[edge.a] != part[edge.b]; });
+    for (auto i = from; i < out.size(); i++) {
+      const auto joined = part[out[i].b];
+      std::replace(part.begin(), part.end(), joined, part[out[i].a]);
+    }
+    for (; level != end; ++level) ++nearer[level->a], ++nearer[level->b];
+  }
+  return out;
+}
+
+std::vector<int> voicedAfter(const ScaleChords & scale, const RootedChord * before, const std::vector<int> & before_notes, const RootedChord & chord, int middle, int key) {
   std::vector<int> out;
   const int edo = scale.edo();
   if (edo <= 0 || chord.notes.empty()) return out;

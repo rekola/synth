@@ -177,10 +177,12 @@ TEST(chords_one_note_is_completed_to_the_chord_it_anchors) {
   CHECK(two.chords[1].notes == notes({C, F - 53}));
   CHECK(two.chords[1].name == "C subharmonic fifth");
 
-  // A note whose chord ends at the fifth gives two notes, and the library the rest.
+  // A note whose chord ends at the fifth has that as its Tenor, and no more than what the library offers of three notes and over.
+  auto tenor = completeIn(Scale::OTONAL, {4}, 2);
+  CHECK(tenor.chords[0].notes == notes({4, Fsu - 53}));
+  CHECK(tenor.chords[0].name == "C♯↑ subharmonic fifth" && tenor.chords[0].preferred);
   auto csharp = completeIn(Scale::OTONAL, {4}, 4);
-  CHECK(csharp.chords[0].notes == notes({4, Fsu - 53}));
-  CHECK(csharp.chords[0].name == "C♯↑ subharmonic fifth");
+  for (auto & chord : csharp.chords) CHECK(chord.notes.size() >= 3 && !chord.preferred);
   CHECK(offers(csharp, "F♯↑ major from C♯↑", {4, Fsu, Asu}));
 
   auto utonal = completeIn(Scale::UTONAL, {C}, 4);

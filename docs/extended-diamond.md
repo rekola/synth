@@ -138,8 +138,14 @@ mirror: C♯↑ 21/20 and B↑ 40/21, D♭↓ 15/14 and B 28/15, and so on.
 
 **Gamut and scale.** The Extended Diamond has 27 ratios: the seven that both scales
 have (C F♭ F F♯↑ G♭↓ G G♯) and ten of each scale's own. Every note of the gamut is a
-note of a scale. A song in either scale is tuned with the whole gamut, so a chord can use
-a note of the other scale at its exact ratio.
+note of a scale. The three things of this document are different in kind:
+
+- The **gamut** is every pitch there is.
+- A **scale** is a choice of roots from it and the direction that harmony leans in. It is a
+  frame to compose in, and forbids no note.
+- A **chord** is a structure built on one root.
+
+A song in either scale is tuned with the whole gamut, so every note of the other scale is at hand at its exact ratio.
 
 **Diamond and Extended Diamond.** The **Diamond** is the 7-limit tonality diamond, every
 ratio between two of 1, 3, 5 and 7: 13 notes, the two cores and the two tritones. It is a
@@ -173,12 +179,22 @@ is F minor. The chord is named after its anchor ("C subharmonic triad").
 
 ### Native roots and borrowed notes
 
-An anchor is always a note of the song's own scale, a *native root*. The other members may be
-**borrowed** from the other scale: otonal G has the subharmonic seventh G C [E♭] [B𝄫],
-where the brackets mark borrowed notes. Borrowing is always on.
-It changes nothing about the scale: a borrowed note is never a root, has no key of its own on
-the computer keyboard, and is heard only in a chord. Chord entry, the chord palette and the
-chord graph say "(borrowed)" of a chord that has one.
+The notes of the song's own scale are its *native roots*, and the scale says which chord each prefers.
+The other members of a chord may be **borrowed** from the other scale: otonal G has the subharmonic seventh G C [E♭] [B𝄫],
+where the brackets mark borrowed notes. Borrowing is always on, and changes nothing about the scale. Chord entry and the chord
+palette say "(borrowed)" of such a chord.
+
+A **borrowed root** is another thing: a chord built on a note that only the other scale has. It is that scale's chord,
+in the direction that scale prefers, and the name says which: "E𝄫 harmonic seventh (utonal)" in an otonal song. It is played by
+choosing the root, and the song's scale stays what it was.
+
+| | Computer keyboard | Launchpad (53-EDO) |
+|---|---|---|
+| Keys or pads | the 17 notes of the song's scale | those, and the other scale's: all but four of them in otonal and all but two in utonal, which have no pad |
+| Roots | native ones | native and borrowed ones |
+| Two ratios on a key | the scale's own | the scale's own |
+
+A note that both scales have takes the chord it has in the song's scale.
 
 ### The preferred direction
 
@@ -189,6 +205,8 @@ chord, and one rule finds it:
 2. The one with more notes of the scale itself, the anchor not counted, comes first.
 3. If they are equal, the one with more notes in all.
 4. If they are still equal, the harmonic one in otonal and the subharmonic one in utonal.
+
+"The scale" is the one the root is a note of, which for a borrowed root is not the song's.
 
 A note has the same preferred chord in every register, so its Tenor is always the
 beginning of its Alto. The other direction stays available in the chord
@@ -260,10 +278,15 @@ The four registers each ask something different of the scale:
 | Bass | a single note |
 | Tenor | the power chord of a note's preferred chord |
 | Alto | the triad or seventh chord of a note's preferred chord |
-| Soprano | not settled. The larger chords of the library belong here |
+| Soprano | not settled |
 
-The Bass and the Tenor are there for every note of the scale. An Alto is there only
-where the third is. [Chord entry](user-interface.md#chord-entry) says
+The Bass and the Tenor are there for every note of the gamut. An Alto is there only
+where the third is: a power chord is a Tenor and is never written as an Alto, so a note without a third has
+an Alto only where one of its other chords is chosen in the palette.
+
+The registers are independent. A bass is a note of its own that decides no chord and is stopped by none; under a chord it only
+adds to the name ("C harmonic seventh / F"). What the Bass may come to decide is open, and so is the Soprano:
+the larger chords of the library can be chosen, but none is taken to be what follows an Alto. [Chord entry](user-interface.md#chord-entry) says
 which keys play which register.
 
 ## The chord library
@@ -321,7 +344,7 @@ The 13 notes of the Diamond are C E𝄫 D♯ E♭ E F F♯↑ G♭↓ G A♭ A B
 | Ratio | 1/1 | 8/7 | 7/6 | 6/5 | 5/4 | 4/3 | 7/5 | 10/7 | 3/2 | 8/5 | 5/3 | 12/7 | 7/4 |
 
 Its chords are built by the same rule from its own 13 notes. It borrows nothing. A tie goes
-to the harmonic direction, and only the tonic has a chord in both.
+to the harmonic direction, and only the tonic has a seventh chord in both.
 
 | Anchor | Chord |
 |---|---|
@@ -332,11 +355,22 @@ to the harmonic direction, and only the tonic has a chord in both.
 | G | subharmonic seventh: C E♭ B𝄫 |
 | A♭ | harmonic seventh: E♭ C F♯↑ |
 | A♯↑ | subharmonic seventh: D♯ F♯↑ C |
-| D♯, A | harmonic fifth: A♯↑, E |
-| E♭, B𝄫 | subharmonic fifth: A♭, E𝄫 |
-| F♯↑, G♭↓ | none |
 
-These eight seventh chords are all those that hold the tonic.
+The other six notes have no third to build an Alto from. Each has as its Alto the first major seventh or 7♯9 of the
+[library](#the-chord-library) that holds it, which is a chord of another note:
+
+| Note | Tenor | Alto |
+|---|---|---|
+| D♯ | harmonic fifth: A♯↑ | C 7♯9 |
+| E♭ | subharmonic fifth: A♭ | A♭ major seventh |
+| A | harmonic fifth: E | F major seventh |
+| B𝄫 | subharmonic fifth: E𝄫 | C subharmonic 7♯9 |
+| F♯↑ | none: the note alone | A♯↑ subharmonic 7♯9 |
+| G♭↓ | none: the note alone | E𝄫 7♯9 |
+
+This is the Diamond's own arrangement. In otonal and utonal an Alto is always built on the Tenor of the same note.
+
+The eight seventh chords of the first table are all those that hold the tonic.
 
 ## Tuning
 
@@ -377,8 +411,11 @@ One rule decides which ratio sounds:
 - A note played by itself, on the computer keyboard, a pad or a MIDI key, is the ratio of the song's scale.
 - A note of a chord is the ratio of the chord. In otonal the key B plays 15/8, but the
   seventh chord on D♯ holds D♯ G♯ [B] F with B at 28/15, a pure 5/4 below D♯.
-- The ratio is kept in the note's correction. Playback, recording, transposing and
-  *Apply Just Intonation* leave a correction that is another ratio of the gamut on that key as it is.
+- The ratio is kept in the note's correction, which stays as it is written through playback, recording, transposing and a change of
+  scale or key. *Apply Just Intonation* keeps a note that sounds at a ratio of the gamut.
+
+So 28/15 cannot be chosen as a *root* in an otonal 53-EDO song, nor 16/15, 15/8 in a utonal one or 15/14: their pads
+play the song's own ratio. To enter one, choose the other scale, play it and choose the scale back; the notes keep their pitches.
 
 ## Background
 

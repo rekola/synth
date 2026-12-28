@@ -484,20 +484,18 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
       return track && song.getTuningForTrack(*track) == Tuning::PERCUSSION;
     };
 
-    // A note that carried a tuning correction gets the one for its new pitch.
-    auto intonation = intonationContextOf(song);
     auto b = getEffectiveSelectionBounds(song, track_ids);
     if (isWholeSong(b.scope)) {
       transposeSong(song, songScopeOf(b.scope), true);
     } else if (b.scope == SelectionScope::STACK) {
       if (auto stack = ChordStack::of(song, group_id_)) {
-        for (auto child : stack->children()) transposePatternBlockNotes(*grid, b.row_lo, b.row_hi, child, 0, stack->columnsOf(child) - 1, true, is_percussion(child), &intonation);
+        for (auto child : stack->children()) transposePatternBlockNotes(*grid, b.row_lo, b.row_hi, child, 0, stack->columnsOf(child) - 1, true, is_percussion(child));
       }
     } else if (b.scope == SelectionScope::TRACK) {
-      transposePatternBlock(*grid, b.row_lo, b.row_hi, track_ids, b.track_lo, b.track_hi, true, is_percussion, &intonation);
+      transposePatternBlock(*grid, b.row_lo, b.row_hi, track_ids, b.track_lo, b.track_hi, true, is_percussion);
     } else if (b.scope == SelectionScope::NOTE_COLUMN) {
       auto track_id = track_ids[static_cast<size_t>(b.track_lo)];
-      transposePatternBlockNotes(*grid, b.row_lo, b.row_hi, track_id, b.note_lo, b.note_hi, true, is_percussion(track_id), &intonation);
+      transposePatternBlockNotes(*grid, b.row_lo, b.row_hi, track_id, b.note_lo, b.note_hi, true, is_percussion(track_id));
     }
     // SelectionScope::COMMAND/LOCATOR: nothing to transpose - Command.h
     // and a locator's name both have no numeric/transposable
@@ -518,20 +516,18 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
       return track && song.getTuningForTrack(*track) == Tuning::PERCUSSION;
     };
 
-    // A note that carried a tuning correction gets the one for its new pitch.
-    auto intonation = intonationContextOf(song);
     auto b = getEffectiveSelectionBounds(song, track_ids);
     if (isWholeSong(b.scope)) {
       transposeSong(song, songScopeOf(b.scope), false);
     } else if (b.scope == SelectionScope::STACK) {
       if (auto stack = ChordStack::of(song, group_id_)) {
-        for (auto child : stack->children()) transposePatternBlockNotes(*grid, b.row_lo, b.row_hi, child, 0, stack->columnsOf(child) - 1, false, is_percussion(child), &intonation);
+        for (auto child : stack->children()) transposePatternBlockNotes(*grid, b.row_lo, b.row_hi, child, 0, stack->columnsOf(child) - 1, false, is_percussion(child));
       }
     } else if (b.scope == SelectionScope::TRACK) {
-      transposePatternBlock(*grid, b.row_lo, b.row_hi, track_ids, b.track_lo, b.track_hi, false, is_percussion, &intonation);
+      transposePatternBlock(*grid, b.row_lo, b.row_hi, track_ids, b.track_lo, b.track_hi, false, is_percussion);
     } else if (b.scope == SelectionScope::NOTE_COLUMN) {
       auto track_id = track_ids[static_cast<size_t>(b.track_lo)];
-      transposePatternBlockNotes(*grid, b.row_lo, b.row_hi, track_id, b.note_lo, b.note_hi, false, is_percussion(track_id), &intonation);
+      transposePatternBlockNotes(*grid, b.row_lo, b.row_hi, track_id, b.note_lo, b.note_hi, false, is_percussion(track_id));
     }
     // SelectionScope::COMMAND: nothing to transpose - Command.h has no
     // numeric/transposable semantics. LOCATOR/EVERYTHING: same - no
@@ -3160,7 +3156,8 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
 	}
 
         // Shift moves a note key up a register, on any layout: the key is the one without Shift where the display says which.
-        const bool shifted = e.mods.shift && !e.mods.ctrl && !e.mods.alt && !e.mods.meta;
+        // A pad has no Shift: a chord pad gives the Alto, as where it only plays.
+        const bool shifted = pad_note_ ? !pad_note_->root : e.mods.shift && !e.mods.ctrl && !e.mods.alt && !e.mods.meta;
         const int note_key = shifted && e.base_key > 0 ? e.base_key : e.key;
         bool is_off = e.key == Key::CapsLock || e.key == '`' || e.key == 0xA7; // backtick or §, left of 1: where a terminal sends no Caps Lock
         bool is_lost = e.key == '?'; // a note whose pitch is gone
@@ -5557,7 +5554,7 @@ void PatternEditor::applyChordCompletion(bool released) {
     s.has_chord = true;
   } else {
     s.has_chord = false;
-    if (levels.status == chords::Status::NO_CHORD || levels.status == chords::Status::NO_CHORD_OVER_BASS) controller.chordPlayer().sayChord(levels.message);
+    if (levels.status == chords::Status::NO_CHORD) controller.chordPlayer().sayChord(levels.message);
   }
   std::vector<int> body; // the notes that sound
   for (auto & column : upper) {
@@ -5712,6 +5709,7 @@ void PatternEditor::finishChordEntry() {
     auto known = s.ratios.find(value);
     recordEntryNote(s.track_id, s.row, s.column, value, known == s.ratios.end() ? std::nullopt : std::optional<std::size_t>(known->second));
   }
+  last_entry_.register_column = s.column - s.bass_column;
   s = ChordEntry();
   controller.setNoteHeld(false);
   controller.getSong().breakTypingRun();
@@ -6056,7 +6054,7 @@ static std::optional<double> correctionOf(const Note & note) {
   return note.hasTuningCorrection() ? std::optional<double>(note.getTuningCorrectionCents()) : std::nullopt;
 }
 
-std::vector<int> PatternEditor::chordAt(int track_id, RowAddress row, int column, std::map<int, std::size_t> * ratios) {
+std::vector<int> PatternEditor::chordAt(int track_id, RowAddress row, int column, std::map<int, std::size_t> * ratios, bool tenor) {
   std::vector<int> values;
   auto & song = getController().getSong();
   auto track = song.getMasterTrack().getChildByInternalId(track_id);
@@ -6064,8 +6062,9 @@ std::vector<int> PatternEditor::chordAt(int track_id, RowAddress row, int column
   if (ratios && track) scale.emplace(song.getScale(), song.getTuningForTrack(*track), song.getKey());
   // A cursor of more rows holds its chord as an arpeggio: note i in column i and row i (the last row, for the notes beyond it).
   const int rows = cursorRows(row);
-  // A triad's closing note, after its three, is not part of the chord.
-  const int limit = widthOn(track_id) == chords::kTriadWidth ? chords::kTriadColumns : kPaletteColumns;
+  // The closing note of a Tenor or a triad is not part of it.
+  const int limit = tenor ? chords::kTenorColumns : widthOn(track_id) == chords::kTriadWidth ? chords::kTriadColumns
+                                                                                             : kPaletteColumns;
   for (int i = 0; i < limit; i++) {
     auto note = noteAt(track_id, RowAddress{row.block, row.row + std::min(i, rows - 1)}, column + i);
     if (!note.isNoteOn()) break;
@@ -6137,8 +6136,14 @@ void PatternEditor::stepChordPalette(int direction) {
     opened.column = last.column;
     opened.given = last.given;
     opened.ratios = last.ratios;
-    const int width = widthOn(opened.track_id);
-    if (width > 1 && opened.column >= chords::cursorColumns(width).lower) readBass(opened.track_id, opened.row, opened.column - chords::cursorColumns(width).lower, opened);
+    opened.tenor = last.register_column == chords::kBassColumns;
+    if (last.register_column > 0) readBass(opened.track_id, opened.row, opened.column - last.register_column, opened);
+    if (opened.tenor) {
+      // Written an octave below the key.
+      auto there = chordAt(opened.track_id, opened.row, opened.column, &opened.ratios, true);
+      opened.given.clear();
+      if (!there.empty()) opened.given = {there[0]};
+    }
   } else {
     opened.track_id = cursorTrackId(track_ids, current_cursor.track);
     if (group_id_ < 0 || opened.track_id != group_id_) {
@@ -6147,11 +6152,20 @@ void PatternEditor::stepChordPalette(int direction) {
     }
     // Without a note the palette still opens, on no chord.
     opened.row = source_->cursor();
-    // The first column is the bass column and the chord is in the others.
-    opened.column = 0;
-    readBass(opened.track_id, opened.row, opened.column, opened);
-    opened.column += chords::cursorColumns(widthOn(opened.track_id)).lower;
-    auto there = chordAt(opened.track_id, opened.row, opened.column, &opened.ratios);
+    // The first column is the bass column, then come the Tenor and the Alto; a row with an Alto is opened on that.
+    readBass(opened.track_id, opened.row, 0, opened);
+    opened.column = chords::cursorColumns(widthOn(opened.track_id)).lower;
+    opened.tenor = opened.column == chords::kBassColumns;
+    auto there = chordAt(opened.track_id, opened.row, opened.column, &opened.ratios, opened.tenor);
+    if (there.size() < 2 && opened.column > chords::kBassColumns) {
+      // One note above a whole Tenor is what closes it.
+      auto tenor = chordAt(opened.track_id, opened.row, chords::kBassColumns, &opened.ratios, true);
+      if (tenor.size() > there.size()) {
+        opened.tenor = true;
+        opened.column = chords::kBassColumns;
+        there = std::move(tenor);
+      }
+    }
     if (!there.empty()) opened.given = {there[0]};
   }
   auto track = song.getMasterTrack().getChildByInternalId(opened.track_id);
@@ -6169,8 +6183,9 @@ void PatternEditor::stepChordPalette(int direction) {
   const int width = widthOn(opened.track_id);
   opened.size = width == chords::kTriadWidth ? chords::kTriadColumns : width > 1 ? chords::cursorColumns(width).upper
                                                                                  : palette_size_;
-  // Fewer notes than were played is no completion: the size starts above them.
-  opened.size = std::clamp(std::max(opened.size, static_cast<int>(opened.given.size()) + 1), 2, chords::kMaxSize);
+  // Fewer notes than were played is no completion: the size starts above them. A Tenor is two notes and an Alto three or more.
+  opened.size = std::clamp(std::max(opened.size, static_cast<int>(opened.given.size()) + 1), opened.leastSize(width), chords::kMaxSize);
+  if (opened.tenor) opened.size = chords::kTenorColumns;
   if (!opened.given.empty() && chords::complete(scale, opened.given, opened.size, opened.ratios).status != chords::Status::OK) {
     opened.given.clear();
     opened.ratios.clear();
@@ -6179,7 +6194,7 @@ void PatternEditor::stepChordPalette(int direction) {
 
   int span = 0;
   if (!opened.given.empty()) {
-    span = static_cast<int>(chordAt(opened.track_id, opened.row, opened.column).size());
+    span = static_cast<int>(chordAt(opened.track_id, opened.row, opened.column, nullptr, opened.tenor).size());
     for (int i = 0; i < kPaletteSaved; i++) opened.original.push_back(noteAt(opened.track_id, opened.row, opened.column + i));
     if (cursorRows(opened.row) > 1 && width > 1) {
       auto grid = source_->readGrid(opened.row);
@@ -6198,7 +6213,7 @@ void PatternEditor::stepChordPalette(int direction) {
     }
   }
   std::map<int, std::size_t> current_ratios;
-  auto current = opened.given.empty() ? std::vector<int>() : chordAt(opened.track_id, opened.row, opened.column, &current_ratios);
+  auto current = opened.given.empty() ? std::vector<int>() : chordAt(opened.track_id, opened.row, opened.column, &current_ratios, opened.tenor);
   opened.span = span;
   opened.open = true;
   palette = std::move(opened);
@@ -6247,6 +6262,8 @@ void PatternEditor::fillChordPalette() {
   if (!track) return;
   chords::ScaleChords scale(song.getScale(), song.getTuningForTrack(*track), song.getKey());
   palette.lines = chords::complete(scale, palette.given, palette.size, palette.ratios).chords;
+  // The Tenor's are the note's own two power chords, not two notes of a larger chord.
+  if (palette.tenor) std::erase_if(palette.lines, [](const chords::Completion & chord) { return !chord.anchored; });
   if (palette.bass >= 0) {
     for (auto & line : palette.lines) chords::nameOverBass(scale, line, palette.bass, palette.ratios);
   }
@@ -6325,11 +6342,11 @@ void PatternEditor::writePaletteChord() {
     const int width = widthOn(palette.track_id);
     if (cursorRows(palette.row) > 1 && width > 1) {
       // The arpeggio replaces the entire rectangle, not only the columns
-      // used by the selected chord. A triad's closing note is not a palette
-      // member; write it explicitly if the original triad had one.
+      // used by the selected chord. The closing note of a Tenor or a triad is
+      // not a palette member; write it explicitly if there was one.
       const int rows = cursorRows(palette.row);
-      if (width == chords::kTriadWidth && palette.column == chords::kAltoFirst &&
-          count == chords::kTriadColumns && written == count) {
+      const bool closes = palette.tenor ? count == chords::kTenorColumns : width == chords::kTriadWidth && palette.column == chords::kAltoFirst && count == chords::kTriadColumns;
+      if (closes && written == count) {
         const int d = std::min(count, rows - 1);
         const size_t index = static_cast<size_t>(d - 1) * kPaletteSaved + static_cast<size_t>(count);
         if (index < palette.original_below.size()) {
@@ -6373,9 +6390,13 @@ void PatternEditor::writePaletteChord() {
 
 void PatternEditor::resizeChordPalette(int delta) {
   auto & palette = chord_palette_;
-  int size = palette.size + delta;
-  if (size < 2 || size > chords::kMaxSize) {
-    getController().log(fmt::format("A chord of the palette has 2 to {} notes", chords::kMaxSize));
+  if (palette.tenor) {
+    getController().log("The Tenor is a root and its fifth");
+    return;
+  }
+  const int size = palette.size + delta, least = palette.leastSize(widthOn(palette.track_id));
+  if (size < least || size > chords::kMaxSize) {
+    getController().log(fmt::format("A chord of the palette has {} to {} notes", least, chords::kMaxSize));
     return;
   }
   palette.size = size;
@@ -6412,6 +6433,7 @@ void PatternEditor::closeChordPalette(bool accept) {
     auto known = palette.ratios.find(value);
     recordEntryNote(palette.track_id, palette.row, palette.column, value, known == palette.ratios.end() ? std::nullopt : std::optional<std::size_t>(known->second));
   }
+  last_entry_.register_column = palette.column >= chords::kBassColumns && widthOn(palette.track_id) > 1 ? palette.column : 0;
   palette = ChordPalette();
   controller.setNoteHeld(false);
   song.breakTypingRun();
@@ -6497,7 +6519,10 @@ void PatternEditor::renderChordPalette() {
   for (int i = 0; i < list_rows; i++) plane.putstr(i, 0, blank);
   if (count == 0) {
     set(quiet, styles.picker_bg_color);
-    plane.putstr(0, 1, Utf8::truncateToWidth(palette.unrecognised ? std::string("The palette does not recognise the chord in this row") : palette.given.empty() ? std::string("No note to build a chord on") : fmt::format("No chord of {} notes contains these notes", palette.size), cols - 2));
+    plane.putstr(0, 1, Utf8::truncateToWidth(palette.unrecognised ? std::string("The palette does not recognise the chord in this row") : palette.given.empty() ? std::string("No note to build a chord on")
+                                                                                                                                      : palette.tenor           ? std::string("The note has no fifth in the scale")
+                                                                                                                                                                : fmt::format("No chord of {} notes contains these notes", palette.size),
+                                             cols - 2));
   }
   if (!palette_list_plane_) {
     palette_list_plane_ = getPlane().createChild();
@@ -6533,7 +6558,7 @@ void PatternEditor::renderChordPalette() {
   // The size and the keys, on the surface the list is raised from.
   set(styles.window_accent_fg_color, styles.picker_bg_color);
   plane.putstr(list_rows, 0, blank);
-  auto title = fmt::format("Chord: {} notes", palette.size);
+  auto title = palette.tenor ? std::string("Tenor") : fmt::format("Chord: {} notes", palette.size);
   plane.putstr(list_rows, 1, Utf8::truncateToWidth(title, cols - 2), cellui::kBoldFace);
   const std::string hint = "Up/Down choose  Enter accept  " + bindingFor("keyboard-quit") + " cancel";
   int hint_width = Utf8::displayWidth(hint);

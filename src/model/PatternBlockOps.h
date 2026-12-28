@@ -82,14 +82,13 @@ struct TuningSummary {
 // pitch - transposing it would silently swap to a different, unrelated
 // drum instead of "transposing" anything, so those tracks are skipped
 // entirely within the range rather than shifting their notes.
-// With `retune`, a note tuned as its key is in the scale gets the correction of
-// its new key. One with another correction, chosen for it (a borrowed chord note
-// on a key the scale's own note has), keeps that; a note without one is left
-// untuned.
+// A note keeps the tuning correction it is written with, so every interval of
+// the range is kept and a step up and down again changes nothing; tuning the
+// notes to the scale where they now are is an operation of its own
+// (applyJustIntonationBlock()).
 void transposePatternBlock(PatternGrid & grid, int row_lo, int row_hi,
-			   const std::vector<int> & track_ids, int track_lo, int track_hi, bool up,
-			   const std::function<bool(int track_id)> & is_percussion,
-			   const IntonationContext * retune = nullptr);
+                           const std::vector<int> & track_ids, int track_lo, int track_hi, bool up,
+                           const std::function<bool(int track_id)> & is_percussion);
 
 // How far humanize moves a note: its velocity by up to +-`velocity` (kept
 // within 1..127, so a note never turns into an off) and its delay later by
@@ -121,8 +120,7 @@ void clearPatternBlockNotes(PatternGrid & grid, int row_lo, int row_hi,
 // plain bool here (not a predicate) since this operates on exactly one
 // already-known track_id, not a range.
 void transposePatternBlockNotes(PatternGrid & grid, int row_lo, int row_hi,
-				int track_id, int note_lo, int note_hi, bool up, bool is_percussion,
-				const IntonationContext * retune = nullptr);
+                                int track_id, int note_lo, int note_hi, bool up, bool is_percussion);
 void humanizePatternBlockNotes(PatternGrid & grid, int row_lo, int row_hi,
 			       int track_id, int note_lo, int note_hi,
 			       const HumanizeAmount & amount, NoiseGenerator & rng);
@@ -157,14 +155,9 @@ enum class SongScope { SCENES,
 TuningSummary applyJustIntonationToSong(Song & song, SongScope scope);
 int clearTuningCorrectionsInSong(Song & song, SongScope scope);
 // Moves every pitched note a step. The key goes with them when no pitched
-// note is left outside the scope (so notes keep their place against it and
-// their corrections stay as they were); otherwise it stays, and tuned notes
-// are retuned as transposePatternBlock() does.
+// note is left outside the scope, so notes keep their place against it;
+// otherwise it stays. Corrections are kept either way.
 void transposeSong(Song & song, SongScope scope, bool up);
-// Gives every note of the song that carries a tuning correction (both scopes)
-// a fresh one for the song's current scale and key, as when the scale changes;
-// untuned notes stay untuned. Returns how many were retuned.
-int retuneSong(Song & song);
 // Changes the song's tuning, moving every pitched note to the new tuning's
 // step nearest its pitch (its tuning correction counted) and the key to its
 // nearest step; notes keep their intervals to the key. A tuned note keeps a

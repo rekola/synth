@@ -72,16 +72,20 @@ inline bool hasChords(Scale scale) {
 // five-note chords, 6 the six-note ones.
 const std::vector<Entry> & degreeChords(Scale scale, std::size_t gamut_index, int size = 4);
 
-// The chord a note of the scale anchors in one direction, built cumulatively: the Tenor's fifth (3/2 above it, or below it),
+// The scale whose chords a root has: the song's own for a note of it, else, in otonal and utonal, the other one's. The
+// keyboard's keys are the song's scale; a pad may play any root of the gamut.
+Scale scaleOfRoot(Scale scale, std::size_t gamut_index);
+
+// The chord a root anchors in one direction, built cumulatively: the Tenor's fifth (3/2 above it, or below it),
 // then the third (5/4) and the seventh (7/4) of the Alto, each only if the gamut has it and the one before is there. In otonal
-// and utonal these may be borrowed from the other scale; the anchor never is.
+// and utonal these may be borrowed from the other scale.
 struct AnchoredChord {
   Direction direction = Direction::UPWARD;
   std::vector<std::size_t> notes; // gamut indices: the anchor, its fifth, third and seventh; two to four
 };
-// The note's anchored chords, the preferred one first: the one with more notes of the scale, then the one with more notes,
-// then the direction the scale is named for (upward but for utonal). A direction without a fifth has none; empty for a note
-// that is not one of the scale's.
+// The note's anchored chords in the scale it is a root of (scaleOfRoot()), the preferred one first: the one with more notes of
+// that scale, then the one with more notes, then the direction the scale is named for (upward but for utonal). A direction
+// without a fifth has none; empty for a note that no scale of the song's gamut has.
 std::vector<AnchoredChord> anchoredChords(Scale scale, std::size_t anchor);
 
 // The name of a triad whose other two notes are these ratios above its lowest
@@ -134,21 +138,21 @@ struct Completion {
   std::vector<int> notes; // note values, rising
   std::vector<std::size_t> ratios; // each note's gamut index, as `notes`
   std::string name;
-  bool borrowed = false; // a note of it is borrowed from the other scale; the name says so
+  bool borrowed = false; // a note of it is not in the song's scale; the name says so, or names the scale its root is of
   std::size_t root = 0;  // the gamut note the chord is named after
   bool downward = false;
   Kind kind = Kind::MAJOR; // the library chord it was read from (of an anchored chord, the form it has)
   bool anchored = false;   // the given note's own chord (anchoredChords())
+  bool preferred = false;  // the one the given note's key plays; the first of the result, if any is
   std::vector<std::size_t> whole; // every note of the chord as the list has it, before it is cut to the width
 };
 
 enum class Status {
   OK,
-  NO_SCALE,           // the scale has no chords
-  NOT_A_DEGREE,       // a given note is no note of the scale's chords
-  NOTHING_TO_ADD,     // as many given notes as the chord may have, or more
-  NO_CHORD,           // no chord contains every given note, or the key has none at the register
-  NO_CHORD_OVER_BASS, // the bass and the key's note are not at an interval of the gamut (`Result::message` says which notes)
+  NO_SCALE,       // the scale has no chords
+  NOT_A_DEGREE,   // a given note is no note of the scale's chords
+  NOTHING_TO_ADD, // as many given notes as the chord may have, or more
+  NO_CHORD,       // no chord contains every given note, or the key has none at the register
 };
 
 struct Result {
@@ -159,8 +163,9 @@ struct Result {
 };
 
 // Completes the given notes (note values, in any order) to chords of at most `size` notes. One given note gives the chords it
-// anchors first, the preferred one before the other, cut to `size` (the fifth, then the third, then the seventh), so a note
-// whose chord ends at the fifth gives two notes; then every chord of the library that has it. Several give the library's chords
+// anchors first, the preferred one before the other, cut to `size` (the fifth, then the third, then the seventh). A size of two
+// is a Tenor and a larger one an Alto, so a chord that ends at the fifth is given at two alone. A diamond note that anchors no
+// Alto has the library's first major seventh or 7♯9 with it as its preferred one. Then every chord of the library that has it. Several give the library's chords
 // that contain them all, octaves ignored: the given notes at their own octaves, and the chord's other notes until there are
 // `size`, within the octave above the lowest given note for an upward chord, below the highest one (the nearest first) for a
 // downward chord. A chord with fewer notes is not padded.
@@ -278,9 +283,8 @@ struct Levels {
 // The Tenor a bass key writes, an octave above it: the bass and the fifth of its preferred anchored chord, or the bass alone.
 Tenor bassTenor(const ScaleChords & scale, int bass, const std::map<int, std::size_t> & known = {});
 
-// What a chord key writes at a width of the cursor. Over a bass (`bass`, if one is held) none if the bass and the key's note
-// are not at an interval of the gamut (the key's note alone, Status::NO_CHORD_OVER_BASS).
-// The bass decides nothing else: the key gives its own preferred anchored chord, the same one at every width.
+// What a chord key writes at a width of the cursor: its own preferred chord, the same one at every width. A bass (`bass`, if one
+// is held) is only added to the name.
 // - Four: the key's Tenor (four columns, no bass), and the closing note, the key's note an octave above the Tenor's anchor.
 // - Seven: the triad, and its closing note, the key's note at K + 1.
 // - Eight and eleven: the Alto, a triad or a seventh chord (a triad's fourth column stays empty), and its closing note.

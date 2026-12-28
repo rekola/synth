@@ -121,21 +121,19 @@ std::string apply(Song & song, const std::vector<std::string> & values) {
   const bool limiter = values[LIMITER] == "1";
   std::vector<std::string> done;
   Song::Edit edit(song, "song settings");
-  // The tuning first, which moves the notes and the key; then the scale, which retunes against both; then the key, spelled in the tuning.
+  // The tuning first, which moves the notes and the key; then the scale; then the key, spelled in the tuning. Neither of those
+  // touches a note.
   if (tuning != song.getTuning()) {
     int converted = convertSongTuning(song, tuning);
     done.push_back(fmt::format("Tuning {}, {} notes converted", tuningLabel(tuning), converted));
   }
   if (scale != song.getScale()) {
     song.setScale(scale);
-    int retuned = retuneSong(song);
-    done.push_back("Scale " + scaleLabel(scale) + (retuned > 0 ? fmt::format(", {} notes retuned", retuned) : ""));
+    done.push_back("Scale " + scaleLabel(scale));
   }
   if (auto key = keyName(tuning, values[KEY])) {
     if (song.getKey() < 0 || Note::keyToString(tuning, song.getKey()) != *key) {
       song.setKey(Note::stringToKey(tuning, *key));
-      // The notes that carry a correction against the key are tuned for the new one.
-      retuneSong(song);
       done.push_back("Key " + *key);
     }
   }

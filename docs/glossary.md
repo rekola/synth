@@ -60,18 +60,27 @@ and fifth, like C E G). Not to be confused with a keyboard
 *shortcut* (a key with its modifiers, `KeyStroke` in the code) or a *key
 sequence* (several shortcuts in a row, such as `C-x C-s`).
 
-**Chord movement**
-Going from one chord of the scale to another. The chord graph joins the chords
-whose movement is likely to sound good (docs/user-interface.md, Chord graph).
+**Degree, degree graph**
+A note of the song's scale as a root, named by its exact ratio to the tonic. The degree graph joins the degrees nearest to each other by the interval
+between them, whatever the chords on them (docs/user-interface.md, Degree graph).
+
+**Affinity**
+How near two things are in harmony, from 0 to 1. That of two *degrees* is from their interval alone: 1 for a fifth, less the larger the
+odd parts of its ratio. That of two *Tenors* or two *Altos* compares the notes they share, the way their voices move, their roots and their
+structure, and is shown beside it.
 
 **Anchor, anchored chord**
-The note a chord is built from, and the chord a note of the scale has of its own: the fifth, then the third, then the seventh, in one direction from the
+The note a chord is built from, its root, and the chord a note has of its own: the fifth, then the third, then the seventh, in one direction from the
 anchor (3/2, 5/4 and 7/4 above it, or the same below it), each only where the gamut has its exact ratio and the one before is
 there. The *preferred* one of a note's two directions is what its key plays (extended-diamond.md, Chords).
 
 **Borrowed chord, borrowed note**
-A borrowed note is a note of the other scale in a chord of an otonal or a utonal song; the chord is a borrowed chord. It is written "(borrowed)" in names.
-A borrowed note anchors no chord and has no key of its own, and the scale does not change (extended-diamond.md, Native roots and borrowed notes).
+A borrowed note is a note of the other scale in a chord whose root is of the song's scale, otonal or utonal; the chord is a borrowed chord. It is written "(borrowed)" in names,
+and the scale does not change (extended-diamond.md, Native roots and borrowed notes).
+
+**Native root, borrowed root**
+A root that the song's scale has, and one that only the other scale has. A chord on a borrowed root is the other scale's, and its name says so:
+"(otonal)" or "(utonal)". The Launchpad plays both, the computer keyboard native ones.
 
 **Hammer-on, hammer-off**
 A note key pressed while another key of the same kind is held (hammer-on), or the newest of two held keys let go (hammer-off). The sounding notes glide to the other key's notes and a row with a glide command is written. See `user-interface.md`, "Hammer-on and hammer-off".

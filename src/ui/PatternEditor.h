@@ -673,6 +673,7 @@ private:
     int track_id = -1;
     RowAddress row;
     int column = 0;
+    int register_column = 0; // the first column of the register the entry wrote, from the Bass column; 0 for a note
     std::vector<int> given;
     std::map<int, std::size_t> ratios; // the gamut note of a given note, where known
     Version version;
@@ -696,6 +697,9 @@ private:
     std::map<int, std::size_t> ratios; // the gamut note of a given note, where known
     int bass = -1;                     // the note in the bass column, which the palette leaves alone and names the chord over
     int size = 4;
+    bool tenor = false; // on the Tenor's columns, whose chords are the note's power chords
+    // The fewest notes a chord may have: an Alto is a triad or more, and a cursor of one column has no registers.
+    static int leastSize(int width) { return width > 1 ? chords::kTriadColumns : chords::kTenorColumns; }
     int span = 0; // note columns the session rewrites, from `column`
     std::vector<Note> original;
     std::vector<Note> original_prefix; // preceding registers, saved for multi-row palette cancellation
@@ -738,8 +742,8 @@ private:
   bool chordPaletteKey(const cellui::KeyDown & e);
   void renderChordPalette();
   // The pitched notes side by side from a note column, at most kPaletteColumns.
-  // The notes of the chord at the cursor; with `ratios`, the gamut note each one stands for (by its correction).
-  std::vector<int> chordAt(int track_id, RowAddress row, int column, std::map<int, std::size_t> * ratios = nullptr);
+  // The notes of the chord at the cursor; with `ratios`, the gamut note each one stands for (by its correction). `tenor`: of a Tenor.
+  std::vector<int> chordAt(int track_id, RowAddress row, int column, std::map<int, std::size_t> * ratios = nullptr, bool tenor = false);
   // Writes a chord's notes (in column order) from `column`, each in its own column: on the cursor's first row, or
   // with a cursor of more rows as an arpeggio, note i in row i (the last row takes the notes beyond it).
   // Everything else under the cursor (`columns` columns, at least its width, in every row it covers) is

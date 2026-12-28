@@ -672,7 +672,9 @@ intervals below, 1/4:1/5:1/6:1/7; what is usually called a minor triad is one: C
 A line of subharmonic chords follows the melody by their top notes.
 
 Each step needs the one before it and its own exact ratio in the gamut. So a note's chord is a power chord (the Tenor), a triad or a seventh
-chord, and nothing is put in the place of a step that is missing. A chord may borrow notes of the other scale, but only a note of the song's scale anchors one.
+chord, and nothing is put in the place of a step that is missing: a note whose chord ends at the Tenor has no Alto, and with Shift its key
+writes its note alone. A chord may borrow notes of the other scale. The keys of the computer keyboard are roots of the song's scale; a pad may play a root of the
+other scale too, with that scale's chord ([Native roots and borrowed notes](extended-diamond.md#native-roots-and-borrowed-notes)).
 
 Where a note has a chord in both directions, the key plays the one with more notes of the scale itself; if they
 are equal the one with more notes, and if they are still equal the harmonic one in otonal and the diamond and the subharmonic one in
@@ -682,7 +684,7 @@ it has more notes or fills more columns. Every note's chords are tabled in [exte
 The key's note is the chord's first column. A harmonic chord rises from it left to right, a subharmonic one falls: otonal C gives
 C4 E4 G4 A♯↑4, utonal C gives C4 A♭3 F3 E𝄫3. A chord that would need a note below the lowest the track can hold is not offered. The added notes have the
 velocity and delay of the played one, every column of the register is rewritten, and one the chord does not use is emptied.
-The status line shows its name, with "(borrowed)" if it has a borrowed note: "D♯ subharmonic seventh (borrowed)". One entry is one undo step.
+The status line shows its name, with "(borrowed)" if it has a borrowed note ("D♯ subharmonic seventh (borrowed)") and the name of the scale if its root is of the other one ("E𝄫 harmonic seventh (utonal)"). One entry is one undo step.
 
 **A chord's notes sound at the chord's ratios.** Two ratios of the gamut can be on one key
 ([Two ratios on a key](extended-diamond.md#two-ratios-on-a-key)). A key you play is the ratio of the scale, and a note of a chord is the
@@ -697,7 +699,7 @@ the notes of an entry.
 worked out when the key goes down, with nothing waiting for more keys, and it is
 written and sounds at once. The bottom row and the home row are *root* keys: each
 is written and sounds exactly as played, one column each, and nothing completes it. A body key pressed
-while a root is held gives its own chord, never turned over the root or voiced again for it, and the root has the bass column. The name ends "/ root" unless the
+while a root is held gives its own chord whatever the root is, never turned over it or voiced again for it, and the root has the bass column. Neither key decides what the other plays. The name ends "/ root" unless the
 root is the root of a harmonic chord ("C harmonic seventh / F").
 
 Only the
@@ -713,8 +715,8 @@ rows as before, one to a row, and sound as playback will play them. The cursor s
 keys are released; on a terminal that reports no key releases it steps at once.
 One entry is one undo step.
 
-Nothing is completed on a track that is no group, or when the key's note anchors no chord: the two tritones of the diamond, and a pad or a MIDI key
-that is no note of the scale. The note is written as played, and the status line says why. Other scales have no chords.
+Nothing is completed on a track that is no group, or when the key's note has no chord of the register: with Shift a note whose chord ends at the Tenor, without it the two
+tritones of the diamond, and a pad or a MIDI key that is no note of the gamut. The note is written as played, and the status line says why. Other scales have no chords.
 
 ### Chords on a group track
 
@@ -785,12 +787,13 @@ window in Japanese text input: each move writes the chord it lands on.
   note there, the palette opens with no chord (below). A note that is not a note of
   the scale, or a song whose scale is not otonal, utonal or diamond, does not open
   it, and the status line says why.
-- **The bass.** The palette reads the first column as the bass and the others as the chord. It writes its chords in the chord columns and leaves the bass alone, and names them over it ("C harmonic seventh / F"). If the chord columns hold no chord of the library the palette says it does not recognise the chord and changes nothing.
-- **Size.** The chords of the palette have 2 to 5 notes. The size starts at
-  the number of notes of the chord the cursor holds (the closing note not counted; at most 6); with no chord column, at the size last used
+- **The register.** The palette is on the register that the entry wrote, or at the cursor on the row's Alto, else its Tenor. On the *Tenor* it offers the note's power chords, in both directions. On the *Alto* it offers triads, seventh chords and larger ones, and never a power chord. For otonal G♭↓ the Tenor has the harmonic fifth and the subharmonic one, and the Alto, which no key writes, the subharmonic triad to choose.
+- **The bass.** The palette leaves the bass column alone and names its chords over it ("C harmonic seventh / F"). If the chord columns hold no chord of the library the palette says it does not recognise the chord and changes nothing.
+- **Size.** An Alto has 3 to 6 notes and a Tenor 2. The size starts at
+  the number of notes of the chord the cursor holds; with no chord column, where there are no registers and the size is from 2, at the size last used
   there, 4 the first time. So you can play one or more
   notes and open the palette to complete them. While it is open,
-  `widen-cursor` and `narrow-cursor` change the size.
+  `widen-cursor` and `narrow-cursor` change the size of an Alto.
 - **Lines.** One line per chord, no chord twice: its name, then its notes. For one given note the chords anchored on
   it come first, the preferred one (what its key plays) and then the other direction, each cut to the size; then the other chords of the
   library that have the note, those without a borrowed note first. For several notes they are the chords of the library that have
@@ -811,35 +814,38 @@ window in Japanese text input: each move writes the chord it lands on.
   opens also with no entry and no note under the cursor (or where the cursor is not on
   a note column). It then shows an empty list, and accepting writes nothing.
 
-## Chord graph
+## Degree graph
 
-`chord-graph` (M-x, or Chord Graph... in the Song menu) shows the chords of an
-otonal, utonal or diamond song's scale as a graph, to find where a chord may go
+`degree-graph` (M-x, or Degree Graph... in the Song menu) shows the degrees of an
+otonal, utonal or diamond song's scale as a graph, to find where the music may go
 next. Another scale has no chords, and the status line says so.
 
-- **A node is a chord** of three or four notes: the Alto of each note of the scale, and the chords of the other direction
-  and of the library that the palette offers. In brackets are the notes whose keys enter it:
-  "D♯ subharmonic seventh (borrowed) (D♯)". A chord with none is an alternative that no key plays by itself. A note whose chord
-  ends at the Tenor has no node. Harmonic chords,
-  built up from their root, and subharmonic ones, which hang down from it, have
-  different colours, named at the top right.
-- **An edge is a movement** that is likely to sound good, and the stronger it is
-  drawn the better it is likely to be. Each chord is joined at least to the two
-  it goes to best, and every chord can be reached from every other. Three things count: the notes the two chords share, how far
-  the voices move, and how simple the interval between the roots is (a fifth is
-  the simplest). It is the same both ways: nothing in it says which chord wants
-  to resolve to which, and the balance of the three is a first guess.
-- **Under the graph** are the notes of the chord at the cursor and the three
-  chords it goes to best, also those not joined to it, in numbers.
+There are three ways to go somewhere, and the graph has the first two. To move melodically or harmonically is to change the *degree*,
+to elaborate the harmony is to change the *register*, and to modulate is to change the *scale*, which is done in the song's settings.
+
+- **A node is a degree**: one for each note of the scale, with its exact ratio ("G 3/2"). It is not a chord, so its other
+  chords and their inversions are in the chord palette and not here. Every degree is shown, whether or not it has an Alto. The color
+  says whether its Tenor is harmonic, built up from the root, or subharmonic, hanging down from it.
+- **An edge joins two degrees that are near each other** by the exact interval between them: a fifth or a fourth is nearest (affinity 1),
+  then the third 5/4 and its inversion (0.68), then 7/4 and its inversion (0.56). The stronger it is drawn the nearer they are. Each degree is joined at least to its two nearest,
+  and every degree can be reached from every other. The chords on the degrees have no part in it, so the graph is of the
+  scale itself. It is the same both ways: nothing in it says which degree wants to resolve to which.
+- **Moving to a degree plays its Tenor.**
+- **While Shift is held**, only the degrees with an Alto are destinations. The others are dimmed and passed over, and a move plays the
+  destination's Alto. Nothing else changes: the degrees and the edges stay where they are, and letting Shift go brings
+  all of them back. It is where you go that needs an Alto, not where you are. In a terminal or window that does not report Shift by itself
+  the moves are the same and the dimming shows once a key or the pointer is used with it.
+- **Under the graph** is the degree at the cursor with its Tenor and its Alto, and the three degrees nearest to it, also those not joined to
+  it. Beside the affinity of the degrees stand those of their Tenors and, with Shift, of what sounds and the destination's Alto: 0 to 1 for the notes
+  the two chords share, how far the voices move, the roots and the likeness of the two structures. These are for information.
+- **What was played last** has a line of its own, a chord or a single note, since it need not be what the degree at the cursor has.
 - **Note keys play as in the outline's instrument preview** (and as chord entry's
   keys do): a chord key (the `q` and number rows) the Tenor, with Shift the Alto; a
   bass key (the bottom and home rows) the Bass, with Shift its Tenor. A second key of a kind pressed while one is held
-  hammers on, and off when let go. The cursor goes to the chord of the key's note,
-  the same node for Tenor and Alto, and it is named after what sounds there ("C
-  harmonic fifth (C)"). A bass key under a held chord leaves the cursor where it is.
-  A key whose chord ends at the Tenor sounds, and the cursor stays.
-- **The mouse and Enter** sound the whole chord at once, each voice going the shortest
-  way from the chord heard so before: the button for as long as it is held, Enter for
+  hammers on, and off when let go. The cursor goes to the degree of the key's note.
+  A bass key under a held chord leaves the cursor where it is, and so does a key with Shift whose note has no Alto, which sounds alone.
+- **The mouse and Enter** sound the notes at once, each voice going the shortest
+  way from what was heard so before: the button for as long as it is held, Enter for
   a moment. They and the keys give way to each other. Where the display reports no key
   releases a note key sounds for a moment. Nothing is written in the pattern, nor
   recorded in a running take.
@@ -848,11 +854,12 @@ next. Another scale has no chords, and the status line says so.
 
 | Key | Does |
 |---|---|
-| A note's key | play it (Shift: a register up) and go to its chord |
-| Arrows (C-b C-f C-p C-n) | the nearest chord that way |
-| Shift + arrows | follow an edge that way, and sound the chord |
-| Enter | sound the chord |
-| Press on a chord | sound it until the button comes up |
+| A note's key | play it (Shift: a register up) and go to its degree |
+| Arrows (C-b C-f C-p C-n) | the nearest degree that way, and its Tenor |
+| Page Up / Page Down, Home / End | the previous or next degree by pitch, the first or last, and its Tenor |
+| Shift with any of these | the next degree that way that has an Alto, and the Alto |
+| Enter, Shift + Enter | the degree's Tenor, its Alto |
+| Press on a degree, with Shift | its Tenor, its Alto, until the button comes up |
 | Ctrl with `+` / `-` / `0` | zoom in / out / show the whole graph |
 | `+` / `-` / `0`, `q` | zoom, or close with `q`, where the key has no note |
 | Escape, C-g | close |
@@ -890,8 +897,8 @@ the chord, so a note sounds the same whatever else is playing, and it sounds
 that way as it is played too - pads, MIDI and keyboard notes - with the same
 rounded correction a recorded or typed note is written with.
 
-A note that already has the correction of another ratio of the gamut on its key keeps it. Chord entry writes such notes: a chord
-may borrow the ratio that the scale does not have on that key.
+A note that already sounds at a ratio of the gamut, to within a cent, is in tune and keeps its correction. Chord entry writes such notes on
+keys that have two ratios: a chord may borrow the one that the scale does not have there. To tune every note to its key's own ratio, clear the corrections first.
 
 The price is that some triads are a comma off. The duodene has one note for
 each of its twelve keys, so in C major the D is 9/8, the pure fifth G-D and
@@ -908,14 +915,17 @@ stays.
 Select all first (C-x h) to tune every clip (Live View) or the arrangement
 (Arrangement view); a clip's notes are tuned against the key, so one tuning
 fits every place it is put. `clear-tuning-correction-region`
-removes the corrections again, fine and coarse, whatever put them there. Transposing the region
-gives each note tuned to the scale the correction for its new pitch, while a note tuned to another ratio keeps its own correction, and transposing the
-whole song moves the key with the notes when no pitched note is left outside
-the selection, so the corrections stay as they were; otherwise the key stays
-and the notes are retuned against it. Changing the song's scale
-(`set-song-scale`) retunes every tuned note of the song for the new scale, the borrowed notes of chords included, in
-the same undo step, and removes the corrections of tuned notes when the new
-scale has no gamut; untuned notes stay untuned. A correction in a song file counts in the
+removes the corrections again, fine and coarse, whatever put them there.
+
+**A correction is only ever changed when tuning is asked for.** Everything else keeps the pitches as they sound, and their intervals:
+
+- *Transposing* moves notes by steps of the tuning and leaves their corrections as they are written, so a chord keeps its ratios and a move up and down again
+  changes nothing. When the whole song is transposed with no pitched note left outside the selection, the song's key goes along, and every note is as far from the
+  tonic as before. Otherwise the key stays, and the moved notes are no longer at the scale's ratios to it; apply just intonation to have them there.
+- *Changing the scale or the key* (`set-song-scale`, `set-song-key`, Song Settings) changes the frame and not the notes there are: the keys, the chords and the notes entered from
+  then on follow the new one.
+
+A correction in a song file counts in the
 current units (sixteenths of a cent for `+hh`/`-hh`); files are not migrated.
 Changing the tuning (`set-song-tuning`, or Song Settings) converts the song by
 pitch: the key moves to the new tuning's nearest step, every other pitched

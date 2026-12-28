@@ -334,8 +334,8 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   for (auto & voice : voices) values.push_back(voice.value);
   if (levels.status == chords::Status::OK) {
     sayChord(levels.chord.name, [this, track_id, note, ratio, shifted] { return chordStatus(track_id, note, ratio, shifted); });
-  } else {
-    if (levels.status == chords::Status::NO_CHORD || levels.status == chords::Status::NO_CHORD_OVER_BASS) sayChord(levels.message);
+  } else if (levels.status == chords::Status::NO_CHORD) {
+    sayChord(levels.message);
   }
   if (auto at = ratio ? ratio : scale.noteAt(note)) {
     const auto to = std::min(levels.to, levels.upper.size());

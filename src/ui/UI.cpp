@@ -513,7 +513,7 @@ UI::initializeCommands() {
         if (effectedit::element(song, EffectPlace::track(id)) == "equalizer") return showEffectSettings(id);
     reply("There is no equalizer on the current track");
   });
-  commands_.define(cellui::Command{"chord-graph"}, [this]() { showChordGraph(); });
+  commands_.define(cellui::Command{"degree-graph"}, [this]() { showDegreeGraph(); });
   commands_.define(cellui::Command{"edit-routings"}, [this]() { showRoutings(std::max(0, getController().getSong().getCurrentTrackId())); });
   commands_.define(cellui::Command{"show-sources"}, [this]() { showRoutings(-1); });
   commands_.define(cellui::Command{"about"}, [this]() { showInfoDialog(kAboutTitle, kAboutMarkdown); });
@@ -566,9 +566,8 @@ UI::initializeCommands() {
     chooseDevice("MIDI input", std::move(sources), getController().getDeviceSettings().midi_input,
                  [this](const Device & source) { selectMidiInput(source.second, source.first); }, typed);
   });
-  // The song's scale: which degrees the step view steps through, and the
-  // ratios of a just scale's notes, so the notes that carry a tuning
-  // correction are retuned for it in the same edit.
+  // The song's scale: which degrees the step view steps through, the keyboard's
+  // keys and the chords. The notes there are keep their pitches.
   commands_.defineWithArgs(cellui::Command{"set-song-scale"}, "", [this](const std::string & typed) {
     std::vector<std::pair<std::string, Scale>> choices;
     int current = -1;
@@ -582,9 +581,7 @@ UI::initializeCommands() {
       auto & song = getController().getSong();
       Song::Edit edit(song, "set scale");
       song.setScale(scale);
-      int retuned = retuneSong(song);
-      auto what = scaleGamut(scale).empty() ? "corrections removed" : "tuned notes retuned";
-      reply("Scale " + scaleLabel(scale) + (retuned > 0 ? fmt::format(", {} {}", retuned, what) : "")); }, true, typed);
+      reply("Scale " + scaleLabel(scale)); }, true, typed);
   });
   // The song's key, a note name of its tuning; empty leaves it as it is. The settings page's own check and apply, with
   // the other fields as the song has them.

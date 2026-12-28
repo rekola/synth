@@ -12,11 +12,13 @@ open questions are settled.
 |---|---|---|
 | Gamut, sides, mirrors, cores | `model/Gamut.h`, `Ratio.h`, `Scale.h` | done |
 | Anchored chords, preferred direction, library, completion | `model/Chords.{h,cpp}` | done |
-| Always-on borrowing: setting, palette check box, file attribute and `Division.h` removed | `Song`, `SongSchema.h`, `PatternEditor`, `ChordPlayer`, `ChordGraphDialog` | done |
+| Always-on borrowing: setting, palette check box, file attribute and `Division.h` removed | `Song`, `SongSchema.h`, `PatternEditor`, `ChordPlayer`, the graph | done |
 | Keyboard layouts | `playback/KeyboardNotes.h` | done |
 | Launchpad colours, membership, chord entry | `launchpad/LaunchpadLayout.{h,cpp}`, `LaunchpadManager.cpp` | done |
 | Exact ratio of a chord note through entry, playback, recording, editing and files | `JustIntonation`, `PatternBlockOps`, `InstrumentTrackState`, `SharedOvertones.h` | done |
-| Chord graph on the new catalogue | `model/ChordMovement.{h,cpp}` | done |
+| Degree graph (`plans/degree-graph.md`) | `model/DegreeGraph.{h,cpp}`, `ui/DegreeGraphDialog.{h,cpp}` | done |
+| Chords of roots of the other scale, on the Launchpad | `chords::scaleOfRoot()` | done |
+| Registers: a power chord is a Tenor only | `chords::complete()`, `ChordPalette::tenor` | done |
 | Tests, documentation | `tests/`, `docs/`, `CLAUDE.md` files | done |
 
 There is one definition of each thing. The gamut table gives each ratio and the side it is on; the scales are
@@ -50,8 +52,8 @@ shape, and the note a key has in one is the nearest in pitch to the one it has i
 The lattice (5 steps right, 12 steps up, 53-EDO) is unchanged: with the tonic at column 4 of the bottom row in
 otonal and column 3 of row 3 in utonal, the four playing rows hold all 17 notes of the scale. The hue of a pad says which
 scale has its note, which separates the three cases that matter: a shared pitch (yellow to
-orange), a key with a ratio of each scale (the song's own hue) and a note that chords can only borrow (the
-other scale's hue).
+orange), a key with a ratio of each scale (the song's own hue) and a root that only the other scale has (the
+other scale's hue), which plays the chord it has there.
 
 ## Exact ratios
 
@@ -59,33 +61,35 @@ The model keeps a tempered key and a correction. A correction within 1 cent of a
 the ratio, which is unambiguous, since the closest two ratios on one key are 7.7 cents apart. Everything
 that used to look up the ratio from the key alone now takes the correction as well.
 
-- Transposing gives a note tuned to its scale the correction for its new key; a note with another ratio keeps its
-  own correction, so a block moved up and down again is what it was.
-- *Apply Just Intonation* leaves a note that is already at a ratio of the gamut.
-- Changing the scale or the key of the song retunes every tuned note to the new scale. A borrowed 28/15 in otonal
-  becomes the 15/8 of its key if the scale is chosen again. That is deliberate: the notes no
-  longer say which chord they were part of.
+- Transposing moves the key and leaves the correction as written, so a block moved up and down again is what it was. Where a note
+  came from cannot be read off its correction: 28/15 and 7/5 are stored 1/16 cent apart in 53-EDO.
+- Changing the scale or the key changes no note.
+- *Apply Just Intonation* leaves a note that is already at a ratio of the gamut, and is the only one of these that retunes.
+
+A note moved by steps of the tuning may sound a few cents from the ratio of its new key, and then no longer names a ratio of the gamut. The ratio modulation command takes
+such a note at its key's own ratio.
 
 ## Decisions within the specification
 
-- **The bass and the chord are independent.** A chord key used to choose its chord by the bass held under it. With one
-  preferred chord for each root that is a silent change of direction, so it is gone in both directions.
-- **The Diamond follows the same rule** on its own 13 notes, with a tie going to the harmonic direction. D♯, A, E♭ and B𝄫 then end at
-  the Tenor and the tritones anchor nothing; before, they gave a chord of the library.
-- **The chord graph shows chords of three notes and more.** The six notes whose chord ends at the Tenor have no node; their keys sound.
+- **The bass and the chord are independent** in both directions, and no bass stops a chord.
+- **The Diamond** follows the same rule on its own 13 notes, with a tie going to the harmonic direction. Its six notes without a third keep the
+  Altos they had: the first major seventh or 7♯9 of the library that holds the note, one rule that gives the former table. Such an Alto is not
+  built on the note's Tenor.
 - **The library is unchanged in its forms** and is generated from them over the gamut. A chord of the library must be named after a native note.
 - **`choir1.xml` is not rewritten.** It has notes at 49/40, 49/30 and other ratios that are not in the gamut. Each carries
   its own correction, so the song sounds as it did.
 
 ## Open musical questions
 
-1. **The bass condition.** A chord key over a held bass still makes no chord unless the bass and the key's note are at an
-   interval of the gamut. It stops 114 of the 289 pairs of a scale. Now that the bass does not choose
-   the chord, is the condition wanted?
+1. **The Bass.** What, if anything, it is to decide besides the name.
 2. **The Soprano.** Undetermined. The library's larger chords are in the palette. Over a triad the
    first larger chord is often one that is anchored elsewhere (F♯↑ gives a subharmonic minor ninth), which is no
    continuation of the Alto.
 3. **Key `5`** is free.
-4. **The Diamond's tritones** anchor no chord. Should they?
-5. **A borrowed pad on a group** plays its note alone and the status line says why. It could play a library chord that borrows it.
-6. **Recording against a scale change.** See Exact ratios: should a scale change keep corrections that name a gamut ratio?
+4. **The Diamond's tritones** have an Alto and no Tenor, and its shared Altos are chords of another note. Is that what the Diamond should do?
+5. **Two ratios on a pad.** In 53-EDO the pads of steps 5 and 48 play the ratio of the song's scale, so the other one is no root there. A second pad for it, a
+   modifier or a palette entry would each do; none is designed.
+6. **Notes without a pad.** The 8 by 8 pads of the lattice leave out C♯, D↓, B♭↓ and B↑ in otonal and C♯↑ and B♭ in utonal. No octave shift brings them in; another
+   anchor or a sideways shift would.
+7. **Modulation between the scales**, and how it meets the degree graph.
+8. **The structural model of the degree graph** (`plans/degree-graph.md`).

@@ -307,7 +307,7 @@ TEST(the_library_has_the_minor_seventh_and_the_minor_ninths) {
   for (auto & name : names({"A"}, 4)) CHECK(name.find("subharmonic minor seventh") == std::string::npos);
 }
 
-// The triad width gives the anchored chord without its seventh, and nothing where the chord ends at the Tenor.
+// The triad width gives the anchored chord without its seventh, and in otonal and utonal nothing where the chord ends at the Tenor.
 TEST(a_key_gives_the_triad_it_anchors) {
   Keys o(Scale::OTONAL);
   CHECK(o.name("A", std::nullopt, 7) == "A subharmonic triad (borrowed)");
@@ -324,8 +324,12 @@ TEST(a_key_gives_the_triad_it_anchors) {
       const auto anchored = anchoredChords(which, i);
       CHECK(levels.upper.size() == 4 && levels.upper[0] && valueOf(levels.upper[0]) == value);
       if (anchored.empty() || anchored[0].notes.size() < 3) {
-        CHECK(levels.status == Status::NO_CHORD);
-        CHECK(!levels.upper[1] && !levels.upper[2] && !levels.upper[3]);
+        // The diamond's notes without a third have a chord of the library that holds them.
+        CHECK(levels.status == (which == Scale::DIAMOND ? Status::OK : Status::NO_CHORD));
+        if (which == Scale::DIAMOND)
+          CHECK(levels.upper[1] && levels.upper[2]);
+        else
+          CHECK(!levels.upper[1] && !levels.upper[2] && !levels.upper[3]);
         continue;
       }
       CHECK(levels.status == Status::OK && levels.upper[1] && levels.upper[2]);
@@ -459,18 +463,31 @@ TEST(a_stack_starts_from_the_lowest_to_the_highest_at_random_intervals) {
   CHECK(o.levels("C", std::nullopt, 8).spread.empty());
 }
 
-// No gamut interval between the bass and the key's note: the chord key writes the key's note alone.
-TEST(no_interval_of_the_gamut_gives_the_keys_note_alone) {
+// A bass that shares no interval of the gamut with the chord key's note stands in the name alone, whatever the two are.
+TEST(no_bass_keeps_a_chord_key_from_its_chord) {
+  for (auto scale : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
+    const ScaleChords chords(scale, Tuning::EDO53, 0);
+    for (auto root : scaleGamutIndices(scale)) {
+      const int key = 5 * 53 + chords.stepOf(root);
+      for (int width : {kTenorWidth, kTriadWidth, kAltoWidth}) {
+        seedHumanizer(1);
+        const auto alone = chordLevels(chords, std::nullopt, key, width, {{key, root}});
+        for (std::size_t bass_ratio = 0; bass_ratio < gamut::kExtendedDiamond.size(); bass_ratio++) {
+          const int bass = 3 * 53 + chords.stepOf(bass_ratio);
+          const auto over = chordLevels(chords, bass, key, width, {{key, root}, {bass, bass_ratio}});
+          CHECK(over.status == alone.status && over.message == alone.message);
+          CHECK(over.upper.size() == alone.upper.size());
+          for (std::size_t i = 0; i < std::min(over.upper.size(), alone.upper.size()); i++) {
+            CHECK(over.upper[i].has_value() == alone.upper[i].has_value());
+            if (over.upper[i] && alone.upper[i]) CHECK(over.upper[i]->value == alone.upper[i]->value && over.upper[i]->ratio == alone.upper[i]->ratio);
+          }
+          CHECK(over.chord.name.rfind(alone.chord.name, 0) == 0);
+        }
+      }
+    }
+  }
   Keys k(Scale::OTONAL);
-  auto none = k.levels("G♭↓", "G♯", 8);
-  CHECK(none.status == Status::NO_CHORD_OVER_BASS);
-  CHECK(none.message == "No chord over the bass G♯ with G♭↓");
-  CHECK(spelled(none.upper[0]) == "G♭↓4");
-  for (std::size_t i = 1; i < none.upper.size(); i++) CHECK(!none.upper[i]);
-  // At a width of four it is the Tenor's anchor alone.
-  auto three = k.levels("G♭↓", "G♯", 4);
-  CHECK(three.status == Status::NO_CHORD_OVER_BASS);
-  CHECK(spelled(three.upper[0]) == "G♭↓3" && !three.upper[1]);
+  CHECK(k.name("F♯↑", "G♯", 8) == "F♯↑ harmonic triad / G♯");
 }
 
 // The bass names the chord and changes none of its notes, and the chord key changes none of the bass's.

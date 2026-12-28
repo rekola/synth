@@ -53,7 +53,8 @@ Note mode (96) shows a playing surface that follows the track:
 ([extended-diamond.md](extended-diamond.md), The scales). The notes that both scales have are yellow
 (the tonic and its octave, the most prominent), two close ambers (the fourth and the fifth) and a muted orange
 (the tritones, F♭ and G♯). Otonal's own notes are magenta and utonal's own blue, whichever scale the song is in,
-so the pads of the other hue are the notes that chords may borrow. The notes of a scale's core are
+so the pads of the other hue are the roots that only the other scale has. On a group track such a pad plays the chord its note has there, and the song's
+scale stays ([extended-diamond.md](extended-diamond.md#native-roots-and-borrowed-notes)). The notes of a scale's core are
 saturated and its others muted. Two keys carry a ratio of each scale; there the pad has the hue of the song's scale, whose ratio it plays.
 A pad that is no note of the gamut is grey. Prominence is the saturation, since the pad's lightness
 shows how loud its note sounds. The rest of this section is the other tunings.

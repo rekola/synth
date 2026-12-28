@@ -101,7 +101,7 @@ namespace LaunchpadLayout {
   int latticeTier(int pitch_class, bool utonal);
 
   // What a pad of the lattice shows. BOTH is a ratio the two scales share exactly. OTONAL or UTONAL is a note of one
-  // of them alone: the song's own, or the other's, which a chord can borrow but which is no root. A pitch class
+  // of them alone: the song's own, or the other's, whose chord there is that scale's. A pitch class
   // that carries another ratio in each scale takes the side of the song's. `tier` is the note's in that scale, 0
   // for a pitch class outside the whole gamut.
   enum class LatticeSide { NONE,

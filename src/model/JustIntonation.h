@@ -4,6 +4,7 @@
 #include "Scale.h"
 #include "Tuning.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -23,11 +24,23 @@
 // third pure.
 namespace just_intonation {
 
+// The notes of the largest gamut and the steps of the finest tuning there are, which is what the fixed arrays hold.
+constexpr std::size_t largestGamut() {
+  std::size_t most = 0;
+  for (auto scale : kAllScales) most = std::max(most, scaleGamut(scale).size());
+  return most;
+}
+constexpr int largestEdo() {
+  int most = 0;
+  for (auto tuning : kPitchedTunings) most = std::max(most, edoStepsFor(tuning));
+  return most;
+}
+
 // The correction of every gamut note, by its nearest step above the key: the
 // exact ratio's cents minus the step's equal-tempered cents. Empty for a scale
 // with no gamut. Fixed-size, so the audio thread can hold a copy.
 struct ScaleCorrections {
-  static constexpr int kMaxSteps = 53;
+  static constexpr int kMaxSteps = largestEdo();
   int edo = 0; // 0: no gamut
   int key = 0; // the key's pitch class
   std::array<double, kMaxSteps> cents{};
@@ -43,8 +56,7 @@ struct ScaleCorrections {
     Ratio ratio;
     bool operator==(const Tuned &) const = default;
   };
-  static constexpr int kMaxNotes = 27;
-  std::array<Tuned, kMaxNotes> notes{};
+  std::array<Tuned, largestGamut()> notes{};
   int note_count = 0;
 
   bool empty() const { return edo == 0; }

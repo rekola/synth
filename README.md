@@ -121,7 +121,8 @@ The application draws on several traditions.
   **utonal**, which holds the same chords mirrored. Around the core come both tritones
   and more notes near the tonic and its octave, where melodies need small steps.
   Every note of a scale has a power chord and most have a pure triad
-  or seventh chord, and a chord may borrow a note from the other scale.
+  or seventh chord, and a chord may borrow a note from the other scale. A scale is a frame
+  to compose in: on a Launchpad the notes of the other scale can be roots too.
   The two scales are drawn from one gamut of 27 ratios, the **Extended Diamond**:
   the 7-limit tonality diamond (every ratio between two of 1, 3, 5 and 7; Max
   Meyer, 1929, the smaller form of Harry Partch's diamond in *Genesis of a

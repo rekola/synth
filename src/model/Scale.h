@@ -301,7 +301,7 @@ static inline bool isBabylonianMode(Scale scale) {
   }
 }
 
-static inline std::optional<JustScale> justScale(Scale scale) {
+constexpr std::optional<JustScale> justScale(Scale scale) {
   switch (scale) {
     case Scale::MAJOR:
       return JustScale{gamut::kDuodene, std::nullopt, kMajorRatios};
@@ -358,7 +358,7 @@ static inline bool scaleSupportsTuning(Scale scale, Tuning tuning) {
 }
 
 // The scale's gamut; empty when it has none (the song is tempered).
-static inline std::span<const GamutNote> scaleGamut(Scale scale) {
+constexpr std::span<const GamutNote> scaleGamut(Scale scale) {
   auto just = justScale(scale);
   return just ? just->gamut : std::span<const GamutNote>{};
 }
