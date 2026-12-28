@@ -489,9 +489,12 @@ covers a command, a key, a pad and autoplay alike.
   new position. Left press picks cells: `ClipGrid` shows the cell pressed and
   on release moves cursor and track there and presses the slot like Enter;
   `ArrangementGrid` moves the cursor to bar and track (Enter still commits);
-  `PatternEditor` moves the cursor to the cell (a heading click picks the
-  track, one past the last picks the locator slot) and clears the mark, and a
-  drag sets the mark at the press cell and extends to the pointer. A drag is
+  `PatternEditor` moves the cursor to the cell (one past the last track picks
+  the locator slot) and clears the mark, and a
+  drag sets the mark at the press cell and extends to the pointer. Its heading is
+  buttons (`HeadingBox`, recorded as drawn): a box shows hover and press, and the
+  release on it selects its track, group, effect or master (the last two only where they have a
+  column, in the arrangement); a press there never becomes a drag of the rows. A drag is
   a `MouseMove` with the button held (`MouseMove::buttons`), sent to the
   widget that got the press; a `MouseDown` is always a fresh press.
   **Dragging a clip** (`cellui/DragDrop.h`): a press on a

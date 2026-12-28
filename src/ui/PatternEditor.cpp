@@ -38,6 +38,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 #include <fmt/core.h>
 #include <fmt/format.h>
 
@@ -103,6 +104,10 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   connections_.push_back(on<cellui::MouseDown>([this, handled](const cellui::MouseDown & e, cellui::EventContext &) { return handled(mouseDown(e)); }));
   connections_.push_back(on<cellui::MouseMove>([this, handled](const cellui::MouseMove & e, cellui::EventContext &) { return handled(mouseMove(e)); }));
   connections_.push_back(on<cellui::MouseUp>([this, handled](const cellui::MouseUp & e, cellui::EventContext &) { return handled(mouseUp(e)); }));
+  connections_.push_back(on<cellui::Leave>([this](const cellui::Leave &, cellui::EventContext &) {
+    setHoveredHeading(-1);
+    return cellui::Handled::no;
+  }));
   connections_.push_back(on<cellui::Wheel>([this, handled](const cellui::Wheel & e, cellui::EventContext &) { return handled(wheel(e)); }));
   // Whichever buffer is already active by construction time (main.cpp
   // always opens/creates one before the UI itself exists) - without this,
@@ -2285,6 +2290,50 @@ PatternEditor::handleBufferChanged() {
   last_active_buffer_name_ = new_name;
 }
 
+bool PatternEditor::inHeading(int screen_y, int screen_x) const {
+  auto [pos_y, pos_x] = screenPosition();
+  auto cols = getDim().second;
+  const int y = screen_y - pos_y, x = screen_x - pos_x;
+  return y >= 0 && y < getController().getSong().getMasterTrack().getDepth() + 1 && x >= 0 && x < cols;
+}
+
+int PatternEditor::headingAt(int screen_y, int screen_x) const {
+  if (!inHeading(screen_y, screen_x)) return -1;
+  auto [pos_y, pos_x] = screenPosition();
+  const int y = screen_y - pos_y, x = screen_x - pos_x;
+  const Song & song = getController().getSong();
+  for (auto & box : heading_boxes_) {
+    if (y < box.y || y >= box.y + box.rows || x < box.x || x >= box.x + box.cols) continue;
+    const auto ids = trackIds(song);
+    const bool has_column = std::find(ids.begin(), ids.end(), box.track_id) != ids.end();
+    return has_column || ChordStack::of(song, box.track_id) ? box.track_id : -1;
+  }
+  return -1;
+}
+
+void PatternEditor::setHoveredHeading(int track_id) {
+  if (track_id == hovered_heading_) return;
+  hovered_heading_ = track_id;
+  force_full_redraw_ = true;
+}
+
+void PatternEditor::selectHeading(int track_id) {
+  auto & song = getController().getSong();
+  if (getController().refusesSelection(track_id)) return;
+  const auto ids = trackIds(song);
+  auto group = ChordStack::of(song, track_id) ? song.getMasterTrack().getChildByInternalId(track_id) : nullptr;
+  // A group has no column: the cursor stands on its first track's.
+  auto at = std::find_if(ids.begin(), ids.end(), [&](int id) { return id == track_id || (group && group->getChildByInternalId(id)); });
+  if (at == ids.end()) return;
+  setSelectionActive(false);
+  selectGroup(-1);
+  new_cursor.track = static_cast<int>(at - ids.begin());
+  new_cursor.col = new_cursor.subcol = 0;
+  new_cursor.scope = SelectionScope::NOTE_COLUMN;
+  syncCursorTrack(song);
+  if (group) selectGroup(track_id);
+}
+
 bool PatternEditor::handleMouse(int screen_y, int screen_x, bool release, bool drag) {
   if (release) return true;
   auto & song = getController().getSong();
@@ -2314,11 +2363,9 @@ bool PatternEditor::handleMouse(int screen_y, int screen_x, bool release, bool d
   bool fresh_press = !drag;
   pointer_scroll_ = true;
 
-  bool in_heading = y < heading_height;
-  auto row_index = static_cast<size_t>(in_heading ? 0 : y - heading_height);
+  auto row_index = static_cast<size_t>(std::max(0, y - heading_height));
   if (row_index >= row_spans_.size()) return true;
   RowSpans spans = row_spans_[row_index];
-  if (in_heading) spans = RowSpans();
   for (auto & heading : heading_spans_) {
     if (std::none_of(spans.columns.begin(), spans.columns.end(), [&](const ColumnSpan & s) { return s.track == heading.track; }))
       spans.columns.push_back(heading);
@@ -2330,7 +2377,7 @@ bool PatternEditor::handleMouse(int screen_y, int screen_x, bool release, bool d
   for (auto & span : spans.columns) {
     if (span.x <= x) hit = &span;
   }
-  bool on_locator = !in_heading && spans.locator_x >= 0 && x >= spans.locator_x;
+  bool on_locator = spans.locator_x >= 0 && x >= spans.locator_x;
   if (isLiveMode() && !fresh_press) {
     // A drag in Live View stays in the track it started in: the pointer
     // picks the nearest of that track's columns instead.
@@ -2345,33 +2392,6 @@ bool PatternEditor::handleMouse(int screen_y, int screen_x, bool release, bool d
     if (!hit) return true;
     on_locator = false;
   }
-  if (!hit && !on_locator && in_heading) return true;
-
-  // A group's box is over its tracks, a row for each level of the tree.
-  int clicked_group = -1;
-  if (in_heading && hit && fresh_press && y < heading_height - 2) {
-    const int level = heading_height - 2 - y;
-    const int under = track_ids[static_cast<size_t>(hit->track)];
-    std::function<void(const Track &)> visit = [&](const Track & track) {
-      if (track.getType() == TrackType::GROUP && track.getDepth() - 1 == level && track.getChildByInternalId(under) && ChordStack::of(song, track.getInternalId()))
-        clicked_group = track.getInternalId();
-      for (auto & child : track.getChildren()) visit(*child);
-    };
-    visit(song.getMasterTrack());
-  }
-  if (clicked_group >= 0 && getController().refusesSelection(clicked_group)) return true;
-  if (clicked_group >= 0) {
-    for (int i = 0; i < static_cast<int>(track_ids.size()); i++) {
-      if (!song.getMasterTrack().getChildByInternalId(clicked_group)->getChildByInternalId(track_ids[static_cast<size_t>(i)])) continue;
-      setSelectionActive(false);
-      new_cursor.track = i;
-      new_cursor.col = new_cursor.subcol = 0;
-      new_cursor.scope = SelectionScope::NOTE_COLUMN;
-      syncCursorTrack(song);
-      selectGroup(clicked_group);
-      return true;
-    }
-  }
   if (fresh_press) selectGroup(-1);
 
   GridPosition target = new_cursor;
@@ -2380,11 +2400,11 @@ bool PatternEditor::handleMouse(int screen_y, int screen_x, bool release, bool d
   } else if (hit) {
     target.scope = SelectionScope::NOTE_COLUMN;
     target.track = hit->track;
-    target.col = in_heading ? 0 : hit->col;
+    target.col = hit->col;
     target.subcol = 0;
     auto all_track_info = getTrackInformation(song, current_scroll_.row);
     auto it = all_track_info.find(track_ids[static_cast<size_t>(hit->track)]);
-    if (it != all_track_info.end() && !in_heading && !it->second.collapsed_) {
+    if (it != all_track_info.end() && !it->second.collapsed_) {
       // A hex-digit column's cell under the pointer is what a nibble edit touches.
       auto width = 0;
       switch (it->second.getColumnType(hit->col)) {
@@ -2408,18 +2428,16 @@ bool PatternEditor::handleMouse(int screen_y, int screen_x, bool release, bool d
 
   // The row under the pointer, as a move from the cursor's own line.
   // Playback owns it where the cursor is the transport's position.
-  if (!in_heading) {
-    auto & info = getController().getPlaybackInfo();
-    bool transport_owns_row = info.isPlaying() && source_->cursorFollowsTransport();
-    if (transport_owns_row) {
-      // nothing to move
-    } else if (source_->cursorLocked()) {
-      if (fresh_press) reportLockedCursor();
-    } else {
-      auto line = source_->rowsBetween({ view_block_, draw_row0_ }, source_->cursor());
-      auto delta = (y - heading_height) - line;
-      if (delta != 0) source_->moveCursor(limitToSelectionPattern(delta));
-    }
+  auto & info = getController().getPlaybackInfo();
+  bool transport_owns_row = info.isPlaying() && source_->cursorFollowsTransport();
+  if (transport_owns_row) {
+    // nothing to move
+  } else if (source_->cursorLocked()) {
+    if (fresh_press) reportLockedCursor();
+  } else {
+    auto line = source_->rowsBetween({view_block_, draw_row0_}, source_->cursor());
+    auto delta = (y - heading_height) - line;
+    if (delta != 0) source_->moveCursor(limitToSelectionPattern(delta));
   }
 
   auto point = source_->cursor();
@@ -2478,15 +2496,18 @@ bool PatternEditor::openContextMenu(const cellui::MouseDown & e) {
   getController().getSong().breakTypingRun();
   if (inline_editor_.isOpen()) return true;
   closeChordPalette(true);
-  auto & song = getController().getSong();
   auto [pos_y, pos_x] = screenPosition();
   auto [rows, cols] = getDim();
   const int y = e.row - pos_y, x = e.col - pos_x;
   if (y < 0 || y >= rows || x < 0 || x >= cols) return false;
-  const bool heading = y < song.getMasterTrack().getDepth() + 1;
+  const bool heading = inHeading(e.row, e.col);
   // A click goes to the cell, unless a selection is there to act on: a menu of the heading is about the track.
-  if (heading || !selection_active_) {
-    if (!handleMouse(e.row, e.col, false, false) && heading) return false;
+  if (heading) {
+    const int track_id = headingAt(e.row, e.col);
+    if (track_id < 0) return false;
+    selectHeading(track_id);
+  } else if (!selection_active_) {
+    handleMouse(e.row, e.col, false, false);
   }
   OpenContextMenu menu;
   menu.row = e.row;
@@ -2513,18 +2534,37 @@ bool PatternEditor::mouseDown(const cellui::MouseDown & e) {
   if (inline_editor_.isOpen()) return true;
   if (chordPaletteMouseDown(e)) return true;
   closeChordPalette(true);
+  heading_press_.reset();
+  if (inHeading(e.row, e.col)) {
+    const int track_id = headingAt(e.row, e.col);
+    heading_press_ = HeadingPress{track_id, track_id >= 0};
+    force_full_redraw_ = true;
+    return true;
+  }
   return handleMouse(e.row, e.col, false, false);
 }
 
 bool PatternEditor::mouseMove(const cellui::MouseMove & e) {
   if (chordPaletteMouseMove(e)) return true;
+  if (!e.buttons) setHoveredHeading(headingAt(e.row, e.col));
   if (!(e.buttons & 1)) return false;
+  if (heading_press_) {
+    const bool over = heading_press_->track_id >= 0 && headingAt(e.row, e.col) == heading_press_->track_id;
+    if (over != heading_press_->over) force_full_redraw_ = true;
+    heading_press_->over = over;
+    return true;
+  }
   if (inline_editor_.isOpen()) return true;
   return handleMouse(e.row, e.col, false, true);
 }
 
 bool PatternEditor::mouseUp(const cellui::MouseUp & e) {
   if (e.button != 1) return false;
+  if (auto press = std::exchange(heading_press_, std::nullopt)) {
+    force_full_redraw_ = true;
+    if (press->track_id >= 0 && headingAt(e.row, e.col) == press->track_id) selectHeading(press->track_id);
+    return true;
+  }
   if (inline_editor_.isOpen()) return true;
   if (chordPaletteMouseUp(e)) return true;
   return handleMouse(e.row, e.col, true, false);
@@ -3002,8 +3042,15 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
     }
   } else if (!e.mods.meta) {
     if (group_id_ >= 0 && (e.key == Key::Left || e.key == Key::Right)) {
-      // Left goes to the column before the group, Right into its first track.
-      if (e.key == Key::Left && new_cursor.track > 0) {
+      // Left goes to the group around this one, else the column before it; Right to a group inside it, else into its first track.
+      const auto stops = groupsBefore(song, track_ids, new_cursor.track);
+      const auto at = std::find(stops.begin(), stops.end(), group_id_);
+      if (at != stops.end() && (e.key == Key::Left ? at != stops.begin() : at + 1 != stops.end())) {
+        selectGroup(e.key == Key::Left ? *(at - 1) : *(at + 1));
+        return true;
+      }
+      if (e.key == Key::Left && new_cursor.track == 0) return true;
+      if (e.key == Key::Left) {
         new_cursor.track--;
         auto it = all_track_info.find(track_ids[static_cast<size_t>(new_cursor.track)]);
         new_cursor.col = it != all_track_info.end() ? it->second.getColumnCount() - 1 : 0;
@@ -3018,13 +3065,17 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
 	// they're already sitting on the last track's last column, exactly
 	// where Left should land.
 	new_cursor.scope = SelectionScope::NOTE_COLUMN;
+      } else if (auto stops = new_cursor.col == 0 && !selection_active_ ? groupsBefore(song, track_ids, new_cursor.track) : std::vector<int>(); !stops.empty()) {
+        // A group is a stop just before its first track; a region being widened passes it by.
+        new_cursor.subcol = 0;
+        selectGroup(stops.back());
       } else if (new_cursor.col > 0) {
         if (cursorWidth() > 1 && track_info.has_note_column_ && track_info.isTrackFxColumn(new_cursor.col))
           new_cursor.col = wideCursorEnd(track_info);
         else new_cursor.col--;
         new_cursor.subcol = 0;
       } else if (new_cursor.track > 0) {
-	new_cursor.track--;
+        new_cursor.track--;
 	new_cursor.subcol = 0;
 
 	auto it = all_track_info.find(track_ids[static_cast<size_t>(new_cursor.track)]);
@@ -3043,6 +3094,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
 	new_cursor.track++;
 	new_cursor.col = 0;
 	new_cursor.subcol = 0;
+        if (auto stops = groupsBefore(song, track_ids, new_cursor.track); !selection_active_ && !stops.empty()) selectGroup(stops.front());
       } else {
 	// Right at the last column of the last track used to do nothing -
 	// now it parks the cursor on the row's locator slot, the same
@@ -3675,6 +3727,7 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
   };
 
   heading_spans_.clear();
+  heading_boxes_.clear();
   int heading_x = gutterWidth();
   for (auto level = 0; level < heading_height - 1; level++) {
     vector<const Track *> tracks;
@@ -3795,13 +3848,12 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
       return styles.window_bg_color.blend(0.02f * static_cast<float>(std::min(master_depth - t->getDepth(), 6)), styles.theme.text_primary);
     };
     // The background color renderHeading() actually draws for `t`'s own
-    // heading segment - track_base_color() above, brightened toward
-    // white when `t` is the cursor's own current track (selected_id
-    // above) *and* this widget is actually focused (same gating renderRow()'s
-    // own region highlight uses, and for the same reason - distracting,
-    // and ambiguous about which window a kill-ring-save/yank would target,
-    // while unfocused), or the plain window background when there's no
-    // track at all (a blank, "nothing resolved here" segment). Brightening
+    // heading segment - track_base_color() above, the selected row's
+    // colour when `t` is the cursor's own current track (selected_id
+    // above; the unfocused cursor's while another widget has the focus),
+    // the pressed row's while the button is held on it, a step lighter under
+    // the pointer, or the plain window background when there's no
+    // track at all (a blank, "nothing resolved here" segment). Colouring
     // here rather than in track_base_color() itself means the whole box a
     // track owns (every row of a multi-level effect ancestor box
     // included, not just the row its name happens to draw on) reads as
@@ -3811,9 +3863,13 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
     // the two always agree exactly.
     auto segment_color = [&](const Track * t) -> Color {
       if (!t) return styles.window_bg_color;
-      auto base = track_base_color(t);
-      return t->getInternalId() == selected_id ? base.blend(0.22f * focus_, styles.cursor_tint_color) : base;
+      const int id = t->getInternalId();
+      if (heading_press_ && heading_press_->over && heading_press_->track_id == id) return styles.row_pressed_bg_color;
+      auto base = id == selected_id ? styles.highlight_unfocused_bg_color.blend(focus_, styles.row_selected_bg_color) : track_base_color(t);
+      return id == hovered_heading_ && !heading_press_ ? base.blend(0.12f, styles.theme.text_primary) : base;
     };
+    // What is off or idle: the disabled text colour, which would be lost on the selection's.
+    auto quiet_color = [&](const Track * t) { return t->getInternalId() == selected_id ? styles.theme.text_secondary : styles.theme.text_disabled; };
     auto draw_divider = [&](int row, int col, const Track * left) {
       // A flat box has no groove of its own to draw: a one-cell column of it
       // (a wrapper's own column beside its content) is just more of the box.
@@ -3855,7 +3911,9 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 
 
       if (track) {
-	if (level == 0) {
+        // A track's own box has its instrument's line too.
+        heading_boxes_.push_back({heading_height - 2 - level, level == 0 ? 2 : 1, current_pos, actual_width, track->getInternalId()});
+        if (level == 0) {
 	  // Whether `track` gets a color at all - a LeafTrack
 	  // (VisibleTrackInfo::color_ordinal_ >= 0, assigned by SongStructure),
 	  // which today means every leaf-track type except Effect. The single
@@ -3983,9 +4041,8 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 	      track_name_screen_width_ = text_width;
 	    }
 	    if (has_mute_solo) {
-	      // OFF: the disabled text colour.
-	      auto off_color = styles.theme.text_disabled;
-	      if (is_muted) setFgColor(styles.mute_color);
+              auto off_color = quiet_color(track);
+              if (is_muted) setFgColor(styles.mute_color);
 	      else setFgColor(off_color);
 	      putstr(heading_height - 2 - level, flags_pos, "M");
 	      if (is_solo) setFgColor(styles.solo_color);
@@ -4014,8 +4071,8 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
 	    // as visibly less prominent than every other track's own actual
 	    // instrument name.
 	    bool is_fixed_percussion_label = track->getType() == TrackType::PERCUSSION_CONTROL;
-	    setFgColor(is_fixed_percussion_label ? styles.theme.text_disabled : styles.window_accent_fg_color);
-	    setBgColor(chip ? segment_color(track) : styles.window_bg_color);
+            setFgColor(is_fixed_percussion_label ? quiet_color(track) : styles.window_accent_fg_color);
+            setBgColor(chip ? segment_color(track) : styles.window_bg_color);
 	    // The line's blanks (the selection tint included), so the surface runs
 	    // across it up to the divider.
 	    if (chip) putstr(heading_height - 2 - level + 1, current_pos + chip_width, std::string(static_cast<size_t>(std::max(0, actual_width - 1 - chip_width)), ' '));
@@ -4109,8 +4166,7 @@ PatternEditor::renderHeadingOnPlane(const StyleProvider & styles, const std::vec
               } else if (track_info.isActive()) {
                 setFgColor(styles.level_active_color);
               } else {
-                // Idle: the disabled text colour.
-		setFgColor(styles.theme.text_disabled);
+                setFgColor(quiet_color(track));
               }
               putstr(heading_height - 2 - level, current_pos + margin + 2 + element_name_width, "•");
 	    }

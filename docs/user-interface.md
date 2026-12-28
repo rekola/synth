@@ -737,8 +737,9 @@ removing or reordering the tracks changes it:
 | 3 | B | T | A S | |
 | 4 | B | T | A | S |
 
-To reach the group, move left or right by tracks: it is a stop just before its
+To reach the group, move left or right, by columns or by tracks: it is a stop just before its
 first track. A click on the group's heading selects it too, here or in the clip grid.
+A group has no effect column: effect commands belong to a track, an effect or the master.
 
 On the group the cursor covers every column of the stack and is as high as the edit step, and nothing changes its width.
 The keys write what they write at the widest cursor of one track (8 columns): a bass key the Bass, a chord key the

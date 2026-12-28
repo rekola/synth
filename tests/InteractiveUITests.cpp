@@ -1472,6 +1472,119 @@ TEST(terminal_ui_live_view_pattern_editor_selects_a_group_with_no_clips) {
   for (auto id : parts) CHECK(song.getClips(id).size() == 1 && !song.getClips(id)[0].isEmpty());
 }
 
+namespace {
+// The pattern editor's heading of the default song, whose tracks are percussion and a group of two.
+struct HeadingFixture {
+  decltype(Controller::new_song_content) plain = std::exchange(Controller::new_song_content, fillDefaultSong);
+  UIFixture f;
+  Song & song;
+  int stack = -1;
+  explicit HeadingFixture(UI::View view) : f("", view), song(f.controller->getSong()) {
+    Controller::new_song_content = plain;
+    for (int i = 0; i < 3; i++) f.ui->step();
+    for (auto id : song.getClipColumnIds()) {
+      if (song.isGroupTrack(id)) stack = id;
+    }
+  }
+  std::pair<int, int> find(const std::string & label) {
+    for (int y = 0; y < f.terminal.rows(); y++) {
+      auto line = f.line(static_cast<size_t>(y));
+      if (auto at = line.find(label); at != std::string::npos) return {y, cellui::utf8::displayWidth(line.substr(0, at))};
+    }
+    return {-1, -1};
+  }
+  void mouse(std::pair<int, int> at, bool press) {
+    f.terminal.pushMouse(at.first, at.second, cellui::Key::Button1, 0, press ? cellui::Input::Kind::PRESS : cellui::Input::Kind::RELEASE);
+    f.ui->step();
+  }
+  void move(std::pair<int, int> at) {
+    f.terminal.pushMotion(at.first, at.second);
+    f.ui->step();
+  }
+  std::string bg(std::pair<int, int> at) { return f.bg(at.first, at.second); }
+};
+} // namespace
+
+// A heading is a button: the press only shows, the release on it selects, and nothing in between moves the cursor.
+TEST(terminal_ui_pattern_heading_is_selected_by_the_release_and_never_drags) {
+  HeadingFixture h(UI::View::ARRANGEMENT);
+  h.f.otherWindow();
+  h.f.ui->step();
+  const auto group = h.find("◂ group");
+  CHECK(group.first > 0);
+  const int before = h.song.getCurrentTrackId();
+  const auto position = [&] { return h.f.controller->getPlaybackInfo().getAbsolutePosition(); };
+  const int row = position();
+  const auto idle = h.bg(group);
+
+  h.move(group);
+  const auto hovered = h.bg(group);
+  CHECK(hovered != idle);
+  h.move({group.first + 8, group.second});
+  CHECK(h.bg(group) == idle);
+
+  h.mouse(group, true);
+  const auto pressed = h.bg(group);
+  CHECK(pressed != idle && pressed != hovered);
+  CHECK(h.song.getCurrentTrackId() == before);
+  // Held and moved away over the rows: no longer pressed, no drag, and the release there selects nothing.
+  for (int i = 0; i < 4; i++) {
+    h.f.pass(std::chrono::milliseconds(200));
+    h.move({group.first + 8 + i, group.second});
+  }
+  CHECK(h.bg(group) == idle);
+  h.mouse({group.first + 11, group.second}, false);
+  CHECK(h.song.getCurrentTrackId() == before && position() == row);
+
+  h.mouse(group, true);
+  h.mouse(group, false);
+  CHECK(h.song.getCurrentTrackId() == h.stack);
+  h.move({group.first + 8, group.second});
+  const auto selected = h.bg(group);
+  CHECK(selected != idle && selected != pressed);
+}
+
+TEST(terminal_ui_pattern_heading_selects_the_master_where_it_has_a_column) {
+  HeadingFixture h(UI::View::ARRANGEMENT);
+  const auto master = h.find("▸ master");
+  CHECK(master.first > 0);
+  h.mouse(master, true);
+  h.mouse(master, false);
+  CHECK(h.song.getCurrentTrackId() == h.song.getMasterTrack().getInternalId());
+
+  // In Live View the editor has no column for it, and the track under the pointer is not taken for it.
+  HeadingFixture live(UI::View::LIVE);
+  const int before = live.song.getCurrentTrackId();
+  auto over = live.find("▸ master");
+  CHECK(over.first > 0);
+  over.second = live.find("◂ group").second;
+  CHECK(over.second > 0);
+  live.mouse(over, true);
+  live.mouse(over, false);
+  CHECK(live.song.getCurrentTrackId() == before);
+}
+
+// Left and Right alone stop on a group, just before its first track.
+TEST(terminal_ui_pattern_editor_arrows_stop_on_a_group) {
+  HeadingFixture h(UI::View::ARRANGEMENT);
+  for (int i = 0; i < 4 && h.f.terminal.info().focus != "pattern-editor"; i++) h.f.otherWindow();
+  CHECK(h.f.terminal.info().focus == "pattern-editor");
+  const auto parts = h.song.getPlayableTrackIdsUnder(h.stack);
+  const int drums = h.song.getPlayableTrackIds().front();
+  std::vector<int> seen{h.song.getCurrentTrackId()};
+  auto walk = [&](int key, int until) {
+    for (int i = 0; i < 40 && seen.back() != until; i++) {
+      h.f.press(key);
+      if (h.song.getCurrentTrackId() != seen.back()) seen.push_back(h.song.getCurrentTrackId());
+    }
+  };
+  walk(cellui::Key::Right, parts[1]);
+  CHECK(seen == (std::vector<int>{drums, h.stack, parts[0], parts[1]}));
+  seen = {parts[1]};
+  walk(cellui::Key::Left, drums);
+  CHECK(seen == (std::vector<int>{parts[1], parts[0], h.stack, drums}));
+}
+
 // A take on one of a group's tracks: a click on the group changes nothing and says why, and once the transport is paused it selects it.
 TEST(terminal_ui_a_take_says_why_the_group_cannot_be_selected_and_a_pause_frees_it) {
   auto plain = Controller::new_song_content;
