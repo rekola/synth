@@ -155,7 +155,8 @@ paths:
 - The transport toggle only pauses (an interim choice; what happens to
   sustained voices is open): launched clips keep clip and row, queued
   changes and takeovers stay, play resumes them. A note take survives a
-  pause, a sample take ends. Stopping clips is its own action (stop pads, the
+  pause, a sample take ends. The pause frees the selection the take pins
+  (`Controller::syncTrackPin()`); playing on selects the take's track again. Stopping clips is its own action (stop pads, the
   master column's stop row, back-to-arrangement).
 - `ClipPlayer` is the one path for the Launchpad, the clip grid and the
   launch commands: it sends `QUEUE_LAUNCH` with a sequence number, predicts

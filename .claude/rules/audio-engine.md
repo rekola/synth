@@ -59,6 +59,11 @@ paths:
   eventfd on Linux, an event on Windows, a pipe elsewhere), raised by
   `MessageQueue` while it holds messages. An unstarted capture stream is
   "ready" forever, so capture is masked off while not wanted.
+- A chord's notes reach the audio thread as one: `MessageQueue::pushAll()`, each
+  event but the last marked `moreFollows()`, which the control budget never
+  splits. Notes set apart by milliseconds carry `setStartDelay()` and their
+  voices wait it out on the audio thread (`VoiceState::framesToStart()`); a
+  stop before then drops them. Never time such a gap by UI frames.
 - `NullAudio` (`--null-audio`) takes blocks at the clock's pace with no
   device, so the real `Player` loop runs in CI and tests.
 - MIDI input (`midi/MidiInput.h`, read on the UI thread) and Launchpad ports

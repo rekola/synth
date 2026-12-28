@@ -734,3 +734,49 @@ TEST(clip_player_group_take_keeps_a_second_voice_within_the_note_columns) {
   CHECK(first > 0);
   CHECK(second > 0);
 }
+
+// A take keeps the selection on its track while the transport plays. Paused, it leaves it free, and has it back when it plays on.
+TEST(clip_player_a_paused_take_lets_the_selection_go_until_it_plays_on) {
+  for (bool queued : {false, true}) {
+    LiveFixture f;
+    const int taking = f.addTrack(0), other = f.addTrack(0);
+    if (queued) {
+      f.controller.togglePlaying();
+      f.playRows(2);
+    }
+    f.controller.armTrack(taking);
+    f.player().launchSlot(taking, 0);
+    f.playRows(1);
+    CHECK(f.controller.isClipRecording(taking) == !queued && f.player().hasQueuedTake() == queued);
+    f.song().setCurrentTrackId(other);
+    CHECK(f.song().getCurrentTrackId() == taking);
+
+    f.controller.togglePlaying();
+    f.applyEvents();
+    f.sendSnapshot();
+    f.player().tick();
+    f.song().setCurrentTrackId(other);
+    CHECK(f.song().getCurrentTrackId() == other);
+
+    f.controller.togglePlaying();
+    f.playRows(4);
+    CHECK(f.controller.isClipRecording(taking));
+    CHECK(f.song().getCurrentTrackId() == taking && f.song().isTrackPinned());
+  }
+}
+
+// Disarmed before its bar, a take never starts.
+TEST(clip_player_disarming_forgets_a_take_waiting_for_its_bar) {
+  LiveFixture f;
+  const int taking = f.addTrack(0), other = f.addTrack(0);
+  f.controller.togglePlaying();
+  f.playRows(2);
+  f.controller.armTrack(taking);
+  f.player().launchSlot(taking, 0);
+  f.controller.disarmTrack(taking);
+  CHECK(!f.player().hasQueuedTake());
+  f.song().setCurrentTrackId(other);
+  CHECK(f.song().getCurrentTrackId() == other);
+  f.playRows(6);
+  CHECK(!f.controller.isAnyClipRecording());
+}

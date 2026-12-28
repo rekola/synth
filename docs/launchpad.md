@@ -301,7 +301,7 @@ row. The glides of the computer keyboard's hammer-ons are recorded as new notes.
 A tap overdubs the playing clip of the armed track (the followed track's if
 none is armed) from the next bar. Only one track is armed at a time, and it is the selected one: arming
 another disarms the first and ends its take, and while a take runs the selection stays on its track
-(disarm to leave it). While a take is running, a tap stops it
+(disarm or pause to leave it). While a take is running, a tap stops it
 at the next bar and leaves the clip playing. A long hold is Capture MIDI,
 which is not implemented. Shift + 98 toggles the arrangement's own Record Arm,
 which makes a pad press in Live View write the clip into the arrangement. Its LED

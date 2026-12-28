@@ -571,7 +571,7 @@ int ClipGrid::getCursorTrackId() const {
 void ClipGrid::selectColumn(int track_id) {
   if (getController().getSong().isGroupTrack(track_id) && group_callback_)
     group_callback_(track_id);
-  else
+  else if (!getController().refusesSelection(track_id))
     getController().getSong().setCurrentTrackId(track_id);
 }
 

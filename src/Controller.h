@@ -463,6 +463,7 @@ class Controller {
       armed_track_.reset();
       arrangement_record_armed_ = false;
     }
+    clip_player_.dropQueuedTake(track_id);
     trimClipRecordingClip(track_id);
     trimGroupTakes(track_id);
   }
@@ -953,8 +954,10 @@ class Controller {
   std::optional<int> getLiveTrackId() const;
   bool isMonitoring(int track_id) const;
   // Pins the active song's selection while a take runs or waits: a clip take, a queued one, a
-  // threshold arm, a sample take (isRecording()).
+  // threshold arm, a sample take (isRecording()). A clip take the transport was paused under pins nothing until it plays on.
   void syncTrackPin();
+  // Whether a running take keeps the selection from moving to the track; says so on the status line.
+  bool refusesSelection(int track_id);
   // Tells the audio thread which SampleTracks of the active buffer hear
   // the live audio input now, sending only what changed. Called once per
   // UI frame, so arming, a Monitor change or a buffer switch all take

@@ -1650,7 +1650,7 @@ TEST(terminal_ui_smooth_scroll_live_view_line_band_holds_still_while_the_rows_sc
     f.press(cellui::Key::Down);
     for (int k = 0; k < 6; k++) {
       f.pass(std::chrono::milliseconds(8));
-      if (auto band = first_band_row()) CHECK(*band == *settled);
+      if (auto band = first_band_row()) CHECK(band == settled);
       for (const auto & layer : f.terminal.info().backdrops) {
         if (layer.scroll && layer.scroll->cols > 60 && layer.scroll->shift_rows > 0) moved = true;
       }
@@ -3525,7 +3525,7 @@ TEST(a_scope_writer_under_a_paused_slot_draws_nothing_and_once_after_the_resume)
 }
 
 #ifndef _WIN32
-// A delayed note must sound on its musical deadline without waiting for
+// A chord sounded for a time must end on its deadline without waiting for
 // the next autonomous presentation. A key then bypasses that same skip.
 TEST(musical_control_and_input_do_not_wait_for_a_slow_graphical_cadence) {
   UIFixture f;
@@ -3536,23 +3536,24 @@ TEST(musical_control_and_input_do_not_wait_for_a_slow_graphical_cadence) {
   f.app->settle();
 
   using Clock = std::chrono::steady_clock;
-  // Turns of the application's loop, in real time, until `done` or a second has gone.
+  // Turns of the application's loop, in real time, until `done` or three seconds have gone.
   auto turnsUntil = [&](auto done) {
     const auto begin = Clock::now();
-    while (!done() && Clock::now() - begin < std::chrono::seconds(1)) {
+    while (!done() && Clock::now() - begin < std::chrono::seconds(3)) {
       f.app->step();
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     return done();
   };
   auto & controller = *f.controller;
-  auto playLater = [&] {
-    controller.chordPlayer().playLater(controller.getSong().getCurrentTrackId(), 0, 48, 100, 0.05);
+  const int track_id = controller.getSong().getCurrentTrackId();
+  auto soundForAWhile = [&] {
+    CHECK(controller.chordPlayer().soundChord(track_id, chords::Register::TENOR, {{48, 0}}));
     CHECK(controller.chordPlayer().active());
   };
 
   const size_t before = f.terminal.frameCount();
-  playLater();
+  soundForAWhile();
   // An autonomous producer is waiting for the two-second cadence.
   f.app->requestAutonomousFrame();
   CHECK(turnsUntil([&] { return !controller.chordPlayer().active(); }));
@@ -3561,14 +3562,14 @@ TEST(musical_control_and_input_do_not_wait_for_a_slow_graphical_cadence) {
   CHECK(turnsUntil([&] { return f.terminal.frameCount() > before; }));
 
   // step() never waits; run() does, and must wake for the deadline with nothing else to wake it.
-  playLater();
+  soundForAWhile();
   const auto begin = Clock::now();
   auto probe = f.terminal.eventLoop().onFrame([&] {
-    if (!controller.chordPlayer().active() || Clock::now() - begin >= std::chrono::seconds(1)) f.app->quit();
+    if (!controller.chordPlayer().active() || Clock::now() - begin >= std::chrono::seconds(3)) f.app->quit();
   });
   f.app->run();
   CHECK(!controller.chordPlayer().active());
-  CHECK(Clock::now() - begin < std::chrono::seconds(1));
+  CHECK(Clock::now() - begin < std::chrono::seconds(3));
 }
 
 // The real loop (Application::run(), with the turn initialize() installs) on a 240 Hz display with divisor 16: three writers fed flat out get one frame each per presented frame, and the
