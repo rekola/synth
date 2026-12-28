@@ -251,9 +251,11 @@ covers a command, a key, a pad and autoplay alike.
   scale's own note if several, else the closer, else it stays tempered. No
   chord context, so some triads are a comma off (`docs/user-interface.md`).
   A scale with no gamut writes nothing and the command says so. Live notes get
-  it too (`SongScalars::scale_corrections`, `tuneNewNote()`). `+00` marks a note needing none;
-  `clear-tuning-correction-region` removes them. A "tuned" note is retuned by
-  transposition, by `set-song-scale` (`retuneSong()`, which removes them for a scale with no gamut) and by `set-song-tuning`
+  it too (`SongScalars::scale_corrections`, `tuneNewNote()`). Two gamut ratios may share a key: an explicit
+  correction then names the ratio (`ScaleCorrections::tunedTo()`, `ScaleChords::noteAt()`), so applying keeps it and
+  transposing moves it unchanged. `+00` marks a note needing none;
+  `clear-tuning-correction-region` removes them. A note tuned to the scale is retuned by
+  transposition; every tuned note by `set-song-scale` (`retuneSong()`, which removes them for a scale with no gamut) and by `set-song-tuning`
   (`convertSongTuning()` moves every note to the nearest step, a tuned note
   keeping the rest as its correction; a yank from a song in another tuning,
   notes or a clip, converts the same way, from C: `convertBlockTuning()`/
@@ -270,8 +272,8 @@ covers a command, a key, a pad and autoplay alike.
 
 - The cursor is one note column wide on a track and the stack's eight on a group (`ChordPlayer::widthOf()`), drawn across them. No command changes it; `group-track` (`Song::wrapTrack()`) is how a track gets chords. `widen-cursor`/`narrow-cursor` only size the open chord palette's chords, which opens on a group only.
 - The cursor's columns are by level (`chords::cursorColumns()`: the Bass, the Tenor's two, then a triad and its closing note, or the Alto's four and its closing note; the closing note is one column holding the next level's anchor, in the first column of that level).
-  `chords::chordLevels()` works out what a chord key gives over a held bass at a width (the one function: the chord of the key that has the kind the bass committed to and the bass as its fundamental, else its own first chord; a triad and its closing note at 7, the Tenor and the closing note at 4, the Alto and its closing note at 8; the cursor stops at 8 (`kMaxCursorWidth`), the Soprano is off, so `shifted` below is not reached from a key (a key's width is `chordKeyWidth(shifted)`: Shift keeps the cursor's width, plain gives 4, so plain chord key = Tenor, Shift = Alto; a Shift bass key writes the Tenor with no Bass note, `silent_bass`; pads and MIDI chord keys pass shifted = true); at 11 the Alto and the Soprano of `largerChord()` (`sopranoOf()`: anchor, added notes, closing note), the Alto's own ninth first, else the first other five-note chord of the library, six-note chords last, that has the Alto's four notes, an upward chord's extra notes in the lowest octave above the Alto and each above the one before, a downward chord's hanging from the anchor, else the Alto and its closing note with the message "No larger chord"; below 11 the key as without Shift and a message that the cursor does not reach the register). `Levels::closing` (with `closing_from`/`closing_to`) says which column is a closing note that is written only where the register it is borrowed for holds nothing (`PatternEditor::registerEmpty()`). `chords::shiftedBassLevels()` is what a bass key with Shift adds to the Bass: the Tenor and its closing note; a plain bass key writes the Bass alone. `chords::bassTenor()`/`bassTenorUnder()` say the Tenor, which only a bass key with Shift writes and nothing rewrites. The Tenor is built from the key's chord (the Alto's, the triad at the triad width): its second note is the fifth from the anchor in the chord's direction if the chord has it, else the fourth (named by the fifth it is read from, "B𝄫 harmonic fifth from F♭"), else the anchor alone; a chord key's Tenor at four uses the same rule. Notes of a stack start in turn (`Spread`: a delay and a velocity share drawn once at random by `chords::humanize()`: `kStaggerMinSeconds`/`kStaggerMaxSeconds`, `kFirstJitter`, `kLowerTenorPercent`, `kUpperTenorPercent`, `kTenorJitter`; `seedHumanizer()` for a test). Shift is read in `PatternEditor::keyDown()` from `KeyDown::base_key` (the key without Shift, from the GTK window and the kitty protocol) or the lower-cased letter; `PatternEditor` (`applyChordCompletion()`,
-  `writeBassMid()`) writes them as delays and velocities and `ChordPlayer::press()` sounds the same notes (`playLater()`). A note the scale lacks is an empty
+  `chords::chordLevels()` works out what a chord key gives at a width (the one function: the key's preferred anchored chord, whatever bass is held, or its note alone with `Status::NO_CHORD` where that chord ends at the Tenor; a triad and its closing note at 7, the Tenor and the closing note at 4, the Alto and its closing note at 8; the cursor stops at 8 (`kMaxCursorWidth`), the Soprano is off, so `shifted` below is not reached from a key (a key's width is `chordKeyWidth(shifted)`: Shift keeps the cursor's width, plain gives 4, so plain chord key = Tenor, Shift = Alto; a Shift bass key writes the Tenor with no Bass note, `silent_bass`; pads and MIDI chord keys pass shifted = true); at 11 the Alto and the Soprano of `largerChord()` (`sopranoOf()`: anchor, added notes, closing note), the Alto's own ninth first, else the first other five-note chord of the library, six-note chords last, that has the Alto's four notes, an upward chord's extra notes in the lowest octave above the Alto and each above the one before, a downward chord's hanging from the anchor, else the Alto and its closing note with the message "No larger chord"; below 11 the key as without Shift and a message that the cursor does not reach the register). `Levels::closing` (with `closing_from`/`closing_to`) says which column is a closing note that is written only where the register it is borrowed for holds nothing (`PatternEditor::registerEmpty()`). `chords::shiftedBassLevels()` is what a bass key with Shift adds to the Bass: the Tenor and its closing note; a plain bass key writes the Bass alone. `chords::bassTenor()` says the Tenor, which only a bass key with Shift writes and nothing rewrites. The Tenor is the anchor and the fifth of the same preferred chord, for a bass key and a chord key alike. Notes of a stack start in turn (`Spread`: a delay and a velocity share drawn once at random by `chords::humanize()`: `kStaggerMinSeconds`/`kStaggerMaxSeconds`, `kFirstJitter`, `kLowerTenorPercent`, `kUpperTenorPercent`, `kTenorJitter`; `seedHumanizer()` for a test). Shift is read in `PatternEditor::keyDown()` from `KeyDown::base_key` (the key without Shift, from the GTK window and the kitty protocol) or the lower-cased letter; `PatternEditor` (`applyChordCompletion()`,
+  `writeBassMid()`) writes them as delays and velocities and `ChordPlayer::press()` sounds the same notes (`playLater()`). A member the chord lacks is an empty
   `chords::Column` and its column stays empty.
 - The cursor has a height too, which is the edit step (`edit_step_size`, one
   value: `edit-step-increase`/`-decrease`, `set-edit-step-1`..`9`), from 1 to
@@ -296,20 +298,15 @@ covers a command, a key, a pad and autoplay alike.
   path: a `ChordEntry` collects the keys of one entry (held together, or
   within `kCompletionInterval` where no release is reported), writes each
   as it is pressed, and `applyChordCompletion()` rewrites the cursor's columns
-  with `chords::complete()`'s first result (`model/Chords.h`: the lists, each
-  kind of chord upward or downward (`directionOf()`): upward chords are built from
-  their lowest note, downward ones from their top note, which for one played note
-  is an octave above it and is the first column, the column order falling for a
-  downward chord; the first candidate is chosen by the width's class (triad, seventh
-  chord at 4 and 5, ninth at 6; `complete()`): the note's own run of consecutive
-  ratios (4:5:6... upward, 1/4:1/5:1/6... downward) if it reaches the class, else
-  the first chord of the class in its list, else the class below; a four-note
-  chord at five columns repeats its first note an octave on;
-  names and completion, for the otonal, utonal and diamond scales; a seventh
-  chord is named by its root, a subharmonic seventh's being its top note; the
-  diamond's lists are the two scales' own, then the chords that take notes from
-  both; a played note the otonal or utonal scale lacks, such as an out-of-scale pad of the
-  Launchpad's lattice, gets the chords of the other of the two) when the deadline passes
+  with `chords::complete()`'s first result (`model/Chords.h`). For one note that is its preferred anchored chord
+  (`anchoredChords()`: the exact fifth, third and seventh in each direction, each on top of the one before, then the one rule
+  that ranks the two directions; no table and no exception by degree), then the other direction, then the library
+  (`degreeChords()`: every chord of the known forms (`forms()`) named after a note of the scale, those with no borrowed note first).
+  Several notes take the library only. Upward chords are built from
+  their lowest note, downward ones from their top note, which is the first column, the column order falling. Otonal and utonal
+  chords may always have notes of the other scale (`isAvailable()`, `ScaleChords::isBorrowed()`; "(borrowed)" in the name), the anchor never is one. There are
+  names and completion for the otonal, utonal and diamond scales only; a played note the otonal or utonal scale lacks, such as an out-of-scale pad of the
+  Launchpad's lattice, anchors nothing and has only the library's chords that borrow it, in the palette) when the deadline passes
   (`tickChordEntry()`, from the independent control tick) or the last key is released. A held
   key's voice stays on the column it started on, whatever column its note is
   written in; added notes sound on free columns (`freeVoiceColumn()`),
@@ -331,13 +328,7 @@ covers a command, a key, a pad and autoplay alike.
   column. Its lines are `chords::complete()` at the palette's size;
   `writePaletteChord()` rewrites the columns and auditions the chord. The
   session holds the note-held undo group open; cancel writes `original` back.
-  It opens with no note too (empty `given`, empty list; accepting writes nothing),
-  and holds a `cellui::Checkbox`, "Borrowed chords", under the list: Tab moves
-  the focus between list and check box (`ChordPalette::on_checkbox`), Space or
-  Enter toggles it, and `setBorrowedChords()` sets `Song::getBorrowedChords()` (the
-  song's setting, saved as `borrowedChords`, one undo step with the session) and
-  rebuilds the list. The setting reaches `chords::ScaleChords`'s `borrowed` flag at
-  every construction in `PatternEditor`; a chord that borrows says "(borrowed)" in its name.
+  It opens with no note too (empty `given`, empty list; accepting writes nothing).
 
 ## Cursor, focus and colours
 
@@ -605,7 +596,7 @@ chord that sounds as a quick arpeggio; it is ticked by the musical control loop 
 player too, on `ChordPlayer::kPreviewTrack` (no track: `setPreviewInstrument()` names the instrument, notes go out as `PREVIEW_COLUMN_NOTE`/`PREVIEW_COLUMN_STOP`, one
 `Player` voice per column): keys are completed, shifted and hammered on (`PREVIEW_COLUMN_GLIDE`) as on a track, but the cursor's width is ignored (`widthOf()`: always the Alto's): a chord key sounds its Tenor, with Shift its Alto. A drum kit (`isKitPath()`, a `kit.*` library row) takes neither: its keys are the percussion rack's (`Tuning::PERCUSSION`), one `PREVIEW_NOTE` each, played in that tuning.
 
-With a bass (a root held, on this track or the root track), `chords::completeOver()` gives the chord: none (`Status::NO_CHORD_OVER_BASS`, `Result::message` for the status line, the two notes only) unless the bass and the key's note are at an interval of the gamut; `chords::chordLevels()` (not `completeOver()`, which only its tests use) chooses it under a bass: of the key's four-note chords the first of the kind the bass committed to (its own key's first chord upward or downward) that has the bass as its fundamental, the key's own chord first, else the chord the key gives with no bass. Names: "X from N" is a chord read from the key's note N (`ScaleChords::chordName()`), "/ B" ends it for the bass B, left out for the root of an upward chord; nothing else uses a slash. A written row does not say which of its notes was the bass.
+With a bass held `chords::chordLevels()` gives no chord (`Status::NO_CHORD_OVER_BASS`, the message for the status line, the two notes only) unless the bass and the key's note are at an interval of the gamut; the bass decides nothing else. Names: "X from N" is a chord read from the key's note N (`ScaleChords::chordName()`), "/ B" ends it for the bass B, left out for the root of an upward chord; nothing else uses a slash. A written row does not say which of its notes was the bass.
 
 Chord entry is on group tracks only: `ChordPlayer::widthOf()` is a stack's eight columns or one, so the `cursorWidth() > 1` paths of `PatternEditor` run only on a group. `routeKey()` (`playback/NoteRoute.h`) reads a root key two octaves down.
 

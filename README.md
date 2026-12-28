@@ -103,8 +103,8 @@ The application draws on several traditions.
   tempered A♯ 18. With these naturals the plain D–A is 40:27, a comma
   short of a fifth; the pure fifth above D is A↑. The other tunings ignore the
   `↑`/`↓`, so a 53-EDO spelling usually names the right note in 31-EDO; the
-  exception among the scales below is utonal A♭↑ (80/49), which becomes A♭ and
-  so step 21 instead of its nearest step, 22. A
+  exceptions among the scales below are otonal B♯↓ (27/14) and utonal B↑ (40/21), whose
+  nearest step there is 29, C♭. A
   double sharp or flat is 35:32, 7 steps, not two sharps (6 steps, as
   Johnston has it; C♯ sharpened again is D♭): 35:32 is 31-EDO's double
   sharp too (4 steps), so E𝄫 is 8:7 and B𝄫 12:7 in both tunings and the
@@ -113,38 +113,25 @@ The application draws on several traditions.
   "Ben Johnston's Extended Just Intonation: A Guide for Interpreters",
   *Perspectives of New Music* 29/2 (1991).
 - **Otonal and utonal.** The application's two default scales, given here in
-  the key of C; they can be built on any tonic. They mirror each other
-  around the tonic and are drawn from one gamut of 33 just ratios: the
-  7-limit tonality diamond (every ratio between two of 1, 3, 5 and 7; Max
+  the key of C; they can be built on any tonic. Each has 17 notes in just
+  intonation, and each is the other turned upside down. They grow from a core of
+  seven notes, made by dividing the octave, the fourth and the fifth at their two means:
+  C D♯ E F G A A♯↑ = 1/1 7/6 5/4 4/3 3/2 5/3 7/4 in **otonal**, which holds the 4:5:6:7
+  chords C E G A♯↑ and F A C D♯, and C E𝄫 E♭ F G A♭ B𝄫 = 1/1 8/7 6/5 4/3 3/2 8/5 12/7 in
+  **utonal**, which holds the same chords mirrored. Around the core come both tritones
+  and more notes near the tonic and its octave, where melodies need small steps.
+  Every note of a scale has a power chord and most have a pure triad
+  or seventh chord, and a chord may borrow a note from the other scale.
+  The two scales are drawn from one gamut of 27 ratios, the **Extended Diamond**:
+  the 7-limit tonality diamond (every ratio between two of 1, 3, 5 and 7; Max
   Meyer, 1929, the smaller form of Harry Partch's diamond in *Genesis of a
-  Music*, 1949) and its extension. All but ten of its notes stand at a
-  superparticular ratio from the tonic or its octave; the ten superpartient
-  ones are dissonant by design. Each scale grows from the tonic by splitting
-  intervals at their arithmetic and harmonic means, in steps of 1, 3, 7, 15
-  and 18 notes, and an artist can stay on a small step or move up and down,
-  even within a song. In C the 3-note step is C F G, which both scales
-  share. The 7-note core in **otonal** is C D♯ E F G A A♯↑ = 1/1 7/6 5/4 4/3
-  3/2 5/3 7/4, harmonics 12, 14, 15, 16, 18, 20 and 21 of the F a fifth
-  below the tonic: the 4:5:6:7 chords C E G A♯↑ and F A C D♯ put together.
-  In **utonal** it is the same turned upside down, C E𝄫 E♭ F G A♭ B𝄫 = 1/1
-  8/7 6/5 4/3 3/2 8/5 12/7. The 15-note scale is everything a scale produces
-  from itself, and the 18-note scale adds three notes that arise between the
-  two scales. A chord uses only intervals that are ratios of the gamut, and
-  from 7 notes on every note has a seventh chord. Nothing drifts: each note
-  has one fixed ratio to the tonic, and every interval of a chord is, by
-  definition, a ratio of the gamut. Partch's own
-  otonalities and utonalities are chords, not scales; the scales, the
-  extension and their chords are the author's own. A note sounds at its
-  ratio to within the rounding of its tuning correction
+  Music*, 1949) and seven more mirrored pairs. The diamond itself is a third scale, **diamond**, with 13 notes.
+  A note sounds at its ratio to within the rounding of its tuning correction
   ([Just intonation](docs/user-interface.md#just-intonation)); without the
-  correction, 53-EDO is within 10 cents up to 15 notes. In 31-EDO each
-  18-note scale's ratios fall on 18 distinct steps (utonal A♭↑ is step 22,
-  A♭ step 21); what does not carry over is the arrow in typed note names and
-  the Launchpad's lattice layout, which is 53-EDO only.
-  [extended-diamond.md](docs/extended-diamond.md) has
-  the steps, their chords and the gamut.
-  A third scale holds both at once: **diamond**, the 13 notes of the 7-limit
-  tonality diamond.
+  correction, 53-EDO is within 7 cents of every ratio.
+  Partch's own otonalities and utonalities are chords, not scales; the scales, the
+  extension and the rule for their chords are the author's own. The construction and every chord are in
+  [extended-diamond.md](docs/extended-diamond.md).
 
 ### Pianos and Just Intervals
 
@@ -219,7 +206,7 @@ The major things that are missing are the following:
 * Lighting control (DMX/ArtNet)
 * Continuous MIDI recording with retroactive capture
 * Collaborative Editing
-* A Launchpad layout of the extended diamond gamut for tunings other than 53-EDO (12, 19 and 31-EDO keep the whole-tone/semitone keyboard)
+* A Launchpad layout of the Extended Diamond gamut for tunings other than 53-EDO (12, 19 and 31-EDO keep the whole-tone/semitone keyboard)
 
 ### Minor Missing Features
 
@@ -237,4 +224,4 @@ The major things that are missing are the following:
 
 ## AI DISCLOSURE
 
-The development of the application began in 2023, but after some great results, the development pace soon stalled. Now, with AI tools, we get to see what the software could have been. AI has been used to write code and help with designing the extended diamond gamut and the otonal and utonal scales. Nevertheless, the vision of the project predates the use of AI tools, and in the end, the goal is to make new kind of music and the tools are just tools.
+The development of the application began in 2023, but after some great results, the development pace soon stalled. Now, with AI tools, we get to see what the software could have been. AI has been used to write code and help with designing the Extended Diamond gamut and the otonal and utonal scales. Nevertheless, the vision of the project predates the use of AI tools, and in the end, the goal is to make new kind of music and the tools are just tools.

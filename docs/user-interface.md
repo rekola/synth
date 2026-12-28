@@ -599,8 +599,8 @@ The last column holds only a closing note: the first column of the next register
 | chord key | Tenor and its closing note | Alto and its closing note |
 
 Existing notes are
-replaced according to the register clearing rules below. The Tenor of a chord key is on the key's note at K − 1 (the fifth above for an upward chord and the
-fifth below for a downward one, the key's own kind deciding whatever the bass is). Pads and MIDI keys have no Shift: a bass pad
+replaced according to the register clearing rules below. The Tenor of a chord key is on the key's note at K − 1, with the fifth above it for a harmonic chord and the
+fifth below it for a subharmonic one. Pads and MIDI keys have no Shift: a bass pad
 writes the Bass and a chord pad or MIDI chord key writes the Alto.
 
 **The closing note.** The Tenor's closing note goes in the first Alto column. It is the anchor of the next register up, for an upward and a downward chord alike: the key's note at K (after a triad, the same note the Alto's would be, at K + 1 after the Alto). The Bass has none. A closing note adds nothing to a name.
@@ -615,7 +615,8 @@ Over C otonal:
 | Shift + chord | | | C4 E4 G4 A♯↑4, closing C5 |
 | bass, Shift + chord | C2 | | C4 E4 G4 A♯↑4, closing C5 |
 
-A note the scale lacks is left out and its column stays empty: the other columns do not move up to fill it. Only a bass key writes the Bass, and a chord key alone leaves it empty (no default bass).
+A triad leaves the Alto's fourth column empty: the closing note does not move to fill it. A key whose chord ends at the Tenor has no Alto: with Shift it
+writes its own note alone, and the status line says so ("F♭ has no Alto: its chord ends at the Tenor"). Only a bass key writes the Bass, and a chord key alone leaves it empty (no default bass).
 
 **What is already on the row.** A key that writes on a row that has notes keeps only what fits it: a Bass fits an Alto, and any other pair of registers seldom does. So a bass key clears the Tenor of the row's first eight columns and keeps the Alto; a chord key (the Tenor, or with Shift the Alto) clears the other registers and keeps the Bass only with the Alto. Notes written by keys held together, and the notes a recording writes while the transport runs, are left as they are. The clearing and the entry are one undo step. A closing note is the anchor of the next register, so the Tenor clears the Alto, including its old closing note. With a multi-row cursor, the entire note rectangle is cleared instead, before the arpeggio is written.
 Shift is the key itself held, with no command and no mode. It is read from the key's place, not the character it makes,
@@ -623,13 +624,10 @@ wherever the display says which key that is: in the GTK window (on any layout) a
 kitty protocol, every note key takes it. In a terminal that does not, Shift works on the letter keys only; the digit and
 punctuation keys ignore it, since the terminal sends a character that depends on the keyboard layout.
 
-A chord key's Alto is always its own chord: the first chord it gives at four notes, whatever the width, and a wider
-cursor adds to it and never exchanges it for another. The longer chords of the library (ninths and the rest) are no
-key's first chord; they are in the chord palette.
+A chord key's Alto is always its own chord, the *preferred* chord of its note. The other chords the note has, the larger ones (ninths and the rest) included, are in the chord palette.
 
-The names say what is written: the Bass alone is the note's name (C); the Bass and Tenor "C harmonic fifth" (or
-"subharmonic"), or the note's name where the scale lacks the Tenor's second note; the Alto the chord's name ("C harmonic
-seventh", a triad by its library name); the palette's larger chords the name of the library chord ("C
+The names say what is written: the Bass alone is the note's name (C); the Tenor "C harmonic fifth" (or
+"subharmonic"); the Alto the chord's name ("C harmonic seventh", "G harmonic triad"); the palette's larger chords the name of the library chord ("C
 harmonic ninth"). A downward chord of any size is named by the note it hangs from ("D subharmonic ninth"), and
 "from X" is added only where it is read from another note. A chord key under a bass gets "/ bass" as before, unless the bass is the chord's own root.
 The status line says it once the keys have settled: a bass key and a chord key pressed within about 80 ms of each
@@ -643,24 +641,12 @@ drawn once, when the entry is made, and written in the delay and velocity column
 undo restores it. Notes that are only played are spread alike. A downward Tenor starts with the fifth below the anchor,
 then the anchor. The Alto is not spread by this.
 
-**The bass commits to a kind, and the chord follows it.** The bass is played before the chord, so the Tenor's kind (written
-by the Shift bass key) is decided when the bass key is pressed, and nothing the bass key wrote changes afterwards. The bass key looks up the first
-chord that the chord key of the same note gives (no bass): if it is upward the Tenor is the bass an octave up with its
-fifth, if it is downward the bass an octave up with its fifth below. A note the scale lacks leaves its column empty.
-The scale's kind plays no part.
+**The bass and the chord.** Each key gives the chord of its own note, and neither changes the other's: a bass held under a chord key does not choose
+the chord, and a chord held over a bass key does not choose its Tenor. In C otonal, Shift and the bass key C give C3 G3 with the closing C4, and Shift and the bass key E give E3 A2 with the
+closing E4, since the chord of E is subharmonic. In C utonal a bass C gives C3 F2.
 
-A chord key pressed under a bass conforms to it. If the bass and the key's note are not at an interval of the gamut, the
-chord key writes only its own note, and the Tenor stays. Otherwise the chord is the first of the key's four-note chords that has
-the kind the bass committed to and has the bass as its *fundamental* (octaves ignored): for an upward chord on R the bass
-is R, or R divided by 3, 5 or 7; for a downward chord it is one of the chord's four notes. Among those a chord the key owns
-comes first, then one no key gives first, then a plain chord before a suspended or sharp-nine one, then the list's order.
-If none fits, the chord is the one the key gives with no bass. The Tenor is never rewritten, and a Tenor note at the same
-pitch as an Alto note stays in both.
-
-A bass key with Shift pressed while a chord key is held keeps the chord. Its Tenor is built on the bass with the chord's kind where the
-bass is the chord's fundamental, and otherwise by the rule of the bass key above. In C otonal, Shift and the bass key first: C
-gives C2 C3 G3 and the C harmonic seventh over it; F gives F2 F3 C4 and the same chord; E gives E2 E3 A2 and the chord of C
-read downward that has E as its fundamental, "E subharmonic seventh from C". In C utonal a bass C gives C2 C3 F2.
+There is one condition. The bass and the chord key's note must be at an interval that is a ratio of the gamut, whatever their
+octaves. Otherwise the chord key writes only its own note, and the status line says "No chord over the bass A with F♭".
 
 In step entry (transport stopped) there is no timing: an entry lasts from the first key pressed until every
 key is released, and everything pressed during it is written on the same row, so a bass held for five seconds
@@ -672,109 +658,45 @@ column left empty on a chord's row so that a bass still held is not cut off. In 
 releases the keys are grouped by their timing as before, and each bass key is a row of its own. Backspace,
 Clear Cursor and OFF act on the whole cursor, the bass column included; Delete clears just the active cell.
 
-**Completion.** In a song whose scale is otonal, utonal or diamond, a chord key on a group track
-completes the note you play to a chord of the scale. Every chord is one of two directions. An **upward** chord (harmonic
-seventh, major seventh, 7♯9, major triad and the larger chords built on them;
-its proportion is whole numbers, 4:5:6:7) is built from its lowest note, whose
-overtones the others are. A **downward** chord (subharmonic seventh, minor triad, and
-the subharmonic form of each of the others; its proportion is fractions, written top down, 1/4:1/5:1/6:1/7)
-is built from its top note, from which the others hang: A C E hangs from E. The
-note heard as the chord's note is the lowest of an upward chord and the top of a
-downward one, so a line of subharmonic chords follows the melody by their top notes.
+**Completion.** In a song whose scale is otonal, utonal or diamond, a chord key on a group track plays the chord *anchored* on its note.
+A chord is built in one of two directions from its anchor. A **harmonic** (upward) chord rises from it: the fifth (3/2), then the third (5/4), then the
+seventh (7/4), so the seventh chord is 4:5:6:7. A **subharmonic** (downward) chord hangs from it with the same
+intervals below, 1/4:1/5:1/6:1/7; what is usually called a minor triad is one: C F A♭ hangs from C.
+A line of subharmonic chords follows the melody by their top notes.
 
-A note's chords ([extended-diamond.md](extended-diamond.md)) are tried in the
-order of their table: the seventh chords the note belongs to, a stand-alone
-triad, then the major sevenths and the 7♯9 chords. Only the note's own run (below)
-comes before them. So in otonal the list of C is C harmonic seventh (the run), F
-harmonic seventh read from C, then C major seventh and C 7♯9. The five-note chords
-(ninths, below) are in the chord palette and are no key's first chord.
+Each step needs the one before it and its own exact ratio in the gamut. So a note's chord is a power chord (the Tenor), a triad or a seventh
+chord, and nothing is put in the place of a step that is missing. A chord may borrow notes of the other scale, but only a note of the song's scale anchors one.
 
-The played note is the chord's first column. An upward chord rises from it
-left to right, a downward one falls. With one note played, the number of upper columns
-chooses the class of chord up to four: two the first two notes, three a triad, four a seventh
-chord; from four on the first candidate is the seventh chord's, whatever the width. The first candidate is, in this order:
+Where a note has a chord in both directions, the key plays the one with more notes of the scale itself; if they
+are equal the one with more notes, and if they are still equal the harmonic one in otonal and the diamond and the subharmonic one in
+utonal. It is the same chord in every register, so a Tenor is always the beginning of its Alto. No other chord replaces it because
+it has more notes or fills more columns. Every note's chords are tabled in [extended-diamond.md](extended-diamond.md#chords).
 
-1. The note's own **run** of consecutive ratios, if it reaches the class (to 7
-   for a seventh chord). Upward the run is the played note
-   ×5/4, 6/4, 7/4, 8/4, 9/4 (4:5:6:7:8:9), downward from the top note
-   ×4/5 ... 4/9 (1/4:1/5:1/6:1/7:1/8:1/9); only notes of the scale are used and
-   a run stops at the first ratio the scale lacks. A note names an upward run if
-   the scale has 4:5:6 from it, and a downward one if it has 1/4:1/5:1/6; where
-   it names both the longer one comes first, and for equal ones the kind the
-   scale is named for (upward in otonal and the diamond, downward in utonal).
-2. Otherwise another chord the note **owns** that fills the width: a four-note
-   chord. A note owns a
-   chord if it is the root of an upward chord or the top note of a downward
-   one. These are the 7sus2 (below), the 7♯9, their subharmonic forms and the
-   larger chords built on them (the 7♯9 with fifth); a 7sus2 comes before the
-   7♯9 chords. A major seventh is owned by its root only and is not one of
-   them. At three columns only the 7sus2 is looked for.
-3. Otherwise the first chord of the class in the note's list, that is a chord
-   the note belongs to without owning it, read from the note in the chord's
-   direction.
+The key's note is the chord's first column. A harmonic chord rises from it left to right, a subharmonic one falls: otonal C gives
+C4 E4 G4 A♯↑4, utonal C gives C4 A♭3 F3 E𝄫3. A chord that would need a note below the lowest the track can hold is not offered. The added notes have the
+velocity and delay of the played one, every column of the register is rewritten, and one the chord does not use is emptied.
+The status line shows its name, with "(borrowed)" if it has a borrowed note: "D♯ subharmonic seventh (borrowed)". One entry is one undo step.
 
-Only the first candidate is chosen this way; the rest of the list keeps its
-order, and a note whose run reaches the class has the run first and its owned
-chords where the list has them. So every key gives a seventh chord at four columns
-and wider; at three a note's own triad comes first (a 7sus2 when it has no
-triad run).
+**A chord's notes sound at the chord's ratios.** Two ratios of the gamut can be on one key
+([Two ratios on a key](extended-diamond.md#two-ratios-on-a-key)). A key you play is the ratio of the scale, and a note of a chord is the
+ratio of the chord, which is written in the note's tuning correction: the B of the otonal chord above is 28/15, although the key B plays 15/8.
 
-**The 7sus2** is a seventh chord with its ninth in place of its third: 4:6:7:9
-upward and 1/4:1/6:1/7:1/9 downward. A note owns it if the scale has the 6, the
-7 and the 9 above it (or the 1/6, 1/7 and 1/9 below it) and lacks the 5 (or the
-1/5); a note with a run does not get it first. Its ninth is a ninth above the
-root, an octave higher than the other chords' ninths. At three columns it is
-4:6:7 ("A seventh, no third"), at four 4:6:7:9 ("A 7sus2", "G subharmonic
-7sus2"), as the palette gives it at five (4:6:7:8:9). A subharmonic
-7♯9 (1/12:1/14:1/15:1/21) is the 7♯9's subharmonic form. The other chords of the list follow in the palette. A
-downward chord hangs from the note an octave above the played one (a chord's
-pitch follows its lowest note, so one hung from the played note itself would
-sound an octave low); that is its first column. The minor triad is upward
-again: A C E from A, and from E it is the downward run E C A. Otonal C at
-four notes give C E G A♯↑, utonal C gives C5 A♭4 F4 E𝄫4.
-
-A chord's name does not depend on its voicing or on the cursor's width beyond the cut at fewer than four upper columns:
-the Tenor and the closing notes add nothing to it.
-
-With several notes played, an upward chord is found from the lowest and a
-downward one from the highest note (those of the direction the scale is named
-for first); it must contain every note played, which keep their octaves, and a
-downward one has nothing added above the highest note: in utonal F with the C
-above it gives C A♭ F E𝄫, falling. A downward chord that would need a note below
-the lowest the track can hold is not offered. A chord of fewer notes than N is
-written whole and not padded.
-
-A chord with more notes than N is cut from its far end, keeping the first
-column and the notes after it.
-
-The upper columns are written in the order of their columns, on one
-row, the added notes with the velocity and delay of the played ones; every
-column under the cursor is rewritten, and one the chord does not use is
-emptied. The status line shows its name: "C harmonic seventh", or "F harmonic
-seventh from D♯" for a chord read upward from another of its notes (a bass shows after a slash: "C harmonic seventh / F"). Three notes
-that make a major, minor, narrow major, narrow minor, septimal diminished or
-subharmonic diminished triad on the lowest take the triad's name ("C major");
-other chords written short say how many notes they have. One entry is one
-undo step.
+**Several notes played** without a root are completed from the library of chord forms
+([The chord library](extended-diamond.md#the-chord-library)): a harmonic chord is found from the lowest note and a subharmonic
+one from the highest, it must contain every note played, and the played notes keep their octaves. The chord palette does this for
+the notes of an entry.
 
 **Root and body.** The keys of the `q` row and the number row are *body* keys: the chord is
 worked out when the key goes down, with nothing waiting for more keys, and it is
 written and sounds at once. The bottom row and the home row are *root* keys: each
 is written and sounds exactly as played, one column each, and nothing completes it. A body key pressed
-while a root is held is the chord of the key as it is with no root: never turned over the root
-or voiced again for it, and the root has the bass column, so a width of five writes the root and four more notes
-(the name ends "/ root" unless the root is the root of an upward chord).
+while a root is held gives its own chord, never turned over the root or voiced again for it, and the root has the bass column. The name ends "/ root" unless the
+root is the root of a harmonic chord ("C harmonic seventh / F").
 
-The root chooses the chord. With a root held, a chord key works as follows. The root and the key's own note must stand at an interval that is a ratio of the
-gamut, whatever their octaves; if they do not, no chord is made: only the two notes sound and are written, and the status line says "No chord over the bass A with F♭". A key that
-owns a chord gives it, the same as with no root ("C harmonic seventh / F"); a key that owns none (the chord is named after another note, "D subharmonic seventh from F♭") gives the first
-of its chords that contains the root (the whole chord counts, before it is cut to the width), else its usual first. A key that owns none gives, with or without a root, a chord that is no other key's first chord before one that is: each key gives a chord no other key gives, where the scale has one. That rule looks at every chord of the key's list that has the number of notes the width asks for, wherever it stands in the list (a triad before it does not stop the search); a key whose usual first chord has a borrowed note, with borrowed chords on, keeps it. A chord name says "from X" for the note of the key
-it is read from when that is not the note it is named after, and "/ X" for the root: "D subharmonic seventh from F♭ / D".
 Only the
 body is ever changed by the program. A new body key pressed after the old one is let go replaces the body (its notes stop and the
 new ones sound; pressed while the old one is held it is a hammer-on, below), a root pressed after it is added after the body's columns and never
-retriggers it, and a new root is added to the old one (both stay). With no root held the body has its
-own voicing. Letting go of a root leaves the body sounding; the body sounds as
+retriggers it, and a new root is added to the old one (both stay). Letting go of a root leaves the body sounding; the body sounds as
 long as its key is held, and a quick tap rings on for a moment.
 
 The body's notes sound lowest first a few thousandths of a second apart, just enough to break
@@ -784,9 +706,8 @@ rows as before, one to a row, and sound as playback will play them. The cursor s
 keys are released; on a terminal that reports no key releases it steps at once.
 One entry is one undo step.
 
-Nothing is completed on a track that is no group, when the key is not a note of the
-scale, and when no chord of the degree exists, which the status line says (the note is written as played).
-Other scales have no chords.
+Nothing is completed on a track that is no group, or when the key's note anchors no chord: the two tritones of the diamond, and a pad or a MIDI key
+that is no note of the scale. The note is written as played, and the status line says why. Other scales have no chords.
 
 ### Chords on a group track
 
@@ -807,7 +728,7 @@ first track. A click on the group's heading selects it too.
 
 On the group the cursor covers every column of the stack and is as high as the edit step, and nothing changes its width.
 The keys write what they write at the widest cursor of one track (8 columns): a bass key the Bass, a chord key the
-Tenor, and with Shift the Tenor and the Alto. The Soprano is not played: its column only takes the Alto's closing note.
+Tenor, and with Shift the Alto. The Soprano is not played: its column only takes the Alto's closing note.
 Each column belongs to one track, and its note is written there and sounds on that track's instrument. Delete and note
 off act on the row in every column of the stack. The chord palette, hammer-ons, recording and a pair of Launchpads
 made with `group-launchpads` work on the stack as they do on one track. A MIDI keyboard plays the stack while nothing is
@@ -863,9 +784,10 @@ window in Japanese text input: each move writes the chord it lands on.
   there, 4 the first time. So you can play one or more
   notes and open the palette to complete them. While it is open,
   `widen-cursor` and `narrow-cursor` change the size.
-- **Lines.** One line per completion of the given notes at that size, found
-  as for [chord entry](#chord-entry) and in the same order, no chord twice:
-  its name, then its notes.
+- **Lines.** One line per chord, no chord twice: its name, then its notes. For one given note the chords anchored on
+  it come first, the preferred one (what its key plays) and then the other direction, each cut to the size; then the other chords of the
+  library that have the note, those without a borrowed note first. For several notes they are the chords of the library that have
+  them all. A chord with a borrowed note is marked "(borrowed)", as in the status line.
 - **Opening** selects the chord now in the pattern, if it is in the list, and
   plays it. If it is not (two notes written one by one, say), the
   first chord is selected and written.
@@ -878,28 +800,9 @@ window in Japanese text input: each move writes the chord it lands on.
   the desktop keymap) cancels and puts back the notes that were there when
   the palette opened.
 - One session is one undo step, however many chords were tried.
-- **Borrowed chords.** The palette shows a check box, "Borrowed chords", under the
-  list. Tab moves the keyboard focus between the list and the check box (Up and Down
-  move it back to the list); on the check box Space or Enter toggles it, and so does a
-  click. Toggling rebuilds the list at once, keeps the palette open and writes the
-  first chord of the new list. The setting is the song's, not the editor's: on by
-  default, saved in the song file as `<song borrowedChords="false">` when it is off
-  (a file without it loads with it on, and an on setting is not written), restored on loading, and a
-  change is an edit that marks the song modified and can be undone. There is no
-  command or key binding for it.
-  - Off, chord entry writes only notes of the scale. On, the notes of the otonal or
-    utonal scale for chord entry are its 18 notes and its three borrowed ones, so that
-    every kind of chord is offered wherever all its notes are among those 21, with every
-    rule of chord entry unchanged (a note's own run, the class of chord for the width,
-    the direction, the order of the lists, the sound on entry). The six seventh chords
-    that take notes from both scales are in [extended-diamond.md](extended-diamond.md#borrowed-chords);
-    each scale may borrow three. A chord with a borrowed note is marked "(borrowed)" in
-    the list and in the status line. The scales do not change: a borrowed note has no
-    key. The diamond has all of these notes already and is not affected.
 - **Without a note.** In a pattern of an otonal, utonal or diamond song the palette
   opens also with no entry and no note under the cursor (or where the cursor is not on
-  a note column). It then shows the check box and an empty list, and accepting writes
-  nothing: this is where the palette's settings are.
+  a note column). It then shows an empty list, and accepting writes nothing.
 
 ## Chord graph
 
@@ -907,10 +810,10 @@ window in Japanese text input: each move writes the chord it lands on.
 otonal, utonal or diamond song's scale as a graph, to find where a chord may go
 next. Another scale has no chords, and the status line says so.
 
-- **A node is a chord** of up to four notes that chord entry offers for a note of the
-  scale. In brackets are the notes whose keys enter it (with no bass held):
-  "F♯↑ 7♯9 (F♯↑)". A chord with none is one that a key only offers as an
-  alternative. With borrowed chords on, those are there too. Harmonic chords,
+- **A node is a chord** of three or four notes: the Alto of each note of the scale, and the chords of the other direction
+  and of the library that the palette offers. In brackets are the notes whose keys enter it:
+  "D♯ subharmonic seventh (borrowed) (D♯)". A chord with none is an alternative that no key plays by itself. A note whose chord
+  ends at the Tenor has no node. Harmonic chords,
   built up from their root, and subharmonic ones, which hang down from it, have
   different colours, named at the top right.
 - **An edge is a movement** that is likely to sound good, and the stronger it is
@@ -923,12 +826,11 @@ next. Another scale has no chords, and the status line says so.
   chords it goes to best, also those not joined to it, in numbers.
 - **Note keys play as in the outline's instrument preview** (and as chord entry's
   keys do): a chord key (the `q` and number rows) the Tenor, with Shift the Alto; a
-  bass key (the bottom and home rows) the Bass, with Shift its Tenor. A bass held
-  chooses the chord over it, and a second key of a kind pressed while one is held
+  bass key (the bottom and home rows) the Bass, with Shift its Tenor. A second key of a kind pressed while one is held
   hammers on, and off when let go. The cursor goes to the chord of the key's note,
   the same node for Tenor and Alto, and it is named after what sounds there ("C
   harmonic fifth (C)"). A bass key under a held chord leaves the cursor where it is.
-  A chord key with no chord in the tuning does nothing.
+  A key whose chord ends at the Tenor sounds, and the cursor stays.
 - **The mouse and Enter** sound the whole chord at once, each voice going the shortest
   way from the chord heard so before: the button for as long as it is held, Enter for
   a moment. They and the keys give way to each other. Where the display reports no key
@@ -969,17 +871,20 @@ nothing else:
 | Scale | Gamut |
 | --- | --- |
 | major, minor | duodene (Ellis's 12 notes: 1/1 16/15 9/8 6/5 5/4 4/3 45/32 3/2 8/5 5/3 9/5 15/8) |
-| otonal, utonal, diamond | the extended diamond (33 ratios; [extended-diamond.md](extended-diamond.md)) |
+| otonal, utonal, diamond | the extended diamond (27 ratios; [extended-diamond.md](extended-diamond.md)) |
 | the seven Babylonian modes (nīš tuḫrim, išartum, embūbum, nīd qablim, qablītum, kitmum, pītum) and Phrygian tonos | Pythagorean (53-EDO only) |
 | none, the maqamat | no gamut: tempered, no corrections |
 
 Each key, a step above the song's key, gets the gamut note whose nearest step
-in the song's tuning is that key. Where several notes have the same key (53-EDO's keys 2, 5, 48 and 51, which carry one ratio of each scale; 12, 19 and 31-EDO's several, though in 31-EDO the 18 notes of one scale are on 18 steps of their own), the one in the song's scale has it,
+in the song's tuning is that key. Where several notes have the same key (53-EDO's keys 5 and 48, which carry one ratio of each scale, and more in the coarser tunings), the one in the song's scale has it,
 else the one closer to the key in cents. A key no gamut note is nearest to
 stays tempered (`+00`). The rule looks at the key and the note alone, never at
 the chord, so a note sounds the same whatever else is playing, and it sounds
 that way as it is played too - pads, MIDI and keyboard notes - with the same
 rounded correction a recorded or typed note is written with.
+
+A note that already has the correction of another ratio of the gamut on its key keeps it. Chord entry writes such notes: a chord
+may borrow the ratio that the scale does not have on that key.
 
 The price is that some triads are a comma off. The duodene has one note for
 each of its twelve keys, so in C major the D is 9/8, the pure fifth G-D and
@@ -990,18 +895,18 @@ fixed twelve-note just scale leaves a comma somewhere; B♭ is 9/5 rather than
 Percussion, offs and aftertouch are skipped; any other fx a note had is
 replaced, and the message says how many. A correction over 255 cents, which no real gamut needs, is never clamped: the note is left untuned and the message counts those too. In a song with no scale, or a scale
 with no gamut (the maqamat), the command writes nothing and says so. A run
-replaces earlier corrections, so it can be repeated after editing; the mark
+replaces every other correction, so it can be repeated after editing; the mark
 stays.
 
 Select all first (C-x h) to tune every clip (Live View) or the arrangement
 (Arrangement view); a clip's notes are tuned against the key, so one tuning
 fits every place it is put. `clear-tuning-correction-region`
 removes the corrections again, fine and coarse, whatever put them there. Transposing the region
-gives each tuned note the correction for its new pitch, and transposing the
+gives each note tuned to the scale the correction for its new pitch, while a note tuned to another ratio keeps its own correction, and transposing the
 whole song moves the key with the notes when no pitched note is left outside
 the selection, so the corrections stay as they were; otherwise the key stays
 and the notes are retuned against it. Changing the song's scale
-(`set-song-scale`) retunes every tuned note of the song for the new scale, in
+(`set-song-scale`) retunes every tuned note of the song for the new scale, the borrowed notes of chords included, in
 the same undo step, and removes the corrections of tuned notes when the new
 scale has no gamut; untuned notes stay untuned. A correction in a song file counts in the
 current units (sixteenths of a cent for `+hh`/`-hh`); files are not migrated.
@@ -1147,14 +1052,14 @@ See `launchpad.md` for the gestures.
 
 The laptop/PC keyboard plays notes on the row `q w e r t y u i o p` and the
 rows around it; the layout is made for a Finnish keyboard, and a US one lacks
-the keys `ö` and `ä`. In an otonal or utonal song all eighteen notes of the scale
+the keys `ö` and `ä`. In an otonal or utonal song all seventeen notes of the scale
 are on keys, in two layouts that run in parallel: each key holds an otonal note or the utonal note nearest to it in pitch (neither is the other reversed; spellings as in
 [extended-diamond.md](extended-diamond.md)). The keys of the `q` row and the number row play a note with its
 chord on a group track; the bottom row and the home row play roots alone (below). The number row is
-staggered, so a key on it sits between two keys of the `q` row. The `q` row has the core and the tritone:
-the seven notes of the 7-note step of the scale with the tritone between F and G on `q w e r t y u i`, then
-the tonic and the next note of the row an octave up on `o p`. The number row has the other ten notes in rising
-order on `1` to `0`, then the first of them an octave up on `+`.
+staggered, so a key on it sits between two keys of the `q` row. The `q` row has the seven notes of the scale's core with
+its principal tritone between F and G on `q w e r t y u i`, then
+the tonic and the next note of the row an octave up on `o p`. The number row has the other nine notes in rising
+order, then the first of them an octave up on `+`.
 
 | Key | `q` | `w` | `e` | `r` | `t` | `y` | `u` | `i` | `o` | `p` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1163,13 +1068,14 @@ order on `1` to `0`, then the first of them an octave up on `+`.
 
 | Key | `1` | `2` | `3` | `4` | `5` | `6` | `7` | `8` | `9` | `0` | `+` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| otonal | D𝄫 | D♭↓ | D | D𝄪 | F♭ | F𝄪 | G𝄪 | B♭ | B | B♯ | D𝄫′ |
-| utonal | D𝄫 | D♭↓ | D↓ | F𝄫 | G𝄫 | G♯ | A♭↑ | B♭↓ | B | B♯ | D𝄫′ |
+| otonal | C♯↑ | D♭↓ | D | F♭ | – | G♭↓ | G♯ | B♭ | B | B♯↓ | C♯↑′ |
+| utonal | C♯ | D♭↓ | D↓ | F♭ | – | F♯↑ | G♯ | B♭↓ | B | B↑ | C♯′ |
 
-Each note on the number row is at, or one key from, its place between the notes of the `q` row.
-The tritone (otonal F♯↑, utonal G♭↓) is `t`, between `r` and `y`, in both scales. The dead key `´` plays nothing.
-A note with no chord of its own gets an inversion of a seventh chord with that note as its root.
-C, F, G are the same ratios in both scales. D𝄫, D♭↓, B and B♯ (on `1`, `2`, `9` and `0`) are the same name and the same 53-EDO key in both, and stand for a different ratio in each: D♭↓ is 15/14 in otonal and 16/15 in utonal.
+Each note on the number row is at, or one key from, its place between the notes of the `q` row: the notes near the tonic on `1` to `3`, those near its octave on
+`8` to `0`, F♭ and G♯ on `4` and `7`, and the other tritone on `6`. No note lies between F♭ and the tritone, and `5` plays nothing, like the dead key `´`.
+C, F, G, F♭, G♯ and the two tritones are the same ratios in both scales; `t` and `6` change places, so that `t` is always the tritone that goes with the core.
+D♭↓ and B (`2` and `9`) are the same names and the same 53-EDO keys in both, and stand for a different ratio in each: D♭↓ is 15/14 in otonal and 16/15 in utonal.
+A note that chords borrow from the other scale has no key.
 
 **Root keys.** The bottom row `z x c v b n m , . -` plays the roots of `q w e r t y u i o p`, and the home row
 `a s d f g h j k l ö ä` the roots of `1 2 3 4 5 6 7 8 9 0 +`, each the note of the chord key it lies under. A root is never completed to a chord, so a left hand can play the root and a
@@ -1185,11 +1091,9 @@ ratio (rounded as under [Just intonation](#just-intonation)), and playing a key
 sounds that ratio with the same rounded correction. The octave is counted from
 the tonic: `q` in the current octave is the tonic in that octave, and the keys
 above it rise from there. Chord entry takes the ratios of the keys pressed.
-In the key of C nothing is different. With the chords on the `q` row and the
+With the chords on the `q` row and the
 roots on the bottom row this gives an accordion's bass and chords, such as a waltz
 with the root on beat 1 and the chord on beats 2 and 3.
-(In 12, 19 and 31-EDO four keys whose
-name is a step off the nearest step of their ratio now give that step.)
 
 In a **diamond** song the 13 notes are on two rows like a piano: the eight
 otonal ones on the `q` row, the five utonal ones on the number row, each on the
@@ -1215,7 +1119,7 @@ octave up where keys remain; Phrygian tonos has ten degrees and fills the row.
 A song with any other scale (or none) keeps the layout that does not follow
 the scale. The layouts of the Pythagorean scales, Rāst and the layout for no scale
 give fixed notes named from C, so in a key other than C they are not transposed. The Launchpad's step view steps through
-all eighteen notes of the scale.
+all seventeen notes of the scale.
 
 ## Terminal
 

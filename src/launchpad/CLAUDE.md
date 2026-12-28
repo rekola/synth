@@ -135,12 +135,12 @@ entry. Defaults to `LIVE`.
   `docs/drums-and-sequencer.md`); there is no per-track drum list, the rack is
   the one kit. A pitched track gets the isomorphic keyboard
   (`LaunchpadLayout::noteForPad()`): the song's key at the anchor pad at this
-  device's octave. In 53-EDO the keyboard is the extended diamond lattice
+  device's octave. In 53-EDO the keyboard is the Extended Diamond lattice
   (`LaunchpadLayout::Lattice`: x = 5 steps, y = 12, tonic at pad (4,0), or (3,3) for a
-  utonal song; the 4 playing rows hold all 21 notes of the scale, 8 hold the tonic
+  utonal song; the 4 playing rows hold all 17 notes of the scale, 8 hold the tonic
   and its octave) and the pads are coloured over the whole gamut (`latticeNote()`, `latticeColor()`): hue
-  is the side (otonal magenta, utonal blue, the shared tonic/fourth/fifth yellow/orange),
-  saturation the step of its scale's generation the note comes in (`latticeTier()`); any other tuning keeps the
+  is the side (otonal magenta, utonal blue, the seven shared notes yellow/orange),
+  saturation whether the note is in its scale's core (`latticeTier()`), and a key with a ratio of each scale takes the song's; any other tuning keeps the
   whole-tone/semitone keyboard coloured by consonance class from the tonic. The
   song's scale does not change the playing keyboard except for that anchor. In
   the step view (below) the playing rows are the song's scale degrees in order,

@@ -64,19 +64,20 @@ sequence* (several shortcuts in a row, such as `C-x C-s`).
 Going from one chord of the scale to another. The chord graph joins the chords
 whose movement is likely to sound good (docs/user-interface.md, Chord graph).
 
+**Anchor, anchored chord**
+The note a chord is built from, and the chord a note of the scale has of its own: the fifth, then the third, then the seventh, in one direction from the
+anchor (3/2, 5/4 and 7/4 above it, or the same below it), each only where the gamut has its exact ratio and the one before is
+there. The *preferred* one of a note's two directions is what its key plays (extended-diamond.md, Chords).
+
 **Borrowed chord, borrowed note**
-A seventh chord that takes notes from both the otonal and the utonal scale; each
-scale may borrow three of the six (extended-diamond.md, Borrowed chords), and the
-notes of such a chord that the scale lacks are its borrowed notes. Chord entry
-offers them while the song's "borrowed chords" setting is on (on by default, a
-check box in the chord palette, saved in the song); the scale itself does not
-change and a borrowed note has no key of its own.
+A borrowed note is a note of the other scale in a chord of an otonal or a utonal song; the chord is a borrowed chord. It is written "(borrowed)" in names.
+A borrowed note anchors no chord and has no key of its own, and the scale does not change (extended-diamond.md, Native roots and borrowed notes).
 
 **Hammer-on, hammer-off**
 A note key pressed while another key of the same kind is held (hammer-on), or the newest of two held keys let go (hammer-off). The sounding notes glide to the other key's notes and a row with a glide command is written. See `user-interface.md`, "Hammer-on and hammer-off".
 
 **Harmonic fifteenth, subharmonic fifteenth**
-The six-note chord 8:9:10:12:14:15 (C D E G A♯↑ B on C): the harmonic seventh with the 9th and 15th harmonic that the next octave of the series adds. The subharmonic fifteenth is its mirror, 1/8:1/9:1/10:1/12:1/14:1/15, hanging from its first note. A chord key with Shift gives one first, where the scale has its notes, and its Soprano holds the ninth and the fifteenth (docs/extended-diamond.md, Six-note chords).
+The six-note chord 8:9:10:12:14:15 (C D E G A♯↑ B on C): the harmonic seventh with the 9th and 15th harmonic that the next octave of the series adds. The subharmonic fifteenth is its mirror, 1/8:1/9:1/10:1/12:1/14:1/15, hanging from its first note. It is in the chord palette (extended-diamond.md, The chord library).
 
 **Subharmonic chord**
 The downward form of a chord: its proportion is fractions written from the top
@@ -96,8 +97,8 @@ note (downward); a seventh chord is named by it. See user-interface.md, Chord
 entry.
 
 **Chord completion**
-What the pattern editor adds to the notes played on a group track: the other notes of a chord of the song's scale that
-contains them (user-interface.md, Chord entry). Songs in the otonal, utonal and diamond scales only.
+What the pattern editor adds to a note played on a group track: the other notes of the chord anchored on it, or for several notes those of a
+chord that contains them (user-interface.md, Chord entry). Songs in the otonal, utonal and diamond scales only.
 
 **Chord palette**
 The list of a degree's chords the pattern editor offers for the notes of an
@@ -121,28 +122,16 @@ The grid of clips inside Live View: one column per track, one row per scene,
 each slot triggered on the next bar. On a Launchpad it is the pad grid in the
 Live mode (the device's Session button). See launchpad.md and scenes.md.
 
-**Extended diamond**
-The gamut of the otonal and utonal scales: 33 just ratios. Its first
-thirteen are the 7-limit tonality diamond (every ratio between two of 1, 3,
+**Extended Diamond**
+The gamut of the otonal and utonal scales: 27 just ratios of the 7-limit, seven of them in both
+scales and ten in each alone, closed under the mirror r → 2/r. Thirteen are the
+**Diamond**, the 7-limit tonality diamond (every ratio between two of 1, 3,
 5 and 7, octave-reduced: 1/1 8/7 7/6 6/5 5/4 4/3 7/5 10/7 3/2 8/5 5/3 12/7
-7/4). The rest come from the pairs that dividing an interval at its two
-means gives, the larger otonal and the smaller utonal: (9/8, 10/9),
-(15/14, 16/15) and (49/48, 50/49), each with its mirror, which with (3/2,
-4/3), (5/4, 6/5) and (7/6, 8/7) are the only six pairs with no prime above
-7. Ten further notes are superpartient (see superparticular and
-superpartient), the tritones 7/5 and 10/7
-among them; each gives a pair its seventh chord. A chord in this gamut is
-any set of notes whose intervals are all ratios of the gamut. The gamut
-mirrors itself around the tonic. In 53-EDO its ratios lie on 29 keys, four
-of which carry one ratio of each scale. In 31-EDO each scale's 18 ratios lie
-on 18 distinct nearest steps. The diamond is Max Meyer's (1929),
+7/4); the others are 28/27 and 27/14, 21/20 and 40/21, 16/15 and 15/8, 15/14 and 28/15, 10/9 and 9/5,
+9/8 and 16/9, 9/7 and 14/9. In 53-EDO they lie on 25 keys, two
+of which carry one ratio of each scale. The diamond is Max Meyer's (1929),
 and Harry Partch's is its 11-limit form; the extension is the author's own.
 See extended-diamond.md.
-
-**Follow action**
-What a scene does once it has played for its length: `none` (wait for the
-operator), `next` (launch the following scene on that very row) or `stop`. Set
-in the file as `followAction` on `<scene>`. See scenes.md.
 
 **Gamut**
 The complete set of notes available to a system of music, from which
@@ -165,7 +154,7 @@ just-intonation tuner tunes any gamut note a song uses, whether or not it is
 in the scale, and the scale decides the keys where two gamut notes share a
 step. Keys with no gamut note stay tempered, and a scale with no gamut is
 tempered throughout. The duodene (Ellis's twelve 5-limit notes) is the gamut of
-major and minor; the extended diamond (above) is the gamut of the otonal and
+major and minor; the Extended Diamond (above) is the gamut of the otonal and
 utonal scales and is just; the quartertone gamut (see
 maqāmāt) is 24-EDO and has no ratios, so the maqāmāt presets have none to tune.
 
@@ -204,13 +193,11 @@ that suits a G major chord is a little too high for a D minor chord, and one
 fixed D has to be a compromise: in C major D-A is 40/27, a comma flat of the
 fifth. No tuning of a fixed set of notes avoids a comma somewhere.
 
-The otonal and utonal scales (below) are different. Their chords use only
-intervals that are ratios of the gamut, so no chord asks a note to be two
-pitches: D and A, for one, never share a chord. One fixed pitch per note
-therefore serves, whatever the chord (the cores are otonal 1/1 7/6 5/4 4/3
-3/2 5/3 7/4 and utonal 1/1 8/7 6/5 4/3 3/2 8/5 12/7), and a song in either
-scale is tuned with the whole extended diamond, so the two can be played
-together.
+The otonal and utonal scales (below) are different. The chord a key plays there is built
+from its note by exact intervals, and only from notes the gamut has at those ratios, so no chord asks a note to be two
+pitches. Where the scale lacks the ratio, the chord ends before it or borrows it from the other scale. One fixed pitch per note
+therefore serves, whatever the chord, and a song in either
+scale is tuned with the whole Extended Diamond.
 
 **Lacuna**
 A gap in a text: the place where a manuscript is torn or worn away and some of what
@@ -303,46 +290,35 @@ subminor third (7/6) and a supermajor second (8/7), with the larger
 interval on the bottom in narrow major and on top in narrow minor, as
 with major and minor. Neither has a fifth: the outer interval is a
 fourth. In the otonal and utonal scales each is three notes of a
-seventh chord. C otonal has narrow major on C (C D♯ F) and G
-(G A♯↑ C) and narrow minor on A♯↑ (A♯↑ C D♯) and, with the semitones,
-on B (B D♭↓ E). C utonal mirrors this with narrow minor on C (C E𝄫 F)
-and G (G B𝄫 C) and narrow major on B𝄫 (B𝄫 C E𝄫) and, with the
-semitones, on A♭ (A♭ B D♭↓). The larger steps add more. Narrow major
+seventh chord: C otonal has narrow major on C (C D♯ F) and G
+(G A♯↑ C) and narrow minor on A♯↑ (A♯↑ C D♯), and C utonal mirrors
+this with narrow minor on C (C E𝄫 F)
+and G (G B𝄫 C) and narrow major on B𝄫 (B𝄫 C E𝄫). Narrow major
 is otonal and narrow minor utonal, in Partch’s sense. The names are
 the author’s own; the chords have no settled name in the
 just-intonation literature. See otonal and utonal.
 
 **Otonal and utonal**
-Two scales that mirror each other around the tonic (r → 2/r), drawn
-from the extended diamond. Both are given here on C. Each grows from
-the tonic by splitting intervals at their arithmetic and harmonic
-means, in steps of 1, 3, 7, 15 and 18 notes; every step holds all the
-notes that splitting the step before produces. The 3-note step is C,
-F and G, which both scales share. The 7-note core is the chords
-C E G A♯↑ and F A C D♯ put together: otonal 1/1 7/6 5/4 4/3 3/2 5/3
-7/4, on C: C D♯ E F G A A♯↑, all harmonics (12, 14, 15, 16, 18, 20,
-21) of one fundamental, so the core is otonal in Harry Partch’s
+Two scales of 17 notes that mirror each other around the tonic (r → 2/r), drawn
+from the Extended Diamond. Each grows from a core of seven notes, the
+**Otonal Core** and the **Utonal Core**. On C the otonal one is the chords
+C E G A♯↑ and F A C D♯ put together, 1/1 7/6 5/4 4/3 3/2 5/3
+7/4, all harmonics (12, 14, 15, 16, 18, 20,
+21) of one fundamental, so it is otonal in Harry Partch’s
 sense; the fundamental is not the tonic but the note a fifth below it
 (F for C otonal), the tonic sitting on identity 3. The utonal core is
 the same turned upside down: 1/1 8/7 6/5 4/3 3/2 8/5 12/7, on C:
 C E𝄫 E♭ F G A♭ B𝄫, undertones of the note a fifth above the tonic.
-The 15-note scale is everything a scale produces from itself (otonal
-adds D𝄫 D♭↓ D F♭ F♯↑ F𝄪 B♭ B), and the 18-note scale adds three
-notes that arise only between the two scales (otonal D𝄪 G𝄪 B♯).
-From 7 notes on each note has a seventh chord made of the step’s
-notes, a harmonic seventh 4:5:6:7 or its subharmonic form 1/4:1/5:1/6:1/7, read
-upward from the degree; its fourth note is often dropped. The
-application’s scale is the full 18 notes; which step a piece uses,
-and when it moves up or down, is the artist’s choice. Only the cores
-are a single series. Each core contains a septimal pentatonic as a
-melodic subscale (otonal C D♯ F G A♯↑, utonal C E𝄫 F G B𝄫). Partch’s
-Otonalities and Utonalities are chords, not scales; these scales and
-their chords are the author’s own. Their chords are tabled in
-extended-diamond.md.
-A third scale holds both: the **diamond**, the 13 notes of the 7-limit
-tonality diamond (the two 7-note cores and the two tritones). A harmonic
-seventh is named by its lowest note, a subharmonic seventh by its top note, its
-*root* (extended-diamond.md, The diamond scale).
+Both scales add F♭, G♯ and the two tritones to the core, and each adds six
+notes of its own, most of them near the tonic and its octave. Partch’s
+Otonalities and Utonalities are chords, not scales; these scales and the rule for
+their chords are the author’s own. The construction and the chords are in extended-diamond.md.
+A third scale is the **diamond**, the 13 notes of the 7-limit
+tonality diamond (the two cores and the two tritones).
+
+**Principal tritone**
+The tritone that makes a seventh chord with a scale's core: F♯↑ (7/5) in otonal, G♭↓ (10/7) in utonal.
+Both scales have both tritones.
 
 **Modulation**
 Moving a parameter by something other than an edit of it: what is stored stays
@@ -500,12 +476,10 @@ ratio (Greek *epimoric*) exceeds the unison by one part, (n+1)/n: 3/2, 5/4,
 16/15. A superpartient ratio (*epimeric*) exceeds it by several parts: 5/3,
 7/5, 9/7. Every ratio between the unison and the octave is one or the other,
 and Pythagorean theory counted only multiple and superparticular ratios as
-consonant. In the extended diamond a superparticular note stands at a
+consonant. Most notes of the Extended Diamond stand at a
 superparticular ratio from the tonic or from its octave (5/3 lies 6/5 below
-the octave); these are the notes of the pairs. A superpartient note does so
-from neither. There are ten: 7/5 and 10/7, 9/7 and 14/9, 35/24 and 48/35,
-49/40 and 60/49, 49/30 and 80/49. They are dissonant by design, and each
-gives a pair its seventh chord.
+the octave). The two tritones, 9/7 and 14/9 do so from neither and are called its
+superpartient notes. (The edge notes 21/20, 28/27, 40/21 and 27/14 are superparticular too.)
 
 **Swing**
 A timing feel that delays the second note of each eighth-note pair (4 rows),
