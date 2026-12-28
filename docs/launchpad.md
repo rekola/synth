@@ -48,9 +48,14 @@ Tenor moves the Alto's anchor, so entering one replaces, in every row of the cur
 | Alto | cleared, whatever it was, and the closing note written as its anchor |
 | Soprano | stays |
 
-It is the same with the transport stopped or running and in a take over a group's clips, and an entry is one undo step (a take is
-one as a whole). Note-offs stay, as they end earlier notes. A pad pressed while another is held, once the transport has moved
-on, writes its chord on the row reached. A pad that only plays changes nothing on the row.
+It is the same with the transport stopped or running and in a take over a group's clips, and for a Tenor from the computer
+keyboard. An entry is one undo step (a take is one as a whole). Note-offs stay, as they end earlier notes. A pad that only
+plays changes nothing on the row.
+
+A chord pad pressed while another is held strikes its chord and ends the other's, armed or not and in a take; pads do not glide
+as the computer keyboard's keys do. Once the transport has moved on, the new chord is written on the row reached. The first pad
+is then out of play: holding it on or letting it go changes nothing. A pad let go ends its notes with note-offs on the row
+reached, never over a note that is there. The same goes for a pad pressed while a key's Alto is held.
 
 On a Launchpad X or Pro MK3, pressing harder on a held pad is heard in the notes it sounds, those of a chord and of a
 group track's stack included. To have pressure move a filter, the pitch or the volume, route aftertouch to it
@@ -286,7 +291,9 @@ Arming a group that has a chord stack arms the group as one. A press on an empty
 every track of the stack, at the next bar. The pads then play the stack, and each note is recorded in the clip of the
 track that sounds it; the clips loop at one length. Pressing the slot again stops the take. A press on a slot that
 already holds clips launches them. A scene button treats the group's tracks the same way, and picking one of them in the
-Record Arm picker disarms the group. Glides are recorded as new notes.
+Record Arm picker disarms the group. A chord is recorded whole on the row its pad or
+key was pressed on, though its notes start a little apart: without quantizing, their delays say when, and a delay ends with its
+row. The glides of the computer keyboard's hammer-ons are recorded as new notes.
 
 ### Session Record (98)
 

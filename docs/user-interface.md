@@ -625,7 +625,9 @@ Over C otonal:
 A triad leaves the Alto's fourth column empty: the closing note does not move to fill it. A key whose chord ends at the Tenor has no Alto: with Shift it
 writes its own note alone, and the status line says so ("F♭ has no Alto: its chord ends at the Tenor"). Only a bass key writes the Bass, and a chord key alone leaves it empty (no default bass).
 
-**What is already on the row.** A key that writes on a row that has notes keeps only what fits it: a Bass fits an Alto, and any other pair of registers seldom does. So a bass key clears the Tenor of the row's first eight columns and keeps the Alto; a chord key (the Tenor, or with Shift the Alto) clears the other registers and keeps the Bass only with the Alto. Notes written by keys held together, and the notes a recording writes while the transport runs, are left as they are. The clearing and the entry are one undo step. A closing note is the anchor of the next register, so the Tenor clears the Alto, including its old closing note. With a multi-row cursor, the entire note rectangle is cleared instead, before the arpeggio is written.
+**What is already on the row.** A Tenor, from a chord key or from a bass key with Shift, replaces the Tenor of the row, clears the whole Alto and writes its closing note as the Alto's new anchor; the Bass and the last column stay. This is the same while the transport runs and in a recording, and for a Launchpad's pads (`launchpad.md`). Only an Alto played together with a bass key's Tenor stays, and its anchor is then the closing note. In step entry a bass key clears the Tenor and keeps the Alto, and an Alto clears the Tenor and keeps the Bass; while the transport runs they clear nothing. Notes written by keys held together are left as they are. The clearing and the entry are one undo step. With a multi-row cursor, a Tenor clears its registers in every row and an Alto the entire note rectangle, before the arpeggio is written. OFFs on the row stay under a Tenor, except in the columns it writes.
+
+**Letting go.** While the transport runs, letting go of a key writes an OFF on the row reached, but never over a note that is already there: that note ends the one before it anyway. A key whose chord another has replaced writes nothing more, however long it is held.
 A Launchpad pad's Tenor has a rule of its own: it replaces the Tenor and the whole Alto and leaves the Bass and the Soprano, also while recording (`launchpad.md`).
 
 Shift is the key itself held, with no command and no mode. It is read from the key's place, not the character it makes,
@@ -771,7 +773,7 @@ The first key writes its row as usual. Each hammer-on and hammer-off writes the 
 
 The same glide is heard when nothing is written (edit arm off). The target chord is chosen as for any key press, and the status line shows its name.
 
-A terminal that does not report key releases cannot hammer: it cannot tell a held key from a pressed one, so keys are entered as before.
+A terminal that does not report key releases cannot hammer: it cannot tell a held key from a pressed one, so keys are entered as before. Launchpad pads do not hammer (`launchpad.md`): a pad strikes its chord whatever is held, and ends a hammer that is under way.
 
 ## Chord palette
 

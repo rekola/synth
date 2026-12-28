@@ -127,7 +127,9 @@ TEST(controller_paths_that_write_clips_and_notes_keep_the_published_content_curr
 
   controller.clearNoteCell(0, track_id, 0);
   std::set<std::pair<int, int> > unused;
-  controller.writeReleaseOff(unused, false, 3, track_id, 0, 0);
+  const auto owner = controller.newNoteOwner();
+  controller.claimNoteColumn(track_id, 0, owner);
+  controller.writeReleaseOff(unused, false, 3, track_id, 0, 0, owner);
   CHECK(song.publishedContentIsCurrent());
 
   std::set<std::pair<int, int> > cleared;

@@ -137,9 +137,33 @@ int ChordPlayer::freeColumn(int track_id, int from) const {
 // Ends the body's notes and forgets which key held it.
 void ChordPlayer::stopBody() {
   for (auto column : body_.columns) stopNote(body_.track_id, column);
+  // Notes recorded but let go before they sounded end too.
+  for (auto column : body_.taken) {
+    if (std::find(body_.columns.begin(), body_.columns.end(), column) != body_.columns.end()) continue;
+    const auto cell = noteColumnOf(controller_.getSong(), body_.track_id, column);
+    controller_.recordTakeOff(cell.first, cell.second);
+  }
   if (arpeggio_.with_key) arpeggio_ = Arpeggio();
   if (auto it = held_.find(body_.key); it != held_.end()) it->second.body = false;
   body_ = Body();
+}
+
+void ChordPlayer::endChordLine() {
+  for (auto & slot : chord_line_.slots) {
+    if (slot.column < 0) continue;
+    cancelLater(chord_line_.track_id, slot.column);
+    stopNote(chord_line_.track_id, slot.column);
+  }
+  // Its first key's body is what the line has moved.
+  if (auto it = held_.find(body_.key); it != held_.end()) it->second.body = false;
+  body_ = Body();
+  arpeggio_ = Arpeggio();
+  chord_line_ = Line();
+}
+
+std::vector<int> ChordPlayer::altoTakenNow(int track_id) const {
+  if (!body_.shifted || body_.track_id != track_id || body_.take_step < 0 || body_.take_step != controller_.takeStep(track_id)) return {};
+  return body_.taken;
 }
 
 int ChordPlayer::velocityOf(int percent) {
@@ -176,6 +200,7 @@ void ChordPlayer::playStack(Held * bass, const std::vector<chords::Column> & col
     bass->extra_values = values;
   }
   std::vector<int> taken;
+  std::vector<Controller::TakeVoice> recorded;
   const bool stack = isStack(track_id);
   for (size_t i = 0; i < columns.size(); i++) {
     if (!columns[i]) continue;
@@ -188,9 +213,12 @@ void ChordPlayer::playStack(Held * bass, const std::vector<chords::Column> & col
     } else if (!spreads.empty()) {
       spread.seconds = spreads.back().seconds + 0.006 * static_cast<double>(i + 1 - spreads.size());
     }
-    playLater(track_id, column, columns[i]->value, velocityOf(spread.percent), spread.seconds, correctionForRatio(track_id, columns[i]->ratio));
+    const auto correction = correctionForRatio(track_id, columns[i]->ratio);
+    playLater(track_id, column, columns[i]->value, velocityOf(spread.percent), spread.seconds, correction);
+    recorded.push_back({column, columns[i]->value, velocityOf(spread.percent), spread.seconds, correction});
     if (bass) bass->extra.push_back(column);
   }
+  if (stack && track_id != listening_) controller_.recordTakeChord(track_id, recorded, true, altoTakenNow(track_id));
 }
 
 void ChordPlayer::sayBass(std::string text) {
@@ -227,7 +255,7 @@ std::string ChordPlayer::chordStatus(int track_id, int note, std::optional<std::
   return levels.message.empty() ? levels.chord.name : levels.chord.name + " (" + levels.message + ")";
 }
 
-void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, bool shifted, bool replaces) {
+void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, bool shifted, bool strikes) {
   const bool preview = track_id == kPreviewTrack;
   const bool listened = track_id == listening_;
   if (!preview && !listened && !controller_.isMonitoring(track_id)) return;
@@ -246,7 +274,8 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     timed_[key] = controller_.now() + kAuditionTime;
     release_reported = true;
   }
-  if (release_reported && chorded(track_id) && hammerOn(key, track_id, first_column, note, ratio, root_only)) return;
+  if (release_reported && chorded(track_id) && !strikes && hammerOn(key, track_id, first_column, note, ratio, root_only)) return;
+  if (strikes && !root_only && chord_line_.active() && chord_line_.track_id == track_id) endChordLine();
   if (!release_reported) {
     // Nothing reports a release: no key is held, so a line cannot be.
     bass_line_ = Line();
@@ -259,6 +288,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     if (!tenor_key) playNote(track_id, column, note, correctionForRatio(track_id, ratio));
     Held h{track_id, column};
     h.root = root_only;
+    h.strikes = strikes;
     h.note = note;
     h.ratio = ratio;
     h.order = next_order_++;
@@ -351,8 +381,6 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     body_.slots.push_back(upper ? std::optional<int>(upper->value) : std::nullopt);
   }
   body_.shifted = shifted;
-  body_.replaces = replaces && !shifted;
-  replaced_step_ = -1;
   body_.ratio = ratio;
   body_.note = note;
   arpeggio_ = Arpeggio();
@@ -361,7 +389,16 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   arpeggio_.values = values;
   for (const auto & voice : voices) arpeggio_.corrections.push_back(correctionForRatio(track_id, voice.ratio));
   if (stack) {
-    for (auto & voice : voices) arpeggio_.columns.push_back(voice.column);
+    std::vector<Controller::TakeVoice> recorded;
+    for (std::size_t i = 0; i < voices.size(); i++) {
+      auto & voice = voices[i];
+      voice.column = freeColumn(track_id, voice.column);
+      arpeggio_.columns.push_back(voice.column);
+      const bool spread = !levels.spread.empty();
+      recorded.push_back({voice.column, voice.value, spread ? velocityOf(voice.spread.percent) : constants::DEFAULT_NOTE_ON_VELOCITY, spread ? voice.spread.seconds : std::chrono::duration<double>(kArpeggioStep).count() * static_cast<double>(i), correctionForRatio(track_id, voice.ratio)});
+    }
+    if (!listened) body_.take_step = controller_.recordTakeChord(track_id, recorded, !shifted);
+    if (body_.take_step >= 0) body_.taken = arpeggio_.columns;
   }
   arpeggio_.next = controller_.now();
   if (!levels.spread.empty()) {
@@ -373,6 +410,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
   if (release_reported) {
     Held h{track_id, -1};
     h.body = true;
+    h.strikes = strikes;
     h.note = note;
     held_[key] = h;
     arpeggio_.with_key = true;
@@ -411,20 +449,14 @@ void ChordPlayer::release(int key) {
   bool body = it->second.body;
   held_.erase(it);
   // The body sounds as long as its key is down; a root's release leaves it alone.
-  if (body && body_.key == key) {
-    for (auto column : body_.columns) stopNote(body_.track_id, column);
-    if (arpeggio_.with_key) arpeggio_ = Arpeggio();
-    body_ = Body();
-  }
+  if (body && body_.key == key) stopBody();
 }
 
 void ChordPlayer::playArpeggio(std::chrono::steady_clock::time_point now) {
   while (!arpeggio_.values.empty() && now >= (arpeggio_.times.empty() ? arpeggio_.next : arpeggio_.times.front())) {
     int column = freeColumn(arpeggio_.track_id, arpeggio_.columns.empty() ? arpeggio_.from_column : arpeggio_.columns.front());
     if (!arpeggio_.columns.empty()) arpeggio_.columns.erase(arpeggio_.columns.begin());
-    // The transport can reach the next step between the notes: there the closing note replaces the Alto alone.
-    if (arpeggio_.with_key && body_.replaces) replaced_step_ = controller_.clearTakeColumns(arpeggio_.track_id, replaced_step_ < 0 ? chords::kBassColumns : chords::kAltoFirst, chords::kSopranoFirst, replaced_step_);
-    sendNote(arpeggio_.track_id, column, arpeggio_.values.front(), arpeggio_.velocities.empty() ? constants::DEFAULT_NOTE_ON_VELOCITY : arpeggio_.velocities.front(), arpeggio_.with_key || audition_.recorded, arpeggio_.corrections.empty() ? std::nullopt : arpeggio_.corrections.front());
+    sendNote(arpeggio_.track_id, column, arpeggio_.values.front(), arpeggio_.velocities.empty() ? constants::DEFAULT_NOTE_ON_VELOCITY : arpeggio_.velocities.front(), false, arpeggio_.corrections.empty() ? std::nullopt : arpeggio_.corrections.front());
     (arpeggio_.with_key ? body_.columns : audition_.columns).push_back(column);
     arpeggio_.values.erase(arpeggio_.values.begin());
     if (!arpeggio_.corrections.empty()) arpeggio_.corrections.erase(arpeggio_.corrections.begin());
@@ -465,7 +497,7 @@ void ChordPlayer::tick() {
   while (!later_.empty()) {
     auto due = std::find_if(later_.begin(), later_.end(), [&](const Later & l) { return now >= l.at; });
     if (due == later_.end()) break;
-    sendNote(due->track_id, due->column, due->note, due->velocity, true, due->correction);
+    sendNote(due->track_id, due->column, due->note, due->velocity, false, due->correction); // recorded with its chord
     later_.erase(due);
   }
   if (audition_.active && !audition_.held && now >= audition_.until) endAudition();
@@ -585,7 +617,7 @@ bool ChordPlayer::startLine(Line & line, bool bass, int track_id) {
     const Held * base = nullptr;
     int base_key = -1;
     for (auto & [key, held] : held_) {
-      if (held.root && held.track_id == track_id && (!base || held.order < base->order)) {
+      if (held.root && !held.strikes && held.track_id == track_id && (!base || held.order < base->order)) {
         base = &held;
         base_key = key;
       }
@@ -604,7 +636,7 @@ bool ChordPlayer::startLine(Line & line, bool bass, int track_id) {
     }
     return true;
   }
-  if (body_.key < 0 || body_.track_id != track_id || held_.count(body_.key) == 0) return false;
+  if (body_.key < 0 || body_.track_id != track_id || held_.count(body_.key) == 0 || held_.at(body_.key).strikes) return false;
   // Notes still to sound have their columns now.
   if (arpeggio_.with_key) playArpeggio(controller_.now() + std::chrono::hours(1));
   line.track_id = track_id;
@@ -682,7 +714,8 @@ void ChordPlayer::hammerTo(Line & line, bool bass, const LineKey & target) {
   aimed = voice_leading_ ? hammer::voiceLead(sounding, aimed) : hammer::retarget(sounding, aimed, shift);
   auto moves = hammer::plan(sounding, aimed);
   const int code = hammer::rowGlideCode(moves).value_or(1);
-  if (!bass && body_.replaces) replaced_step_ = controller_.clearTakeColumns(line.track_id, chords::kBassColumns, chords::kSopranoFirst, replaced_step_);
+  // Every note of the line is recorded anew: a line of Tenors (chord keys without Shift, bass keys with it) replaces as a Tenor does.
+  if (isStack(line.track_id) && line.track_id != listening_ && bass == line.shifted) controller_.clearTakeTenor(line.track_id, bass ? altoTakenNow(line.track_id) : std::vector<int>());
   auto correctionAt = [&](int value) -> std::optional<double> {
     for (const auto & aim : result.columns) if (aim && aim->value == value) return correctionForRatio(line.track_id, aim->ratio);
     return std::nullopt;

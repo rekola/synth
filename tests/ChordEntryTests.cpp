@@ -1838,7 +1838,7 @@ TEST(a_closing_note_goes_in_the_first_alto_column_over_what_was_there) {
     CHECK(entered(f, {'V'}) == (V{-1, F - 53, C, F}));
   }
   {
-    // A row whose Alto holds a chord loses it to a Tenor: the two seldom fit.
+    // A row whose Alto holds a chord loses it to a Tenor; what is in the Soprano's column stays.
     ChordFixture f;
     f.group();
     CHECK(entered(f, {'q'}) == (V{-1, -1, -1, C, E, G, Asu, 53 + C}));
@@ -1846,7 +1846,7 @@ TEST(a_closing_note_goes_in_the_first_alto_column_over_what_was_there) {
     f.downShift('z');
     f.wait();
     f.upShift('z');
-    CHECK(trimmed(f.row(0)) == (V{-1, C - 53, G - 53, C}));
+    CHECK(trimmed(f.row(0)) == (V{-1, C - 53, G - 53, C, -1, -1, -1, 53 + C}));
   }
 }
 
@@ -1879,7 +1879,7 @@ TEST(a_second_chord_on_the_same_row_replaces_the_closing_note) {
   }
 }
 
-// A key's register fits what is on its row only where a Bass meets an Alto; the other notes of the cursor go.
+// A Bass and an Alto leave each other and clear the rest; a Tenor clears the Alto alone.
 TEST(notes_that_do_not_fit_a_new_bass_or_chord_are_cleared) {
   {
     // A Bass keeps the Alto and clears the Tenor.
@@ -1891,13 +1891,13 @@ TEST(notes_that_do_not_fit_a_new_bass_or_chord_are_cleared) {
     CHECK(entered(f, {'z'}, 0) == (V{C - kBassOffset, -1, -1, C, E, G, Asu, 53 + C}));
   }
   {
-    // An Alto keeps the Bass and clears the Tenor.
+    // A Tenor keeps the Bass and the Soprano's column.
     ChordFixture f;
     f.group();
     CHECK(entered(f, {'z', 'q'}, 0) == (V{C - kBassOffset, -1, -1, C, E, G, Asu, 53 + C}));
     f.press(cellui::Key::Up);
     f.chord_keys_shifted = false;
-    CHECK(entered(f, {'w'}, 0) == (V{-1, Ds - 53, Ds - 53 - 31, Ds}));
+    CHECK(entered(f, {'w'}, 0) == (V{C - kBassOffset, Ds - 53, Ds - 53 - 31, Ds, -1, -1, -1, 53 + C}));
   }
   {
     // The whole Alto goes with the Tenor, also the columns the cursor does not reach.
@@ -3227,12 +3227,17 @@ namespace {
 enum class Writing { STOPPED,
                      TRANSPORT,
                      TAKE };
+// What enters the Tenor: a pad, a chord key, a bass key with Shift.
+enum class From { PAD,
+                  KEY,
+                  BASS_KEY };
 struct RegisterFixture : StackFixture {
   using Cell = std::pair<int, std::string>; // the note from middle C, and its correction as written
   static inline const Cell kNone{-1, ""};
   static inline const Cell kOff{-999, ""};
 
   Writing writing;
+  From from = From::PAD;
   Pads pads;
   explicit RegisterFixture(Writing writing_, Scale scale = Scale::OTONAL) : StackFixture(4, false, scale, writing_ != Writing::TAKE), writing(writing_), pads(*this) {}
 
@@ -3241,9 +3246,9 @@ struct RegisterFixture : StackFixture {
     return writing == Writing::TAKE ? song.getClips(id)[0].getLeafPattern() : resolveEditTarget(song, id, 0).pattern;
   }
   std::pair<int, int> cell(int column) { return noteColumnOf(controller->getSong(), stack_id, column); }
-  void write(int column, const Note & note) {
+  void write(int column, const Note & note, int row = 0) {
     Song::Edit edit(controller->getSong(), "test note", Song::Edit::Kind::CONTENT);
-    patternOf(cell(column).first).setNote(0, cell(column).second, note);
+    patternOf(cell(column).first).setNote(row, cell(column).second, note);
   }
   // Fills row 0: a Bass, a Tenor, this Alto and a Soprano, then lets the writing begin there.
   void fill(const V & alto) {
@@ -3274,10 +3279,32 @@ struct RegisterFixture : StackFixture {
     }
   }
   void hold(int x = 3, int y = 1) {
-    pads.pad(LaunchpadPadEvent::PRESS, 100, x, y);
+    if (from == From::PAD) pads.pad(LaunchpadPadEvent::PRESS, 100, x, y);
+    if (from == From::KEY) downPlain('q');
+    if (from == From::BASS_KEY) downShift('z');
     for (int i = 0; i < 5; i++) advance(std::chrono::milliseconds(10));
   }
-  void letGo(int x = 3, int y = 1) { pads.pad(LaunchpadPadEvent::RELEASE, 0, x, y); }
+  void letGo(int x = 3, int y = 1) {
+    if (from == From::PAD) pads.pad(LaunchpadPadEvent::RELEASE, 0, x, y);
+    if (from == From::KEY) upPlain('q');
+    if (from == From::BASS_KEY) upShift('z');
+  }
+  // Moves the transport, or the live clock of a take, to a row and a part of it.
+  void at(int row, double part = 0.0) {
+    PlaybackInfo info = controller->getPlaybackInfo();
+    info.setIsPlaying(true);
+    info.setAbsolutePos(row);
+    info.setLiveClock(row);
+    info.setSampleInterval(1000);
+    info.setSamplePos(static_cast<int>(1000 * part));
+    controller->setPlaybackInfo(info);
+    ui->step();
+  }
+  // An entry of its own: an Alto, with a note in each of the other registers' columns.
+  std::vector<Cell> putChord(int row) {
+    for (int column = 0; column < chords::kAltoWidth; column++) write(column, Note(kC + 100 + column, 100, 0), row);
+    return cells(row);
+  }
   std::vector<Cell> cells(int row = 0) {
     std::vector<Cell> out;
     for (int column = 0; column < chords::kAltoWidth; column++) {
@@ -3291,34 +3318,38 @@ struct RegisterFixture : StackFixture {
 } // namespace
 
 // A pad's Tenor takes the place of the Tenor and, its closing note being the Alto's anchor, of the whole Alto, whatever Alto that
-// was; the Bass and the Soprano stay. The same in the editor, with the transport running and in a take over a clip.
-TEST(a_pads_tenor_replaces_the_tenor_and_the_alto_and_nothing_else) {
+// was; the Bass and the Soprano stay. A key's does the same, and all alike in the editor, with the transport running and in a take
+// over a clip.
+TEST(a_tenor_replaces_the_tenor_and_the_alto_and_nothing_else) {
   using R = RegisterFixture;
   for (auto writing : {Writing::STOPPED, Writing::TRANSPORT, Writing::TAKE}) {
     for (auto kind : {Scale::OTONAL, Scale::UTONAL}) {
       // The pad's own Alto, one that does not fit, one of its anchor alone, and none.
       for (const V & alto : {V{0, 17, 31, 43}, V{9, 26, 40, 50}, V{0}, V{}}) {
-        R f(writing, kind);
-        f.fill(alto);
-        const auto before = f.cells();
-        f.hold();
-        const auto levels = chords::chordLevels(chords::ScaleChords(kind, Tuning::EDO53, f.controller->getSong().getKey()), std::nullopt, kC, chords::kTenorWidth, {{kC, 0}});
-        std::vector<R::Cell> expected(static_cast<std::size_t>(chords::kAltoWidth), R::kNone);
-        expected.front() = before.front();
-        expected.back() = before.back();
-        for (std::size_t i = 0; i < 3; i++) {
-          if (const auto & column = levels.upper[i]) expected[i + 1] = {column->value - kC, fxOf(gamut::kExtendedDiamond[column->ratio].ratio)};
-          CHECK(expected[i + 1] != R::kNone);
+        for (auto from : {From::PAD, From::KEY, From::BASS_KEY}) {
+          R f(writing, kind);
+          f.from = from;
+          f.fill(alto);
+          const auto before = f.cells();
+          f.hold();
+          const auto levels = chords::chordLevels(chords::ScaleChords(kind, Tuning::EDO53, f.controller->getSong().getKey()), std::nullopt, kC, chords::kTenorWidth, {{kC, 0}});
+          std::vector<R::Cell> expected(static_cast<std::size_t>(chords::kAltoWidth), R::kNone);
+          expected.front() = before.front();
+          expected.back() = before.back();
+          for (std::size_t i = 0; i < 3; i++) {
+            if (const auto & column = levels.upper[i]) expected[i + 1] = {column->value - kC, fxOf(gamut::kExtendedDiamond[column->ratio].ratio)};
+            CHECK(expected[i + 1] != R::kNone);
+          }
+          CHECK(f.cells() == expected);
+          CHECK(expected[3].first == 0); // the closing note, for an upward and a downward Tenor
+          f.letGo();
+          CHECK(f.cells() == expected);
+          if (writing == Writing::TAKE) continue; // a take is one step as a whole
+          f.execute("undo");
+          CHECK(f.cells() == before);
+          f.execute("undo-redo");
+          CHECK(f.cells() == expected);
         }
-        CHECK(f.cells() == expected);
-        CHECK(expected[3].first == 0); // the closing note, for an upward and a downward Tenor
-        f.letGo();
-        CHECK(f.cells() == expected);
-        if (writing == Writing::TAKE) continue; // a take is one step as a whole
-        f.execute("undo");
-        CHECK(f.cells() == before);
-        f.execute("undo-redo");
-        CHECK(f.cells() == expected);
       }
     }
   }
@@ -3481,6 +3512,263 @@ TEST(a_pad_pressed_under_a_held_alto_key_writes_the_tenors_columns) {
   CHECK(f.stackRow(0) == (V{-1, C - 53, G - 53, C, -1, -1, -1, 53 + C}));
   pads.pad(LaunchpadPadEvent::RELEASE);
   f.upShift('q');
+}
+
+// The note's off gives way to whatever note is on the row the key is let go on, in the editor and in a take.
+TEST(a_release_leaves_the_notes_of_the_row_it_comes_on) {
+  for (auto writing : {Writing::TRANSPORT, Writing::TAKE}) {
+    for (auto from : {From::PAD, From::KEY, From::BASS_KEY}) {
+      for (bool occupied : {true, false}) {
+        RegisterFixture f(writing);
+        f.from = from;
+        f.fill({});
+        f.at(1);
+        f.hold();
+        f.at(4);
+        const auto later = occupied ? f.putChord(4) : f.cells(4);
+        f.letGo();
+        if (occupied) {
+          CHECK(f.cells(4) == later);
+          continue;
+        }
+        const auto cells = f.cells(4);
+        for (std::size_t i = 0; i < cells.size(); i++) CHECK(cells[i] == (i >= 1 && i <= 3 ? RegisterFixture::kOff : RegisterFixture::kNone));
+      }
+    }
+  }
+}
+
+// The same for one note: of a key, of a MIDI key, and of a pad in a take on a track.
+TEST(a_single_notes_release_leaves_the_note_of_the_row_it_comes_on) {
+  for (bool occupied : {true, false}) {
+    ChordFixture f;
+    f.press(' ');
+    transportAt(f, 1);
+    f.downPlain('q');
+    transportAt(f, 4);
+    if (occupied) putNote(f, 4, 0, 9);
+    f.upPlain('q');
+    CHECK(f.row(1) == (V{C}));
+    CHECK(f.row(4).size() == 1 && emptyCell(f, 4, 0) == false && offAt(f, 4, 0) == !occupied);
+  }
+  for (bool occupied : {true, false}) {
+    RegisterFixture f(Writing::TRANSPORT);
+    f.fill({});
+    f.at(1);
+    f.midi(MidiEvent::NOTE_ON);
+    CHECK(f.cells(1)[0].first > -999 && f.cells(1)[0] != RegisterFixture::kNone);
+    f.at(4);
+    const auto later = occupied ? f.putChord(4) : f.cells(4);
+    f.midi(MidiEvent::NOTE_OFF);
+    if (occupied)
+      CHECK(f.cells(4) == later);
+    else
+      CHECK(f.cells(4)[0] == RegisterFixture::kOff);
+  }
+}
+
+// A pad another has taken the place of has no say over the columns any more: held on over many rows and let go, it neither
+// clears, ends nor stops anything of the chord after it, nor what is on the rows passed.
+TEST(a_superseded_pad_held_on_leaves_the_chord_after_it_alone) {
+  for (auto writing : {Writing::TRANSPORT, Writing::TAKE}) {
+    RegisterFixture f(writing);
+    f.fill({});
+    f.at(1);
+    f.hold();
+    f.at(3);
+    f.hold(4, 1);
+    const auto second = f.cells(3);
+    f.at(5);
+    f.letGo(4, 1); // the newest first: the held one does not come back
+    const auto ended = f.cells(5);
+    CHECK(ended[1] == RegisterFixture::kOff && ended[3] == RegisterFixture::kOff);
+    std::vector<std::vector<RegisterFixture::Cell>> later;
+    for (int row = 6; row < 10; row++) later.push_back(f.putChord(row));
+    f.events(PlaybackControlEvent::STOP_NOTE);
+    for (int row = 6; row < 10; row++) f.at(row);
+    f.letGo();
+    CHECK(f.events(PlaybackControlEvent::STOP_NOTE).empty());
+    for (int row = 6; row < 10; row++) CHECK(f.cells(row) == later[static_cast<std::size_t>(row - 6)]);
+    CHECK(f.cells(3) == second && f.cells(5) == ended);
+  }
+}
+
+// The members of a chord start one after the other; where the row ends between them the chord is still one entry, on the row its
+// key fell on, and the next row keeps what it has.
+TEST(a_chord_whose_notes_cross_the_end_of_a_row_is_recorded_on_one) {
+  for (bool quantize : {false, true}) {
+    for (auto from : {From::PAD, From::KEY, From::BASS_KEY}) {
+      for (int sounded : {0, 1, 2}) {
+        RegisterFixture f(Writing::TAKE);
+        f.from = from;
+        {
+          Song::Edit edit(f.controller->getSong(), "test");
+          f.controller->getSong().setRecordQuantize(quantize);
+        }
+        f.fill({9, 26, 40, 50});
+        const auto next = f.putChord(3), before = f.putChord(2);
+        // Raw, the row ends after the key; quantized, its middle is where the nearest row changes.
+        f.at(quantize ? 1 : 2, quantize ? 0.51 : 0.99);
+        const double after = quantize ? 0.49 : 0.0;
+        if (from == From::PAD) f.pads.pad(LaunchpadPadEvent::PRESS);
+        if (from == From::KEY) f.downPlain('q');
+        if (from == From::BASS_KEY) f.downShift('z');
+        for (int i = 0; i < sounded; i++) f.advance(std::chrono::milliseconds(6));
+        f.at(quantize ? 2 : 3, after);
+        // Quantized, on past the middle of the next.
+        if (quantize) f.at(2, 0.6);
+        for (int i = 0; i < 5; i++) f.advance(std::chrono::milliseconds(10));
+        const auto cells = f.cells(2);
+        CHECK(cells.front() == before.front() && cells.back() == before.back());
+        CHECK(cells[1].first == -53 && cells[2].first == G - 53 && cells[3].first == 0);
+        for (std::size_t i = 4; i <= 6; i++) CHECK(cells[i] == RegisterFixture::kNone);
+        CHECK(f.cells(3) == next);
+        // The spread is in the delays, which end with the row; quantized there is none.
+        std::vector<int> delays;
+        for (int column = 1; column <= 3; column++) delays.push_back(f.patternOf(f.cell(column).first).getNote(2, f.cell(column).second).getDelay());
+        CHECK(std::is_sorted(delays.begin(), delays.end()));
+        CHECK(quantize ? delays == std::vector<int>({0, 0, 0}) : delays[0] >= 250);
+        f.letGo();
+        CHECK(f.cells(3) == next); // its row has notes: no off
+      }
+    }
+  }
+}
+
+// In a row with room for them the notes keep their spread.
+TEST(a_recorded_chord_keeps_the_time_between_its_notes) {
+  chords::seedHumanizer(7);
+  RegisterFixture f(Writing::TAKE);
+  f.fill({});
+  f.at(2, 0.1);
+  f.hold();
+  std::vector<int> delays;
+  for (int column = 1; column <= 3; column++) delays.push_back(f.patternOf(f.cell(column).first).getNote(2, f.cell(column).second).getDelay());
+  CHECK(delays[0] >= 25 && delays[0] < delays[1] && delays[1] < delays[2] && delays[2] < 60);
+}
+
+// A pad strikes its chord though another is held, whatever becomes of it, and the first ends only itself.
+TEST(overlapping_pads_strike_in_every_mode) {
+  enum class Mode { STOPPED,
+                    TRANSPORT,
+                    TAKE,
+                    PLAYED };
+  for (auto mode : {Mode::STOPPED, Mode::TRANSPORT, Mode::TAKE, Mode::PLAYED}) {
+    StackFixture f(4, false, Scale::OTONAL, mode != Mode::PLAYED);
+    Pads pads(f);
+    if (mode == Mode::TRANSPORT) f.press(' ');
+    if (mode == Mode::TAKE) {
+      f.controller->armTrack(f.stack_id);
+      for (auto id : f.parts) f.controller->armClipTrackRecording(id, 0, f.parts);
+    }
+    pads.pad(LaunchpadPadEvent::PRESS);
+    f.wait();
+    auto & queue = f.controller->getPlaybackEventQueue();
+    while (queue.hasEvents()) queue.pop();
+    pads.pad(LaunchpadPadEvent::PRESS, 100, 4, 1);
+    f.wait();
+    int struck = 0, stopped = 0, glides = 0;
+    auto count = [&] {
+      struck = stopped = glides = 0;
+      while (queue.hasEvents()) {
+        const auto type = queue.pop()->getType();
+        struck += type == PlaybackControlEvent::PLAY_NOTE;
+        stopped += type == PlaybackControlEvent::STOP_NOTE;
+        glides += type == PlaybackControlEvent::GLIDE_NOTE;
+      }
+    };
+    count();
+    CHECK(struck == 3 && stopped == 3 && glides == 0);
+    pads.pad(LaunchpadPadEvent::RELEASE);
+    f.wait();
+    count();
+    CHECK(struck == 0 && stopped == 0 && glides == 0);
+    pads.pad(LaunchpadPadEvent::RELEASE, 0, 4, 1);
+    f.wait();
+    count();
+    CHECK(struck == 0 && stopped == 3 && glides == 0);
+  }
+}
+
+// The computer keyboard's keys still hammer, and a pad pressed over their line ends it: the keys let go later touch nothing.
+TEST(a_pad_over_a_hammer_line_strikes_its_tenor) {
+  for (bool armed : {true, false}) {
+    StackFixture f(4, false, Scale::OTONAL, armed);
+    Pads pads(f);
+    f.downShift('q'); // an Alto
+    f.wait();
+    f.events(PlaybackControlEvent::GLIDE_NOTE);
+    f.downShift('t');
+    f.wait();
+    CHECK(!f.events(PlaybackControlEvent::GLIDE_NOTE).empty());
+    pads.pad(LaunchpadPadEvent::PRESS);
+    f.wait();
+    const auto struck = f.events(PlaybackControlEvent::PLAY_NOTE);
+    std::set<std::pair<int, int>> tracks;
+    for (auto & e : struck) tracks.emplace(e[0], e[2] - kC);
+    CHECK(tracks == (std::set<std::pair<int, int>>{{partWith(f, 'T'), C - 53}, {partWith(f, 'T'), G - 53}, {partWith(f, 'A'), C}}));
+    f.upShift('t');
+    f.upShift('q');
+    f.wait();
+    CHECK(f.events(PlaybackControlEvent::STOP_NOTE).empty());
+    pads.pad(LaunchpadPadEvent::RELEASE);
+    CHECK(f.events(PlaybackControlEvent::STOP_NOTE).size() == 3);
+  }
+}
+
+// A note without a fifth takes the place of a whole Tenor: the fifth goes.
+TEST(a_lone_tenor_replaces_a_whole_one) {
+  for (auto writing : {Writing::STOPPED, Writing::TRANSPORT, Writing::TAKE}) {
+    RegisterFixture f(writing, Scale::DIAMOND);
+    f.fill({9, 26, 40, 50});
+    const auto before = f.cells();
+    f.hold(5, 3); // F♯↑ 7/5
+    const auto cells = f.cells();
+    const auto fx = fxOf({7, 5});
+    CHECK(cells == (std::vector<RegisterFixture::Cell>{before[0], {Fsu - 53, fx}, RegisterFixture::kNone, {Fsu, fx}, RegisterFixture::kNone, RegisterFixture::kNone, RegisterFixture::kNone, before[7]}));
+  }
+}
+
+// A Tenor pad over a held Alto key, in a take and with the transport running: the Alto ends, the Tenor is in its own columns, and
+// the Alto key's release adds nothing.
+TEST(a_tenor_pad_over_a_held_alto_key_is_recorded_as_a_tenor) {
+  for (auto writing : {Writing::TRANSPORT, Writing::TAKE}) {
+    RegisterFixture f(writing);
+    f.fill({});
+    f.at(1);
+    f.downShift('q');
+    f.wait();
+    CHECK(f.cells(1)[4].first == E);
+    f.at(4);
+    f.hold();
+    const auto cells = f.cells(4);
+    CHECK(cells[1].first == C - 53 && cells[2].first == G - 53 && cells[3].first == C);
+    for (std::size_t i = 4; i <= 7; i++) CHECK(cells[i] == RegisterFixture::kOff); // the Alto's notes end there
+    f.at(6);
+    f.upShift('q');
+    for (auto & cell : f.cells(6)) CHECK(cell == RegisterFixture::kNone);
+    f.at(8);
+    f.letGo();
+    CHECK(f.cells(8)[1] == RegisterFixture::kOff && f.cells(8)[4] == RegisterFixture::kNone);
+  }
+}
+
+// A Bass held through a chord's entry and release is written and ended by its own key.
+TEST(a_bass_recorded_under_a_tenor_ends_with_its_own_key) {
+  for (auto writing : {Writing::TRANSPORT, Writing::TAKE}) {
+    RegisterFixture f(writing);
+    f.fill({});
+    f.at(1);
+    f.downPlain('z');
+    f.at(2);
+    f.hold();
+    f.at(4);
+    f.letGo();
+    CHECK(f.cells(4)[0] == RegisterFixture::kNone && f.cells(4)[1] == RegisterFixture::kOff);
+    f.at(6);
+    f.upPlain('z');
+    CHECK(f.cells(6)[0] == RegisterFixture::kOff && f.cells(6)[1] == RegisterFixture::kNone);
+  }
 }
 
 // A pad on a track of its own plays one note.
