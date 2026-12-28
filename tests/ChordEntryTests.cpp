@@ -2784,6 +2784,59 @@ TEST(chord_stack_cursor_extent) {
   CHECK(first[2] - first[1] < 20);
 }
 
+// In Live View each track marks its own row; with the group selected the line runs on over the divider between its tracks,
+// while they are on the same row.
+TEST(chord_stack_row_line_in_live_view_covers_the_divider_between_its_tracks) {
+  for (bool smooth : {false, true}) {
+    cellui::DisplayInfo display;
+    display.smooth_scroll = smooth;
+    display.cell_borders = true; // the cursor's box is a border, so what fills a row is its line
+    StackFixtureOn<TerminalHost> f(2, false, Scale::OTONAL, false, display);
+    auto & song = f.controller->getSong();
+    {
+      Song::Edit edit(song, "clips");
+      for (auto id : f.parts) {
+        Clip clip(id);
+        clip.setLength(16);
+        song.addClip(std::move(clip));
+      }
+    }
+    f.execute("live-view");
+    for (int i = 0; i < 6 && f.focused() != "pattern-editor"; i++) f.otherWindow();
+    CHECK(f.focused() == "pattern-editor");
+    CHECK(song.getCurrentTrackId() == f.stack_id);
+    f.press(cellui::Key::Down);
+    f.press(cellui::Key::Down);
+    for (int i = 0; i < 20; i++) f.elapse(std::chrono::milliseconds(20));
+    // How many cells of the screen the lines fill.
+    auto filled = [&]() {
+      double cells = 0;
+      if (smooth) {
+        for (const auto & layer : f.terminal.info().backdrops) {
+          if (layer.scroll && layer.scroll->cols > 60 && layer.scroll->band && layer.scroll->band->alpha > 0.0f) cells += layer.scroll->band->cols;
+        }
+        return cells;
+      }
+      const auto tint = StyleProvider().window_bg_color.blend(StyleProvider::kRowTintAlpha, StyleProvider().cursor_row_tint_color);
+      const auto & frame = f.terminal.frame();
+      for (int r = 0; r < frame.rows(); r++) {
+        for (int c = 0; c < frame.cols(); c++) {
+          if (frame.at(r, c).bg && *frame.at(r, c).bg == tint) cells++;
+        }
+      }
+      return cells;
+    };
+    const auto group = filled();
+    f.press(cellui::Key::Right, kModCtrl); // into the first track
+    CHECK(song.getCurrentTrackId() == f.parts[0]);
+    for (int i = 0; i < 20; i++) f.elapse(std::chrono::milliseconds(20));
+    const auto track = filled();
+    if (group != track + 1) std::fprintf(stderr, "smooth %d: %g %g\n%s\n", smooth, group, track, f.text().c_str());
+    CHECK(track > 0);
+    CHECK(group == track + 1);
+  }
+}
+
 TEST(chord_stack_armed_midi_note_goes_to_the_first_instrument_and_sounds) {
   for (const char * layout : {"II", "DII", "INI"}) {
     auto f = StackFixture::withLayout(layout);
