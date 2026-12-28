@@ -533,8 +533,8 @@ routings, which are idle where the new one lacks the parameter.
 The order, each step testable alone: the model and file; the compiler and the curve; the rack; the outline, commands and
 documents.
 
-**Phase 2, afterwards:** routings on a group, which replace "a group's LFO"; percussion tracks; the `biquadFilter`; hertz;
-restart with each note.
+**Phase 2, afterwards:** routings on a group, which replace "a group's LFO"; percussion tracks; the `biquadFilter`.
+Hertz and restart with each note are built.
 
 **Phase 3: pitch, volume and aftertouch.** Built. Aftertouch reaches each note's own parameters; a filter around a
 track does not take it. The pressure floor is still to be tuned on hardware.

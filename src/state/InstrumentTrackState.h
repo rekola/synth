@@ -81,7 +81,7 @@
                           static thread_local std::array<ModulationScratch, kVoiceCurves> scratch;
                           std::array<const float *, kVoiceCurves> modulation;
                           for (size_t c = 0; c < curves_.size(); c++) modulation[c] = curves_[c].render(frames, context, getTrackId(), scratch[c]);
-                          const bool pressed_pitch = pressure_depth_[kPitchCurve] != 0.0f;
+                          const bool own_pitch = voice_curves_.perVoice(kPitchCurve);
                           auto & pending_events = context.getPendingEvents(getTrackId());
                           auto & pending_azimuth = context.getPendingAzimuthTicks(getTrackId());
                           auto & pending_slides = context.getPendingPitchSlides(getTrackId());
@@ -214,7 +214,7 @@
                             const float * volume = modulation[kVolumeCurve];
                             for (auto * wobble : {&vibrato_, &tremolo_})
                               if (wobble->framesLeft() > 0) render_size = std::min(render_size, wobble->framesLeft());
-                            const bool bent = pitch || vibrato_.active() || pressed_pitch, shaken = tremolo_.active();
+                            const bool bent = pitch || vibrato_.active() || own_pitch, shaken = tremolo_.active();
                             if (bent || shaken) render_size = std::min(render_size, kPitchChunk);
 
                             advancePitchSlides(render_size, global_cents_, context.globalPitchCents(i + render_size));
@@ -222,8 +222,8 @@
                             advanceOvertoneGlides(render_size);
                             // Told also when it has just ended, so no voice keeps an old curve.
                             for (size_t c = 0; c < curves_.size(); c++) {
-                              // What pressure moves is set per voice, as it is rendered.
-                              if (c == kPitchCurve || c == kVolumeCurve || pressure_depth_[c] != 0.0f || (!modulation[c] && !modulating_[c])) continue;
+                              // What differs from note to note is set per voice, as it is rendered.
+                              if (c == kPitchCurve || c == kVolumeCurve || voice_curves_.perVoice(c) || (!modulation[c] && !modulating_[c])) continue;
                               for (auto & [column, voices] : voices_)
                                 for (auto & voice : voices) voice->setModulation(voiceCurveTarget(static_cast<int>(c)), modulation[c] ? modulation[c] + i : nullptr);
                             }
@@ -242,6 +242,10 @@
                                 for (auto & voice : voices) voice->setPitchOffset(start, end);
                             }
                             for (size_t c = 0; c < curves_.size(); c++) chunk_curves_[c] = modulation[c] ? modulation[c] + i : nullptr;
+                            const RowStart * row = context.getRows().at(i);
+                            const int tempo_samples = std::max(1, context.getChannelConfiguration().getSampleInterval(static_cast<int>(context.getBpm(0))));
+                            chunk_row_samples_ = row ? std::max(1, row->row_samples) : tempo_samples;
+                            chunk_tempo_samples_ = tempo_samples;
                             chunks.emplace_back(i, renderVoices(render_size));
                             if (shaken) {
                               const int sample_rate = getChannelConfiguration().getAudioOutSampleRate();
@@ -253,7 +257,7 @@
                             }
                             i += render_size;
                           }
-                          for (size_t c = 0; c < curves_.size(); c++) modulating_[c] = modulation[c] != nullptr || pressure_depth_[c] != 0.0f;
+                          for (size_t c = 0; c < curves_.size(); c++) modulating_[c] = modulation[c] != nullptr || voice_curves_.perVoice(c);
                         } else {
                           applyAllControls(context, frames);
                         }
@@ -306,27 +310,60 @@
                         return scratch[curve];
                       }
 
-                      // The voice's own pressure, added to what the track's sources move.
+                      // What `spec`, counted from the voice's start, adds `frames` after the
+                      // chunk's first; found every ModulationCurve::kStep frames of its age.
+                      void addNoteTerms(const CurveSpec & spec, const VoiceState & voice, int offset, float * values, int frames) const {
+                        const double rate = getChannelConfiguration().getAudioOutSampleRate();
+                        const double rows_per_frame = 1.0 / chunk_row_samples_;
+                        const double now = voice.getAgeFrames(), from = now + offset;
+                        auto value = [&](double age) {
+                          float sum = 0.0f;
+                          for (const auto & term : spec.terms()) {
+                            const double per_second = rate / (timedInSeconds(term.source) ? chunk_tempo_samples_ : chunk_row_samples_);
+                            const double rows = timedInSeconds(term.source) ? age / rate * per_second : voice.getAgeRows() + (age - now) * rows_per_frame;
+                            float wave = sourceValue(term.source, rows, per_second);
+                            if (!term.two_sided) wave = 0.5f * (wave + 1.0f);
+                            sum += wave * term.depth;
+                          }
+                          return sum;
+                        };
+                        constexpr int kStep = ModulationCurve::kStep;
+                        double grid = std::floor(from / kStep) * kStep;
+                        for (int k = 0; k < frames; grid += kStep) {
+                          const float a = value(grid), step = (value(grid + kStep) - a) / kStep;
+                          for (; k < frames && from + k < grid + kStep; k++) values[k] += a + step * static_cast<float>(from + k - grid);
+                        }
+                      }
+
+                      // What differs from note to note: the voice's own pressure and the
+                      // sources that restart with it, added to what the track's sources move.
                       void prepareVoice(VoiceState & voice, int frames) override {
                         const float per_sample = std::exp(-1.0f / (kPressureSeconds * static_cast<float>(getChannelConfiguration().getAudioOutSampleRate())));
                         const float from = voice.getSourcePressure(), to = voice.getSourcePressureTarget();
                         voice.advanceSourcePressure(std::pow(per_sample, static_cast<float>(frames)));
                         volume_pressed_ = false;
                         for (size_t c = 0; c < curves_.size(); c++) {
-                          const float depth = pressure_depth_[c];
-                          if (depth == 0.0f) continue;
+                          if (!voice_curves_.perVoice(c)) continue;
+                          const float depth = voice_curves_.pressure[c];
+                          const auto & spec = voice_curves_.note[c];
                           if (c == kPitchCurve) {
-                            voice.setPitchOffset(chunk_pitch_start_ + depth * from, chunk_pitch_end_ + depth * voice.getSourcePressure());
+                            float start = 0.0f, end = 0.0f;
+                            if (!spec.empty()) {
+                              addNoteTerms(spec, voice, 0, &start, 1);
+                              addNoteTerms(spec, voice, frames, &end, 1);
+                            }
+                            voice.setPitchOffset(chunk_pitch_start_ + start + depth * from, chunk_pitch_end_ + end + depth * voice.getSourcePressure());
                             continue;
                           }
                           float * values = pressedScratch(c).data(frames);
-                          // The sources' own volume is applied to the track; only the pressure's is here.
+                          // The sources' own volume is applied to the track; only the voice's is here.
                           const float * sources = c == kVolumeCurve ? nullptr : chunk_curves_[c];
                           float pressure = from;
                           for (int k = 0; k < frames; k++) {
                             pressure = to + (pressure - to) * per_sample;
                             values[k] = depth * pressure + (sources ? sources[k] : 0.0f);
                           }
+                          if (!spec.empty()) addNoteTerms(spec, voice, 0, values, frames);
                           if (c == kVolumeCurve) {
                             volume_pressed_ = true;
                             pressed_volume_ = values;
@@ -334,6 +371,7 @@
                             voice.setModulation(voiceCurveTarget(static_cast<int>(c)), values);
                           }
                         }
+                        voice.advanceAge(frames, chunk_row_samples_);
                       }
                       void finishVoice(AudioBuffer & buffer) override {
                         if (volume_pressed_) scaleByDecibels(buffer, pressed_volume_, buffer.numberOfFrames());
@@ -346,7 +384,7 @@
                         routing_generation_ = tracks->generation;
                         auto found = tracks->curves.find(getTrackId());
                         for (size_t i = 0; i < curves_.size(); i++) curves_[i].set(found == tracks->curves.end() ? nullptr : &found->second.voice[i]);
-                        pressure_depth_ = found == tracks->curves.end() ? std::array<float, kVoiceCurves>{} : found->second.pressure;
+                        voice_curves_ = found == tracks->curves.end() ? TrackCurves{} : found->second;
                       }
 
                       // Note-on, shared by both a track's pattern-driven note-on (render(frames,
@@ -759,12 +797,13 @@
                       bool pitch_offset_set_ = false;
                       // The parameters its routings move, and which voices were last given a curve.
                       std::array<ModulationCurve, kVoiceCurves> curves_;
-                      std::array<float, kVoiceCurves> pressure_depth_{};
+                      TrackCurves voice_curves_; // what of it is per voice: the pressure and `note`
                       // What prepareVoice() hands the voice, and what of the chunk it starts from.
                       const float * pressed_volume_ = nullptr;
                       std::array<const float *, kVoiceCurves> chunk_curves_{};
                       double chunk_pitch_start_ = 0.0, chunk_pitch_end_ = 0.0;
                       bool volume_pressed_ = false;
+                      int chunk_row_samples_ = 1, chunk_tempo_samples_ = 1;
                       uint64_t routing_generation_ = 0;
                       std::array<bool, kVoiceCurves> modulating_{};
                       std::unordered_map<int, float> column_pressure_;

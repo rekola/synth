@@ -81,16 +81,24 @@ class ModulationCurve {
       if (origins) end = origins->nextAfter(from, end);
 
       const double rows_per_second = static_cast<double>(sample_rate_) / row_samples;
+      const double tempo_rows_per_second = static_cast<double>(sample_rate_) / free_samples;
       auto value = [&](int frame) {
         float sum = 0.0f;
         for (const auto & term : spec_.terms()) {
-          float wave = sourceValue(term.source, position(frame), rows_per_second);
+          // Hertz count the song's time at its tempo, which swing does not move.
+          float wave = sourceValue(term.source, position(frame), timedInSeconds(term.source) ? tempo_rows_per_second : rows_per_second);
           if (!term.two_sided) wave = 0.5f * (wave + 1.0f);
           sum += wave * term.depth;
         }
         return sum;
       };
 
+      // A change of tempo moves where a speed in hertz is in its cycle.
+      if (tempo_samples_ != free_samples) {
+        for (const auto & term : spec_.terms())
+          if (following_ && timedInSeconds(term.source)) changed_ = true;
+        tempo_samples_ = free_samples;
+      }
       if (changed_ || (following_ && std::fabs(position(from) - expected_rows_) > 0.05)) {
         ramp_from_ = last_;
         ramp_left_ = ramp_frames_;
@@ -119,6 +127,7 @@ class ModulationCurve {
  private:
   int sample_rate_;
   int ramp_frames_;
+  int tempo_samples_ = 0;
   CurveSpec spec_;
   double free_rows_ = 0.0, expected_rows_ = 0.0;
   float last_ = 0.0f, ramp_from_ = 0.0f;

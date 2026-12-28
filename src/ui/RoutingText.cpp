@@ -40,9 +40,10 @@ std::string obstacle(const Song & song, int track_id, const Routing & routing) {
       if (fm->getIndex() <= 0.0f) return "The modulation index is 0: there is nothing to multiply";
     }
   }
+  if (source && routing.around_track && restartsWithNotes(source->settings)) return "It restarts with each note: it does not move a filter around the track";
   if (auto lfo = source ? std::get_if<dsp::LfoSettings>(&source->settings) : nullptr) {
     const double rows_per_second = song.getTempo() * 4.0 / 60.0;
-    if (rows_per_second > 0.0 && lfo->rows > 0.0f && rows_per_second / lfo->rows > dsp::kMaxLfoHertz)
+    if (lfo->rate == dsp::LfoSettings::Rate::ROWS && rows_per_second > 0.0 && lfo->rows > 0.0f && rows_per_second / lfo->rows > dsp::kMaxLfoHertz)
       return fmt::format("Held to {} Hz at this tempo", static_cast<int>(dsp::kMaxLfoHertz));
   }
   return {};

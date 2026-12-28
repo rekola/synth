@@ -193,6 +193,13 @@ class VoiceState : public TreeNode<VoiceState> {
   // The pressure as a routing's source, apart from the value above, which rests
   // at 1. Set on a track's own voices, not passed to their children. Frozen when
   // the note is let go, so that a later note's pressure leaves it alone.
+  double getAgeFrames() const { return age_frames_; }
+  double getAgeRows() const { return age_rows_; }
+  void advanceAge(int frames, int row_samples) {
+    age_frames_ += frames;
+    age_rows_ += static_cast<double>(frames) / row_samples;
+  }
+
   void setSourcePressure(float pressure) {
     if (!pressure_frozen_) pressure_target_ = pressure;
   }
@@ -394,6 +401,8 @@ class VoiceState : public TreeNode<VoiceState> {
   }
 
  private:
+  // How long this note has sounded, in frames and in rows.
+  double age_frames_ = 0.0, age_rows_ = 0.0;
   float pressure_ = 0.0f, pressure_target_ = 0.0f;
   bool pressure_frozen_ = false;
   float aftertouch_ = 1.0f;
