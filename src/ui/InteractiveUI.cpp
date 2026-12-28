@@ -1507,6 +1507,7 @@ InteractiveUI::renderComponents(bool refresh) {
   }
   pattern_editor_->setLivePlayheads(std::move(playheads));
 
+  updateDegreeSource();
   if (degree_panel_fits_) updateDegreePanel();
 
   // Only what the current view shows (see layout()) - a hidden widget
@@ -1637,28 +1638,67 @@ bool InteractiveUI::scaleHasDegrees() const {
   return chords::ScaleChords(song.getScale(), song.getTuning(), song.getKey()).hasChords();
 }
 
+void InteractiveUI::updateDegreeSource() {
+  using Kind = DegreeSource::Kind;
+  const auto & song = getController().getSong();
+  const auto & live = getController().liveNotes();
+  const auto & entered = pattern_editor_->lastEntered();
+  auto & source = degree_source_;
+  std::vector<std::pair<int, RowAddress>> positions;
+  for (int track_id : song.getPlayableTrackIds()) {
+    if (pattern_editor_->selectedLiveScene(track_id)) positions.emplace_back(track_id, pattern_editor_->getLivePosition(track_id));
+  }
+  const bool moved = positions != source.positions && entered.steps == source.steps;
+  if (getController().getPlaybackInfo().isPlaying() || source.song != &song) {
+    source.kind = Kind::POSITIONS;
+  } else if (entered.notes != source.notes) {
+    source.kind = Kind::ENTERED;
+  } else if (live.strikes() != source.strikes) {
+    // Notes written sound too, some of them later than they are written.
+    const bool written = source.kind == Kind::ENTERED && pattern_editor_->writesNotes() &&
+                         std::any_of(entered.at.begin(), entered.at.end(), [&](const auto & at) { return at.first == live.lastTrack(); });
+    if (!written) source.kind = Kind::STRUCK;
+  } else if (moved) {
+    source.kind = Kind::POSITIONS;
+  }
+  source.song = &song;
+  source.strikes = live.strikes();
+  source.notes = entered.notes;
+  source.steps = entered.steps;
+  source.positions = std::move(positions);
+}
+
 // The song's position for the degree graph: with the transport running, what each track plays, a clip or the arrangement;
-// stopped, where each track's own position was left.
+// stopped, what degree_source_ says.
 void InteractiveUI::updateDegreePanel() {
   const auto & song = getController().getSong();
   const auto & info = getController().getPlaybackInfo();
   const auto playheads = getController().getClipPlayer().playheads();
   std::vector<DegreeGraphPanel::TrackRow> places;
+  auto addClip = [&](int track_id, int index, int row) {
+    const auto clips = song.getClips(track_id);
+    if (index < 0 || row < 0 || index >= static_cast<int>(clips.size())) return;
+    const auto clip = clips[static_cast<size_t>(index)];
+    const int length = std::max(clip.getLength(), 1);
+    if (clip.hasSample() || (row >= length && !clip.isLooping())) return;
+    places.push_back({track_id, clip.getLeafPattern(), row % length});
+  };
+  if (degree_source_.kind == DegreeSource::Kind::STRUCK) {
+    degree_panel_->show(song, places, &getController().liveNotes());
+    return;
+  }
+  if (degree_source_.kind == DegreeSource::Kind::ENTERED) {
+    for (auto & [track_id, at] : pattern_editor_->lastEntered().at) addClip(track_id, at.block, at.row);
+    degree_panel_->show(song, places);
+    return;
+  }
   for (int track_id : song.getPlayableTrackIds()) {
-    auto addClip = [&](int index, int row) {
-      const auto clips = song.getClips(track_id);
-      if (index < 0 || row < 0 || index >= static_cast<int>(clips.size())) return;
-      const auto clip = clips[static_cast<size_t>(index)];
-      const int length = std::max(clip.getLength(), 1);
-      if (clip.hasSample() || (row >= length && !clip.isLooping())) return;
-      places.push_back({track_id, clip.getLeafPattern(), row % length});
-    };
     if (auto playhead = playheads.find(track_id); playhead != playheads.end() && playhead->second.row >= 0) {
-      addClip(playhead->second.clip_index, playhead->second.row);
+      addClip(track_id, playhead->second.clip_index, playhead->second.row);
     } else if (!info.isPlaying()) {
       if (!pattern_editor_->selectedLiveScene(track_id)) continue;
       const auto at = pattern_editor_->getLivePosition(track_id);
-      addClip(at.block, at.row);
+      addClip(track_id, at.block, at.row);
     } else if (auto * live = info.getLiveTrack(track_id); !live || !live->isTakenOver()) {
       const int row = info.getAbsolutePosition();
       // A placed clip has a playhead, and a placed stop silences the track's own notes.

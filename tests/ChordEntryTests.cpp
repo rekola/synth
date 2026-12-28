@@ -5076,3 +5076,112 @@ TEST(a_chord_goes_to_the_audio_thread_whole_whichever_way_it_is_played) {
     while (queue.hasEvents()) CHECK(queue.pop()->getType() != PlaybackControlEvent::PLAY_NOTE);
   }
 }
+
+namespace {
+// A track's clip, 16 rows with a G at row 4, chosen in the pattern editor of Live View, beside the degree graph.
+struct DegreeGraphFixture : ChordFixture {
+  explicit DegreeGraphFixture(bool armed) : ChordFixture(Scale::OTONAL, {}, armed) {
+    group();
+    const int group_id = controller->getSong().getCurrentTrackId();
+    {
+      auto & song = controller->getSong();
+      Song::Edit edit(song, "clip");
+      auto clip = song.ensureClipAt(track_id, 0);
+      clip.setId(song.generateUniqueClipId());
+      clip.setLength(16);
+      clip.setLooping(true);
+      Note note(kC - 53 + G, 100);
+      note.setTuningCorrection(Ratio(3, 2).correctionCents(53));
+      clip.getLeafPattern().setNote(4, 0, note);
+    }
+    execute("live-view");
+    resize(70, 220);
+    controller->clip_selected.emit(track_id, 0);
+    ui->step();
+    controller->getSong().setCurrentTrackId(group_id); // its chord stack: the keys give chords
+    ui->step();
+    for (int i = 0; i < 6 && focused() != "pattern-editor"; i++) execute("other-window");
+    CHECK(focused() == "pattern-editor");
+  }
+  std::string degree() {
+    const auto parts = driver.parts(driver.find(cellui::Role::Graph, "Degrees"));
+    return parts.empty() ? std::string() : parts.front().name;
+  }
+  bool hasNotes(int r) {
+    for (auto & note : controller->getSong().getClips(track_id)[0].getLeafPattern().getNotes(r)) {
+      if (note.isDefined()) return true;
+    }
+    return false;
+  }
+  void play(char key) {
+    down(key);
+    wait();
+    up(key);
+    wait();
+  }
+};
+} // namespace
+
+TEST(the_live_degree_graph_shows_the_chord_auditioned_while_stopped) {
+  DegreeGraphFixture f(false);
+  f.play('r');
+  CHECK(f.controller->liveNotes().lastStruck().size() > 2);
+  CHECK(f.degree() == "F");
+  CHECK(!f.hasNotes(0));
+  f.advance(std::chrono::seconds(3)); // it stays after the chord has ended
+  CHECK(f.degree() == "F");
+  f.play('q');
+  CHECK(f.degree() == "C");
+  for (int i = 0; i < 4; i++) f.press(cellui::Key::Down); // the song's position again: the G
+  CHECK(f.degree() == "G");
+}
+
+TEST(the_live_degree_graph_shows_the_chord_written_on_an_armed_track) {
+  DegreeGraphFixture f(true);
+  for (int i = 0; i < 3; i++) f.press(cellui::Key::Down);
+  f.play('r'); // the cursor steps on to the G below
+  CHECK(f.hasNotes(3));
+  CHECK(f.degree() == "F");
+  f.advance(std::chrono::seconds(3));
+  CHECK(f.degree() == "F");
+  f.press(cellui::Key::Down);
+  f.press(cellui::Key::Up);
+  f.press(cellui::Key::Up);
+  f.press(cellui::Key::Up);
+  f.press(cellui::Key::Down);
+  CHECK(f.degree() == "F"); // the row it is written on
+}
+
+TEST(the_live_degree_graph_shows_a_written_chord_that_does_not_sound) {
+  DegreeGraphFixture f(true);
+  {
+    auto & song = f.controller->getSong();
+    Song::Edit edit(song, "monitor");
+    for (int id : song.getPlayableTrackIds()) {
+      song.editTrack(id, [](Track & track) {
+        if (auto * leaf = dynamic_cast<LeafTrack *>(&track)) leaf->setMonitor(LeafTrack::Monitor::OFF);
+      });
+    }
+  }
+  f.play('r');
+  CHECK(f.hasNotes(0));
+  CHECK(f.degree() == "F");
+}
+
+TEST(the_live_degree_graph_leaves_the_auditioned_chord_when_the_transport_starts) {
+  DegreeGraphFixture f(false);
+  f.play('r');
+  CHECK(f.degree() == "F");
+  PlaybackInfo info;
+  info.setIsPlaying(true);
+  info.setTempo(120);
+  LiveTrackInfo live;
+  live.clip_index = 0;
+  info.setLiveTracks({{f.track_id, live}});
+  info.setLiveClock(5);
+  f.controller->setPlaybackInfo(info);
+  f.ui->step();
+  CHECK(f.degree() == "G");
+  f.play('q'); // played over the song: not part of it
+  CHECK(f.degree() == "G");
+}

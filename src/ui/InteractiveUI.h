@@ -8,6 +8,7 @@
 #include <cellui/InfoModal.h>
 #include <cellui/InputDispatcher.h>
 #include "UI.h"
+#include "PatternSource.h"
 #include "StyleProvider.h"
 #include "../playback/InputEvent.h"
 #include <cellui/KeyReader.h>
@@ -322,6 +323,19 @@ class InteractiveUI : public UI {
   bool laid_out_degrees_ = false;
   bool scaleHasDegrees() const;
   void updateDegreePanel();
+  // What the degree graph follows while the transport is stopped: the tracks' positions until something is played or written,
+  // and then that, until the user moves a position.
+  struct DegreeSource {
+    enum class Kind { POSITIONS,
+                      STRUCK,
+                      ENTERED };
+    Kind kind = Kind::POSITIONS;
+    const Song * song = nullptr;
+    unsigned long long strikes = 0, notes = 0, steps = 0; // seen so far
+    std::vector<std::pair<int, RowAddress>> positions;
+  };
+  DegreeSource degree_source_;
+  void updateDegreeSource();
   // The global octave stepper - see Spinner.h and Controller::
   // getGlobalOctave(). Lives inline in the info bar's own row (see
   // layout()), always-on and click-activatable like pattern_editor_.

@@ -67,7 +67,7 @@ void ChordPlayer::send(std::unique_ptr<PlaybackControlEvent> event) {
   if (gathering_ > 0)
     gathered_.push_back(std::move(event));
   else
-    controller_.getPlaybackEventQueue().push(std::move(event));
+    controller_.sendNoteEvent(std::move(event));
 }
 
 void ChordPlayer::sendGathered() {
@@ -78,7 +78,7 @@ void ChordPlayer::sendGathered() {
     events.push_back(std::move(gathered_[i]));
   }
   gathered_.clear();
-  controller_.getPlaybackEventQueue().pushAll(std::move(events));
+  controller_.sendNoteEvents(std::move(events));
 }
 
 void ChordPlayer::sendNote(int track_id, int column, int note, int velocity, bool recorded, std::optional<double> correction, double delay) {

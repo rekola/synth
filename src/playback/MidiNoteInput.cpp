@@ -83,7 +83,7 @@ MidiNoteInput::handle(const MidiEvent & ev, Controller & controller, int track_i
       controller.chordPlayer().release(kChordKeyBase + ev.getNote());
       return false;
     }
-    queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, buffer, held.track_id, held.column));
+    controller.sendNoteEvent(make_unique<PlaybackControlEvent>(PlaybackControlEvent::STOP_NOTE, buffer, held.track_id, held.column));
     if (!options.write) return false;
     auto target = resolve(held.track_id);
     if (!controller.ownsNoteColumn(held.track_id, held.column, held.owner) || !Controller::takesOff(target.pattern->getNote(target.effective_row, held.column))) return false;
@@ -110,7 +110,7 @@ MidiNoteInput::handle(const MidiEvent & ev, Controller & controller, int track_i
       return false;
     }
     if (controller.isMonitoring(track_id)) {
-      queue.push(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, buffer, track_id, column, note_value, velocity::from7(ev.getVelocity())));
+      controller.sendNoteEvent(make_unique<PlaybackControlEvent>(PlaybackControlEvent::PLAY_NOTE, buffer, track_id, column, note_value, velocity::from7(ev.getVelocity())));
     }
     if (!options.write) return false;
     auto target = resolve(track_id);

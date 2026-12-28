@@ -14,6 +14,7 @@
 #include <vector>
 
 class DegreePanelModel;
+class LiveNotes;
 class Song;
 
 // The degrees of the song's scale as a small map, the same graph as the degree graph dialog's: the ones the song goes through in the accent colour, the others
@@ -29,8 +30,9 @@ class DegreeGraphPanel : public ScopePanel {
     PatternView pattern;
     int row;
   };
-  // Shows the song at these places. What has not changed since the last call is not looked at again.
-  void show(const Song & song, const std::vector<TrackRow> & places);
+  // Shows the song at these places, or the chord last struck of `live` instead. What has not changed since the last call is
+  // not looked at again.
+  void show(const Song & song, const std::vector<TrackRow> & places, const LiveNotes * live = nullptr);
 
   // The width of a panel `rows` high whose graph is as wide as it is high.
   int squareCols(int rows) const;
@@ -52,5 +54,9 @@ class DegreeGraphPanel : public ScopePanel {
   int key_ = 0;
   std::optional<Version> version_;
   std::vector<std::pair<doc::NodeId, int>> places_;
+  std::optional<unsigned long long> strikes_; // of the live notes shown
+  // The live chord shown, and the position before it: the notes of one chord begin one by one, and those before the last decide nothing.
+  unsigned long long live_chord_ = 0;
+  std::optional<std::size_t> before_chord_;
   std::set<std::size_t> used_;
 };
