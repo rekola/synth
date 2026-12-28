@@ -1460,7 +1460,7 @@ TEST(terminal_ui_live_view_pattern_editor_selects_a_group_with_no_clips) {
     }
     return false;
   };
-  CHECK(click("T A S 1"));
+  CHECK(click("1 FM"));
   CHECK(parts.size() == 2 && song.getCurrentTrackId() == parts[1]);
   CHECK(click("group"));
   CHECK(song.getCurrentTrackId() == stack);

@@ -2588,8 +2588,8 @@ TEST(chord_stack_effect_wrappers_preserve_registers_and_note_entry) {
   f.ui->step();
   CHECK(ChordStack::isGrouped(song, f.parts[0]));
   CHECK(ChordStack::isGrouped(song, f.parts[1]));
-  CHECK(ChordStack::registersIn(song, f.parts[0]) == "B");
-  CHECK(ChordStack::registersIn(song, f.parts[1]) == "T A S");
+  CHECK(f.registers(0) == "B");
+  CHECK(f.registers(1) == "T A S");
   CHECK(ChordStack::leadOf(song, f.stack_id) == f.parts[0]);
   CHECK(ChordStack::holds(song, f.stack_id, f.parts[1]));
   f.tap('z');

@@ -55,12 +55,6 @@ static const Track * parentGroup(const Track & track, int track_id) {
 
 bool ChordStack::isGrouped(const Song & song, int track_id) { return parentGroup(song.getMasterTrack(), track_id) != nullptr; }
 
-std::string ChordStack::registersIn(const Song & song, int track_id) {
-  auto group = parentGroup(song.getMasterTrack(), track_id);
-  auto stack = group ? of(song, group->getInternalId()) : std::nullopt;
-  return stack ? stack->registersOf(track_id) : "";
-}
-
 int ChordStack::registerStart(int index) const {
   // The Soprano is not played: its one column is where the Alto's closing note goes.
   const int starts[] = {0, chords::kBassColumns, chords::kAltoFirst, chords::kAltoFirst + chords::kAltoColumns, chords::kAltoWidth};

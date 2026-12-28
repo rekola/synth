@@ -736,7 +736,7 @@ removing or reordering the tracks changes it:
 | 3 | B | T | A S | |
 | 4 | B | T | A | S |
 
-Each track's heading shows its registers. To reach the group, move left or right by tracks: it is a stop just before its
+To reach the group, move left or right by tracks: it is a stop just before its
 first track. A click on the group's heading selects it too.
 
 On the group the cursor covers every column of the stack and is as high as the edit step, and nothing changes its width.

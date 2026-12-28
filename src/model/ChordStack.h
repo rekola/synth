@@ -22,8 +22,6 @@ class ChordStack {
   static int leadOf(const Song & song, int track_id);
   // Whether `child_id` plays registers of group `group_id`'s stack.
   static bool holds(const Song & song, int group_id, int child_id);
-  // The registers a track has in its group's stack, such as "B T"; empty outside one.
-  static std::string registersIn(const Song & song, int track_id);
   // Whether the track belongs directly to a group, including through single-track effects.
   static bool isGrouped(const Song & song, int track_id);
 
