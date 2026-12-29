@@ -535,6 +535,6 @@ int main(int argc, char *argv[]) {
   }
 #endif
 
-  return 0;
+  return ui.exitStatus();
 #endif
 }

@@ -62,6 +62,7 @@
 #include <clocale>
 #include <cassert>
 #ifndef _WIN32
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 #include <memory>
@@ -2387,9 +2388,10 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   // a duplicate of it here, before it's overwritten, so every future write
   // to fd 2 can still reach it too (see the out_pipe-draining branch
   // below) - a real terminal (isatty true, ordinary interactive use, no
-  // redirection) has no such separate destination to preserve, so this
-  // stays -1 and nothing is duplicated.
-  int real_stderr_fd = isatty(STDERR_FILENO) ? -1 : dup(STDERR_FILENO);
+  // redirection) has no such separate destination to preserve, so nothing
+  // is duplicated there while the UI is up.
+  const bool mirror_stderr = !isatty(STDERR_FILENO);
+  const int real_stderr_fd = dup(STDERR_FILENO);
 
   dup2(out_pipe[1], STDERR_FILENO); // redirect stderr to the pipe
   close(out_pipe[1]);
@@ -2431,7 +2433,7 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
 #else
     char buffer[4096];
     int r = read(out_pipe[0], buffer, 4096);
-    if (real_stderr_fd >= 0 && r > 0) {
+    if (mirror_stderr && real_stderr_fd >= 0 && r > 0) {
       // Raw bytes, not the line-split/status-line text below - this
       // is a faithful mirror of what stderr would have received
       // without the redirect above, not a reformatted copy. Loops to
@@ -2474,7 +2476,22 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
     for (auto & ev : evs) deliver(ev);
   });
 
-  if (!shouldClose()) app_.run();
+  if (!shouldClose()) exit_status_ = app_.run();
+
+#ifndef _WIN32
+  // Give stderr back. What the loop had no turn left to read goes to a redirected stderr as before, and
+  // to a terminal when the display failed: that is the reason the program ends, and no status line shows it.
+  if (real_stderr_fd >= 0) {
+    fflush(stderr);
+    dup2(real_stderr_fd, STDERR_FILENO);
+    close(real_stderr_fd);
+    fcntl(out_pipe[0], F_SETFL, fcntl(out_pipe[0], F_GETFL) | O_NONBLOCK);
+    char buffer[4096];
+    for (ssize_t n; (n = read(out_pipe[0], buffer, sizeof buffer)) > 0;) {
+      if (mirror_stderr || exit_status_ != 0) fwrite(buffer, 1, static_cast<size_t>(n), stderr);
+    }
+  }
+#endif
 }
 
 // One turn of the application's loop, whoever drives it (run(), step(), settle()):
