@@ -197,7 +197,7 @@ class ChordPlayer {
   int freeColumn(int track_id, int from) const;
   // The tuning a track's notes are in; none where the track is gone.
   std::optional<Tuning> tuningOf(int track_id) const;
-  void playNote(int track_id, int column, int note, std::optional<double> correction = std::nullopt);
+  void playNote(int track_id, int column, int note, std::optional<double> correction = std::nullopt, int percent = 100); // of the default velocity
   std::optional<double> correctionForRatio(int track_id, std::optional<std::size_t> ratio) const;
   void stopBody();
   // One Tenor sounds on a track, whichever way it was entered: a new one ends the one before it, its notes still to sound

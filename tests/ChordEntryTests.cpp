@@ -256,9 +256,9 @@ V lowered(V steps) {
 }
 
 // The effect cell a ratio's correction is written as.
-std::string fxOf(Ratio ratio) {
+std::string fxOf(Ratio ratio, int edo = 53) {
   Note note(kC, 100);
-  note.setTuningCorrection(ratio.correctionCents(53));
+  note.setTuningCorrection(ratio.correctionCents(edo));
   return std::string(note.getFx());
 }
 
@@ -1561,7 +1561,7 @@ TEST(a_chord_key_joining_a_held_bass_never_rewrites_the_mid) {
   CHECK(row[0] == -1); // Shift: the Tenor of F, no Bass
   CHECK(row[1] == F - 53);
   CHECK(row[2] == C);
-  CHECK((V(row.begin() + 3, row.end())) == (V{F, -1, -1, -1, 53 + C})); // F is not the anchor of C's Alto: it is replaced
+  CHECK(trimmed(V(row.begin() + 3, row.end())) == V{F}); // F is not the anchor of C's Alto: it is replaced
 }
 
 // The bass is always two octaves below the chord keys; the root octave commands are gone.
@@ -2007,7 +2007,7 @@ TEST(a_closing_note_goes_in_the_first_alto_column_over_what_was_there) {
     CHECK(entered(f, {'V'}) == (V{-1, F - 53, C, F}));
   }
   {
-    // A row whose Alto holds a chord loses it to a Tenor; what is in the Soprano's column stays.
+    // A row whose Alto holds a chord loses it to a Tenor, with its closing note.
     ChordFixture f;
     f.group();
     CHECK(entered(f, {'q'}) == (V{-1, -1, -1, C, E, G, Asu, 53 + C}));
@@ -2015,7 +2015,7 @@ TEST(a_closing_note_goes_in_the_first_alto_column_over_what_was_there) {
     f.downShift('z');
     f.wait();
     f.upShift('z');
-    CHECK(trimmed(f.row(0)) == (V{-1, C - 53, G - 53, C, -1, -1, -1, 53 + C}));
+    CHECK(trimmed(f.row(0)) == (V{-1, C - 53, G - 53, C}));
   }
 }
 
@@ -2060,13 +2060,13 @@ TEST(notes_that_do_not_fit_a_new_bass_or_chord_are_cleared) {
     CHECK(entered(f, {'z'}, 0) == (V{C - kBassOffset, C - 53, G - 53, C, E, G, Asu, 53 + C}));
   }
   {
-    // A Tenor keeps the Bass and the Soprano's column.
+    // A Tenor keeps the Bass.
     ChordFixture f;
     f.group();
     CHECK(entered(f, {'z', 'q'}, 0) == (V{C - kBassOffset, -1, -1, C, E, G, Asu, 53 + C}));
     f.press(cellui::Key::Up);
     f.chord_keys_shifted = false;
-    CHECK(entered(f, {'w'}, 0) == (V{C - kBassOffset, Ds - 53, Asu - 53, Ds, -1, -1, -1, 53 + C}));
+    CHECK(entered(f, {'w'}, 0) == (V{C - kBassOffset, Ds - 53, Asu - 53, Ds}));
   }
   {
     // The whole Alto goes with the Tenor, also the columns the cursor does not reach.
@@ -3303,6 +3303,97 @@ TEST(a_register_gets_its_columns_with_its_first_notes) {
   CHECK(g.leaf(g.parts[2]).getMinNoteColumns() == 1);
 }
 
+// A root whose chord ends at the Tenor still closes it: the note gets its column wherever the Alto is, with other registers on the
+// track or alone.
+TEST(a_closing_note_gets_its_column_for_a_root_without_an_alto) {
+  for (int count : {1, 2, 3, 4}) {
+    for (bool pad : {false, true}) {
+      StackFixture f(count, false, Scale::DIAMOND);
+      const auto closing = noteColumnOf(f.controller->getSong(), f.stack_id, chords::kAltoFirst);
+      if (pad) {
+        Pads pads(f);
+        pads.pad(LaunchpadPadEvent::PRESS, 100, 1, 5); // D♯ 7/6
+        pads.pad(LaunchpadPadEvent::RELEASE, 0, 1, 5);
+      } else {
+        f.tap(static_cast<char>(keyFor("D♯", Scale::DIAMOND)));
+      }
+      const auto notes = f.leafNotesOf(closing.first, 0);
+      CHECK(static_cast<int>(notes.size()) == closing.second + 1);
+      CHECK(!notes.empty() && notes.back().isNoteOn() && notes.back().getValue() == kC + 12);
+      CHECK(f.leaf(closing.first).getMinNoteColumns() == closing.second + 1);
+      f.execute("undo");
+      CHECK(f.leaf(closing.first).getMinNoteColumns() == 1);
+    }
+  }
+}
+
+// The Bass and the Alto are humanized as the Tenor is: their velocities vary from entry to entry, and so do an Alto's delays, which
+// rise from its lowest note.
+TEST(every_register_is_humanized) {
+  std::set<int> bass, alto, delays;
+  for (int i = 0; i < 12; i++) {
+    StackFixture f(4);
+    f.tap('z');
+    f.tapShifted('q');
+    const auto low = f.leafNotesOf(f.parts[0], 0);
+    const auto high = f.leafNotesOf(f.parts[2], f.leafNotesOf(f.parts[2], 0).empty() ? 1 : 0);
+    CHECK(low.size() == 1 && low[0].getDelay() == 0);
+    CHECK(high.size() == 4);
+    if (low.empty() || high.size() < 4) return;
+    bass.insert(low[0].getVelocity());
+    CHECK(high[0].getDelay() == 0);
+    for (std::size_t n = 1; n < 4; n++) {
+      CHECK(high[n].getDelay() > high[n - 1].getDelay());
+      alto.insert(high[n].getVelocity());
+      delays.insert(high[n].getDelay() - high[n - 1].getDelay());
+    }
+  }
+  CHECK(bass.size() > 1);
+  CHECK(alto.size() > 1);
+  CHECK(delays.size() > 1);
+}
+
+// Two degrees on one key of a coarser tuning are written, sounded and built on at the ratio of the key pressed.
+TEST(roots_that_share_a_key_are_entered_at_their_own_ratios) {
+  struct Pair {
+    Tuning tuning;
+    Scale scale;
+    std::array<const char *, 2> names;
+    std::array<Ratio, 2> ratios;
+  };
+  const std::vector<Pair> pairs = {
+      {Tuning::EDO31, Scale::OTONAL, {"F", "F↑"}, {Ratio{4, 3}, Ratio{27, 20}}},
+      {Tuning::EDO31, Scale::UTONAL, {"G", "G↓"}, {Ratio{3, 2}, Ratio{40, 27}}},
+      {Tuning::EDO19, Scale::OTONAL, {"F", "F↑"}, {Ratio{4, 3}, Ratio{27, 20}}},
+      {Tuning::EDO19, Scale::OTONAL, {"E", "D𝄪"}, {Ratio{5, 4}, Ratio{49, 40}}},
+      {Tuning::EDO19, Scale::UTONAL, {"G", "G↓"}, {Ratio{3, 2}, Ratio{40, 27}}},
+      {Tuning::EDO19, Scale::UTONAL, {"A♭", "A♭↑"}, {Ratio{8, 5}, Ratio{80, 49}}},
+  };
+  for (auto & [tuning, scale, names, ratios] : pairs) {
+    const int edo = edoStepsFor(tuning);
+    CHECK(ratios[0].steps(edo) == ratios[1].steps(edo));
+    CHECK(fxOf(ratios[0], edo) != fxOf(ratios[1], edo));
+    for (std::size_t i = 0; i < 2; i++) {
+      const char key = static_cast<char>(keyFor(names[i], scale));
+      for (bool group : {false, true}) {
+        StackFixture f(4, false, scale);
+        f.controller->getSong().setTuning(tuning);
+        f.ui->step();
+        if (!group) f.press(cellui::Key::Right, kModCtrl); // the group's first track
+        f.tap(key);
+        const auto notes = f.leafNotesOf(group ? f.parts[1] : f.parts[0], 0);
+        CHECK(!notes.empty() && std::string(notes[0].getFx()) == fxOf(ratios[i], edo));
+        if (!group) continue;
+        const auto closing = f.leafNotesOf(f.parts[2], 0);
+        CHECK(!closing.empty() && std::string(closing[0].getFx()) == fxOf(ratios[i], edo));
+        const auto at = std::find_if(gamut::kExtendedDiamond.begin(), gamut::kExtendedDiamond.end(), [&](const GamutNote & note) { return note.ratio == ratios[i]; });
+        const auto chord = chords::anchoredChords(scale, static_cast<std::size_t>(at - gamut::kExtendedDiamond.begin())).front();
+        CHECK(notes.size() == 2 && std::string(notes[1].getFx()) == fxOf(gamut::kExtendedDiamond[chord.notes[1]].ratio, edo));
+      }
+    }
+  }
+}
+
 TEST(chord_stack_refuses_commands_that_need_one_track) {
   auto f = StackFixture::withLayout("DII");
   f.put(f.drum, 0, 0, 38);
@@ -3616,6 +3707,110 @@ TEST(a_tenor_replaces_the_tenor_and_the_alto_and_nothing_else) {
         }
       }
     }
+  }
+}
+
+// The Alto's own closing note, in the column after it, goes with the Alto: entered with it, or read from the notes.
+TEST(a_tenor_clears_the_closing_note_of_the_alto_it_replaces) {
+  using R = RegisterFixture;
+  for (auto writing : {Writing::STOPPED, Writing::TRANSPORT, Writing::TAKE}) {
+    for (auto from : {From::PAD, From::KEY, From::BASS_KEY}) {
+      for (bool held : {false, true}) {
+        if (held && from == From::KEY) continue; // a chord key over a held one hammers on, in the Alto
+        R f(writing);
+        f.from = from;
+        f.fill({9, 26, 40, 50});
+        if (held) {
+          f.downShift('w'); // D♯'s Alto and its closing note, still held under the Tenor
+          for (int i = 0; i < 5; i++) f.advance(std::chrono::milliseconds(10));
+          CHECK(f.cells().back().first == 12 + 53);
+        } else {
+          f.write(chords::kSopranoFirst, Note(kC + 9 + 53, 100, 0));
+        }
+        f.hold();
+        const auto after = f.cells();
+        CHECK(after[3].first == 0);
+        for (std::size_t i = 4; i < after.size(); i++) CHECK(after[i] == R::kNone);
+        f.letGo();
+      }
+    }
+  }
+}
+
+// A supporting note has no fifth and no closing note: its pad takes the place of the Tenor alone. An Alto on the row stays, but
+// not the closing note of the Tenor that goes.
+TEST(a_supporting_pad_plays_one_note_and_leaves_an_alto) {
+  using R = RegisterFixture;
+  const int up = 4 - 53; // C♯↑ 21/20 in the Tenor
+  for (auto writing : {Writing::STOPPED, Writing::TRANSPORT, Writing::TAKE}) {
+    for (const V & alto : {V{0, 17, 31, 43}, V{13, 26, 40}, V{13}, V{}}) { // 13 is the Tenor's anchor (kC - 40) an octave up
+      R f(writing);
+      f.fill(alto);
+      const auto before = f.cells();
+      f.events(PlaybackControlEvent::PLAY_NOTE);
+      f.hold(3, 3);
+      const auto played = f.events(PlaybackControlEvent::PLAY_NOTE);
+      CHECK(played.size() == 1 && played[0][0] == f.parts[1] && played[0][2] == kC + up);
+      auto expected = before;
+      expected[1] = {up, fxOf(Ratio{21, 20})};
+      expected[2] = R::kNone;
+      if (alto.size() == 1) expected[3] = R::kNone;
+      CHECK(f.cells() == expected);
+      f.letGo(3, 3);
+      CHECK(f.cells() == expected);
+      if (writing == Writing::TAKE) continue;
+      f.execute("undo");
+      CHECK(f.cells() == before);
+    }
+  }
+}
+
+// A pad ends the chord held before it, whatever its own note is: on one row that chord goes, its Alto or closing note too.
+TEST(a_supporting_pad_takes_the_place_of_a_held_chord) {
+  using R = RegisterFixture;
+  for (auto writing : {Writing::STOPPED, Writing::TRANSPORT, Writing::TAKE}) {
+    for (bool alto : {false, true}) {
+      R f(writing);
+      f.fill({});
+      const auto before = f.cells();
+      if (alto) {
+        f.downShift('q');
+      } else {
+        f.hold();
+      }
+      for (int i = 0; i < 5; i++) f.advance(std::chrono::milliseconds(10));
+      CHECK(f.cells()[3].first == 0);
+      f.events(PlaybackControlEvent::PLAY_NOTE);
+      f.hold(3, 3);
+      CHECK(f.events(PlaybackControlEvent::PLAY_NOTE).size() == 1);
+      const auto after = f.cells();
+      CHECK(after[0] == before[0] && after[1] == R::Cell(4 - 53, fxOf(Ratio{21, 20})) && after[2] == R::kNone);
+      for (std::size_t i = 3; i < 7; i++) CHECK(after[i] == R::kNone);
+      if (alto) CHECK(after[7] == R::kNone);
+      f.letGo(3, 3);
+    }
+  }
+}
+
+// A pad of no note of the gamut plays nothing on a group, so it takes the place of nothing, written or held.
+TEST(a_pad_outside_the_gamut_leaves_the_stack_alone) {
+  using R = RegisterFixture;
+  for (auto writing : {Writing::STOPPED, Writing::TRANSPORT, Writing::TAKE}) {
+    R f(writing);
+    f.fill({0, 17, 31, 43});
+    const auto before = f.cells();
+    f.events(PlaybackControlEvent::PLAY_NOTE);
+    f.hold(2, 3); // one step below the tonic
+    f.letGo(2, 3);
+    CHECK(f.cells() == before);
+    f.hold();
+    const auto held = f.cells();
+    f.events(PlaybackControlEvent::STOP_NOTE);
+    f.hold(2, 3);
+    CHECK(f.cells() == held);
+    CHECK(f.events(PlaybackControlEvent::STOP_NOTE).empty());
+    f.letGo(2, 3);
+    f.letGo();
   }
 }
 
@@ -4150,7 +4345,7 @@ TEST(a_pad_pressed_under_a_held_alto_key_writes_the_tenors_columns) {
   CHECK(f.stackRow(0) == (V{-1, -1, -1, C, E, G, Asu, 53 + C}));
   pads.pad(LaunchpadPadEvent::PRESS);
   f.wait();
-  CHECK(f.stackRow(0) == (V{-1, C - 53, G - 53, C, -1, -1, -1, 53 + C}));
+  CHECK(f.stackRow(0) == (V{-1, C - 53, G - 53, C}));
   pads.pad(LaunchpadPadEvent::RELEASE);
   f.upShift('q');
 }

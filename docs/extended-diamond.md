@@ -441,9 +441,18 @@ These rules decide which ratio sounds:
 - The ratio is kept in the note's correction, which stays as it is written through playback, recording, transposing and a change of
   scale or key. *Apply Just Intonation* keeps a note that sounds at a ratio of the gamut.
 
-49/40 and 60/49 are only 0.7 cents apart, and so are 80/49 and 49/30. They share a key in every tuning but 53-EDO. In 24 and 31-EDO their
-corrections still tell them apart. In 19 and 12-EDO the corrections are too large to be stored in fractions of a cent, and a written note is read as the one the
-key has by the rule above.
+**A known limit.** 49/40 and 60/49 are 2401/2400 apart, 0.72 cents, and so are 80/49 and 49/30. In 53-EDO they have keys of their own. In every other
+tuning each pair shares one. A note is stored as its key and a correction, and a correction up to 15.9 cents is written in sixteenths of a cent, a larger one in whole cents:
+
+| Tuning | Corrections of the two | Written | Told apart |
+|---|---|---|---|
+| 31-EDO | 2.95 and 2.23 cents | in sixteenths | yes |
+| 24-EDO | 1.34 and 0.62 cents | in sixteenths | yes |
+| 19-EDO | −27.6 and −28.3 cents | both −28 | no |
+| 12-EDO | −48.7 and −49.4 cents | both −49 | no |
+
+Where they are written alike the note sounds within half a cent of either, and is read as the one its key has by the rule above. A pair always has one degree of each scale,
+so two degrees of the song's own scale are never confused.
 
 So 28/15 cannot be chosen as a *root* in an otonal 53-EDO song, nor 16/15, 15/8 in a utonal one or 15/14: their pads
 play the song's own ratio. To enter one, choose the other scale, play it and choose the scale back; the notes keep their pitches.

@@ -574,6 +574,7 @@ private:
     bool has_chord = false;
     int delay = 0;
     int written = 0; // note columns written, from `column`
+    std::vector<int> replaced; // the columns on its row of the notes it ended
     int next_order = 0;
     bool shifted = false;          // the key was pressed with Shift: a bass key adds its Tenor, a chord key the Soprano
     int bass = -1;                 // a root key held under the chord: the chord is voiced over it
@@ -697,8 +698,13 @@ private:
   // An Alto written on a row: the Tenor goes, less the notes of the same entry (`own`, absolute columns); the Bass stays. Entered
   // over several rows it clears them all, its arpeggio's rectangle.
   void clearForAlto(int track_id, RowAddress row, int first_column, const std::vector<int> & own);
-  // Clears what a Tenor replaces: the Tenor and the whole Alto, whose anchor its closing note is, in `rows` rows. The Bass and
-  // the Soprano stay.
+  // The note of a column in the first of `rows` rows that has one: an arpeggio has its notes on different rows.
+  std::optional<int> valueIn(int track_id, RowAddress row, int rows, int column);
+  // The Alto's columns that stay under a note alone in the Tenor, which has no closing note to be their anchor: all of an Alto,
+  // less the columns `replaced`; none where the row has only the closing note of the Tenor the note replaces.
+  std::vector<int> altoUnderLoneNote(int track_id, RowAddress row, int rows, int first_column, const std::vector<int> & replaced);
+  // Clears what a Tenor replaces: the Tenor and the whole Alto, whose anchor its closing note is, in `rows` rows, and the Alto's
+  // own closing note after it. The Bass and any other note after the Alto stay.
   void clearForTenor(int track_id, RowAddress row, int rows, int first_column, const std::vector<int> & own = {});
   // The columns of an Alto held on the row, which a bass key's Tenor leaves where the Alto supplies its closing note.
   std::vector<int> heldAlto(int track_id, RowAddress row) const;

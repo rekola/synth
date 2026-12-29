@@ -45,11 +45,14 @@ Tenor moves the Alto's anchor, so entering one replaces, in every row of the cur
 |---|---|
 | Bass | stays |
 | Tenor | replaced |
-| Alto | cleared, whatever it was, and the closing note written as its anchor |
+| Alto | cleared, whatever it was, its own closing note in the last column too, and the Tenor's closing note written as its anchor |
 | Soprano | stays |
 
 It is the same with the transport stopped or running and in a take over a group's clips, and for a Tenor from the computer
-keyboard. An entry is one undo step (a take is one as a whole). Note-offs stay, as they end earlier notes. A pad that only
+keyboard. A pad of a supporting note or outside the gamut enters no Tenor. The first plays its note alone in the Tenor's place, and since it has
+no closing note an Alto on the row stays; only the closing note of the Tenor it replaces goes. The second plays nothing on a group track and changes nothing.
+
+An entry is one undo step (a take is one as a whole). Note-offs stay, as they end earlier notes. A pad that only
 plays changes nothing on the row.
 
 A chord pad pressed while another is held strikes its chord and ends the other's, armed or not and in a take; pads do not glide
