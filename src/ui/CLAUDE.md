@@ -395,8 +395,9 @@ covers a command, a key, a pad and autoplay alike.
   bar in three fixed rows under its tree, a panel on a plane of its own on the tree's own surface, with a rounded border (windows and kitty) and a diagonal hatch in the cells no key hint is written to (every display with pictures); details in a `?` popup) above
   `PatternEditor`; no scope row. At the clip grid's right, where there is room and the scale has chords, `DegreeGraphPanel`
   (a `ScopePanel` holding the dialog's `DegreeGraphView`, whose `struck` makes the stopped cursor follow a press): `model/SongDegrees.h` gives
-  the degrees the song uses (`degreesUsed()`) and the one it is on (`degreeOf()`, ordered rules and no
-  score); `InteractiveUI::updateDegreePanel()` collects each track's pattern and row. While the transport is
+  the degrees the song uses (`degreesUsed()`) and the one it is on (`degreeAt()`: the cheapest way through the chords over the written notes round the
+  position, so an arpeggio is one degree), of either scale in an otonal or utonal song (`DegreeGraphView::setOtherDegrees()` adds the other one's), and that of notes struck
+  together (`degreeOf()`, ordered rules); `InteractiveUI::updateDegreePanel()` collects each track's pattern and row. While the transport is
   stopped `updateDegreeSource()` picks what it follows: the chord last struck (`Controller::liveNotes()`; send note events with
   `Controller::sendNoteEvent()`, or it misses them), the one note entry last wrote (`PatternEditor::lastEntered()`), or the tracks' positions once the user moves one. The outline's tree is cellui's `Tree`
   (rows, chevrons, collapse by path, cursor, scrolling), non-focusable because `OutlineView` holds the focus: it

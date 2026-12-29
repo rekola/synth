@@ -26,7 +26,9 @@ class DegreeGraphModel : public cellui::GraphModel {
     std::vector<std::size_t> ratios;
     for (auto & degree : degrees) {
       const Ratio ratio = gamut::kExtendedDiamond[degree.ratio].ratio;
-      labels_.push_back(labels == DegreeGraphView::Labels::NAME ? scale.noteName(degree.ratio) : fmt::format("{} {}/{}", scale.noteName(degree.ratio), ratio.num, ratio.den));
+      // A degree of each scale may have one name: the ratio tells the other scale's.
+      const bool named = !scale.contains(degree.ratio) && std::any_of(degrees.begin(), degrees.end(), [&](const chords::Degree & d) { return d.ratio != degree.ratio && scale.noteName(d.ratio) == scale.noteName(degree.ratio); });
+      labels_.push_back(labels == DegreeGraphView::Labels::NAME && !named ? scale.noteName(degree.ratio) : fmt::format("{} {}/{}", scale.noteName(degree.ratio), ratio.num, ratio.den));
       ratios.push_back(degree.ratio);
       directions_.push_back(degree.tenor.notes.size() < 2 ? kPlain : degree.tenor.direction == chords::Direction::DOWNWARD ? kDownward
                                                                                                                            : kUpward);
@@ -117,8 +119,22 @@ void DegreeGraphView::setScale(const chords::ScaleChords & scale) {
   played_from_.reset();
   refused_.reset();
   used_.clear();
+  others_.clear();
   scale_ = scale;
+  showDegrees();
+}
+
+void DegreeGraphView::setOtherDegrees(const std::set<std::size_t> & others) {
+  if (others == others_) return;
+  others_ = others;
+  played_from_.reset(); // the nodes have other numbers
+  refused_.reset();
+  showDegrees();
+}
+
+void DegreeGraphView::showDegrees() {
   degrees_ = chords::degreesOf(scale_);
+  for (auto ratio : others_) degrees_.push_back(chords::degreeOn(scale_, ratio));
   degree_model_ = std::make_shared<DegreeGraphModel>(getPlane(), scale_, degrees_, label_kind_);
   degree_model_->setColors(used_, shifted_);
   setModel(degree_model_);
@@ -163,12 +179,12 @@ void DegreeGraphView::sound(uint32_t node, chords::Register at, bool held) {
   const auto & chord = *structure;
   const auto & song = controller_.getSong();
   const int edo = scale_.edo(), key = std::max<int>(song.getKey(), 0);
-  auto notes = chords::voicedAfter(scale_, heard_.chord, heard_.notes, chord, (kOctave + 1) * edo, key);
+  auto notes = chords::voicedAfter(scale_, heard_.chord ? &*heard_.chord : nullptr, heard_.notes, chord, (kOctave + 1) * edo, key);
   controller_.chordPlayer().stopAll(); // what the keys hold gives way
   std::vector<chords::Placed> placed;
   for (size_t i = 0; i < notes.size(); i++) placed.push_back({notes[i], chord.notes[i]});
   if (!controller_.chordPlayer().soundChord(song.getCurrentTrackId(), at, placed, held, chord.root)) return refuse(kNoTrack);
-  heard_ = {&chord, std::move(notes)};
+  heard_ = {chord, std::move(notes)};
   played_ = "Played: " + (chord.notes.size() < 2 ? chord.name : chord.name + ", " + degreeNames(scale_, chord.notes));
   played_from_ = {node, at};
   sounded.emit(true);
@@ -192,7 +208,7 @@ void DegreeGraphView::follow(const ChordPlayer::Sounding & sounding) {
         if (place != sounding.notes.end()) values.push_back(sounding.values[static_cast<size_t>(place - sounding.notes.begin())]);
       }
       if (values.size() != structure->notes.size()) continue;
-      heard_ = {structure, std::move(values)};
+      heard_ = {*structure, std::move(values)};
       if (!alone) played_from_ = {*node, at};
       break;
     }

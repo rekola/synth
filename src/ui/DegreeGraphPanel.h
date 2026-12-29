@@ -8,6 +8,7 @@
 #include <cellui/Charts.h>
 
 #include <optional>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -16,17 +17,16 @@ class LiveNotes;
 class Song;
 
 // The degrees of the song's scale as a small map, the degree graph dialog's own view: the ones the song goes through in full
-// colour, the others faint, and the cursor on the degree of what sounds at the song's position. A press sounds a degree, with Shift
+// colour, the others faint, those of the other scale only where the song has them, and the cursor on the degree of what sounds at the song's position. A press sounds a degree, with Shift
 // its Alto; the cursor is the song's, so a click does not move it by itself, and the panel never has the keys.
 class DegreeGraphPanel : public ScopePanel {
  public:
   DegreeGraphPanel(cellui::Plane & parent, const cellui::Charts & charts, Controller & controller);
 
-  // Where a track is: the pattern it plays and the row of that.
+  // Where a track is.
   struct TrackRow {
     int track_id;
-    PatternView pattern;
-    int row;
+    chords::PlayedPattern played;
   };
   // Shows the song at these places, or the chord last struck of `live` instead. What has not changed since the last call is
   // not looked at again. `degree`, where known, is the one the chord there was played as; else its notes tell it.
@@ -46,6 +46,7 @@ class DegreeGraphPanel : public ScopePanel {
   DegreeGraphView graph_;
   cellui::Connection clicked_, sounded_, left_;
   std::optional<std::size_t> position_;
+  std::set<std::size_t> others_; // the degrees shown that only the other scale has
   // What is shown.
   const Song * song_ = nullptr;
   Scale scale_ = Scale::NONE;

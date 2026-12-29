@@ -130,23 +130,25 @@ double degreeAffinity(std::size_t from, std::size_t to) {
   return height <= std::log2(3.0) ? 1.0 : std::log2(3.0) / height;
 }
 
+Degree degreeOn(const ScaleChords & scale, std::size_t ratio) {
+  // An octave high enough for a chord to hang from the note.
+  const int value = scale.key() + 5 * scale.edo() + scale.stepOf(ratio);
+  auto preferred = [&](int size) -> std::optional<RootedChord> {
+    const auto result = complete(scale, {value}, size, {{value, ratio}});
+    if (result.chords.empty() || !result.chords.front().preferred) return std::nullopt;
+    return rootedChord(result.chords.front());
+  };
+  Degree degree;
+  degree.ratio = ratio;
+  degree.tenor = preferred(kTenorColumns).value_or(RootedChord{{ratio}, scale.noteName(ratio), Direction::UPWARD, ratio});
+  degree.alto = preferred(kAltoColumns);
+  return degree;
+}
+
 std::vector<Degree> degreesOf(const ScaleChords & scale) {
   std::vector<Degree> out;
   if (!scale.hasChords()) return out;
-  for (auto ratio : scaleGamutIndices(scale.lists())) {
-    // An octave high enough for a chord to hang from the note.
-    const int value = scale.key() + 5 * scale.edo() + scale.stepOf(ratio);
-    auto preferred = [&](int size) -> std::optional<RootedChord> {
-      const auto result = complete(scale, {value}, size, {{value, ratio}});
-      if (result.chords.empty() || !result.chords.front().preferred) return std::nullopt;
-      return rootedChord(result.chords.front());
-    };
-    Degree degree;
-    degree.ratio = ratio;
-    degree.tenor = preferred(kTenorColumns).value_or(RootedChord{{ratio}, scale.noteName(ratio), Direction::UPWARD, ratio});
-    degree.alto = preferred(kAltoColumns);
-    out.push_back(std::move(degree));
-  }
+  for (auto ratio : scaleGamutIndices(scale.lists())) out.push_back(degreeOn(scale, ratio));
   return out;
 }
 
