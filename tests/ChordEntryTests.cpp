@@ -1821,7 +1821,8 @@ TEST(the_number_row_ends_an_octave_above_its_start) {
       CHECK(entered(f, {'0'}, at + 3) == above(second));
       at += 4;
     }
-    CHECK(entered(f, {'l'}, at + 1) == above(entered(f, {'a'}, at)));
+    const V first = entered(f, {'a'}, at); // on its row before the next is entered
+    CHECK(entered(f, {'l'}, at + 1) == above(first));
     const V second = entered(f, {'s'}, at + 2);
     f.pushStamped(0xF6, 0, cellui::Input::Kind::PRESS);
     f.wait();
