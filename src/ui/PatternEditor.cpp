@@ -6416,8 +6416,8 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
     for (const auto & [leaf, new_target] : gliding_tracks) {
       int command_row = 0;
       if (auto pattern = grid->obtainCommands(leaf, row.row, command_row)) {
-        if (new_target || pitch_glide::rowCode(*pattern, command_row) >= 0)
-          pitch_glide::writeRow(*pattern, command_row, code);
+        if (new_target || pitch_glide::rowCode(pattern, command_row) >= 0)
+          pitch_glide::writeRow(pattern, command_row, code);
       }
     }
   }

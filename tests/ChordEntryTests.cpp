@@ -2293,7 +2293,7 @@ int glideAt(ChordFixture & f, int r) {
   auto target = resolveEditTarget(f.controller->getSong(), f.track_id, r);
   for (auto & command : target.pattern->getCommandsAt(target.effective_row))
     CHECK(!command.isPitchGlide());
-  return pitch_glide::rowCode(*target.pattern, target.effective_row);
+  return pitch_glide::rowCode(target.pattern, target.effective_row);
 }
 bool offAt(ChordFixture & f, int r, int column) {
   auto target = resolveEditTarget(f.controller->getSong(), f.track_id, r);
