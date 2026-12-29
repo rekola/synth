@@ -892,7 +892,12 @@ square, as high as the grid, and shows where the grid keeps at least 80 columns 
 
 - **The cursor is the song's position**: the degree whose chord, harmonic or subharmonic, best accounts for the notes that sound
   in all the tracks together. A bass note that is a degree itself decides between chords that fit equally well, and a melody
-  within the present chord does not move the cursor. When nothing sounds it stays.
+  within the present chord, or with a passing note, does not move the cursor. When nothing sounds it stays.
+- **An arpeggio is one chord.** The written notes before and after the position count too, so the cursor goes to an arpeggio's degree
+  as it begins and stays there. Notes at the change that both chords have may be counted to either, unless a bass note tells.
+- **Chords of the other scale** have their degrees too: a utonal chord in an otonal song and an otonal one in a utonal song. Such a degree
+  is in the graph once the song, or a chord just played, has it, and has its ratio beside its name where a degree of the scale has the same name.
+  A chord that both scales explain equally well is the song's own scale's.
 - **While the transport is stopped** it is the degree of the chord last played on keys, pads or as a preview, or, on an armed
   track, of the chord last written, whether or not it sounds. A chord played by one key shows that key's degree: B's subharmonic fifth and E's
   harmonic fifth are the same two notes. Over a held bass note the notes decide, as in the song. It stays there after the release and when entry steps the cursor on. Once a track's

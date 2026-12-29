@@ -63,7 +63,7 @@ sequence* (several shortcuts in a row, such as `C-x C-s`).
 **Degree, degree graph**
 A note of the song's scale as a root, named by its exact ratio to the tonic. The degree graph joins the degrees nearest to each other by the interval
 between them, and always those a fifth, 5/4, 7/4 or 9/8 apart, whatever the chords on them (docs/user-interface.md, Degree graph). The degree a
-song is *on* is the one whose chord best accounts for what sounds (docs/user-interface.md, The degree graph in Live View).
+song is *on* is the one whose chord best accounts for what sounds, in an otonal or utonal song also one of the other scale (docs/user-interface.md, The degree graph in Live View).
 
 **Affinity**
 How near two things are in harmony, from 0 to 1. That of two *degrees* is from their interval alone: 1 for a fifth, less the larger the

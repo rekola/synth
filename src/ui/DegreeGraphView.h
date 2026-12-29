@@ -33,9 +33,11 @@ class DegreeGraphView : public cellui::Graph {
   static constexpr cellui::Color cellui::StyleProvider::*kUpwardInk = &cellui::StyleProvider::window_accent_fg_color;
   static constexpr cellui::Color cellui::StyleProvider::*kDownwardInk = &cellui::StyleProvider::emphasis_color;
 
-  // The scale to show, in place of the last.
+  // The scale to show, in place of the last, with no degrees of another.
   void setScale(const chords::ScaleChords & scale);
   const chords::ScaleChords & scale() const { return scale_; }
+  // The degrees (gamut indices) that only the other scale has to show beside the scale's own, which keep their places.
+  void setOtherDegrees(const std::set<std::size_t> & others);
   const std::vector<chords::Degree> & degrees() const { return degrees_; }
   // The node of a degree (gamut index).
   std::optional<uint32_t> nodeOf(std::size_t ratio) const;
@@ -65,12 +67,14 @@ class DegreeGraphView : public cellui::Graph {
   cellui::Signal<bool> sounded;
 
  private:
+  void showDegrees();
   // What a degree has at a register; none where it has no Alto.
   const chords::RootedChord * structureOf(uint32_t node, chords::Register at) const;
 
   Controller & controller_;
   const Labels label_kind_;
   chords::ScaleChords scale_;
+  std::set<std::size_t> others_;
   std::vector<chords::Degree> degrees_;
   std::shared_ptr<DegreeGraphModel> degree_model_;
   std::set<std::size_t> used_;
@@ -78,7 +82,7 @@ class DegreeGraphView : public cellui::Graph {
 
   // What sounded last, which the next is voiced after.
   struct Heard {
-    const chords::RootedChord * chord = nullptr; // of degrees_
+    std::optional<chords::RootedChord> chord;
     std::vector<int> notes;
   };
   Heard heard_;

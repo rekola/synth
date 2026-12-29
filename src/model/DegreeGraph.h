@@ -30,6 +30,8 @@ struct Degree {
 
 // The scale's own notes, by ascending ratio. Empty for a scale with no chords.
 std::vector<Degree> degreesOf(const ScaleChords & scale);
+// A root of the scale or of the other one (isRoot()), with the chords it has there.
+Degree degreeOn(const ScaleChords & scale, std::size_t ratio);
 
 // How a chord goes over into another. The same both ways: tension and resolution are not in it.
 struct Movement {

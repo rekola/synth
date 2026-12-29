@@ -5968,6 +5968,46 @@ TEST(the_live_degree_graph_shows_the_chord_auditioned_while_stopped) {
   CHECK(f.degree() == "G");
 }
 
+// A chord of the other scale has a degree of its own in the graph, from when the song has it until it no longer does.
+TEST(the_live_degree_graph_shows_a_chord_of_the_other_scale) {
+  DegreeGraphFixture f(false);
+  auto & song = f.controller->getSong();
+  const chords::ScaleChords scale(song.getScale(), song.getTuning(), song.getKey());
+  std::size_t root = 0;
+  while (scale.contains(root) || !chords::isRoot(Scale::OTONAL, root)) root++;
+  cellui::Graph * graph = nullptr;
+  std::function<void(cellui::Widget *)> look = [&](cellui::Widget * widget) {
+    if (auto found = dynamic_cast<cellui::Graph *>(widget)) graph = found;
+    for (auto child : widget->children()) look(child);
+  };
+  look(f.ui.get());
+  CHECK(graph != nullptr);
+  if (!graph) return;
+  const auto nodes = [&] { return graph->model()->topology()->nodeCount(); };
+  const auto before = nodes();
+  auto write = [&](bool on) {
+    Song::Edit edit(song, "chord");
+    int column = 0;
+    const auto chord = chords::anchoredChords(Scale::OTONAL, root).front().notes;
+    for (auto ratio : chord) {
+      Note note(kC + scale.stepOf(ratio), 100);
+      note.setTuningCorrection(gamut::kExtendedDiamond[ratio].ratio.correctionCents(53));
+      song.getClips(f.track_id)[0].getLeafPattern().setNote(8, column++, on ? note : Note());
+    }
+  };
+  write(true);
+  f.ui->step();
+  CHECK(nodes() == before + 1);
+  for (int i = 0; i < 8; i++) f.press(cellui::Key::Down);
+  CHECK(f.degree().find(scale.noteName(root)) == 0);
+  for (int i = 0; i < 4; i++) f.press(cellui::Key::Up);
+  CHECK(f.degree() == "G");
+  write(false);
+  f.ui->step();
+  CHECK(nodes() == before);
+  CHECK(f.degree() == "G");
+}
+
 TEST(the_live_degree_graph_shows_the_chord_written_on_an_armed_track) {
   DegreeGraphFixture f(true);
   for (int i = 0; i < 3; i++) f.press(cellui::Key::Down);
