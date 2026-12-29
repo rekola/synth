@@ -1064,7 +1064,8 @@ step it, double-click it for its default, right-click for its menu. Drag the
 points of a curve. Drag a title onto another unit to move the effect there. A
 right-click on a title has all that can be done with the unit. The wheel beside
 the controls scrolls the tree, with Shift sideways. The
-note keys play the current track, to hear what is being turned.
+note keys play the current track, to hear what is being turned. Leaving the rack gives
+the focus back to what had it before, where the next view shows it.
 
 `add-effect` puts the new effect directly after the unit with the focus, and on
 the join bar of an effect between the two. Each branch ends in a row that adds

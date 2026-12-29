@@ -1251,6 +1251,7 @@ void InteractiveUI::syncShownBuffer() {
     pattern_editor_->cancelReaderEdit();
     clip_grid_->cancelReaderEdit();
     messages_view_->reset();
+    if (auto active = active_element_.lock(); active && active != effects_rack_) covered_element_ = active;
     active_element_ = messages_view_;
     layout();
     force_next_render_ = true;
@@ -1747,9 +1748,16 @@ InteractiveUI::viewChanged() {
   auto active = active_element_.lock();
   auto elements = focusableElements();
   if (std::find(elements.begin(), elements.end(), active) == elements.end()) {
-    // Focus was on a widget this view no longer shows - land on the view's
-    // own main widget.
-    if (getView() == View::LIVE) {
+    // Focus was on a widget this view no longer shows - go back to the one
+    // the rack or the messages covered, else land on the view's own main widget.
+    std::shared_ptr<cellui::Widget> covered;
+    if (getView() != View::RACK)
+      covered = std::exchange(covered_element_, {}).lock();
+    else if (active)
+      covered_element_ = active;
+    if (covered && std::find(elements.begin(), elements.end(), covered) != elements.end()) {
+      active_element_ = covered;
+    } else if (getView() == View::LIVE) {
       clip_grid_->setCursorTrack(getController().getSong().getCurrentTrackId());
       active_element_ = clip_grid_;
     } else if (getView() == View::RACK) {
