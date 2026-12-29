@@ -29,7 +29,7 @@ the Diamond 19 on 13, and utonal's are the mirror of otonal's.
 - **Identities of the Diamond.** Two of its notes p/q are related if they share the p or the q (they are then in one otonal or utonal chord of the diamond). 36 of
   its 78 pairs are, and so are 18 of the Diamond's 19 edges, all but F–G (9/8), though the affinity knows nothing of identities. The relation alone is yes or no and would
   give 36 equal edges. With the eleven identities of the Extended Diamond every degree is such a ratio, and 96 of otonal's
-136 pairs are related, which is too many to tell anything.
+  136 pairs are related, which is too many to tell anything.
 - **The harmonic and arithmetic means.** The notes of the core are means of the octave, the fourth and the fifth. The relation is of three notes and depends
   on the octave each is taken in. In otonal 33 triples of a mean and its two ends are found, many of which nobody would hear as such (affinities down to 0.24 between the mean and an
   end). Restricted to the construction itself it has only the core.
