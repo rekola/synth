@@ -1,6 +1,6 @@
 # Extended Diamond: implementation plan
 
-The 65-ratio Extended Diamond with its two 34-note harmonic sides and two reciprocal 17-note scales, chords built from
+The 67-ratio Extended Diamond with its two 35-note harmonic sides and two reciprocal 17-note scales, chords built from
 one rule instead of tables, and borrowing that is always on. The system itself is
 described in `docs/extended-diamond.md`; this file has the implementation, the
 decisions made on the way and what is left to decide. Delete it when the
@@ -21,7 +21,7 @@ open questions are settled.
 | Registers: a power chord is a Tenor only | `chords::complete()`, `ChordPalette::tenor` | done |
 | Tests, documentation | `tests/`, `docs/`, `CLAUDE.md` files | done |
 
-There is one definition of each thing. The gamut is generated from the eleven identities at compile time, with the side of each ratio;
+There is one definition of each thing. The gamut is every quotient of the eleven identities, without exceptions, generated at compile time, with the side of each ratio;
 the cores are computed from the means, and the degrees are the means of the two cores together that a side has; every capacity follows from the size of the generated table;
 every chord table in the documentation comes from `anchoredChords()`, and the tests hold the expected
 otonal table and derive the utonal one from it by mirroring.
@@ -66,8 +66,8 @@ there, or a supporting note (palest), which plays alone. A key with several rati
 ## Exact ratios
 
 The model keeps a tempered key and a correction. A correction within 1 cent of a gamut ratio on that key names
-the ratio. In 53-EDO that is unambiguous, since the closest two ratios on one key are 7.7 cents apart. 49/40 and 60/49, and 80/49 and 49/30, are 0.72 cents apart and on
-one key in every coarser tuning. The nearest ratio is taken, and where the correction is stored in whole cents (12 and 19-EDO) and fits both, the one the key has by itself. Everything
+the ratio. Four pairs are 2401/2400 (0.72 cents) apart. 50/49 and 49/48, and 49/25 and 96/49, share a key in every tuning and are told apart by their written corrections in all of them.
+49/40 and 60/49, and 80/49 and 49/30, share one in every tuning coarser than 53-EDO. The nearest ratio is taken, and where the correction is stored in whole cents (12 and 19-EDO) and fits both, the one the key has by itself. Everything
 that used to look up the ratio from the key alone now takes the correction as well.
 
 - Transposing moves the key and leaves the correction as written, so a block moved up and down again is what it was. Where a note
@@ -93,18 +93,17 @@ such a note at its key's own ratio.
 2. **The Soprano.** Undetermined. The library's larger chords are in the palette. Over a triad the
    first larger chord is often one that is anchored elsewhere (F♯↑ gives a subharmonic minor ninth), which is no
    continuation of the Alto.
-3. **Key `0`** is free.
-4. **The Diamond** has notes without an Alto and two without a Tenor. Nothing is invented for them; whether its key layout should show it is open.
-5. **Two ratios on a pad.** In 53-EDO the pads of steps 5 and 48 play the ratio of the song's scale, so the other one is no root there. Accepted for now: a chord that
+3. **The Diamond** has notes without an Alto and two without a Tenor. Nothing is invented for them; whether its key layout should show it is open.
+4. **Two ratios on a pad.** In 53-EDO the pads of steps 5 and 48 play the ratio of the song's scale, so the other one is no root there. Accepted for now: a chord that
    holds the other ratio has it exactly.
-6. **The Launchpad.** Whether the lattice suits the hands, and which registers a Launchpad plays: one device to a register, a grid split between
+5. **The Launchpad.** Whether the lattice suits the hands, and which registers a Launchpad plays: one device to a register, a grid split between
    registers, a register selector, or something else. A pad always plays the Tenor's closing note, which is the Alto's anchor, a boundary the two
    registers share; it sounds on the Alto's track. Which instrument a shared note should finally have is open.
    Who owns it is open too. An Alto held under a bass key's Tenor supplies the Tenor's closing note where its anchor is that very note, and the
    note stays the Alto's: let go of the Alto first and the held Tenor goes on without its closing note. No shared ownership is built for this;
    the exception for a matching Alto may instead be removed after musical testing, so that every Tenor replaces every Alto.
-7. **Modulation between the scales**, and how it meets the degree graph.
-8. **The structural model of the degree graph** (`plans/degree-graph.md`).
-9. **Generating the degrees octave-invariantly**, with the means of intervals that cross the octave as well. Not implemented.
-10. **More identities** (45, 63, 81, 343) and other primes. Not implemented.
-11. **The supporting notes** on the keyboard, which has no keys for them, and as roots, which they are not.
+6. **Modulation between the scales**, and how it meets the degree graph.
+7. **The structural model of the degree graph** (`plans/degree-graph.md`).
+8. **Generating the degrees octave-invariantly**, with the means of intervals that cross the octave as well. Not implemented.
+9. **More identities** (45, 63, 81, 343) and other primes. Not implemented.
+10. **The supporting notes** on the keyboard, which has no keys for them, and as roots, which they are not.

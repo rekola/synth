@@ -62,10 +62,6 @@ constexpr std::array<Ratio, 7> core(GamutSide side) {
 // The odd identities of the extended diamond: those of the 7-limit diamond (1, 3, 5, 7), every product of two of them, and 27.
 inline constexpr std::array<int, 11> kIdentities = {1, 3, 5, 7, 9, 15, 21, 25, 27, 35, 49};
 
-// A quotient of the identities that is left out, with its reciprocal: neither carries a fifth, and each falls on the key of
-// another note of its side in 53-EDO.
-inline constexpr Ratio kExcluded{49, 25};
-
 namespace detail {
 struct SidedRatio {
   Ratio ratio;
@@ -77,7 +73,6 @@ struct Quotients {
   std::array<SidedRatio, kIdentities.size() * kIdentities.size()> notes{};
   std::size_t size = 0;
   constexpr void add(Ratio ratio, bool otonal, bool utonal) {
-    if (ratio == kExcluded || ratio == kExcluded.mirror()) return;
     for (std::size_t i = 0; i < size; i++) {
       if (notes[i].ratio != ratio) continue;
       notes[i].otonal |= otonal;
@@ -123,18 +118,13 @@ constexpr auto coreMeans() {
 }
 inline constexpr auto kCoreMeans = coreMeans();
 
-// The 53-EDO key of a 7-limit ratio within the octave, counted by its primes: 3, 5 and 7 are 84, 123 and 149 steps. It is the
-// nearest key for every ratio of the gamut.
+// The nearest 53-EDO key of a ratio within the octave. The steps of its primes do not always add up to it: 50/49 is on key 2.
 constexpr int stepIn53(Ratio ratio) {
-  auto steps = [](int n) {
-    int out = 0;
-    for (; n % 2 == 0; n /= 2) out += 53;
-    for (; n % 3 == 0; n /= 3) out += 84;
-    for (; n % 5 == 0; n /= 5) out += 123;
-    for (; n % 7 == 0; n /= 7) out += 149;
-    return out;
-  };
-  return steps(ratio.num) - steps(ratio.den);
+  const double kStep = 1.0131641430249, kHalfStep = 1.0065605510133; // 2^(1/53), 2^(1/106)
+  const double value = static_cast<double>(ratio.num) / static_cast<double>(ratio.den);
+  int step = 0;
+  for (double bound = kHalfStep; value > bound; bound *= kStep) step++;
+  return step;
 }
 
 // The name of a 53-EDO key in the extended diamond: without an arrow wherever one of the usual accidentals reaches the key.
@@ -241,8 +231,8 @@ constexpr bool hasDistinctNormalizedRatios(std::span<const GamutNote> table) {
   }
   return true;
 }
-static_assert(kExtendedDiamond.size() == 65);
-static_assert(countIn(kExtendedDiamond, GamutSide::OTONAL, false) == 34 && countIn(kExtendedDiamond, GamutSide::UTONAL, false) == 34);
+static_assert(kExtendedDiamond.size() == 67);
+static_assert(countIn(kExtendedDiamond, GamutSide::OTONAL, false) == 35 && countIn(kExtendedDiamond, GamutSide::UTONAL, false) == 35);
 static_assert(countIn(kExtendedDiamond, GamutSide::OTONAL, true) == 17 && countIn(kExtendedDiamond, GamutSide::UTONAL, true) == 17);
 static_assert(hasDistinctNormalizedRatios(kExtendedDiamond));
 static_assert(hasDistinctNormalizedRatios(kPythagorean));

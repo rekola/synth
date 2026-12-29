@@ -1,6 +1,7 @@
 #include "TestFramework.h"
 
 #include "../src/model/Chords.h"
+#include "../src/model/Note.h"
 
 #include <algorithm>
 #include <cmath>
@@ -30,7 +31,7 @@ const std::vector<Anchor> kOtonal = {
     {15 / 14_r, S, {10 / 7_r, 12 / 7_r, 60 / 49_r}, 40 / 21_r},    // D♭↓
     {9 / 8_r, S, {3 / 2_r, 9 / 5_r, 9 / 7_r}, 1 / 1_r},            // D
     {7 / 6_r, H, {7 / 4_r, 35 / 24_r, 49 / 48_r}, 21 / 16_r},      // D♯
-    {49 / 40_r, S, {49 / 30_r}, std::nullopt},                     // D𝄪
+    {49 / 40_r, S, {49 / 30_r, 49 / 25_r, 7 / 5_r}, std::nullopt}, // D𝄪
     {5 / 4_r, H, {15 / 8_r, 25 / 16_r, 35 / 32_r}, std::nullopt},  // E
     {21 / 16_r, S, {7 / 4_r, 21 / 20_r, 3 / 2_r}, 7 / 6_r},        // F↓
     {4 / 3_r, H, {1 / 1_r, 5 / 3_r, 7 / 6_r}, 3 / 2_r},            // F
@@ -145,7 +146,7 @@ TEST(the_preferred_chords_have_the_same_coverage_in_both_scales) {
       ninths++;
       native_ninths += !borrows();
     }
-    CHECK(preferred[2] == 1 && preferred[3] == 2 && preferred[4] == 14);
+    CHECK(preferred[2] == 0 && preferred[3] == 2 && preferred[4] == 15);
     CHECK(ninths == 11 && native_ninths == 9);
     CHECK(borrowing == (scale == Scale::OTONAL ? std::set<Ratio>{15 / 14_r, 27 / 20_r} : std::set<Ratio>{28 / 15_r, 40 / 27_r}));
   }
@@ -194,7 +195,7 @@ TEST(a_supporting_note_is_native_to_a_chord_and_no_root) {
       const auto offered = complete(chords, {value}, 4, {{value, i}});
       for (auto & chord : offered.chords) CHECK(!chord.preferred && !chord.anchored);
     }
-    CHECK(supporting == 34);
+    CHECK(supporting == 36);
   }
   const ScaleChords chords(Scale::OTONAL, Tuning::EDO53, 0);
   auto name = [&](Ratio ratio) {
@@ -260,12 +261,17 @@ TEST(a_power_chord_is_offered_as_a_tenor_only) {
       if (!anchored.empty()) CHECK(!tenors.chords.empty() && tenors.chords[0].preferred && tenors.chords[0].notes.size() == 2);
     }
   }
-  // The otonal D𝄪: a subharmonic power chord.
-  const ScaleChords chords(Scale::OTONAL, Tuning::EDO53, 0);
-  const auto root = indexOf(49 / 40_r);
+  // The diamond's D♯: its third, 35/24, is no note of the scale.
+  const ScaleChords chords(Scale::DIAMOND, Tuning::EDO53, 0);
+  const auto root = indexOf(7 / 6_r);
   const int value = 5 * 53 + chords.stepOf(root);
-  CHECK(complete(chords, {value}, 2, {{value, root}}).chords.front().name == "D𝄪 subharmonic fifth");
-  CHECK(chordLevels(chords, std::nullopt, value, kAltoWidth, {{value, root}}).status == Status::NO_CHORD);
+  CHECK(complete(chords, {value}, 2, {{value, root}}).chords.front().name == "D♯ harmonic fifth");
+  const auto alto = chordLevels(chords, std::nullopt, value, kAltoWidth, {{value, root}});
+  CHECK(alto.status == Status::NO_CHORD);
+  CHECK(alto.message.find("Tenor") != std::string::npos);
+  const auto & anchor = alto.upper[0];
+  CHECK(anchor && anchor->value == value);
+  for (std::size_t i = alto.from + 1; i < alto.to; i++) CHECK(!alto.upper[i]);
 }
 
 // The diamond has the same construction over its own thirteen notes, and borrows none.
@@ -280,6 +286,50 @@ TEST(the_diamond_anchors_chords_of_its_own_notes_only) {
   CHECK(sevenths == 8);
   const ScaleChords chords(Scale::DIAMOND, Tuning::EDO53, 0);
   for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) CHECK(!chords.isBorrowed(i));
+}
+
+// 50/49 is on the 53-EDO key of 49/48 and 36/35, and 49/25 on that of 96/49 and 35/18. The key alone gives what it gave without them;
+// a chord has the exact note, whose correction tells it from the others.
+TEST(the_reciprocal_pair_shares_its_keys_and_keeps_its_ratio) {
+  const std::vector<std::pair<std::vector<Ratio>, Ratio>> keys = {{{50 / 49_r, 49 / 48_r, 36 / 35_r}, 50 / 49_r}, {{49 / 25_r, 96 / 49_r, 35 / 18_r}, 49 / 25_r}};
+  const std::vector<int> steps = {2, 51};
+  for (std::size_t k = 0; k < keys.size(); k++) {
+    std::vector<Ratio> on;
+    for (auto & note : gamut::kExtendedDiamond) {
+      if (note.ratio.steps(53) == steps[k]) on.push_back(note.ratio);
+    }
+    auto expected = keys[k].first;
+    std::sort(on.begin(), on.end());
+    std::sort(expected.begin(), expected.end());
+    CHECK(on == expected);
+  }
+  for (auto scale : kBothScales) {
+    const bool otonal = scale == Scale::OTONAL;
+    const auto root = indexOf(otonal ? 49 / 40_r : 80 / 49_r);
+    const auto third = otonal ? 49 / 25_r : 50 / 49_r;
+    for (int key : {0, 9, 31}) {
+      const ScaleChords chords(scale, Tuning::EDO53, key);
+      const auto by_key = [&](Ratio ratio) { return chords.noteAt(5 * 53 + key + ratio.steps(53)); };
+      CHECK(by_key(50 / 49_r) == indexOf(otonal ? 49 / 48_r : 36 / 35_r));
+      CHECK(by_key(49 / 25_r) == indexOf(otonal ? 35 / 18_r : 96 / 49_r));
+      const int value = 5 * 53 + key + chords.stepOf(root);
+      const auto alto = chordLevels(chords, std::nullopt, value, kAltoWidth, {{value, root}});
+      CHECK(alto.status == Status::OK);
+      CHECK(alto.chord.name.find(otonal ? "D𝄪 subharmonic seventh" : "A♭↑ harmonic seventh") != std::string::npos || key != 0);
+      CHECK(std::any_of(alto.upper.begin(), alto.upper.end(), [&](auto & c) { return c && ratioOf(c->ratio) == third; }));
+      for (auto & column : alto.upper) CHECK(!column || !chords.isBorrowed(column->ratio));
+    }
+  }
+  // The corrections of the three on a key, as they are written, are of three notes.
+  for (auto & [ratios, ratio] : keys) {
+    std::set<std::string> written;
+    for (auto r : ratios) {
+      Note note(5 * 53, 100);
+      note.setTuningCorrection(r.correctionCents(53));
+      written.insert(std::string(note.getFx()));
+    }
+    CHECK(written.size() == 3);
+  }
 }
 
 // A chord key gives its own preferred chord at each register: the Tenor is the Alto's root and fifth.
@@ -298,15 +348,6 @@ TEST(the_tenor_and_the_alto_of_a_key_are_one_structure) {
           CHECK(second && ratioOf(second->ratio) == members[0]);
           CHECK(tenor.downward == (row.direction == Direction::DOWNWARD));
           const auto alto = chordLevels(chords, std::nullopt, value, kAltoWidth, {{value, root}});
-          if (members.size() < 2) {
-            // Its chord ends at the Tenor: the key's note alone, and the status says why.
-            CHECK(alto.status == Status::NO_CHORD);
-            CHECK(alto.message.find("Tenor") != std::string::npos);
-            const auto & anchor = alto.upper[0];
-            CHECK(anchor && anchor->value == value);
-            for (std::size_t i = alto.from + 1; i < alto.to; i++) CHECK(!alto.upper[i]);
-            continue;
-          }
           CHECK(alto.status == Status::OK);
           CHECK(alto.chord.downward == tenor.downward);
           std::set<Ratio> sounding;

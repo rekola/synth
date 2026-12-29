@@ -640,14 +640,14 @@ TEST(chord_entry_at_eight_columns_writes_the_alto_and_its_closing_note) {
     CHECK(!f.shows("with octave"));
   }
   {
-    // The chord of D𝄪 ends at the Tenor: its key writes its note alone, and says why.
-    ChordFixture f;
+    // The chord of the diamond's D♯ ends at the Tenor: its key writes its note alone, and says why.
+    ChordFixture f(Scale::DIAMOND);
     f.group();
-    f.down('3');
+    f.down('w');
     f.wait();
-    f.up('3');
-    CHECK(trimmed(f.chordRow(0)) == (V{16}));
-    CHECK(f.shows("D𝄪 has no Alto: its chord ends at the Tenor"));
+    f.up('w');
+    CHECK(trimmed(f.chordRow(0)) == (V{12}));
+    CHECK(f.shows("D♯ has no Alto: its chord ends at the Tenor"));
   }
   {
     // At four columns no five-note chord is offered.
@@ -2185,17 +2185,17 @@ TEST(a_bass_and_a_bass_keys_tenor_do_not_hammer) {
 
 // A column with no target gets an OFF; a chord key under only a bass key is no hammer.
 TEST(a_hammer_ends_the_columns_the_new_chord_does_not_reach) {
-  ChordFixture f;
+  ChordFixture f(Scale::DIAMOND);
   f.group();
   f.down('q'); // C: its Alto and the closing note
   f.wait();
   CHECK(trimmed(f.row(0)) == (V{-1, -1, -1, C, E, G, Asu, 53 + C}));
-  f.down('3'); // a chord that ends at the Tenor: the note alone, and the other columns have no target
+  f.down('w'); // a chord that ends at the Tenor: the note alone, and the other columns have no target
   f.wait();
-  CHECK(f.row(1)[4] == 16); // in the column of the nearest note, E
+  CHECK(f.row(1)[4] == 12); // in the column of the nearest note, E
   CHECK(!offAt(f, 1, 4));
   for (int column : {3, 5, 6, 7}) CHECK(offAt(f, 1, column));
-  f.up('3');
+  f.up('w');
   f.up('q');
 }
 
@@ -4776,20 +4776,20 @@ TEST(degree_graph_shift_filters_and_moves_nothing) {
 
 // A degree with only a Tenor refuses Shift: nothing sounds, nothing is said to, and the alternative chord is not taken for one.
 TEST(degree_graph_a_degree_without_an_alto_is_no_destination_with_shift) {
-  GraphFixtureOn<TerminalHost> f;
+  GraphFixtureOn<TerminalHost> f(Scale::DIAMOND);
   auto & song = f.controller->getSong();
-  const chords::ScaleChords scale(Scale::OTONAL, song.getTuning(), song.getKey());
+  const chords::ScaleChords scale(Scale::DIAMOND, song.getTuning(), song.getKey());
   const auto degrees = chords::degreesOf(scale);
   uint32_t lone = 0;
-  while (lone < degrees.size() && scale.noteName(degrees[lone].ratio) != "D𝄪") lone++;
+  while (lone < degrees.size() && scale.noteName(degrees[lone].ratio) != "D♯") lone++;
   f.open([&] {
     f.graph->setCursor(lone);
     f.press(cellui::Key::Enter, cellui::kModShift);
     f.count();
-    CHECK(f.on == 0 && !f.played("D𝄪") && f.text().find("D𝄪 49/40 has no Alto") != std::string::npos);
+    CHECK(f.on == 0 && !f.played("D♯") && f.text().find("D♯ 7/6 has no Alto") != std::string::npos);
     f.press(cellui::Key::Enter);
     f.count();
-    CHECK(f.on == 2 && f.played("D𝄪 subharmonic fifth"));
+    CHECK(f.on == 2 && f.played("D♯ harmonic fifth"));
     f.rest();
     // A click with Shift leaves the cursor where it was.
     f.graph->setCursor(0u);
@@ -4802,20 +4802,12 @@ TEST(degree_graph_a_degree_without_an_alto_is_no_destination_with_shift) {
     f.count();
     CHECK(f.on == 0 && f.graph->cursor() == 0u);
     // A key with Shift sounds its note alone, and the graph says no more than that.
-    f.hold('T', cellui::kModShift); // F♯↑, which has an Alto
+    f.hold('R', cellui::kModShift); // F, which has an Alto
     const auto at = f.graph->cursor();
-    f.lift('T', cellui::kModShift);
-    int alone = 0;
-    for (int k = 33; k < 127 && !alone; k++) {
-      const auto note = keyToNote(k, song.getTuning(), Scale::OTONAL, song.getKey(), 4);
-      if (note && note->gamut_index == degrees[lone].ratio) alone = k;
-    }
-    CHECK(alone != 0);
-    f.send(f.stamped(ChordFixture::shiftedDigit(alone), cellui::kModShift, cellui::Input::Kind::PRESS).withBaseId(alone));
-    f.ui->step();
-    f.settle();
+    f.lift('R', cellui::kModShift);
+    f.hold('W', cellui::kModShift);
     CHECK(f.on == 1 && f.graph->cursor() == at);
-    CHECK(f.played("D𝄪") && !f.played("D𝄪 subharmonic fifth"));
+    CHECK(f.played("D♯") && !f.played("D♯ harmonic fifth"));
   });
 }
 
@@ -5223,6 +5215,80 @@ TEST(a_borrowed_tenor_keeps_its_ratio_through_everything_done_to_it) {
   CHECK(f.shows("F♯↑ subharmonic fifth (borrowed)"));
 }
 
+// The sevenths that end on the reciprocal pair, whose thirds share a key with two other ratios each and lie 2401/2400 from one of them:
+// played, written, recorded, moved and saved they stay at the exact ratios.
+TEST(the_reciprocal_pairs_chords_keep_their_ratios_through_everything_done_to_them) {
+  struct Case {
+    Scale scale;
+    const char * root;
+    std::vector<std::pair<int, Ratio>> notes; // from middle C: root, third, fifth, seventh, closing note
+  };
+  const std::vector<Case> cases = {
+      {Scale::OTONAL, "D𝄪", {{16, {49, 40}}, {-2, {49, 25}}, {-15, {49, 30}}, {-27, {7, 5}}, {69, {49, 40}}}},
+      {Scale::UTONAL, "A♭↑", {{37, {80, 49}}, {55, {50, 49}}, {68, {60, 49}}, {80, {10, 7}}, {90, {80, 49}}}},
+  };
+  using Notes = std::vector<std::pair<int, std::string>>;
+  for (auto & c : cases) {
+    Notes expected;
+    for (auto & [value, ratio] : c.notes) expected.emplace_back(value, fxOf(ratio));
+    const char key = static_cast<char>(keyFor(c.root, c.scale));
+    for (auto writing : {Writing::STOPPED, Writing::TRANSPORT, Writing::TAKE}) {
+      RegisterFixture f(writing, c.scale);
+      f.fill({});
+      f.events(PlaybackControlEvent::PLAY_NOTE);
+      f.pushShifted(ChordFixture::shiftedDigit(key), key, cellui::Input::Kind::PRESS);
+      for (int i = 0; i < 5; i++) f.advance(std::chrono::milliseconds(10));
+      auto & events = f.controller->getPlaybackEventQueue();
+      std::set<std::pair<int, std::string>> played;
+      while (events.hasEvents()) {
+        auto popped = events.pop();
+        auto * event = dynamic_cast<PlaybackControlEvent *>(popped.get());
+        if (!event || event->getType() != PlaybackControlEvent::PLAY_NOTE) continue;
+        Note note(event->getParameter3(), 100);
+        if (event->getTuningCorrection()) note.setTuningCorrection(*event->getTuningCorrection());
+        played.emplace(event->getParameter3() - kC, std::string(note.getFx()));
+      }
+      CHECK(played == (std::set<std::pair<int, std::string>>(expected.begin(), expected.end())));
+      const auto cells = f.cells();
+      CHECK(cells.size() == 8 && Notes(cells.begin() + 3, cells.end()) == expected);
+      f.pushShifted(ChordFixture::shiftedDigit(key), key, cellui::Input::Kind::RELEASE);
+    }
+    ChordFixture f(c.scale);
+    f.group();
+    auto & song = f.controller->getSong();
+    f.down(key);
+    f.wait();
+    f.up(key);
+    auto moved = [&](int steps) {
+      auto out = expected;
+      for (auto & note : out) note.first += kC + steps;
+      return out;
+    };
+    auto notesOf = [](Song & from) {
+      Notes out;
+      for (auto id : from.getPlayableTrackIds()) {
+        for (auto & note : from.getArrangement()->getNotes(0, id)) {
+          if (note.isNoteOn()) out.emplace_back(note.getValue(), std::string(note.getFx()));
+        }
+      }
+      return out;
+    };
+    CHECK(notesOf(song) == moved(0));
+    applyJustIntonationToSong(song, SongScope::ARRANGEMENT);
+    CHECK(notesOf(song) == moved(0));
+    f.execute("mark-whole-buffer");
+    for (int i = 1; i <= 7; i++) f.execute("transpose-region-up");
+    CHECK(notesOf(song) == moved(7));
+    applyJustIntonationToSong(song, SongScope::ARRANGEMENT); // in the key moved with the notes
+    CHECK(song.getKey() != 7 || notesOf(song) == moved(7));
+    const auto path = (std::filesystem::temp_directory_path() / "synth_reciprocal_pair.xml").string();
+    CHECK(f.controller->saveSongAs(path));
+    UIFixture loaded(path, UI::View::ARRANGEMENT);
+    std::filesystem::remove(path);
+    CHECK(notesOf(loaded.controller->getSong()) == moved(7));
+  }
+}
+
 // On the Tenor's columns the palette has the note's power chords, on the Alto's no power chord.
 TEST(the_palette_offers_each_register_its_own_chords) {
   ChordFixture f;
@@ -5243,22 +5309,23 @@ TEST(the_palette_offers_each_register_its_own_chords) {
   CHECK(f.alto(0) == V{} || trimmed(f.alto(0)).size() <= 1); // nothing but a closing note in the Alto
   f.press(cellui::Key::Enter);
 
-  // With Shift the key has no Alto: its note is alone, and the palette has the alternatives.
-  const char lone = static_cast<char>(keyFor("D𝄪"));
-  f.down(lone);
-  f.wait();
-  f.up(lone);
-  CHECK(trimmed(f.alto(1)).size() == 1);
-  f.meta('/');
-  CHECK(!f.shows("D𝄪 subharmonic fifth"));
-  CHECK(f.shows("from D𝄪"));
-  CHECK(trimmed(f.triad(1)).size() == 3);
-  f.execute("narrow-cursor");
-  f.execute("narrow-cursor");
-  f.execute("narrow-cursor");
-  CHECK(f.shows("Chord: 3 notes")); // no smaller in the Alto
-  f.ctrl('g');
-  CHECK(trimmed(f.alto(1)).size() == 1);
+  // With Shift the diamond's D♯ has no Alto: its note is alone, and the palette has the alternatives.
+  ChordFixture g(Scale::DIAMOND);
+  g.group();
+  g.down('w');
+  g.wait();
+  g.up('w');
+  CHECK(trimmed(g.alto(0)).size() == 1);
+  g.meta('/');
+  CHECK(!g.shows("D♯ harmonic fifth"));
+  CHECK(g.shows("from D♯"));
+  CHECK(trimmed(g.triad(0)).size() == 3);
+  g.execute("narrow-cursor");
+  g.execute("narrow-cursor");
+  g.execute("narrow-cursor");
+  CHECK(g.shows("Chord: 3 notes")); // no smaller in the Alto
+  g.ctrl('g');
+  CHECK(trimmed(g.alto(0)).size() == 1);
 }
 
 // Held on a group during a take, the chord sounds and is recorded with the borrowed ratio.
@@ -5536,13 +5603,17 @@ TEST(the_live_degree_graph_plays_the_degree_pressed) {
     mouse("C", cellui::kModShift, cellui::Input::Kind::RELEASE);
     CHECK(off == 4);
     CHECK(f.degree() == "C");
-    // One with no Alto says so, and the cursor stays.
-    mouse("D𝄪", cellui::kModShift, cellui::Input::Kind::PRESS);
-    CHECK(on == 0);
-    mouse("D𝄪", cellui::kModShift, cellui::Input::Kind::RELEASE);
-    CHECK(f.degree() == "C");
-    CHECK(f.shows("has no Alto"));
     CHECK(f.controller->getSong().getVersion() == version);
+    // One with no Alto, as the diamond has, says so, and the cursor stays.
+    f.controller->getSong().setScale(Scale::DIAMOND);
+    for (int i = 0; i < 200; i++) f.advance(std::chrono::milliseconds(20));
+    const auto before = f.degree();
+    count();
+    mouse("D♯", cellui::kModShift, cellui::Input::Kind::PRESS);
+    CHECK(on == 0);
+    mouse("D♯", cellui::kModShift, cellui::Input::Kind::RELEASE);
+    CHECK(f.degree() == before);
+    CHECK(f.shows("has no Alto"));
     CHECK(f.focused() == "pattern-editor");
   }
 }

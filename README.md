@@ -123,11 +123,11 @@ The application draws on several traditions.
   Every note of a scale has a power chord and most have a pure
   seventh chord, and a chord may borrow a note from the other scale. A scale is a frame
   to compose in: on a Launchpad the notes of the other scale can be roots too.
-  The chords of both are drawn from one gamut of 65 ratios, the **Extended Diamond**. It grows
+  The chords of both are drawn from one gamut of 67 ratios, the **Extended Diamond**. It grows
   from the 7-limit tonality diamond (every ratio between two of 1, 3, 5 and 7; Max
   Meyer, 1929, the smaller form of Harry Partch's diamond in *Genesis of a
-  Music*, 1949) by taking the products of those numbers, and 27, as well. Each scale's side of it has 34 ratios: its
-  17 notes and 17 that only support its chords. The diamond itself is a third scale, **diamond**, with 13 notes.
+  Music*, 1949) by taking the products of those numbers, and 27, as well. Each scale's side of it has 35 ratios: its
+  17 notes and 18 that only support its chords. The diamond itself is a third scale, **diamond**, with 13 notes.
   A note sounds at its ratio to within the rounding of its tuning correction
   ([Just intonation](docs/user-interface.md#just-intonation)); without the
   correction, 53-EDO is within 11 cents of every ratio, and within 5 of the cores.

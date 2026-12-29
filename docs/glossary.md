@@ -134,8 +134,8 @@ each slot triggered on the next bar. On a Launchpad it is the pad grid in the
 Live mode (the device's Session button). See launchpad.md and scenes.md.
 
 **Extended Diamond**
-The gamut of the otonal and utonal scales: 65 just ratios of the 7-limit, closed under the mirror r → 2/r. They are the ratios between
-the *identities* 1, 3, 5, 7, 9, 15, 21, 25, 27, 35 and 49, octave-reduced, but for 49/25 and 50/49. Thirteen are the
+The gamut of the otonal and utonal scales: 67 just ratios of the 7-limit, closed under the mirror r → 2/r. They are the ratios between
+the *identities* 1, 3, 5, 7, 9, 15, 21, 25, 27, 35 and 49, octave-reduced. Thirteen are the
 **Diamond**, the 7-limit tonality diamond (every ratio between two of 1, 3,
 5 and 7: 1/1 8/7 7/6 6/5 5/4 4/3 7/5 10/7 3/2 8/5 5/3 12/7
 7/4). In 53-EDO they lie on 47 keys. Its notes are the degrees of the two scales and the supporting notes of their chords. The diamond is Max Meyer's (1929),
@@ -310,7 +310,7 @@ just-intonation literature. See otonal and utonal.
 **Otonal and utonal**
 Two scales of 17 notes that mirror each other around the tonic (r → 2/r), drawn
 from the Extended Diamond. A scale is the notes to play and to build chords on; the chords take their notes from the scale's whole
-**harmonic side** of the gamut, 34 ratios. Each grows from a core of seven notes, the
+**harmonic side** of the gamut, 35 ratios. Each grows from a core of seven notes, the
 **Otonal Core** and the **Utonal Core**. On C the otonal one is the chords
 C E G A♯↑ and F A C D♯ put together, 1/1 7/6 5/4 4/3 3/2 5/3
 7/4, all harmonics (12, 14, 15, 16, 18, 20,
@@ -481,7 +481,7 @@ with a node there are not excited: at 1/8, the 8th, 16th and 24th partials.
 
 **Supporting note**
 A note of the Extended Diamond that is on a scale's harmonic side and no degree of the scale. The chords of the scale have it as their own, it is not
-borrowed, and no chord is built on it. Each of otonal and utonal has 17 (extended-diamond.md, The gamut).
+borrowed, and no chord is built on it. Each of otonal and utonal has 18 (extended-diamond.md, The gamut).
 
 **Superparticular and superpartient**
 Two classes of ratio in ancient and medieval theory. A superparticular

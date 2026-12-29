@@ -1345,7 +1345,7 @@ TEST(terminal_ui_degree_graph_shows_and_sounds_the_scales_degrees) {
     struck();
     f.press(cellui::Key::PageDown);
     CHECK(cursor().rfind("D𝄪 49/40", 0) == 0);
-    CHECK(f.text().find("Alto: none") != std::string::npos);
+    CHECK(f.text().find("Alto: D𝄪 subharmonic seventh") != std::string::npos);
     now += std::chrono::seconds(1);
     f.controller->chordPlayer().tick();
     CHECK(struck().size() == 2);
