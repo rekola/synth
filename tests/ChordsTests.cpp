@@ -178,10 +178,10 @@ TEST(chords_one_note_is_completed_to_the_chord_it_anchors) {
   CHECK(two.chords[1].name == "C subharmonic fifth");
 
   // A note whose chord ends at the fifth has that as its Tenor, and no more than what the library offers of three notes and over.
-  auto tenor = completeIn(Scale::OTONAL, {16}, 2);
-  CHECK(tenor.chords[0].notes == notes({16, 38 - 53}));
-  CHECK(tenor.chords[0].name == "D𝄪 subharmonic fifth" && tenor.chords[0].preferred);
-  for (auto & chord : completeIn(Scale::OTONAL, {16}, 4).chords) CHECK(chord.notes.size() >= 3 && !chord.preferred);
+  auto tenor = completeIn(Scale::DIAMOND, {12}, 2);
+  CHECK(tenor.chords[0].notes == notes({12, 43}));
+  CHECK(tenor.chords[0].name == "D♯ harmonic fifth" && tenor.chords[0].preferred);
+  for (auto & chord : completeIn(Scale::DIAMOND, {12}, 4).chords) CHECK(chord.notes.size() >= 3 && !chord.preferred);
   // A supporting note has no chord of its own, and is found in those of the roots.
   for (auto & chord : completeIn(Scale::OTONAL, {4}, 2).chords) CHECK(!chord.anchored && !chord.preferred);
   auto csharp = completeIn(Scale::OTONAL, {4}, 4);

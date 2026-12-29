@@ -104,9 +104,8 @@ TEST(the_extended_diamond_is_the_quotients_of_its_identities) {
     }
   }
   CHECK(made.size() == 67);
-  CHECK(made.erase(49 / 25_r) == 1 && made.erase(50 / 49_r) == 1);
   made[4 / 3_r] = made[3 / 2_r] = {true, true};
-  CHECK(gamut::kExtendedDiamond.size() == 65 && made.size() == 65);
+  CHECK(gamut::kExtendedDiamond.size() == 67 && made.size() == 67);
   std::size_t i = 0;
   for (auto & [ratio, sides] : made) {
     const auto & note = gamut::kExtendedDiamond[i++];
@@ -114,8 +113,8 @@ TEST(the_extended_diamond_is_the_quotients_of_its_identities) {
     CHECK(onSide(note.side, GamutSide::OTONAL) == sides.first && onSide(note.side, GamutSide::UTONAL) == sides.second);
   }
   for (auto side : {GamutSide::OTONAL, GamutSide::UTONAL}) {
-    CHECK(onOneSide(side).size() == 34);
-    CHECK(occupied(onOneSide(side), 53) == 34); // no collision within a side
+    CHECK(onOneSide(side).size() == 35);
+    CHECK(occupied(onOneSide(side), 53) == 34); // two supporting notes share a key: 50/49 and 36/35, 49/25 and 35/18
   }
   std::vector<Ratio> shared;
   for (auto & note : gamut::kExtendedDiamond) {
@@ -204,11 +203,14 @@ TEST(otonal_and_utonal_have_exactly_their_seventeen_degrees) {
     }
   }
   // Supporting notes are on a side and are no degrees.
-  for (auto ratio : {21 / 20_r, 27 / 16_r, 27 / 14_r}) {
-    const auto just = justScale(Scale::OTONAL);
-    CHECK(just && !just->contains(ratio));
+  const auto found = justScale(Scale::OTONAL);
+  CHECK(found.has_value());
+  if (!found.has_value()) return;
+  const JustScale just = *found;
+  for (auto ratio : {21 / 20_r, 27 / 16_r, 27 / 14_r, 49 / 25_r}) {
+    CHECK(!just.contains(ratio));
     for (auto & note : gamut::kExtendedDiamond) {
-      if (note.ratio == ratio) CHECK(just && just->isNative(note) && !note.degree);
+      if (note.ratio == ratio) CHECK(just.isNative(note) && !note.degree);
     }
   }
 }

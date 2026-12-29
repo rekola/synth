@@ -2,17 +2,17 @@
 
 **Otonal** and **utonal** are the application's two default scales. Each has 17
 notes in 7-limit just intonation, and each is the other turned upside down
-(r → 2/r). Their chords are drawn from one gamut of 65 ratios, the **Extended Diamond**.
+(r → 2/r). Their chords are drawn from one gamut of 67 ratios, the **Extended Diamond**.
 Everything here is given on C and can be built on any tonic.
 
 Four things are kept apart:
 
-- The **gamut** is every pitch chords are built from: 65 ratios.
-- A **harmonic side** is the otonal or the utonal part of the gamut: 34 ratios each, three of them (C, F and G) on both.
+- The **gamut** is every pitch chords are built from: 67 ratios.
+- A **harmonic side** is the otonal or the utonal part of the gamut: 35 ratios each, three of them (C, F and G) on both.
 - A **melodic scale** is the notes to play and to build chords on: 17 *degrees* of a side.
 - A **preferred chord** is the structure a degree carries, in the direction that suits it.
 
-The notes of a side that are no degrees are its **supporting notes**, 17 on each side. A chord of the
+The notes of a side that are no degrees are its **supporting notes**, 18 on each side. A chord of the
 scale has them as its own; they are not borrowed. They are not roots, and no chord is built on them.
 
 The scales are made for three things:
@@ -49,15 +49,15 @@ made in the same way from eleven:
 
 Each identity is divided by each other one and the result brought into the octave. The *greater over the smaller* is
 **otonal**, the *smaller over the greater* **utonal**: 7/4 is 7 over 1 and otonal, 8/7 is 1 over 7 and utonal. The tonic, the fourth and the fifth
-belong to both. That gives 67 different ratios. Two are left out, 49/25 and 50/49: no fifth of theirs, up or down, is
-in the gamut, and each shares a 53-EDO key with another note of its side.
+belong to both. That gives 67 different ratios, and the gamut is all of them. Some, such as 49/25 and 50/49, have no fifth in it either way. They are there for the
+chords of other notes: a supporting note needs no Tenor or Alto of its own.
 
 | | |
 |---|---|
-| Ratios | 65 |
-| On each harmonic side | 34 |
+| Ratios | 67 |
+| On each harmonic side | 35 |
 | On both | 3: C 1/1, F 4/3, G 3/2 |
-| Keys of 53-EDO | 47, and 34 for each side |
+| Keys of 53-EDO | 47, and 34 for each side: 50/49 and 36/35 share one, and so do 49/25 and 35/18 |
 
 Turning a ratio upside down exchanges the identities, so the two sides are exact mirrors.
 
@@ -82,6 +82,7 @@ These are the supporting notes, each beside its mirror. The other notes of the g
 | A𝄪 | 49/27 | 46 | | C𝄪 | 54/49 | 7 |
 | C♭ | 27/14 | 50 | | C♯ | 28/27 | 3 |
 | B♯ | 35/18 | 51 | | D𝄫 | 36/35 | 2 |
+| B♯ | 49/25 | 51 | | D𝄫 | 50/49 | 2 |
 
 ## The melodic scales
 
@@ -251,7 +252,7 @@ part in the choice of the direction, and no key plays it.
 | D♭↓ | subharmonic seventh: [G♭↓] [B𝄫] [F𝄫] | [B↑] | |
 | D | subharmonic seventh: G B♭ F♭ | C | harmonic fifth: A↑ |
 | D♯ | harmonic seventh: A♯↑ F𝄪 D𝄫 | F↓ | subharmonic seventh: [G♯] [B] F |
-| D𝄪 | subharmonic fifth: G𝄪 | | |
+| D𝄪 | subharmonic seventh: G𝄪 B♯ F♯↑ | | |
 | E | harmonic seventh: B G♯ C𝄪 | | subharmonic seventh: A C [G♭↓] |
 | F↓ | subharmonic seventh: A♯↑ C♯↑ G | D♯ | |
 | F | harmonic seventh: C A D♯ | G | subharmonic seventh: [B♭↓] [D♭↓] [A𝄫] |
@@ -265,12 +266,12 @@ part in the choice of the direction, and no key plays it.
 | B♭ | harmonic triad: F↑ D | | subharmonic seventh: [E♭] [G♭] [D𝄫] |
 | B | subharmonic seventh: E G D♭↓ | A | |
 
-A name in brackets is the utonal ratio of that name: [B] is 28/15 and [D] 28/25, not the otonal 15/8 and 9/8.
+A name in brackets is the utonal ratio of that name: [B] is 28/15 and [D] 28/25, not the otonal 15/8 and 9/8. The B♯ in the chord of D𝄪 is 49/25 and in that of F𝄪 35/18.
 
 ### The chords of utonal
 
 These are the mirror of the table above, note for note, with harmonic and subharmonic
-exchanged.
+exchanged. The D𝄫 in the chord of A♭↑ is 50/49 and in that of G𝄫 36/35.
 
 | Anchor | Preferred chord | Ninth | Other direction |
 |---|---|---|---|
@@ -287,12 +288,12 @@ exchanged.
 | G | subharmonic seventh: C E♭ B𝄫 | F | harmonic seventh: [D] [B] [F↓] |
 | A𝄫 | harmonic seventh: E𝄫 B↑ F | B𝄫 | |
 | A♭ | subharmonic seventh: D♭↓ F♭ C𝄫 | | harmonic seventh: E♭ C [F♯↑] |
-| A♭↑ | harmonic fifth: F𝄫 | | |
+| A♭↑ | harmonic seventh: F𝄫 D𝄫 G♭↓ | | |
 | B𝄫 | subharmonic seventh: E𝄫 G𝄫 B♯ | A𝄫 | harmonic seventh: [F♭] [D♭↓] G |
 | B♭↓ | harmonic seventh: F D↓ G♯ | C | subharmonic fifth: E♭↓ |
 | B | harmonic seventh: [F♯↑] [D♯] [G𝄪] | [C♯↑] | |
 
-In each scale all 17 degrees have a Tenor and 16 have an Alto: 14 a seventh chord and two a triad. The chord of the last ends at the Tenor.
+In each scale all 17 degrees have a Tenor and an Alto: 15 a seventh chord and two a triad.
 Eleven have a ninth, nine of them without a borrowed note. Two preferred chords borrow: those of D♭↓ and F↑ in otonal, of B and G↓ in utonal.
 
 ### The register model
@@ -322,7 +323,7 @@ The anchored chords are what a key plays. The chord palette also
 library of a scale if it has one of the forms below, its notes are all ratios
 of the gamut, and the note it is named after is a degree of the scale. Its other
 notes may be degrees, supporting or borrowed; chords without a borrowed note are listed first. No chord of the library changes what a key
-plays, and none fills in for an Alto that a degree lacks.
+plays, and none fills in for an Alto that a note lacks.
 
 | Notes | Kind | Proportion |
 |---|---|---|
@@ -416,20 +417,30 @@ cent where the correction is stored in whole cents.
 | 19-EDO | 15 | 17 | 19 | 21.5 cents | 28.7 cents | 28.8 cents |
 | 12-EDO | 12 | 12 | 12 | 33.1 cents | 49.4 cents | 49.4 cents |
 
-In 53-EDO every degree of a scale has a key of its own, and so has every note of a side. In the other tunings some degrees of one
+In 53-EDO every degree of a scale has a key of its own. In the other tunings some degrees of one
 scale share a key (in 31-EDO otonal F and F↑, utonal G and G↓), and the note keyboard then gives each its own ratio. The scales are offered in 19, 31 and
 53-EDO.
 
 ### Two ratios on a key
 
 Where two ratios of the gamut are nearest to the same key, the key carries both.
-In 53-EDO 18 keys do, each with one ratio of each side. On two of them both are roots, 225/224
+In 53-EDO 18 keys do, 16 of them with one ratio of each side. On two of these both are roots, 225/224
 (7.7 cents) apart:
 
 | Key | Name | Otonal | Utonal |
 |---|---|---|---|
 | 5 | D♭↓ | 15/14, 6.2 cents above the key | 16/15, 1.5 cents below |
 | 48 | B | 15/8, 1.5 cents above | 28/15, 6.2 cents below |
+
+The other two keys have three supporting notes each:
+
+| Key | Names | Otonal | Utonal |
+|---|---|---|---|
+| 2 | D𝄫 | 49/48, 9.6 cents below the key | 36/35, 3.5 cents above; 50/49, 10.3 below |
+| 51 | B♯ | 35/18, 3.5 cents below; 49/25, 10.3 above | 96/49, 9.6 cents above |
+
+50/49 and 49/48 are 2401/2400 apart, 0.72 cents, and so are 49/25 and 96/49. By itself the key plays 49/48 in otonal and 36/35 in utonal (51: 35/18 and 96/49).
+50/49 and 49/25 are only played in a chord, with their own correction.
 
 These rules decide which ratio sounds:
 
@@ -441,7 +452,8 @@ These rules decide which ratio sounds:
 - The ratio is kept in the note's correction, which stays as it is written through playback, recording, transposing and a change of
   scale or key. *Apply Just Intonation* keeps a note that sounds at a ratio of the gamut.
 
-**A known limit.** 49/40 and 60/49 are 2401/2400 apart, 0.72 cents, and so are 80/49 and 49/30. In 53-EDO they have keys of their own. In every other
+**A known limit.** Four pairs of the gamut are 2401/2400 apart. Two always share a key, 50/49 with 49/48 and 49/25 with 96/49, and are written differently in every tuning.
+The other two are 49/40 with 60/49, and 80/49 with 49/30. In 53-EDO they have keys of their own. In every other
 tuning each pair shares one. A note is stored as its key and a correction, and a correction up to 15.9 cents is written in sixteenths of a cent, a larger one in whole cents:
 
 | Tuning | Corrections of the two | Written | Told apart |

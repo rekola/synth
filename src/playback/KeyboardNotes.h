@@ -114,7 +114,7 @@ inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale)
     // alone (rootKeyName()). The q row has the seven notes of the core with the principal tritone
     // (otonal F♯↑, utonal G♭↓) between F and G on q w e r t y u i, then the tonic and the next
     // note of the row an octave up on o p. The number row has the other nine in rising order on
-    // 1 to 9 and the first of them an octave up on +; 0 is unused. The gamut's supporting notes
+    // 1 to 9, then the first two of them an octave up on 0 and +. The gamut's supporting notes
     // have no key.
     const bool otonal = scale == Scale::OTONAL;
     switch (key) {
@@ -156,8 +156,10 @@ inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale)
         return otonal ? "B♭" : "B♭↓";
       case '9':
         return "B";
-      case '+':
+      case '0':
         return "D♭↓'";
+      case '+':
+        return otonal ? "D'" : "D↓'";
     }
   } else {
     // A scale with no layout of its own plays this one (the layout the earlier

@@ -78,12 +78,13 @@ TEST(degree_graph_keeps_the_degrees_that_have_only_a_tenor) {
   for (auto kind : {Scale::OTONAL, Scale::UTONAL}) {
     const auto degrees = degreesOf(ScaleChords(kind, Tuning::EDO53, 0));
     CHECK(degrees.size() == 17);
-    CHECK(std::count_if(degrees.begin(), degrees.end(), [](const Degree & d) { return d.alto.has_value(); }) == 16);
+    CHECK(std::count_if(degrees.begin(), degrees.end(), [](const Degree & d) { return d.alto.has_value(); }) == 17);
     for (auto & degree : degrees) CHECK(degree.tenor.notes.size() == 2);
   }
-  const auto degrees = degreesOf(otonal());
-  CHECK(named(degrees, otonal(), "D𝄪").tenor.name == "D𝄪 subharmonic fifth");
-  CHECK(!named(degrees, otonal(), "D𝄪").alto);
+  const ScaleChords diamond(Scale::DIAMOND, Tuning::EDO53, 0);
+  const auto degrees = degreesOf(diamond);
+  CHECK(named(degrees, diamond, "D♯").tenor.name == "D♯ harmonic fifth");
+  CHECK(!named(degrees, diamond, "D♯").alto);
 }
 
 // The degrees' own affinity is of the interval between them, whatever register is heard; the Tenors and the Altos are compared beside it.

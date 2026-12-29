@@ -119,7 +119,8 @@ TEST(the_columns_of_the_acceptance_rows) {
   // An Alto without a seventh leaves its column empty.
   CHECK(at9("B♭", std::nullopt, false, false) == "– – – B♭4 D5 F↑5 – B♭5 – – –");
   // A key whose chord ends at the Tenor has its note alone.
-  CHECK(at9("D𝄪", std::nullopt, false, false) == "– – – D𝄪4 – – – – – – –");
+  CHECK(join(Keys(Scale::DIAMOND).row("D♯", std::nullopt, 11, false, false)) == "– – – D♯4 – – – – – – –");
+  CHECK(at9("D𝄪", std::nullopt, false, false) == "– – – D𝄪4 B♯3 G𝄪3 F♯↑3 D𝄪5 – – –");
   CHECK(o.name("C", std::nullopt, 11) == "C harmonic seventh");
   CHECK(o.name("C", std::nullopt, 11, true) == "C harmonic ninth");
   CHECK(o.name("F", std::nullopt, 11, true) == "F harmonic ninth");
