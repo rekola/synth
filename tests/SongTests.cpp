@@ -70,28 +70,28 @@ TEST(both_ratios_of_a_shared_key_are_saved) {
   }
 }
 
-TEST(per_note_duration_glides_and_tuning_corrections_survive_save_load) {
+TEST(track_duration_glides_and_tuning_corrections_survive_save_load) {
   namespace fs = std::filesystem;
   auto path = (fs::path(TESTS_SCRATCH_DIR) / "song_glide_scratch.xml").string();
   Song song(Tuning::EDO53);
   auto id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
   Note note(265, 100, 230);
   note.setTuningCorrection(-49.0);
-  CHECK(note.setPitchGlideCode(0));
   song.getArrangement().setNote(0, id, 0, note);
-  CHECK(note.setPitchGlideCode(131));
   song.getArrangement().setNote(1, id, 0, note);
+  song.getArrangement().setCommand(0, id, Command("YG00"));
+  song.getArrangement().setCommand(1, id, Command("YG83"));
   song.save(path);
-  CHECK(readFile(path).find("glide=\"YG00\"") != string::npos);
-  CHECK(readFile(path).find("glide=\"YG83\"") != string::npos);
   InstrumentProvider provider;
   Song loaded(Tuning::EDO53);
   CHECK(loaded.open(path, provider));
+  const int track = loaded.getPlayableTrackIds()[0];
   for (int row = 0; row < 2; ++row) {
-    const auto n = loaded.getArrangement()->getNotes(row, loaded.getPlayableTrackIds()[0])[0];
-    CHECK(n.getPitchGlideCode() == (row == 0 ? 0 : 131));
+    const auto n = loaded.getArrangement()->getNotes(row, track)[0];
     CHECK(n.getTuningCorrectionCents() == -49.0);
     CHECK(n.getDelay() == 230);
+    const auto command = loaded.getArrangement()->getCommand(row, track);
+    CHECK(command.isDurationPitchGlide() && command.getDurationPitchGlideCode() == (row == 0 ? 0 : 131));
   }
 }
 

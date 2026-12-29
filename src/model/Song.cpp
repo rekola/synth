@@ -1,4 +1,3 @@
-#include "PitchGlideDuration.h"
 #include "../util/FileOpen.h"
 #include "../util/FloatText.h"
 #include "Song.h"
@@ -147,7 +146,6 @@ static bool parsePatternContent(XMLElement & pattern_element, Pattern & pattern,
     auto velocity_text = it->Attribute("velocity");
     auto delay_text = it->Attribute("delay");
     auto fx_text = it->Attribute("fx");
-    auto glide_text = it->Attribute("glide");
 
     auto value_text = it->GetText();
     if (!value_text) value_text = it->Attribute("value");
@@ -162,7 +160,6 @@ static bool parsePatternContent(XMLElement & pattern_element, Pattern & pattern,
       for (int i = 0; i < static_cast<int>(notes.size()); i++) {
         auto note = notes[static_cast<size_t>(i)];
         if (fx_text) note.setFx(fx_text);
-        if (glide_text) note.setPitchGlideCode(pitch_glide::parse(glide_text));
 	pattern.setNote(row, start_column + i, note);
       }
     } else if (velocity_text || fx_text) {
@@ -354,7 +351,6 @@ static void storePatternContent(XMLDocument & doc, XMLElement * pattern_element,
         if (note.getDelay() > 0) note_element->SetAttribute("delay", note.getDelay());
       }
       if (note.hasFx()) note_element->SetAttribute("fx", std::string(note.getFx()).c_str());
-      if (note.hasPitchGlide()) note_element->SetAttribute("glide", pitch_glide::text(note.getPitchGlideCode()).c_str());
       // The text is the note or OFF; aftertouch has none, like its empty note column.
       if (note.isDefined() && !note.isAftertouch()) note_element->SetText(note.toString(tuning).c_str());
       pattern_element->InsertEndChild(note_element);

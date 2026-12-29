@@ -169,23 +169,29 @@ it makes its sound:
 | `-Oxx` | Fade out | Renoise (`-Oxx`) |
 
 
-### Per-note duration legato: YGxx
+### Track-wide duration legato: YGxx
 
-Intelligent chord entry writes a duration on each continuing target note
-instead of generating a track-wide rate and G00 continuation rows. The
-independent note attribute is `glide="YGxx"`; it does not occupy the local
-three-character FX (e.g. a just-intonation correction). Use **Edit Note Glide
-(YGxx)** from the pattern-cell context menu to inspect or edit the value;
-clear the text to remove it.
+Intelligent chord entry writes a single `YGxx` in the track's effect
+column on each row with a glide target. It does not occupy a note's
+three-character FX column, which can retain its JI correction.
 
 - `YG00`: instant legato, not rate memory.
 - `YG01`–`YGFF`: duration in milliseconds, `0.5 * 2^((code - 1) / 20)`
   (approximately 0.5 ms–3.3 s, 3.53% per increment). `YG83` is about 45 ms.
-- The glide starts at the delayed note event and continues across rows without
-  another command. The new note's corrected pitch is the target; a new target
-  starts from the actual current pitch.
-- The duration is independent of tempo and velocity. If no held bend-capable
-  voice exists in that note column, the note strikes normally.
-- The command is only valid on note-on cells and takes precedence over a
-  local or track-wide G/H target for that note; existing independent pitch
-  offsets and vibrato still apply. Legacy Gxx continues to use its row rate.
+- Each note-on target on that track retargets the held voice in its own
+  column, from the actual current pitch to the corrected target. A column
+  without a held bend-capable voice strikes normally; OFF ends the voice's
+  eligibility. Columns without a target keep sounding (any running glide
+  continues); a target-less YG has no effect.
+- A delayed note begins its glide at the delayed event. Glides continue
+  across rows until exact arrival without a G00/YG00 continuation. Different
+  distances with the same duration land together if their targets start together.
+- Duration is independent of tempo and velocity. Old `Gxx` commands still
+  specify row-gated rates. Explicit local G/H takes precedence over YG;
+  otherwise YG takes precedence over row G/H. Independent pitch offsets
+  and vibrato still apply.
+- A track row has one duration, so it cannot express an intentional strike
+  on an already-held voice concurrently with another column's duration
+  glide (unless the row is split or the notes use different tracks).
+  Recording keeps the last target, preserves same-row note-ons over OFFs,
+  and does not add YG merely for a strike replaced within its own row.

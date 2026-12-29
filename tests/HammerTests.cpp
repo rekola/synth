@@ -4,7 +4,7 @@
 
 #include "../src/model/Hammer.h"
 #include "../src/model/PitchGlideDuration.h"
-#include "../src/model/Note.h"
+#include "../src/model/Pattern.h"
 
 using hammer::Move;
 
@@ -23,16 +23,20 @@ TEST(duration_glide_codes_are_monotonic_and_round_trip) {
     CHECK(std::fabs(milliseconds(encode(ms)) / ms - 1.0) < 0.018);
 }
 
-TEST(duration_glide_is_note_on_only_and_independent_of_tuning_fx) {
+TEST(track_duration_glide_does_not_replace_local_tuning_or_other_commands) {
+  Pattern pattern;
   Note note(60, 128, 200);
-  CHECK(note.setPitchGlideCode(0));
   CHECK(note.setTuningCorrection(49.0));
-  CHECK(note.hasPitchGlide() && note.getPitchGlideCode() == 0);
-  CHECK(note.getTuningCorrectionCents() == 49.0);
-  note.clear();
-  CHECK(!note.hasContent() && !note.hasPitchGlide());
-  for (Note n : {Note(), Note::off(), Note::aftertouch(42), Note::lost(), Note::lacuna()})
-    CHECK(!n.setPitchGlideCode(5));
+  pattern.setNote(0, 0, note);
+  pattern.setCommand(0, Command("0P80"));
+  pitch_glide::writeRow(pattern, 0, 0);
+  CHECK(pitch_glide::rowCode(pattern, 0) == 0);
+  CHECK(to_string(pattern.getCommand(0, 0)) == to_string(Command("0P80")));
+  pitch_glide::writeRow(pattern, 0, 131);
+  CHECK(pitch_glide::rowCode(pattern, 0) == 131);
+  CHECK(pattern.getCommandsAt(0).size() == 2);
+  CHECK(pattern.getNotes(0)[0].getTuningCorrectionCents() == 49.0);
+  static_assert(sizeof(Note) == 8);
 }
 
 TEST(a_hammer_moves_each_column_from_what_sounds_to_what_is_aimed_at) {

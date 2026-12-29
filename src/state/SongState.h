@@ -1035,8 +1035,8 @@ class SongState : public TrackState {
 
             // The row's own 0Gxx in the effect column (-1: none): a clip's own
             // wins over the track's background, as with every command.
-            // The same for its 0Hxx.
-            int row_glide_raw = -1, row_overtone_raw = -1;
+            // The same for its 0Hxx and duration-based YGxx.
+            int row_glide_raw = -1, row_overtone_raw = -1, row_duration = -1;
             {
               auto find_code = [](const Pattern & pattern, int pattern_row, bool overtone) {
                 for (auto & command : pattern.getCommandsAt(pattern_row))
@@ -1044,6 +1044,9 @@ class SongState : public TrackState {
                 return -1;
               };
               auto glide_background = arrangement.getPatternsByTrack().find(track_id);
+              if (from_clip) row_duration = pitch_glide::rowCode(*active_pattern, effective_row);
+              if (row_duration < 0 && !taken_over && glide_background != arrangement.getPatternsByTrack().end())
+                row_duration = pitch_glide::rowCode(glide_background->second, glide_background->second.getEffectiveRow(row_idx, 0));
               for (bool overtone : {false, true}) {
                 int & raw = overtone ? row_overtone_raw : row_glide_raw;
                 if (from_clip) raw = find_code(*active_pattern, effective_row, overtone);
@@ -1082,9 +1085,11 @@ class SongState : public TrackState {
                 int own_glide = fx.isPitchGlide() ? fx.getPitchGlideCode() : -1;
                 int own_overtone = fx.isOvertoneGlide() ? fx.getOvertoneGlideCode() : -1;
                 const bool overtone_target = own_overtone >= 0 || (own_glide < 0 && row_overtone_raw >= 0);
-                if (note.hasPitchGlide()) {
+                // Local G/H is an explicit column override. Otherwise YG
+                // takes precedence over either legacy row target command.
+                if (note.isNoteOn() && own_glide < 0 && own_overtone < 0 && row_duration >= 0) {
                   event_override.has_duration_glide = true;
-                  event_override.duration_glide_frames = pitch_glide::frames(note.getPitchGlideCode(), getChannelConfiguration().getAudioOutSampleRate());
+                  event_override.duration_glide_frames = pitch_glide::frames(row_duration, getChannelConfiguration().getAudioOutSampleRate());
                 } else if (note.isNoteOn() && overtone_target) {
                   int raw = own_overtone >= 0 ? own_overtone : row_overtone_raw;
                   int code = raw > 0 ? raw : rememberedCode(last_overtone_codes_, track_id, int(j));

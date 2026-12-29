@@ -22,7 +22,6 @@ inline const doc::Prop<int> kNoteValue{"value", -1};
 inline const doc::Prop<int> kNoteVelocity{"velocity", 64};
 inline const doc::Prop<int> kNoteDelay{"delay", 0};
 inline const doc::Prop<std::string> kNoteFx{"fx", "..."};
-inline const doc::Prop<int> kNoteGlide{"glide", -1};
 
 // type "pattern", as a child of the arrangement: whose background it is.
 inline const doc::Prop<int> kPatternTrack{"track", 0};

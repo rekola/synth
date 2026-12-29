@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Command.h"
+
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -33,4 +35,26 @@ inline int parse(std::string_view value) {
   return hi < 0 || lo < 0 ? -1 : hi * 16 + lo;
 }
 inline int defaultCode() { return encode(45.0); }
+// The last valid YG on a row wins. Both the editable PatternView and the
+// immutable playback Pattern expose getCommandsAt().
+template <typename PatternType>
+int rowCode(const PatternType & pattern, int row) {
+  int code = -1;
+  for (const auto & command : pattern.getCommandsAt(row))
+    if (command.isDurationPitchGlide() && command.isValid()) code = command.getDurationPitchGlideCode();
+  return code;
+}
+
+// Keep all other row commands, including a manual legacy G/H command.
+template <typename PatternType>
+void writeRow(PatternType & pattern, int row, int code) {
+  const auto commands = pattern.getCommandsAt(row);
+  int column = -1;
+  for (size_t i = 0; i < commands.size(); ++i)
+    if (commands[i].isDurationPitchGlide()) column = static_cast<int>(i);
+  Command command(text(code));
+  if (column < 0) pattern.pushCommand(row, command);
+  else pattern.setCommand(row, column, command);
+}
+
 } // namespace pitch_glide

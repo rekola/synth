@@ -734,7 +734,6 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
   // no-op on a track with no name field at all.
   commands_.define(cellui::Command{"rename"}, [this]() { startTrackNameEdit(); });
   commands_.define(cellui::Command{"rename-track"}, [this]() { startTrackNameEdit(); });
-  commands_.define(cellui::Command{"edit-note-glide"}, [this]() { startNoteGlideEdit(); });
 
   commands_.define(cellui::Command{"previous-instrument"}, [this]() { stepInstrument(-1); });
   commands_.define(cellui::Command{"next-instrument"}, [this]() { stepInstrument(1); });
@@ -1145,49 +1144,6 @@ PatternEditor::setLivePlayheads(std::unordered_map<int, ScenePatternSource::Play
 void
 PatternEditor::cancelReaderEdit() {
   inline_editor_.cancel();
-}
-
-// Edit the explicit per-note command without widening every note column or
-// taking the existing FX slot away from its tuning correction.
-void PatternEditor::startNoteGlideEdit() {
-  if (inline_editor_.isOpen() || onMaster() || current_cursor.isOnLocator()) return;
-  auto & song = getController().getSong();
-  const auto ids = trackIds(song);
-  if (current_cursor.track < 0 || current_cursor.track >= static_cast<int>(ids.size())) return;
-  const int track_id = ids[static_cast<size_t>(current_cursor.track)];
-  const auto track_info = getTrackInfoFor(song, track_id);
-  if (track_info.collapsed_ || track_info.isTrackFxColumn(current_cursor.col)) return;
-  const int column = track_info.getNoteNumber(current_cursor.col);
-  const auto point = source_->cursor();
-  auto target = source_->edit(track_id, point);
-  if (!target.pattern) return;
-  const auto original = target.pattern->getNote(target.effective_row, column);
-  if (!original.isNoteOn()) {
-    getController().log("YGxx needs a target note");
-    return;
-  }
-  auto [rows, cols] = getDim();
-  cellui::InlineEditor::Field field;
-  field.row = std::clamp(song.getMasterTrack().getDepth() + 1 + source_->rowsBetween({view_block_, draw_row0_}, point), 0, std::max(rows - 1, 0));
-  field.col = std::clamp(cursor_x0_, 0, std::max(cols - 4, 0));
-  field.width = std::min(4, std::max(cols - field.col, 1));
-  field.initial_text = pitch_glide::text(original.getPitchGlideCode());
-  renaming_track_id_.reset();
-  inline_editor_.open(field, [this, track_id, point, column](std::string value) {
-    const int code = value.empty() ? -1 : pitch_glide::parse(value);
-    if (!value.empty() && code < 0) {
-      getController().log("Use YG00–YGFF, or clear the text for a strike");
-      return;
-    }
-    auto & edited_song = getController().getSong();
-    auto cell = source_->edit(track_id, point);
-    if (!cell.pattern) return;
-    auto note = cell.pattern->getNote(cell.effective_row, column);
-    if (!note.isNoteOn() || !note.setPitchGlideCode(code)) return;
-    Song::Edit edit(edited_song, "edit note glide", Song::Edit::Kind::CONTENT);
-    cell.pattern->setNote(cell.effective_row, column, note);
-    row_edited = true;
-  });
 }
 
 void
@@ -2631,9 +2587,7 @@ bool PatternEditor::openContextMenu(const cellui::MouseDown & e) {
                   ContextMenuItem::named("Paste", "yank"),
                   ContextMenuItem::line(),
                   ContextMenuItem::named("Transpose Up", "transpose-region-up"),
-                  ContextMenuItem::named("Transpose Down", "transpose-region-down"),
-                  ContextMenuItem::line(),
-                  ContextMenuItem::named("Edit Note Glide (YGxx)", "edit-note-glide")};
+                  ContextMenuItem::named("Transpose Down", "transpose-region-down")};
   }
   postToRoot(std::move(menu));
   return true;
@@ -6431,6 +6385,7 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
       for (auto & slot : line.slots) if (slot.value && slot.written >= 0) keep.push_back(slot.written);
       clearForTenor(line.track_id, row, 1, 0, keep);
     }
+    std::map<int, bool> gliding_tracks;
     for (size_t i = 0; i < moves.size(); i++) {
       if (line.slots[i].written < 0) continue;
       if (moves[i].ends()) {
@@ -6439,7 +6394,12 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
         for (const auto & aim : result.columns) {
           if (aim && aim->value == moves[i].to.value_or(-1)) {
             auto note = levelNote(song, line.track_id, *aim, delay);
-            if (moves[i].glides() && (!previous[i].isNoteOn() || previous[i].hasPitchGlide())) note.setPitchGlideCode(code);
+            if (moves[i].glides()) {
+              const int leaf = noteColumnOf(song, line.track_id, line.slots[i].written).first;
+              // With a track-wide command, a row of same-row strike
+              // replacements alone must not become a glide.
+              gliding_tracks[leaf] |= !transport_owns_row || !previous[i].isNoteOn();
+            }
             setNoteAt(line.track_id, row, line.slots[i].written, note);
             claimColumn(line.track_id, line.slots[i].written, line.owner);
             break;
@@ -6452,7 +6412,14 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
     for (auto & end : raised) {
       if (Controller::takesOff(noteAt(line.track_id, row, end.column))) setNoteAt(line.track_id, row, end.column, Note::off(constants::NEUTRAL_VELOCITY, delay));
     }
-
+    auto grid = source_->editGrid(row, true);
+    for (const auto & [leaf, new_target] : gliding_tracks) {
+      int command_row = 0;
+      if (auto pattern = grid->obtainCommands(leaf, row.row, command_row)) {
+        if (new_target || pitch_glide::rowCode(*pattern, command_row) >= 0)
+          pitch_glide::writeRow(*pattern, command_row, code);
+      }
+    }
   }
   line.rows++;
   line.last_position = info.getAbsolutePosition();

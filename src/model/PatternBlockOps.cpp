@@ -462,7 +462,6 @@ Note convertNoteTuning(const Note note, Tuning from, Tuning to, int from_anchor,
   auto value = std::max(to_anchor + steps, 0);
   Note moved(value, note.getVelocity(), note.getDelay());
   moved.setFx(note.getFx());
-  moved.setPitchGlideCode(note.getPitchGlideCode());
   if (note.hasTuningCorrection() && !moved.setTuningCorrection(interval - steps * 1200.0 / to_edo)) moved.clearFx();
   return moved;
 }

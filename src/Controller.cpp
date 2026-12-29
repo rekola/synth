@@ -1,3 +1,4 @@
+#include "model/PitchGlideDuration.h"
 #include "Controller.h"
 
 #include <filesystem>
@@ -1204,7 +1205,8 @@ void Controller::writeTakeNote(int track_id, int column, const ClipPlayer::Step 
   auto pattern = clip.getLeafPattern();
   const int clip_row = row % std::max(1, clip.getLength());
   const auto previous = pattern.getNote(clip_row, column);
-  if (!previous.isNoteOn() || previous.hasPitchGlide()) note.setPitchGlideCode(glide_code);
+  if (glide_code >= 0 && (!previous.isNoteOn() || pitch_glide::rowCode(pattern, clip_row) >= 0))
+    pitch_glide::writeRow(pattern, clip_row, glide_code);
   pattern.setNote(clip_row, column, note);
 }
 

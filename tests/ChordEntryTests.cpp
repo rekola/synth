@@ -2287,19 +2287,13 @@ TEST(a_bass_and_a_chord_key_pressed_together_say_one_status) {
 // ---- Hammering on and off ----
 
 namespace {
-// A note's per-target duration, or -1 for no legato. All default
-// coordinated targets in this fixture use the same code.
+// A track row's duration code. Automatic entry no longer writes a
+// legacy rate command or continuation rows.
 int glideAt(ChordFixture & f, int r) {
   auto target = resolveEditTarget(f.controller->getSong(), f.track_id, r);
-  int code = -1;
-  for (auto & note : target.pattern->getNotes(target.effective_row)) {
-    if (!note.hasPitchGlide()) continue;
-    if (code >= 0) CHECK(code == note.getPitchGlideCode());
-    code = note.getPitchGlideCode();
-  }
   for (auto & command : target.pattern->getCommandsAt(target.effective_row))
-    CHECK(!command.isPitchGlide()); // automatic entry never writes row-wide Gxx
-  return code;
+    CHECK(!command.isPitchGlide());
+  return pitch_glide::rowCode(*target.pattern, target.effective_row);
 }
 bool offAt(ChordFixture & f, int r, int column) {
   auto target = resolveEditTarget(f.controller->getSong(), f.track_id, r);
@@ -4704,7 +4698,7 @@ TEST(a_group_take_records_the_live_glide_code_and_preserves_a_same_row_strike) {
       const auto note = f.patternOf(event->getParameter1()).getNote(row, ChordStack::writtenColumn(event->getParameter2()));
       CHECK(note.isNoteOn());
       CHECK(note.getValue() == event->getParameter3());
-      CHECK(note.getPitchGlideCode() == (same_row ? -1 : event->getParameter4()));
+      CHECK(pitch_glide::rowCode(f.patternOf(event->getParameter1()), row) == (same_row ? -1 : event->getParameter4()));
       if (auto correction = event->getTuningCorrection()) {
         CHECK_NEAR(note.getTuningCorrectionCents(), Note::quantizeTuningCorrection(*correction).value_or(0.0), 0.001);
       }

@@ -132,6 +132,16 @@ TEST(command_set_data_rejects_malformed_input_and_leaves_command_unchanged) {
   CHECK(to_string(c) == "ZB02");
 }
 
+TEST(duration_glide_is_a_distinct_track_command) {
+  for (const auto text : {"YG00", "YG83", "YGFF"}) {
+    Command c(text);
+    CHECK(c.isValid() && c.isDurationPitchGlide() && !c.isPitchGlide());
+  }
+  CHECK(Command("YG83").getDurationPitchGlideCode() == 0x83);
+  CHECK(!Command("0G83").isDurationPitchGlide());
+  CHECK(!Command("YG--").isValid());
+}
+
 // YMxy/YAxy/YBxy - the Y-namespace's own recorded fader-glide commands
 // (docs/commands.md's own "Recorded fader-glide commands" section) -
 // carry a target *and* a real-seconds duration, unlike 0Lxx's
@@ -293,7 +303,7 @@ TEST(every_send_position_round_trips_through_a_glide_command) {
 
 TEST(a_command_is_valid_only_when_playback_understands_it) {
   CHECK(Command().isValid());
-  for (const char * ok : {"ZB00", "ZT78", "0U10", "0D10", "0G04", "0H08", "0R24", "0P80", "0W80", "0L80", "0VA8", "0TA8", "YM8F", "YA00", "YB00", "YZ80", "YL10", "YR10", "YU10", "YD10"}) {
+  for (const char * ok : {"ZB00", "ZT78", "0U10", "0D10", "0G04", "0H08", "0R24", "0P80", "0W80", "0L80", "0VA8", "0TA8", "YM8F", "YA00", "YB00", "YZ80", "YL10", "YR10", "YU10", "YD10", "YG00", "YG83", "YGFF"}) {
     CHECK(Command(ok).isValid());
   }
   for (const char * bad : {"ZT10", "ZX00", "0K05", "1V40", "1U10", "YX00", "0U1-", "0U--", "0A12", "0V1-"}) {

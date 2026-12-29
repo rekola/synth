@@ -134,7 +134,7 @@ TEST(a_duration_glide_crosses_rows_and_lands_on_the_corrected_pitch) {
     auto r = render(sine(), [&](auto & a, int id) {
       Note note(target, velocity, 230);
       note.setTuningCorrection(30.0);
-      CHECK(note.setPitchGlideCode(pitch_glide::encode(160)));
+      a.setCommand(1, id, Command(pitch_glide::text(pitch_glide::encode(160))));
       a.setNote(1, id, 0, note);
       a.setCommand(2, id, Command("0G00"));
     });
@@ -148,14 +148,30 @@ TEST(a_duration_glide_crosses_rows_and_lands_on_the_corrected_pitch) {
 TEST(a_zero_duration_glide_lands_on_a_same_step_ratio_change) {
   auto r = render(sine(), [&](auto & a, int id) {
     Note note(kNote + 5, 100);
-    CHECK(note.setPitchGlideCode(pitch_glide::encode(160)));
+    a.setCommand(1, id, Command(pitch_glide::text(pitch_glide::encode(160))));
     a.setNote(1, id, 0, note);
     Note target(kNote + 5, 100);
     target.setTuningCorrection(-49.0);
-    CHECK(target.setPitchGlideCode(0));
+    a.setCommand(2, id, Command("YG00"));
     a.setNote(2, id, 0, target);
   });
   const double corrected = hzOf(kNote + 5) * std::exp2(-49.0 / 1200.0);
   const double landed = powerAt(r.out, static_cast<int>(2.05 * r.row), static_cast<int>(2.55 * r.row), corrected);
   CHECK(landed > 10 * r.power(2.05, 2.55, kNote + 5));
+}
+
+
+// YG applies to the held voice and strikes a target in a previously empty
+// column. A note-less YG has no destination; other held columns stay put.
+TEST(track_duration_glide_retargets_held_voices_and_strikes_new_columns) {
+  const int bent = kNote + 13, struck = kNote - 9;
+  auto r = render(sine(), [&](auto & a, int id) {
+    a.setCommand(1, id, Command("YG83"));
+    a.setNote(1, id, 0, Note(bent, 100));
+    a.setNote(1, id, 1, Note(struck, 100));
+    a.setCommand(2, id, Command("YG00"));
+  });
+  CHECK(r.power(1.05, 1.25, struck) > 0.1 * r.power(3.1, 3.3, struck));
+  CHECK(r.power(1.6, 1.9, bent) > 0.8 * r.power(3.1, 3.4, bent));
+  CHECK(r.power(3.1, 3.9, bent) > 10 * r.power(3.1, 3.9, kNote));
 }
