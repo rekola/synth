@@ -22,8 +22,9 @@ inline PerformanceProfile profileFor(cellui::QualityBudget quality) {
                       quality.level == cellui::QualityLevel::LOW ? ScopeMode::HOVER : ScopeMode::CONTINUOUS;
   // Slow the analysis display before taking a monitoring instrument away.
   const auto period = std::chrono::milliseconds(quality.level >= cellui::QualityLevel::REDUCED ? 40 : 0);
-  return {quality, scopes, period, quality.level >= cellui::QualityLevel::REDUCED,
-          quality.level >= cellui::QualityLevel::LOW};
+  // Meter ballistics are inexpensive and are part of the monitoring instrument,
+  // not a rendering-quality feature. Keep the same meter behavior at every tier.
+  return {quality, scopes, period, false, quality.level >= cellui::QualityLevel::LOW};
 }
 
 inline bool scopeRuns(ScopeMode mode, bool hovered) {
