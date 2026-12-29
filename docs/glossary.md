@@ -21,7 +21,7 @@ The pitched instrument tracks of a group track, as the players of a chord's regi
 The anchor of the next level up (the key's note an octave above that level's anchor), written in the first column of that level: the Tenor's after the Tenor, in the first Alto column, and the Alto's (or a triad's) would be in the first Soprano column, which is switched off. It is a boundary the two levels share. A Tenor always writes it, in place of the whole Alto on the row; only a held Alto whose anchor is that very note, in value and ratio, stays under a bass key's Tenor. A key of the same entry that then writes the level replaces it. The Bass has none, and the Soprano's is written only where a larger chord was found; it adds nothing to a name.
 
 **Shift (note keys)**
-Held with a note key it moves the key up a register: a bass key writes the Tenor and its closing note instead of the Bass, a chord key the Alto instead of the Tenor (docs/user-interface.md, Chord entry).
+Held with a note key it moves the key up a register: a bass key writes the Tenor and its closing note instead of the Bass, a chord key the Alto instead of the Tenor. Pressed after the key, it plays the held note again a register up (docs/user-interface.md, Chord entry).
 
 **Root track, chord track**
 Of two selected tracks, the one of the lower ordinal plays the root keys and the other the chord keys.
