@@ -33,8 +33,8 @@ shape, and the number row is in order of pitch.
 
 | Key | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 0 | + |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| otonal | D♭↓ | D | D𝄪 | F↓ | F↑ | F𝄪 | G𝄪 | B♭ | B | – | D♭↓′ |
-| utonal | D♭↓ | D↓ | F𝄫 | G𝄫 | G↓ | A𝄫 | A♭↑ | B♭↓ | B | – | D♭↓′ |
+| otonal | D♭↓ | D | D𝄪 | F↓ | F↑ | F𝄪 | G𝄪 | B♭ | B | D♭↓′ | D′ |
+| utonal | D♭↓ | D↓ | F𝄫 | G𝄫 | G↓ | A𝄫 | A♭↑ | B♭↓ | B | D♭↓′ | D↓′ |
 
 | Key | q | w | e | r | t | y | u | i | o | p |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -42,7 +42,7 @@ shape, and the number row is in order of pitch.
 | utonal | C | E𝄫 | E♭ | F | G♭↓ | G | A♭ | B𝄫 | C′ | E𝄫′ |
 
 - `t` is always the principal tritone, so the seventh chords of the core are on one row.
-- Seventeen notes on 18 keys leave one free, `0`.
+- Both rows go on into the next octave: `o p`, and `0 +`.
 - The two lower rows play the same notes as roots.
 
 ## Launchpad
