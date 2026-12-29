@@ -471,6 +471,8 @@ covers a command, a key, a pad and autoplay alike.
   the pattern editor's track meters and the scope row's channel meter
   (`getChannelLoudness()`, per-channel RMS) share it, and the master's reads
   the master track's `TrackInfo`.
+- **Direction** is three fields (`kDirectionFields`: azimuth, elevation, distance), each a stop for Left and Right
+  as the Sends' dials are; Enter or a click opens the grid's `InlineEditor` on one (`startDirectionEdit()`). A group has none.
 - **Context menus**: a right press (`MouseDown` button 3) makes the widget under it the active one and opens a menu where
   the pointer is. A widget builds an `OpenContextMenu` (`ContextMenu.h`: labels and actions, a separator) and posts it to
   the root; `InteractiveUI::showContextMenu()` shows it as a cellui `PopupMenu` and runs the chosen action once the menu

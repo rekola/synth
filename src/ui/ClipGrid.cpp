@@ -19,12 +19,14 @@
 #include "../model/Clip.h"
 #include "../model/SendFader.h"
 #include "../model/SongStructure.h"
+#include "../util/FloatText.h"
 #include "../util/Utf8.h"
 
 #include <cellui/Dial.h>
 #include <cellui/Gauge.h>
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <memory>
@@ -461,8 +463,47 @@ ClipGrid::activateCell(const Song & song, const std::vector<int> & track_ids) {
     if (auto * dial = cursorDial()) dial->startEdit();
   } else if (kind == RowKind::CLIP && trigger_callback_) {
     trigger_callback_(track_ids[static_cast<size_t>(cursor_track_index_)], physicalFor(cursor_row_));
+  } else if (kind == RowKind::DIRECTION) {
+    startDirectionEdit(track_ids[static_cast<size_t>(cursor_track_index_)]);
   }
-  // DIRECTION: read-only for now - nothing to do.
+}
+
+void ClipGrid::startDirectionEdit(int track_id) {
+  if (inline_editor_.isOpen()) return;
+  auto leaf = asLeafTrack(getController().getSong(), track_id);
+  if (!leaf) return;                                     // a group has no position
+  auto row = physicalFor(cursor_row_) - scroll_row_ + 1; // +1 for the header row
+  auto col = columnX(cursor_track_index_) + cursor_direction_ * kDirectionFieldWidth;
+  if (row < 1 || row >= getDim().first || col < 0) return;
+
+  const int which = cursor_direction_;
+  cellui::InlineEditor::Field field;
+  field.row = row;
+  field.col = col;
+  field.width = kDirectionFieldWidth;
+  field.initial_text = float_text::format(which == 0 ? leaf->getAzimuth() : which == 1 ? leaf->getElevation()
+                                                                                       : leaf->getDistance());
+  field.replace_on_type = true;
+  renaming_track_id_.reset();
+  inline_editor_.open(field, [this, track_id, which, before = field.initial_text](const std::string & text) {
+    if (text == before) return; // a finer value than the row shows stays as it is
+    const char * begin = text.data();
+    const char * end = begin + text.size();
+    while (begin != end && (*begin == ' ' || *begin == '+')) begin++;
+    float value = 0.0f;
+    if (std::from_chars(begin, end, value).ec != std::errc() || !std::isfinite(value)) {
+      if (!text.empty()) getController().log("Not a number: " + text);
+      return;
+    }
+    // Rounded to what the row shows.
+    auto & controller = getController();
+    if (which == 0)
+      controller.setTrackAzimuth(track_id, std::remainder(std::round(value), 360.0f) + 0.0f);
+    else if (which == 1)
+      controller.setTrackElevation(track_id, std::clamp(std::round(value), -90.0f, 90.0f));
+    else
+      controller.setTrackDistance(track_id, std::clamp(std::round(value * 10.0f) / 10.0f, 0.0f, 100.0f));
+  });
 }
 
 ClipGrid::Pressed
@@ -500,6 +541,7 @@ ClipGrid::hitTest(int screen_y, int screen_x, int num_tracks) const {
     physical = clip_rows + kMainBottom;
   } else if (physical == clip_rows + kDirectionValue) {
     hit.logical_row = clip_rows + 3;
+    if (column < num_tracks) hit.send = std::min(cell % (kColWidth + 1) / kDirectionFieldWidth, kDirectionFields - 1);
   }
   if (hit.logical_row > 0) hit.physical = physical;
   return hit;
@@ -716,8 +758,11 @@ bool ClipGrid::handleMouse(int row, int col, float fy, bool shift, bool release)
     }
     return true;
   }
-  cursor_send_ = std::max(0, target.send); // meaningful on the Sends row only
   cursor_row_ = target.logical_row;
+  if (rowKindFor(cursor_row_) == RowKind::DIRECTION)
+    cursor_direction_ = std::max(0, target.send);
+  else
+    cursor_send_ = std::max(0, target.send); // meaningful on the Sends row only
   view_detached_ = false;
   if (target.column < num_tracks) selectColumn(track_ids[static_cast<size_t>(target.column)]);
 
@@ -1118,13 +1163,18 @@ bool ClipGrid::keyDown(const cellui::KeyDown & e) {
   else if (e.key == Key::Left || e.key == Key::Right) {
     int step = e.key == Key::Left ? -1 : 1;
     bool on_sends = rowKindFor(cursor_row_) == RowKind::SENDS;
-    // On the Sends row the two dials are stops of their own: Left and Right
-    // walk through them, then on into the next column.
+    bool on_direction = rowKindFor(cursor_row_) == RowKind::DIRECTION && cursor_track_index_ >= 0 && cursor_track_index_ < num_tracks &&
+                        asLeafTrack(song, track_ids[static_cast<size_t>(cursor_track_index_)]);
+    // On the Sends row the two dials are stops of their own, on the Direction
+    // row its fields: Left and Right walk through them, then on into the next column.
     if (on_sends && cursor_send_ + step >= 0 && cursor_send_ + step <= 1)
       cursor_send_ += step;
+    else if (on_direction && cursor_direction_ + step >= 0 && cursor_direction_ + step < kDirectionFields)
+      cursor_direction_ += step;
     else if (cursor_track_index_ + step >= 0 && cursor_track_index_ + step <= num_tracks) {
       cursor_track_index_ += step;
       cursor_send_ = step > 0 ? 0 : 1;
+      cursor_direction_ = step > 0 ? 0 : kDirectionFields - 1;
     }
   } else if (e.key == Key::PageUp)
     cursor_row_ -= getDim().first;
@@ -1300,7 +1350,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   current_meter_steps_ = std::move(meter_steps);
 
   if (!refresh && !editor_redraw && !dials_changed && !clip_states_changed && !track_status_changed && !meters_changed && !fading && new_version == current_song_version_ &&
-      cursor_track_index_ == current_cursor_track_index_ && cursor_row_ == current_cursor_row_ && cursor_send_ == current_cursor_send_ &&
+      cursor_track_index_ == current_cursor_track_index_ && cursor_row_ == current_cursor_row_ && cursor_send_ == current_cursor_send_ && cursor_direction_ == current_cursor_direction_ &&
       col_axis_.shown() == current_shown_col_ && row_axis_.shown() == current_shown_row_ &&
       focused == current_focused_ && focused_clip_id == current_focused_clip_id_ && pressed_ == current_pressed_ &&
       pressed_.physical == current_pressed_.physical && drag_version_ == current_drag_version_) {
@@ -1313,6 +1363,7 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
   current_cursor_track_index_ = cursor_track_index_;
   current_cursor_row_ = cursor_row_;
   current_cursor_send_ = cursor_send_;
+  current_cursor_direction_ = cursor_direction_;
   current_shown_col_ = col_axis_.shown();
   current_shown_row_ = row_axis_.shown();
   current_focused_ = focused;
@@ -1618,6 +1669,12 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
         continue;
       }
 
+      if (leaf && (physical_row == clip_rows + kDirectionLabel || physical_row == clip_rows + kDirectionValue)) {
+        const bool values = physical_row == clip_rows + kDirectionValue;
+        putDirectionRow(styles, y, x, values ? leaf : nullptr, is_cursor_cell ? cursor_direction_ : -1, isPressed(track_index, physical_row) ? pressed_.send : -1);
+        continue;
+      }
+
       string text;
       Color fg = styles.window_fg_color, bg = styles.grid_bg_color;
       bool is_divider = physical_row == clip_rows + kMainDivider || physical_row == clip_rows + kDirectionDivider;
@@ -1625,17 +1682,12 @@ ClipGrid::render(const StyleProvider & styles, bool refresh, bool focused) {
       if (is_divider) {
         text = dividerLine(physical_row - clip_rows);
         fg = styles.window_border_color;
-      } else if (physical_row == clip_rows + kDirectionLabel && !group) { // Direction label (decorative)
-        text = fmt::format("{:>4}{:>5}{:>6}", "Az", "El", "Dist");
-        fg = styles.window_accent_fg_color;
-      } else if (physical_row == clip_rows + kDirectionValue && leaf) { // Direction value, azimuth/elevation/distance on one line
-        text = fmt::format("{:>4.0f}{:>5.0f}{:>6.1f}", leaf->getAzimuth(), leaf->getElevation(), leaf->getDistance());
       }
       text = Utf8::padToWidth(Utf8::truncateToWidth(text, kColWidth), kColWidth);
 
-      // Only the Direction value row ever reaches here with is_cursor_cell
-      // true - the dial groups and every clip row are handled directly above,
-      // each with their own cursor treatment.
+      // Only a group's rows below its clips reach here with is_cursor_cell
+      // true - every other row is handled directly above, each with its own
+      // cursor treatment.
       if (is_cursor_cell) {
         fg = fg.blend(focus_, styles.highlight_fg_color);
         bg = bg.blend(focus_, styles.highlight_bg_color);
@@ -1692,7 +1744,9 @@ ClipGrid::renderMasterColumn(const StyleProvider & styles, int x, int rows, bool
   auto & header_plane = header();
   header_plane.setFgColor(styles.window_accent_fg_color);
   header_plane.setBgColor(styles.heading_bg_color);
-  header_plane.putstr(0, x, Utf8::padToWidth("Master", kColWidth));
+  header_plane.putstr(0, x, string(static_cast<size_t>(kColWidth), ' '));
+  // One cell in, where a track's name starts after its colour chip.
+  header_plane.putText(0, x + 1, kColWidth - 1, "Master", cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS});
 
   for (auto vr = 0; vr < rows; vr++) {
     auto physical_row = first_row_ + vr;
@@ -1750,20 +1804,19 @@ ClipGrid::renderMasterColumn(const StyleProvider & styles, int x, int rows, bool
       continue;
     }
     std::string text;
-    bool stop_all = false;
+    const bool stop_all = offset == kDirectionValue; // the master has no position; the row stops every track instead
     if (offset == kTrackStatus || offset == kMainDivider || offset == kDirectionDivider) {
       text = dividerLine(offset);
       fg = styles.window_border_color;
-    } else if (offset == kDirectionValue) {
-      // The master has no position; its second addressable row stops
-      // every track instead.
-      text = "   Stop all"; // the label where a slot's name starts
-      stop_all = true;
     }
     body_plane.setFgColor(fg);
     body_plane.setBgColor(bg);
     body_plane.putstr(y, x, Utf8::padToWidth(text, kColWidth));
-    if (stop_all) putButtonGlyph(body_plane, y, x, glyph::kStop);
+    if (stop_all) {
+      putButtonGlyph(body_plane, y, x, glyph::kStop);
+      // The label where a slot's name starts, in the same face.
+      if (x + 3 >= 0) body_plane.putText(y, x + 3, kColWidth - 3, "Stop all", cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS, cellui::TextFace{500}});
+    }
   }
 
   renderDials(styles, x, rows, num_tracks, master.getInternalId(), master.getSends());
@@ -1862,6 +1915,35 @@ void ClipGrid::putTrackStatus(const StyleProvider & styles, int y, int x, const 
   } else {
     number(kTimeX, kColWidth - kTimeX, clip.after, cellui::TextAlign::RIGHT);
     if (x + kBarX + kBarCols > 0) cellui::drawBarGauge(plane, y, x + kBarX, kBarCols, clip.fraction, look);
+  }
+}
+
+void ClipGrid::putDirectionRow(const StyleProvider & styles, int y, int x, const LeafTrack * leaf, int cursor_field, int pressed_field) {
+  auto & plane = body();
+  plane.setBgColor(styles.grid_bg_color);
+  plane.putstr(y, x, std::string(static_cast<size_t>(kColWidth), ' '));
+  const std::string labels[] = {"Az", "El", "Dist"};
+  for (int i = 0; i < kDirectionFields; i++) {
+    const int col = x + i * kDirectionFieldWidth;
+    if (col < 0) continue; // cut off at the left
+    Color fg = leaf ? styles.window_fg_color : styles.window_accent_fg_color, bg = styles.grid_bg_color;
+    if (i == cursor_field) {
+      fg = fg.blend(focus_, styles.highlight_fg_color);
+      bg = bg.blend(focus_, styles.highlight_bg_color);
+    }
+    if (i == pressed_field) {
+      fg = styles.highlight_fg_color;
+      bg = styles.row_pressed_bg_color;
+    }
+    auto text = !leaf ? labels[i] : i == 0 ? fmt::format("{:.0f}", leaf->getAzimuth())
+                                : i == 1   ? fmt::format("{:.0f}", leaf->getElevation())
+                                           : fmt::format("{:.1f}", leaf->getDistance());
+    plane.setFgColor(fg);
+    plane.setBgColor(bg);
+    plane.putstr(y, col, std::string(static_cast<size_t>(kDirectionFieldWidth), ' '));
+    cellui::TextStyle style{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS};
+    style.align = cellui::TextAlign::CENTER;
+    plane.putText(y, col, kDirectionFieldWidth, text, style);
   }
 }
 

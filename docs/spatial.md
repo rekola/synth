@@ -17,6 +17,15 @@ no command or menu for it yet).
   runs over the key range it is mapped to; any other instrument, and a drum kit,
   over A0 to C8. Works on any instrument.
 
+In the clip grid each track's azimuth, elevation and distance are the **Az**,
+**El** and **Dist** fields under its dials. Click one, or put the cursor on it
+(Left and Right step through the three) and press Enter, then type a number:
+whole degrees, -180 to 180 with right positive (a larger angle wraps) and -90 to
+90 with up positive, and meters to a tenth, up to 100. Enter sets it, Escape
+leaves it. Distance 0 means no position, so the angles then do nothing. A new
+azimuth moves the notes already sounding; elevation and distance are heard from
+the next note on.
+
 ## The spiral
 
 A slot depends on its own number alone (the note column the note is played

@@ -337,8 +337,10 @@ public:
     adjustAzimuth(a - position_.azimuth);
   }
   float getAzimuth() const { return position_.azimuth; }
-  // Applies to notes that start afterwards, not to voices already sounding.
+  // These apply to notes that start afterwards, not to voices already sounding.
   void setExtent(float meters) { position_.extent = meters; }
+  void setElevation(float degrees) { position_.elevation = degrees; }
+  void setDistance(float meters) { position_.distance = meters; }
 
   // Applies what the song queued for this track at `frame` (a row's 0Lxx, 0Pxx,
   // extent or Y glide command), and returns `render_size` cut at the next queued

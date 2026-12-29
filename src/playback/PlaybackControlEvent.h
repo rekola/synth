@@ -118,6 +118,8 @@ class PlaybackControlEvent {
               SET_TRACK_SEND_B,
               SET_TRACK_SEND_MAIN,
               SET_TRACK_AZIMUTH,
+              SET_TRACK_ELEVATION, // tenths of a degree
+              SET_TRACK_DISTANCE,  // millimeters
               CHANNEL_PRESSURE,
               SET_RECORDING_MUTE,
               SET_POSITION,

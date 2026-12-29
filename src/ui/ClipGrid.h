@@ -35,6 +35,8 @@
 #include <cellui/InputEvents.h>
 #include <cellui/Signal.h>
 #include "StyleProvider.h"
+
+class LeafTrack;
 class Song;
 
 // A per-track overview: one column per color-eligible leaf track and per
@@ -177,6 +179,8 @@ class ClipGrid : public UIElement {
   // and Direction rows (kMainTop through kDirectionValue); the Sends rows
   // above leave that cell free.
   static constexpr int kMeterRows = 6;
+  // The Direction row's fields, side by side before the meter's cell.
+  static constexpr int kDirectionFields = 3, kDirectionFieldWidth = (kColWidth - 1) / kDirectionFields;
 
   // The row-axis kind a given *logical* row is - physicalFor() maps
   // between this and the actual on-screen row, which also includes
@@ -225,6 +229,8 @@ class ClipGrid : public UIElement {
   int cursor_track_index_ = 0;
   // Which of the Sends row's dials the cursor is on (0: A, 1: B).
   int cursor_send_ = 0;
+  // Which field of the Direction row it is on (0: azimuth, 1: elevation, 2: distance).
+  int cursor_direction_ = 0;
   int cursor_row_ = 1; // logical row index - see physicalFor()'s own comment; starts on the first clip row, not the header
   static constexpr int kWheelCells = 4; // cells one sideways notch scrolls, before acceleration
   cellui::WheelAcceleration wheel_acceleration_x_;
@@ -233,7 +239,7 @@ class ClipGrid : public UIElement {
   int scroll_x_ = 0, scroll_row_ = 0; // scroll_x_ is in cells, scroll_row_ in *physical* rows, like the on-screen content itself
 
   int current_song_version_ = -1;
-  int current_cursor_track_index_ = -1, current_cursor_row_ = -1, current_cursor_send_ = -1;
+  int current_cursor_track_index_ = -1, current_cursor_row_ = -1, current_cursor_send_ = -1, current_cursor_direction_ = -1;
   double current_shown_row_ = -1, current_shown_col_ = -1;
   // Set by the mouse wheel, which scrolls the view without the cursor;
   // cleared when the cursor next moves.
@@ -341,6 +347,8 @@ class ClipGrid : public UIElement {
   // The track status row: the track's stop button, the input it monitors and how far its clip has played (a pie for
   // one that loops, a bar for a one-shot).
   void putTrackStatus(const StyleProvider & styles, int y, int x, const TrackStatus & status, bool pressed);
+  // The Direction labels, or with `leaf` its values; `cursor_field` and `pressed_field` are -1 for none.
+  void putDirectionRow(const StyleProvider & styles, int y, int x, const LeafTrack * leaf, int cursor_field, int pressed_field);
   void putDialGroupRow(const StyleProvider & styles, int y, int x, int offset);
   // A column's level meter and peak marker in its last cell, over
   // whichever of its kMeterRows rows are on screen.
@@ -408,7 +416,7 @@ class ClipGrid : public UIElement {
   // is -1 when nothing is pressed, `physical` -1 for the header row and -2 for a
   // row that only picks the track (a label, a divider).
   struct Pressed {
-    int column = -1, logical_row = 0, physical = -2, send = -1; // send: the dial on a Sends row
+    int column = -1, logical_row = 0, physical = -2, send = -1; // send: the dial on a Sends row, the field on a Direction row
     bool launch = false;
     bool operator==(const Pressed & o) const {
       return column == o.column && logical_row == o.logical_row && send == o.send && launch == o.launch;
@@ -438,6 +446,8 @@ class ClipGrid : public UIElement {
   void startClipRename(const Song & song, const std::vector<int> & track_ids);
   // "rename" on the master column's scene slot edits the scene's name.
   void startSceneRename();
+  // Opens an editor on the Direction field under the cursor.
+  void startDirectionEdit(int track_id);
   // "rename" on any row but a populated clip slot renames the track itself
   // instead (see startRename()) - the header row has no
   // cursor-addressable slot of its own to trigger this from directly.
