@@ -933,7 +933,7 @@ nothing else:
 | none, the maqamat | no gamut: tempered, no corrections |
 
 Each key, a step above the song's key, gets the gamut note whose nearest step
-in the song's tuning is that key. Where several notes have the same key (18 keys of 53-EDO, and more in the coarser tunings), one in the song's scale has it, then one of the other
+in the song's tuning is that key. Where several notes have the same key (46 of the 53 keys of 53-EDO, and most or all in the coarser tunings), one in the song's scale has it, then one of the other
 scale, then a supporting note of the scale's side; of two alike the one closer to the key in cents. A key no gamut note is nearest to
 stays tempered (`+00`). The rule looks at the key and the note alone, never at
 the chord, so a note sounds the same whatever else is playing, and it sounds
@@ -1120,25 +1120,25 @@ chord on a group track; the bottom row and the home row play roots alone (below)
 staggered, so a key on it sits between two keys of the `q` row. The `q` row has the seven notes of the scale's core with
 its principal tritone between F and G on `q w e r t y u i`, then
 the tonic and the next note of the row an octave up on `o p`. The number row has the other eight notes in rising
-order on `1` to `8`; `9`, `0` and `+` play nothing.
+order on `1` to `8`, then the first two of them an octave up on `9` and `0`. `+` plays nothing: with Shift it is `?`, which writes a lost note or opens the outline's Info.
 
 | Key | `q` | `w` | `e` | `r` | `t` | `y` | `u` | `i` | `o` | `p` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | otonal | C | D♯ | E | F | F♯↑ | G | A | A♯↑ | C′ | D♯′ |
 | utonal | C | E𝄫 | E♭ | F | G♭↓ | G | A♭ | B𝄫 | C′ | E𝄫′ |
 
-| Key | `1` | `2` | `3` | `4` | `5` | `6` | `7` | `8` |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| otonal | D♭↓ | D | D𝄪 | F↓ | F𝄪 | G𝄪 | B♭ | B |
-| utonal | D♭↓ | D↓ | F𝄫 | G𝄫 | A𝄫 | A♭↑ | B♭↓ | B |
+| Key | `1` | `2` | `3` | `4` | `5` | `6` | `7` | `8` | `9` | `0` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| otonal | D♭↓ | D | D𝄪 | F↓ | F𝄪 | G𝄪 | B♭ | B | D♭↓′ | D′ |
+| utonal | D♭↓ | D↓ | F𝄫 | G𝄫 | A𝄫 | A♭↑ | B♭↓ | B | D♭↓′ | D↓′ |
 
-The number row is in order of pitch, so its keys are not always between the notes beside them on the `q` row. The dead key `´` plays nothing.
+The number row is in order of pitch, so its keys are not always between the notes beside them on the `q` row. The dead key `´` and `ä` play nothing.
 D♭↓ and B (`1` and `8`) are the same names and the same 53-EDO keys in both scales, and stand for a different ratio in each: D♭↓ is 15/14 in otonal and 16/15 in utonal.
 The supporting notes have no key. Where two notes of a scale share a key of a coarser tuning,
 each keyboard key still plays its own ratio.
 
 **Root keys.** The bottom row `z x c v b n m , . -` plays the roots of `q w e r t y u i o p`, and the home row
-`a s d f g h j k` the roots of `1 2 3 4 5 6 7 8`, each the note of the chord key it lies under. A root is never completed to a chord, so a left hand can play the root and a
+`a s d f g h j k l ö` the roots of `1 2 3 4 5 6 7 8 9 0`, each the note of the chord key it lies under. A root is never completed to a chord, so a left hand can play the root and a
 right hand the chord. The root keys, the bass keys, sound two octaves below the chord keys (a harmonic seventh is the overtones 4 to 7 of the note two octaves
 below its root, so the root key plays the chord's fundamental), whatever the keyboard's octave. A root held under a chord key is not turned
 over or merged into the chord: the chord stays as the key gives it.

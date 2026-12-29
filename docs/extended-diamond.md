@@ -508,7 +508,19 @@ The nearest any two ratios of the gamut come is 2401/2400, 0.72 cents, and 34 pa
 | 12-EDO | 160/147 and 49/45; 60/49 and 49/40; 80/49 and 49/30; 90/49 and 147/80 |
 
 **This is a known limit** of songs in 19-EDO, and in 12-EDO, where the scales are not offered. Such a note sounds within half a cent of either ratio, and when it is read again it is the one its key would have by the rule above. Each of these pairs
-has one ratio of each side, so two notes of one scale's own chords are never confused.
+has one ratio of each side, and the song's side is the one read. So a chord of the song's own scale keeps its ratios, and a chord of the other scale may not. In 19-EDO these are misread when their notes are read again:
+
+| Song | Sevenths of the other scale, as a key plays them | The other direction |
+|---|---|---|
+| otonal | utonal F𝄫, G♭↓, A𝄫, A♭↑ | A♭↑ subharmonic |
+| utonal | otonal D𝄪, F↓, F♯↑, G𝄪 | D𝄪 harmonic |
+
+In utonal A𝄫, for example, the third is 40/21 and is read as the otonal 343/180. The notes and their corrections stay as they were entered, through recording, saving, transposing and
+*Apply Just Intonation*. What is lost is the name: the palette does not recognise the chord, or takes a Tenor for the one of the other side that is written alike (F𝄫 for D𝄪, A♭↑ for G𝄪), and the live degree graph may
+show a degree of the song. In 31 and 53-EDO, where every correction differs, none of this happens.
+
+**Converting a song from 19-EDO** to 31 or 53-EDO carries the rounded correction over, where it may be nearer to the other ratio of the pair. That reaches chords of the song's own scale as well: 14 of the 32 that the keys play, seven in each scale,
+among them that of the tonic (its 7/4 is read as 600/343). They sound as they did, and *Apply Just Intonation* then settles on the ratio that is read. From 24, 31 and 53-EDO nothing of a scale's own is lost.
 
 ## Background
 

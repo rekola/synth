@@ -333,6 +333,31 @@ TEST(a_key_of_several_ratios_is_by_default_a_degree_of_the_songs_scale) {
   }
 }
 
+// A chord a key plays is read back from what is written as the chord it is: one of the song's scale in every tuning the scales have,
+// one of the other scale where corrections are finer than a cent.
+TEST(chords_are_read_back_as_written) {
+  for (auto tuning : {Tuning::EDO19, Tuning::EDO31, Tuning::EDO53}) {
+    const int edo = edoStepsFor(tuning);
+    for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
+      const chords::ScaleChords chords(scale, tuning, 0);
+      std::set<std::string> misread;
+      for (std::size_t root = 0; root < gamut::kExtendedDiamond.size(); root++) {
+        for (auto & chord : chords::anchoredChords(scale, root)) {
+          for (auto note : chord.notes) {
+            const auto ratio = gamut::kExtendedDiamond[note].ratio;
+            if (chords.noteAt(5 * edo + ratio.steps(edo), Note::quantizeTuningCorrection(ratio.correctionCents(edo))) == note) continue;
+            CHECK(!chords.contains(root));
+            misread.insert(chords.noteName(root));
+          }
+        }
+      }
+      const std::set<std::string> otonal = {"D𝄪", "F↓", "F♯↑", "G𝄪"}, utonal = {"F𝄫", "G♭↓", "A𝄫", "A♭↑"};
+      CHECK(misread == (tuning != Tuning::EDO19 ? std::set<std::string>() : scale == Scale::OTONAL ? utonal
+                                                                                                   : otonal));
+    }
+  }
+}
+
 // A correction finer than a whole cent tells every two ratios of a key apart. A greater one is in whole cents, too coarse for ratios
 // 2401/2400 (0.7 cents) apart, one of each side: those listed are stored alike, and are read as the song's own.
 TEST(a_correction_names_the_exact_ratio_as_written_and_as_played) {

@@ -44,7 +44,10 @@ TEST(keyboard_notes_otonal_and_utonal_have_a_key_for_each_note) {
       {Scale::UTONAL, {"D♭↓", "D↓", "F𝄫", "G𝄫", "A𝄫", "A♭↑", "B♭↓", "B"}}};
   for (auto & [scale, row] : rows) {
     for (std::size_t i = 0; i < row.size(); i++) CHECK(keyToMidiNote(key('1' + static_cast<int>(i)), Tuning::EDO53, scale) == row[i]);
-    for (char unassigned : {'9', '0', '+'}) CHECK(keyToMidiNote(key(unassigned), Tuning::EDO53, scale).empty());
+    // 9 and 0 begin the next octave. + has no note, nor has it with Shift.
+    CHECK(keyToMidiNote(key('9'), Tuning::EDO53, scale) == std::string(row[0]) + "'");
+    CHECK(keyToMidiNote(key('0'), Tuning::EDO53, scale) == std::string(row[1]) + "'");
+    for (char unassigned : {'+', '?'}) CHECK(keyNoteName(unassigned, Tuning::EDO53, scale).empty());
   }
   // The dead key ´ has no note.
   CHECK(keyToMidiNote(key(0xB4), Tuning::EDO53, Scale::OTONAL).empty());
@@ -259,7 +262,11 @@ TEST(keyboard_notes_root_keys_mirror_the_chord_keys) {
   CHECK(rootKeyName('d', Scale::OTONAL) == "D𝄪");
   CHECK(rootKeyName('k', Scale::OTONAL) == "B");
   CHECK(rootKeyName('d', Scale::UTONAL) == "F𝄫");
-  for (int unassigned : {int('l'), 0xF6, 0xE4}) CHECK(rootKeyName(unassigned, Scale::UTONAL).empty() && rootKeyName(unassigned, Scale::OTONAL).empty());
+  for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
+    CHECK(rootKeyName('l', scale) == "D♭↓'");                                   // the root key of 9
+    CHECK(rootKeyName(0xF6, scale) == (scale == Scale::OTONAL ? "D'" : "D↓'")); // ö, that of 0
+    CHECK(rootKeyName(0xE4, scale).empty());                                    // ä
+  }
   CHECK(rootKeyName('\'', Scale::OTONAL).empty());
   CHECK(rootKeyName('<', Scale::OTONAL).empty());
 }

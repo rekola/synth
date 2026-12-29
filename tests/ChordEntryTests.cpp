@@ -1803,6 +1803,34 @@ V entered(ChordFixture & f, std::initializer_list<char> keys, int r = 0) {
 }
 } // namespace
 
+// The number row goes on into the next octave: 9 and 0 are 1 and 2 an octave up, and l and ö their root keys, in every register.
+TEST(the_number_row_ends_an_octave_above_its_start) {
+  for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
+    ChordFixture f(scale);
+    f.group();
+    auto above = [](V row) {
+      for (int & step : row) step += step == -1 ? 0 : 53;
+      return row;
+    };
+    int at = 0;
+    for (bool shifted : {true, false}) {
+      f.chord_keys_shifted = shifted;
+      const V first = entered(f, {'1'}, at), second = entered(f, {'2'}, at + 1);
+      CHECK(first.size() > 3 && second.size() > 3);
+      CHECK(entered(f, {'9'}, at + 2) == above(first));
+      CHECK(entered(f, {'0'}, at + 3) == above(second));
+      at += 4;
+    }
+    CHECK(entered(f, {'l'}, at + 1) == above(entered(f, {'a'}, at)));
+    const V second = entered(f, {'s'}, at + 2);
+    f.pushStamped(0xF6, 0, cellui::Input::Kind::PRESS);
+    f.wait();
+    f.pushStamped(0xF6, 0, cellui::Input::Kind::RELEASE);
+    f.ui->step();
+    CHECK(trimmed(f.row(at + 3)) == above(second));
+  }
+}
+
 // The acceptance rows: C otonal, the keyboard's octave, eight columns. Shift moves each key up a register.
 TEST(shift_moves_each_key_up_a_register) {
   ChordFixture f;
@@ -5366,6 +5394,35 @@ TEST(degree_graph_moves_go_on_from_what_the_keys_played) {
   }
 }
 
+// 0 plays its note; with Ctrl it still brings the whole graph back.
+TEST(degree_graph_zero_plays_and_with_ctrl_shows_the_whole_graph) {
+  GraphFixture f;
+  f.open([&] {
+    auto cells = [&] {
+      std::vector<std::pair<int, int>> out;
+      for (std::size_t i = 0; i < 16; i++) {
+        const auto cell = f.graph->cellOf(i);
+        out.push_back(cell.value_or(std::pair(-1, -1)));
+      }
+      return out;
+    };
+    const auto whole = cells();
+    f.press('0');
+    f.count();
+    CHECK(f.label().rfind("D 9/8", 0) == 0 && f.on > 0);
+    CHECK(cells() == whole);
+    for (int i = 0; i < 6; i++) f.pushStamped('+', cellui::kModCtrl, cellui::Input::Kind::UNKNOWN);
+    f.ui->step();
+    CHECK(cells() != whole);
+    f.count();
+    f.pushStamped('0', cellui::kModCtrl, cellui::Input::Kind::UNKNOWN);
+    f.ui->step();
+    CHECK(cells() == whole);
+    f.count();
+    CHECK(f.on == 0);
+  });
+}
+
 TEST(degree_graph_brings_a_keys_degree_into_a_zoomed_view) {
   GraphFixture f;
   f.open([&] {
@@ -5623,6 +5680,82 @@ TEST(the_reciprocal_pairs_chords_keep_their_ratios_through_everything_done_to_th
     UIFixture loaded(path, UI::View::ARRANGEMENT);
     std::filesystem::remove(path);
     CHECK(notesOf(loaded.controller->getSong()) == moved(7));
+  }
+}
+
+// The harmonic seventh of utonal A𝄫 in an otonal song: recorded, saved and tuned, its corrections stay. In 19-EDO that of the
+// third, 40/21, is also that of the otonal 343/180, which it is then read as, so the palette knows the chord in the finer tunings only.
+TEST(a_chord_of_the_other_scale_keeps_its_corrections_and_is_known_again_where_they_are_fine_enough) {
+  const std::vector<Ratio> ratios = {{32, 21}, {40, 21}, {8, 7}, {4, 3}}; // root, third, fifth, seventh
+  CHECK(fxOf({40, 21}, 19) == fxOf({343, 180}, 19));
+  for (auto tuning : {Tuning::EDO19, Tuning::EDO31, Tuning::EDO53}) {
+    const int edo = edoStepsFor(tuning);
+    std::set<std::string> expected;
+    for (auto ratio : ratios) expected.insert(fxOf(ratio, edo));
+    {
+      StackFixture f(4, false, Scale::OTONAL, false);
+      auto & song = f.controller->getSong();
+      convertSongTuning(song, tuning); // the key too
+      f.ui->step();
+      f.controller->armTrack(f.stack_id);
+      for (auto id : f.parts) f.controller->armClipTrackRecording(id, 0, f.parts);
+      auto & player = f.controller->chordPlayer();
+      player.press(1, f.stack_id, 0, 5 * edo + ratios[0].steps(edo), ratioIndex(ratios[0]), true, false, true);
+      for (int i = 0; i < 40; i++) f.advance(std::chrono::milliseconds(20));
+      player.release(1);
+      std::set<std::string> recorded;
+      for (auto id : f.parts) {
+        for (auto clip : song.getClips(id)) {
+          for (const auto & [row, notes] : clip.getLeafPattern().getNotesByRow()) {
+            for (const auto & note : notes) {
+              if (note.isNoteOn()) recorded.emplace(note.getFx());
+            }
+          }
+        }
+      }
+      CHECK(recorded == expected);
+    }
+    ChordFixture f(Scale::UTONAL);
+    auto & song = f.controller->getSong();
+    convertSongTuning(song, tuning); // the key too
+    f.group();
+    f.down('5');
+    f.wait();
+    f.up('5');
+    const std::string name = chords::ScaleChords(Scale::UTONAL, tuning, song.getKey()).noteName(ratioIndex(ratios[0])) + " harmonic seventh";
+    CHECK(f.shows(name.c_str()));
+    {
+      Song::Edit edit(song, "test scale");
+      song.setScale(Scale::OTONAL);
+    }
+    auto notesOf = [](Song & from) {
+      std::vector<std::pair<int, std::string>> out;
+      for (auto id : from.getPlayableTrackIds()) {
+        for (auto & note : from.getArrangement()->getNotes(0, id)) {
+          if (note.isNoteOn()) out.emplace_back(note.getValue(), std::string(note.getFx()));
+        }
+      }
+      return out;
+    };
+    const auto written = notesOf(song);
+    std::set<std::string> corrections;
+    for (auto & [value, fx] : written) corrections.insert(fx);
+    CHECK(written.size() == 5 && corrections == expected);
+    applyJustIntonationToSong(song, SongScope::ARRANGEMENT);
+    CHECK(notesOf(song) == written);
+    const auto path = (std::filesystem::temp_directory_path() / "synth_other_scale_chord.xml").string();
+    CHECK(f.controller->saveSongAs(path));
+    UIFixture loaded(path, UI::View::ARRANGEMENT);
+    std::filesystem::remove(path);
+    CHECK(notesOf(loaded.controller->getSong()) == written);
+    f.press(cellui::Key::Home);
+    f.press(cellui::Key::Up);
+    f.execute("chord-palette");
+    const bool known = tuning != Tuning::EDO19;
+    CHECK(f.shows((name + " (utonal)").c_str()) == known);
+    CHECK(f.shows("does not recognise") == !known);
+    f.press(cellui::Key::Enter);
+    CHECK(notesOf(song) == written);
   }
 }
 
@@ -6010,17 +6143,28 @@ TEST(the_live_degree_graph_shows_the_degree_whose_key_played_a_fifth) {
   }
 }
 
-// A lost note or a lacuna is one note's mark, on a group as on a track, and Shift with the key it is on plays nothing.
+// A lost note or a lacuna is one note's mark, on a group as on a track, and Shift with the key it is on plays nothing,
+// whether the display reports that Shift and that key or the character alone.
 TEST(a_mark_is_written_in_the_cursors_first_column_of_a_group) {
-  for (auto [mark, base] : {std::pair<char, int>{'?', '+'}, std::pair<char, int>{'~', 0}}) {
+  struct Case {
+    char mark;
+    int base;
+    bool shift;
+  };
+  for (auto [mark, base, shift] : {Case{'?', '+', true}, Case{'?', 0, true}, Case{'?', 0, false}, Case{'~', 0, true}, Case{'~', 0, false}}) {
+    auto send = [key = mark, plain = base, reported = shift](StackFixture & f, cellui::Input::Kind kind) {
+      if (reported) return f.pushShifted(key, plain, kind);
+      f.pushStamped(key, 0, kind);
+      f.ui->step();
+    };
     for (bool group : {true, false}) {
       StackFixture f(4, false);
       if (!group) f.press(cellui::Key::Right, kModCtrl);
       for (auto id : f.parts) f.leafNotesOf(id, 0); // makes the patterns, an edit of its own
       f.events(PlaybackControlEvent::PLAY_NOTE);
-      f.pushShifted(mark, base, cellui::Input::Kind::PRESS);
-      f.pushShifted(mark, base, cellui::Input::Kind::REPEAT);
-      f.pushShifted(mark, base, cellui::Input::Kind::RELEASE);
+      send(f, cellui::Input::Kind::PRESS);
+      send(f, cellui::Input::Kind::REPEAT);
+      send(f, cellui::Input::Kind::RELEASE);
       f.wait();
       CHECK(f.events(PlaybackControlEvent::PLAY_NOTE).empty());
       const auto notes = f.leafNotesOf(f.parts[0], 0);
@@ -6032,6 +6176,28 @@ TEST(a_mark_is_written_in_the_cursors_first_column_of_a_group) {
       f.execute("undo");
       for (auto & note : f.leafNotesOf(f.parts[0], 0)) CHECK(!note.isDefined());
     }
+  }
+}
+
+// + is no note key, so the Shift that makes it ? raises nothing.
+TEST(plus_plays_nothing_with_or_without_shift) {
+  StackFixture f(4, false);
+  f.events(PlaybackControlEvent::PLAY_NOTE);
+  for (int key : {int('+'), 0xE4}) {
+    f.pushStamped(key, 0, cellui::Input::Kind::PRESS);
+    f.ui->step();
+    f.pushStamped(cellui::Key::LeftShift, cellui::kModShift, cellui::Input::Kind::PRESS);
+    f.ui->step();
+    f.wait();
+    f.pushStamped(cellui::Key::LeftShift, 0, cellui::Input::Kind::RELEASE);
+    f.ui->step();
+    f.pushStamped(key, 0, cellui::Input::Kind::RELEASE);
+    f.ui->step();
+    f.wait();
+  }
+  CHECK(f.events(PlaybackControlEvent::PLAY_NOTE).empty());
+  for (auto id : f.parts) {
+    for (auto & note : f.leafNotesOf(id, 0)) CHECK(!note.isDefined());
   }
 }
 
