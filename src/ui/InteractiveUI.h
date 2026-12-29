@@ -81,6 +81,8 @@ class InteractiveUI : public UI {
   // Fullscreen on a display with a window of its own; false on one without.
   bool setFullscreen(bool on) { return backend_.setFullscreen(on); }
   void render() override;
+  // What the program should exit with, once start() is back: not 0 when the display failed.
+  int exitStatus() const { return exit_status_; }
 
   bool offerInput(const cellui::Input & input);
 
@@ -194,6 +196,7 @@ class InteractiveUI : public UI {
   cellui::Backend & backend_;
   // A handler of something another thread posted wants the screen redrawn.
   bool stepped_once_ = false;
+  int exit_status_ = 0;
   // Whether a widget is mid-animation and wants another frame.
   bool animating();
   // A scope picture was published and no frame has loaded it yet.
