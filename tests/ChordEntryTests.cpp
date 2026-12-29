@@ -3811,6 +3811,18 @@ TEST(a_pad_outside_the_gamut_leaves_the_stack_alone) {
     CHECK(f.events(PlaybackControlEvent::STOP_NOTE).empty());
     f.letGo(2, 3);
     f.letGo();
+    // Nor of the Tenor that Shift put over a held Bass.
+    f.downPlain('z');
+    shiftKey(f, true);
+    f.wait();
+    const auto raised = f.cells();
+    f.events(PlaybackControlEvent::STOP_NOTE);
+    f.hold(2, 3);
+    CHECK(f.cells() == raised);
+    CHECK(f.events(PlaybackControlEvent::STOP_NOTE).empty());
+    f.letGo(2, 3);
+    f.upPlain('z');
+    CHECK(f.events(PlaybackControlEvent::STOP_NOTE).size() == 4); // the Bass, the Tenor and its closing note
   }
 }
 

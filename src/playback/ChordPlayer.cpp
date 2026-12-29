@@ -423,6 +423,10 @@ void ChordPlayer::strike(int key, int track_id, int first_column, int note, std:
     timed_[key] = controller_.now() + kAuditionTime;
     release_reported = true;
   }
+  if (stack && !root_only && !ratio && !chords::ScaleChords(song.getScale(), *tuning, song.getKey()).noteAt(note)) {
+    controller_.log("No note of the scale's gamut"); // nothing sounds in the place of what does
+    return;
+  }
   auto raised = endRaised();
   if (release_reported && chorded(track_id) && hammers && hammerOn(key, track_id, first_column, note, ratio, root_only, shifted)) return;
   if (!release_reported) {
@@ -502,10 +506,6 @@ void ChordPlayer::strike(int key, int track_id, int first_column, int note, std:
     return;
   }
   chords::ScaleChords scale(song.getScale(), *tuning, song.getKey());
-  if (stack && !ratio && !scale.noteAt(note)) {
-    controller_.log("No note of the scale's gamut"); // nothing sounds in the place of what does
-    return;
-  }
   endAudition();
   auto ended = shifted ? std::vector<Ended>() : endBassTenors(track_id);
   ended.insert(ended.end(), raised.begin(), raised.end());
