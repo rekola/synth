@@ -621,9 +621,15 @@ private:
     bool active() const { return !keys.empty(); }
   };
   HammerLine hammer_bass_, hammer_chord_;
+  // What a new entry ended: the column written, and by whom from which row.
+  struct Ended {
+    int column, row;
+    NoteOwner owner;
+  };
   bool hammerOn(int key, int track_id, int note, std::optional<std::size_t> ratio, bool bass, bool shifted, bool transport_owns_row);
   bool startHammerLine(HammerLine & line, bool bass, int track_id, bool shifted);
-  void hammerTo(HammerLine & line, bool bass, const HammerKey & target, bool transport_owns_row);
+  // `raised`: a Tenor raiseHeldKeys() had put over the line's Bass, which ends on the row written.
+  void hammerTo(HammerLine & line, bool bass, const HammerKey & target, bool transport_owns_row, const std::vector<Ended> & raised = {});
   // Makes the hammer-off that waited for the other keys' release.
   // The width a chord key writes at: its Tenor without Shift, with Shift the Alto, each as far as the cursor reaches.
   int chordKeyWidth(int track_id, bool shifted) const;
@@ -705,12 +711,17 @@ private:
   // Whether the Alto held on the track has this very note, value and ratio, in its first column.
   bool altoSupplies(int track_id, const chords::Column & closing) const;
   // One Tenor sounds on a track, whichever way it was entered: a new one ends the one before it, its notes still to sound
-  // included, and its key, still down, owns nothing more. What was ended: the columns written, and by whom from which row.
-  struct Ended {
-    int column, row;
-    NoteOwner owner;
-  };
+  // included, and its key, still down, owns nothing more.
   std::vector<Ended> endBassTenors(int track_id);
+  // Shift went down after its keys: as ChordPlayer::raise(), and what is written goes on the cursor's row, as a key pressed now
+  // would write it. The chord key's Alto takes the place of its Tenor; a bass key's Tenor is written beside its Bass.
+  bool raiseHeldKeys(const cellui::KeyDown & e);
+  struct RaisedTenor {
+    int key = -1; // the bass key held, -1 for none
+    ActiveKeyboardNote note{};
+  };
+  RaisedTenor raised_;
+  std::vector<Ended> endRaisedTenor();
   // The same for the chord entry the chord keys hold, hammered or not.
   std::vector<Ended> endHeldChord(int track_id);
   // The offs of what was ended on an earlier row, once the new notes are written: in the columns they leave empty.

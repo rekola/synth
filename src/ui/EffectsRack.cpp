@@ -1411,6 +1411,7 @@ bool EffectsRack::navigate(const cellui::KeyDown & e) {
 bool EffectsRack::playKey(const cellui::KeyDown & e) {
   if (e.mods.ctrl || e.mods.alt || e.mods.meta) return false;
   auto & controller = getController();
+  if (cellui::isShiftKey(e.key)) return !e.repeat && controller.chordPlayer().raise();
   auto & song = controller.getSong();
   const int key = e.mods.shift && e.base_key > 0 ? e.base_key : e.key;
   const bool root = isRootKey(key, song.getScale());

@@ -66,6 +66,10 @@ class ChordPlayer {
   // In a take on the group a chord is recorded whole when its key goes down, on one row.
   void press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only = false, bool shifted = false, bool strikes = false);
   bool holds(int key) const { return held_.count(key) != 0; }
+  // Shift went down after its keys. What is held plays its own note a register up: the chord key's Alto in place of its Tenor,
+  // or, with no chord key down, the newest bass key's Tenor over its Bass. That Tenor ends with the key, or when another key is
+  // pressed, so a chord key pressed with the same Shift has the bass alone under it. Whether something was raised.
+  bool raise();
   // The (track, note column) pairs a held key sounds in.
   std::vector<std::pair<int, int>> soundingCells(int key) const;
   void release(int key);
@@ -131,6 +135,7 @@ class ChordPlayer {
   struct Held {
     int track_id;
     int column;           // -1 for a body key: its notes are the body's
+    int first_column = 0; // the one the key was pressed for
     bool root = false;    // a root key's note
     bool body = false;    // the key whose chord sounds while it is held
     int note = 0;
@@ -187,6 +192,8 @@ class ChordPlayer {
     std::vector<int> columns;
     std::chrono::steady_clock::time_point until;
   };
+  // press(), hammering on only where `hammers`.
+  void strike(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, bool shifted, bool strikes, bool hammers);
   int freeColumn(int track_id, int from) const;
   // The tuning a track's notes are in; none where the track is gone.
   std::optional<Tuning> tuningOf(int track_id) const;
@@ -200,6 +207,8 @@ class ChordPlayer {
     int step;
   };
   std::vector<Ended> endBassTenors(int track_id);
+  // Ends the Tenor raise() put over a held Bass.
+  std::vector<Ended> endRaised();
   // The same for the chord a chord key holds, hammered or not.
   std::vector<Ended> endChord(int track_id);
   // The offs of what was ended, once the row has been cleared for the new notes.
@@ -244,6 +253,8 @@ class ChordPlayer {
   bool voice_leading_ = true;
   int next_order_ = 0;
   std::map<int, Held> held_; // by key, for those whose release is reported
+  int raised_key_ = -1;      // the bass key whose Tenor raise() sounds, -1 for none
+  Held raised_{};            // that Tenor
   Body body_;
   Audition audition_;
   int gathering_ = 0; // the Togethers alive

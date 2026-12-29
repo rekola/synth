@@ -1129,6 +1129,9 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
     return true;
   }
 
+  // Shift after a held note key moves the note up a register, as Shift before it does.
+  if (cellui::isShiftKey(e.key)) return !e.repeat && getController().chordPlayer().raise();
+
   // A held p or t does not repeat its command.
   if (e.repeat && !e.mods.ctrl && (e.key == 'p' || e.key == 't') && commandKeyApplies(e)) return true;
   if (commandKeyApplies(e) && dispatchCommand(e.key, e.mods)) return true;

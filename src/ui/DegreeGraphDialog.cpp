@@ -35,8 +35,6 @@ bool movesCursor(int key) {
   return key == Key::Left || key == Key::Right || key == Key::Up || key == Key::Down || key == Key::PageUp || key == Key::PageDown || key == Key::Home || key == Key::End;
 }
 
-bool isShiftKey(int key) { return key == Key::LeftShift || key == Key::RightShift; }
-
 } // namespace
 
 DegreeGraphDialog::DegreeGraphDialog(cellui::Widget & root, cellui::Plane & screen, cellui::EventLoop & loop, const cellui::Charts & charts, Controller & controller)
@@ -189,7 +187,11 @@ void DegreeGraphDialog::go(cellui::KeyDown e) {
 
 void DegreeGraphDialog::keyDown(const cellui::KeyDown & e) {
   // Where no release is reported nothing would tell that Shift was let go.
-  if (isShiftKey(e.key)) return setShifted(true);
+  if (cellui::isShiftKey(e.key)) {
+    setShifted(true);
+    if (!e.repeat && !e.mods.ctrl && !e.mods.alt && !e.mods.meta) controller_.chordPlayer().raise();
+    return;
+  }
   setShifted(e.mods.shift && e.release_reported);
   if (e.key == Key::Escape || (e.mods.ctrl && e.key == 'g')) return done(0);
   if (e.mods.ctrl && !e.mods.alt && !e.mods.meta) {
@@ -211,7 +213,7 @@ void DegreeGraphDialog::keyDown(const cellui::KeyDown & e) {
 }
 
 void DegreeGraphDialog::keyUp(const cellui::KeyUp & e) {
-  if (isShiftKey(e.key)) return setShifted(false);
+  if (cellui::isShiftKey(e.key)) return setShifted(false);
   const int key = e.base_key > 0 ? e.base_key : e.key;
   if (controller_.chordPlayer().holds(key)) controller_.chordPlayer().release(key);
 }
