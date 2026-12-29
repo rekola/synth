@@ -1867,21 +1867,29 @@ TEST(shift_after_a_held_chord_key_moves_it_to_its_alto) {
   shiftKey(f, true);
   sounding.update(f);
   CHECK(sounding.struck == 5 && sounding.columns.size() == 5);
-  CHECK(trimmed(f.row(0)) == (V{-1, -1, -1, C, E, G, Asu, 53 + C}));
+  // The Tenor stays on its row, and the Alto goes on the next.
+  CHECK(trimmed(f.row(0)) == (V{-1, C - 53, G - 53, C}));
+  CHECK(trimmed(f.row(1)) == (V{-1, -1, -1, C, E, G, Asu, 53 + C}));
   CHECK(f.shows("C harmonic seventh"));
-  // Letting Shift go, and pressing it again, changes nothing.
+  // The register follows Shift for as long as the key is held.
   shiftKey(f, false);
+  sounding.update(f);
+  CHECK(sounding.struck == 3 && sounding.columns.size() == 3);
+  CHECK(trimmed(f.row(2)) == (V{-1, C - 53, G - 53, C}));
   shiftKey(f, true);
   sounding.update(f);
-  CHECK(sounding.struck == 0 && sounding.columns.size() == 5);
+  CHECK(sounding.struck == 5 && sounding.columns.size() == 5);
+  // Let go together, whichever is first, they write nothing more.
+  shiftKey(f, false);
   f.up('q');
   sounding.update(f);
-  CHECK(sounding.columns.empty());
-  CHECK(f.row(1).empty());
+  CHECK(sounding.struck == 0 && sounding.columns.empty());
+  CHECK(trimmed(f.row(1)) == (V{-1, -1, -1, C, E, G, Asu, 53 + C}) && trimmed(f.row(3)) == trimmed(f.row(1)));
+  CHECK(f.row(4).empty());
   // The next entry goes on the next row.
   f.down('q');
   f.up('q');
-  CHECK(f.alto(1) == (V{C, E, G, Asu}));
+  CHECK(f.alto(4) == (V{C, E, G, Asu}));
 }
 
 TEST(shift_after_a_held_bass_key_adds_its_tenor) {
@@ -1908,6 +1916,97 @@ TEST(shift_after_a_held_bass_key_adds_its_tenor) {
   f.upPlain('z');
   sounding.update(f);
   CHECK(sounding.columns.empty());
+}
+
+TEST(letting_shift_go_takes_the_tenor_from_a_held_bass_key) {
+  for (bool armed : {false, true}) {
+    ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, armed);
+    f.group();
+    SoundingColumns sounding;
+    f.downPlain('z');
+    for (int i = 0; i < 2; i++) {
+      shiftKey(f, true);
+      sounding.update(f);
+      CHECK(sounding.columns.size() == 4);
+      shiftKey(f, false);
+      sounding.update(f);
+      CHECK(sounding.struck == 0 && sounding.columns.size() == 1);
+      if (armed) CHECK(trimmed(f.row(0)) == (V{C - kBassOffset, C - 53, G - 53, C}) && f.row(1).empty());
+    }
+    f.upPlain('z');
+    sounding.update(f);
+    CHECK(sounding.columns.empty());
+  }
+}
+
+TEST(letting_shift_go_leaves_a_key_pressed_with_it) {
+  for (bool armed : {false, true}) {
+    for (char key : {'q', 'z'}) {
+      ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, armed);
+      f.group();
+      SoundingColumns sounding;
+      shiftKey(f, true);
+      f.downShift(key);
+      sounding.update(f);
+      const auto before = sounding.columns;
+      shiftKey(f, false);
+      sounding.update(f);
+      CHECK(!before.empty() && sounding.struck == 0 && sounding.columns == before);
+      f.upPlain(key);
+      sounding.update(f);
+      CHECK(sounding.columns.empty());
+    }
+  }
+}
+
+TEST(letting_shift_go_with_the_transport_running_writes_on_the_row_reached) {
+  ChordFixture f;
+  f.group();
+  f.press(' ');
+  transportAt(f, 0);
+  f.downPlain('q');
+  transportAt(f, 4);
+  shiftKey(f, true);
+  transportAt(f, 8);
+  shiftKey(f, false);
+  f.wait();
+  transportAt(f, 12);
+  f.up('q');
+  CHECK(f.alto(4) == (V{C, E, G, Asu}));
+  CHECK(f.row(8)[1] == C - 53 && f.row(8)[2] == G - 53 && f.row(8)[3] == C);
+  for (int column : {4, 5, 6, 7}) CHECK(f.leafNotes(8)[static_cast<size_t>(column)].isOff());
+  CHECK(f.leafNotes(12)[1].isOff() && f.leafNotes(12)[2].isOff() && f.leafNotes(12)[3].isOff());
+  transportAt(f, 16);
+  f.downPlain('z');
+  transportAt(f, 20);
+  shiftKey(f, true);
+  transportAt(f, 24);
+  shiftKey(f, false);
+  // The Bass goes on where its Tenor ends.
+  CHECK(!f.leafNotes(24)[0].isOff() && f.leafNotes(24)[1].isOff() && f.leafNotes(24)[2].isOff() && f.leafNotes(24)[3].isOff());
+  transportAt(f, 28);
+  f.upPlain('z');
+  CHECK(f.leafNotes(28)[0].isOff());
+}
+
+TEST(a_key_hammered_on_as_shift_goes_joins_the_tenor) {
+  for (bool armed : {false, true}) {
+    ChordFixture f(Scale::OTONAL, cellui::KeymapProfile::TERMINAL, armed);
+    f.group();
+    SoundingColumns sounding;
+    f.downPlain('q');
+    f.wait();
+    shiftKey(f, true);
+    f.wait();
+    shiftKey(f, false);
+    f.downPlain('r');
+    sounding.update(f);
+    CHECK(sounding.columns.size() == 3);
+    f.upPlain('r');
+    f.upPlain('q');
+    sounding.update(f);
+    CHECK(sounding.columns.empty());
+  }
 }
 
 TEST(shift_after_a_held_key_with_the_transport_running_writes_on_the_row_reached) {
@@ -1957,6 +2056,10 @@ TEST(shift_after_hammered_keys_moves_the_newest_and_leaves_nothing_sounding) {
       shiftKey(f, true);
       sounding.update(f);
       CHECK(sounding.columns.size() == (first == 'q' ? 5u : 4u));
+      shiftKey(f, false);
+      sounding.update(f);
+      CHECK(sounding.columns.size() == (first == 'q' ? 3u : 1u));
+      shiftKey(f, true);
       f.upPlain(second);
       f.upPlain(first);
       sounding.update(f);
@@ -1964,7 +2067,6 @@ TEST(shift_after_hammered_keys_moves_the_newest_and_leaves_nothing_sounding) {
       // A bass key hammered on from a raised one takes its Tenor away.
       f.downPlain('z');
       shiftKey(f, true);
-      shiftKey(f, false);
       f.downPlain('v');
       sounding.update(f);
       CHECK(sounding.columns.size() == 1);
@@ -1984,6 +2086,9 @@ TEST(disarmed_shift_after_a_held_key_plays_the_register_above) {
   shiftKey(f, true);
   sounding.update(f);
   CHECK(sounding.columns.size() == 5);
+  shiftKey(f, false);
+  sounding.update(f);
+  CHECK(sounding.columns.size() == 3);
   f.up('q');
   f.downPlain('z');
   shiftKey(f, true);
@@ -3890,10 +3995,15 @@ TEST(shift_after_the_key_writes_what_shift_before_it_does) {
     const int bass = f.cells().front().first;
     f.downPlain('q');
     shift(f, true);
-    CHECK(firsts(f) == (V{bass, -1, -1, C, E, G, Asu, 53 + C}));
-    f.upShift('q');
-    shift(f, false);
-    CHECK(firsts(f) == (V{bass, -1, -1, C, E, G, Asu, 53 + C}));
+    if (writing == Writing::STOPPED) {
+      // In step entry the Tenor stays and the Alto goes on the next row.
+      CHECK(firsts(f)[1] == C - 53 && firsts(f)[2] == G - 53 && firsts(f)[3] == C);
+    } else {
+      CHECK(firsts(f) == (V{bass, -1, -1, C, E, G, Asu, 53 + C}));
+      shift(f, false);
+      CHECK(firsts(f) == (V{bass, C - 53, G - 53, C, -1, -1, -1, -1}));
+    }
+    f.upPlain('q');
 
     RegisterFixture g(writing);
     g.fill({});
@@ -5058,6 +5168,7 @@ TEST(degree_graph_shift_after_a_held_key_plays_the_register_above) {
     f.hold(cellui::Key::LeftShift, cellui::kModShift);
     CHECK(f.played("C harmonic seventh, C E G A♯↑") && f.on == 5 && f.sounding.size() == 5);
     f.lift(cellui::Key::LeftShift);
+    CHECK(f.sounding.size() == 3);
     f.lift('q');
     CHECK(f.sounding.empty());
     f.hold('z');

@@ -1057,6 +1057,7 @@ bool OutlineView::wheel(const cellui::Wheel & e) {
 bool OutlineView::keyUp(const cellui::KeyUp & e) {
   // A held preview-note key's release stops it, even with a popup open.
   auto & chord_player = getController().chordPlayer();
+  if (cellui::isShiftKey(e.key)) return chord_player.lower();
   const int note_key = e.base_key > 0 ? e.base_key : e.key;
   if (chord_player.holds(note_key)) {
     chord_player.release(note_key);

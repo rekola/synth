@@ -213,7 +213,11 @@ void DegreeGraphDialog::keyDown(const cellui::KeyDown & e) {
 }
 
 void DegreeGraphDialog::keyUp(const cellui::KeyUp & e) {
-  if (cellui::isShiftKey(e.key)) return setShifted(false);
+  if (cellui::isShiftKey(e.key)) {
+    setShifted(false);
+    controller_.chordPlayer().lower();
+    return;
+  }
   const int key = e.base_key > 0 ? e.base_key : e.key;
   if (controller_.chordPlayer().holds(key)) controller_.chordPlayer().release(key);
 }

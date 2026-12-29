@@ -716,11 +716,19 @@ private:
   // Shift went down after its keys: as ChordPlayer::raise(), and what is written goes on the cursor's row, as a key pressed now
   // would write it. The chord key's Alto takes the place of its Tenor; a bass key's Tenor is written beside its Bass.
   bool raiseHeldKeys(const cellui::KeyDown & e);
+  // Shift went up: as ChordPlayer::lower().
+  bool lowerHeldKeys();
+  void lowerChordDue(bool force);
+  // Enters the newest held chord key's chord again, in the Alto with `shifted` and in the Tenor without. In step entry it goes on a
+  // row of its own, as a hammer-on does.
+  bool moveHeldChord(const cellui::KeyDown & e, bool shifted);
   struct RaisedTenor {
     int key = -1; // the bass key held, -1 for none
     ActiveKeyboardNote note{};
   };
   RaisedTenor raised_;
+  int raised_chord_ = -1; // the chord key raiseHeldKeys() moved to its Alto, -1 for none
+  std::optional<std::chrono::steady_clock::time_point> lower_due_; // when it moves back, once Shift is up
   std::vector<Ended> endRaisedTenor();
   // The same for the chord entry the chord keys hold, hammered or not.
   std::vector<Ended> endHeldChord(int track_id);
