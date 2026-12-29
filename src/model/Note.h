@@ -510,17 +510,17 @@ class Note {
         if (letter == 'C')
           value += 0;
         else if (letter == 'D')
-          value += 3;
+          value += 4;
         else if (letter == 'E')
-          value += 7;
+          value += 8;
         else if (letter == 'F')
           value += 10;
         else if (letter == 'G')
-          value += 13;
+          value += 14;
         else if (letter == 'A')
-          value += 17;
+          value += 18;
         else if (letter == 'B')
-          value += 21;
+          value += 22;
         else {
           assert(0);
         }

@@ -1536,10 +1536,27 @@ TEST(an_arrow_may_follow_a_sharp_or_a_flat) {
 }
 
 TEST(note_names_round_trip_for_every_value_in_every_tuning) {
-  for (auto tuning : {Tuning::EDO12, Tuning::EDO31, Tuning::EDO53}) {
+  for (auto tuning : {Tuning::EDO12, Tuning::EDO24, Tuning::EDO31, Tuning::EDO53}) {
     for (int v = 60; v < 400; ++v) {
       Note n(v, 100);
       CHECK(Note(n.toString(tuning), tuning, 100, 0).getValue() == v);
+    }
+  }
+}
+
+// Every letter of 24-EDO with every accidental: a quarter tone is one step, a semitone two.
+TEST(note_names_24edo_are_quarter_tones) {
+  const std::pair<const char *, int> letters[] = {{"C", 0}, {"D", 4}, {"E", 8}, {"F", 10}, {"G", 14}, {"A", 18}, {"B", 22}};
+  const std::pair<const char *, int> accidentals[] = {{"-", 0}, {"", 0}, {"♮", 0}, {"𝄲", 1}, {"+", 1}, {"♯", 2}, {"#", 2}, {"𝄳", -1}, {"d", -1}, {"♭", -2}, {"b", -2}};
+  for (int octave = 0; octave <= 9; octave++) {
+    for (auto & [letter, step] : letters) {
+      for (auto & [accidental, change] : accidentals) {
+        const auto name = std::string(letter) + accidental + std::to_string(octave);
+        const int value = Note::stringToKey(Tuning::EDO24, name);
+        CHECK(value == (octave + 1) * 24 + step + change);
+        // The same pitch as the semitones and quarter tones it is made of.
+        CHECK_NEAR(getFrequencyFor(Tuning::EDO24, value), 440.0f * std::exp2(static_cast<float>(value - (5 * 24 + 18)) / 24.0f), 0.01f);
+      }
     }
   }
 }
