@@ -452,7 +452,7 @@ the cursor leaves the cell, the pattern editor loses focus or any other key is
 pressed; Enter commits it and moves to the next column. A delay needs a note (or
 aftertouch) to belong to, so typing one on an empty column is refused; a velocity
 there makes an aftertouch. An OFF row shows its release velocity (its *lift*) in the velocity
-column and edits it the same way; velocity 00 on a note-on is a real note that starts from silence, never an OFF. `?` in the note column enters a lost note, `???`: a note whose pitch is unknown; it makes no sound but ends the previous note in its column. A lost note and a lacuna show `--` in the velocity and delay columns, which refuse a typed value. `~` enters a lacuna, `~~~`: a span of missing notes, which makes no sound and ends the previous note in the same way.
+column and edits it the same way; velocity 00 on a note-on is a real note that starts from silence, never an OFF. `?` in the note column enters a lost note, `???`: a note whose pitch is unknown; it makes no sound but ends the previous note in its column. A lost note and a lacuna show `--` in the velocity and delay columns, which refuse a typed value. `~` enters a lacuna, `~~~`: a span of missing notes, which makes no sound and ends the previous note in the same way. Both are marks of one note: a wide cursor, on a group too, writes one in its first column.
 **OFF** (`a`) with a cursor wider than one column writes an OFF in every
 column under the cursor, in the cursor's first row only, over whatever those
 cells held; the cursor then steps on as after any entry, keeping its width,

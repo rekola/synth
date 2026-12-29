@@ -5882,3 +5882,45 @@ TEST(the_live_degree_graph_shows_the_degree_whose_key_played_a_fifth) {
     f.upShift('m');
   }
 }
+
+// A lost note or a lacuna is one note's mark, on a group as on a track, and Shift with the key it is on plays nothing.
+TEST(a_mark_is_written_in_the_cursors_first_column_of_a_group) {
+  for (auto [mark, base] : {std::pair<char, int>{'?', '+'}, std::pair<char, int>{'~', 0}}) {
+    for (bool group : {true, false}) {
+      StackFixture f(4, false);
+      if (!group) f.press(cellui::Key::Right, kModCtrl);
+      for (auto id : f.parts) f.leafNotesOf(id, 0); // makes the patterns, an edit of its own
+      f.events(PlaybackControlEvent::PLAY_NOTE);
+      f.pushShifted(mark, base, cellui::Input::Kind::PRESS);
+      f.pushShifted(mark, base, cellui::Input::Kind::REPEAT);
+      f.pushShifted(mark, base, cellui::Input::Kind::RELEASE);
+      f.wait();
+      CHECK(f.events(PlaybackControlEvent::PLAY_NOTE).empty());
+      const auto notes = f.leafNotesOf(f.parts[0], 0);
+      CHECK(notes.size() == 1 && notes[0].toString(Tuning::EDO53) == std::string(3, mark));
+      for (std::size_t i = 1; i < f.parts.size(); i++) {
+        for (auto & note : f.leafNotesOf(f.parts[i], 0)) CHECK(!note.isDefined());
+      }
+      for (auto & note : f.leafNotesOf(f.parts[0], 1)) CHECK(!note.isDefined()); // the key held does not go on
+      f.execute("undo");
+      for (auto & note : f.leafNotesOf(f.parts[0], 0)) CHECK(!note.isDefined());
+    }
+  }
+}
+
+// + held as Shift goes down repeats as ?: the note is raised, and no mark is written over it.
+TEST(a_note_key_that_repeats_as_a_mark_writes_none) {
+  StackFixture f(4, false);
+  f.pushStamped('+', 0, cellui::Input::Kind::PRESS);
+  f.ui->step();
+  f.wait();
+  f.pushStamped(cellui::Key::LeftShift, cellui::kModShift, cellui::Input::Kind::PRESS);
+  f.ui->step();
+  f.wait();
+  f.pushShifted('?', '+', cellui::Input::Kind::REPEAT);
+  for (auto id : f.parts) {
+    for (int row = 0; row < 3; row++) {
+      for (auto & note : f.leafNotesOf(id, row)) CHECK(!note.isLost());
+    }
+  }
+}

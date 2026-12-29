@@ -1095,6 +1095,8 @@ void OutlineView::defineCommands() {
     });
   }
   keymap_.bind(Shortcut{"?"}, Command{"outline-info"});
+  // A window, and a terminal that reports modifiers, sends the Shift it is typed with too.
+  keymap_.bind(Shortcut{"S-?"}, Command{"outline-info"});
   keymap_.bind(Shortcut{"Delete"}, Command{"outline-delete-row"});
   keymap_.bind(Shortcut{"Backspace"}, Command{"outline-delete-row"});
   keymap_.bind(Shortcut{.terminal = "S-F10", .desktop = "Shift+F10"}, Command{"outline-context-menu"});
@@ -1125,6 +1127,7 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
   // The Info popup is modal: it closes on its own keys and swallows
   // everything else.
   if (info_open_) {
+    if (e.repeat) return true;
     if (e.key == '?' || e.key == Key::Escape || (e.mods.ctrl && e.key == 'g')) runDetailsAction(DetailsAction::TOGGLE_INFO);
     return true;
   }
@@ -1132,8 +1135,8 @@ bool OutlineView::keyDown(const cellui::KeyDown & e) {
   // Shift after a held note key moves the note up a register, as Shift before it does.
   if (cellui::isShiftKey(e.key)) return !e.repeat && getController().chordPlayer().raise();
 
-  // A held p or t does not repeat its command.
-  if (e.repeat && !e.mods.ctrl && (e.key == 'p' || e.key == 't') && commandKeyApplies(e)) return true;
+  // A held p, t or ? does not repeat its command, nor does a note key that Shift has made a ?.
+  if (e.repeat && !e.mods.ctrl && (e.key == 'p' || e.key == 't' || e.key == '?') && commandKeyApplies(e)) return true;
   if (commandKeyApplies(e) && dispatchCommand(e.key, e.mods)) return true;
   if (tree_.keyDown(e)) return true;
   if (cursorRow() &&

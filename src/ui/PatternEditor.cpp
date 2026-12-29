@@ -3319,14 +3319,12 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
           }
         }
 
-        if (is_repeat && (midi_note >= 0 || is_off)) return true; // already sounding, or already off - nothing to redo
+        // Already entered: nothing to redo. A note key held as Shift goes down may repeat as a mark's key.
+        if (is_repeat && (midi_note >= 0 || is_off || is_lost || is_lacuna)) return true;
 
-        if (stack && (midi_note >= 0 || is_off || is_lost || is_lacuna)) {
-          if (!chords::hasChords(song.getScale())) {
-            getController().log("A chord stack plays in an otonal, utonal or diamond scale");
-            return true;
-          }
-          if (is_lost || is_lacuna) return true; // marks of one note, not of a chord
+        if (stack && (midi_note >= 0 || is_off) && !chords::hasChords(song.getScale())) {
+          getController().log("A chord stack plays in an otonal, utonal or diamond scale");
+          return true;
         }
 
         // Disarmed, a note key only plays (a chord on a group): nothing is written and the cursor stays.
@@ -3397,10 +3395,9 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
           // Typed notes, offs and deletes undo as a run, like typed digits; the keys of a chord are
 	  // already one group, which joins the run when it ends.
 	  Song::Edit edit(song, "enter note", Song::Edit::Kind::CONTENT, Song::Edit::Origin::USER, !song.document().inGroup());
-	  if (is_lacuna) {
-            edit_target.pattern->setNote(edit_target.effective_row, note_column, Note::lacuna());
-          } else if (is_lost) {
-            edit_target.pattern->setNote(edit_target.effective_row, note_column, Note::lost());
+          if (is_lacuna || is_lost) {
+            // The mark of one note: in the cursor's first column, however wide it is.
+            setNoteAt(track_id, entry_row, note_column, is_lost ? Note::lost() : Note::lacuna());
           } else if (is_off) {
             // Every column under the cursor, in its first row only.
             for (int c = note_column; c < note_column + cursorColumnCount(); c++) {
