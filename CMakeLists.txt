@@ -417,6 +417,7 @@ if(SYNTH_BUILD_INTERACTIVE)
     target_sources(synth_ui PRIVATE
       src/ui/DegreeGraphDialog.cpp
       src/ui/DegreeGraphPanel.cpp
+      src/ui/DegreeGraphView.cpp
       src/ui/ClipProperties.cpp
       src/ui/EffectsRack.cpp
       src/ui/RackLayout.cpp

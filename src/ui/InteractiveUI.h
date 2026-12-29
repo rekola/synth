@@ -318,6 +318,7 @@ class InteractiveUI : public UI {
   std::shared_ptr<ScopePanel> waveform_panel_, spectrum_panel_, heatmap_panel_, level_panel_;
   // The map of the scale's degrees beside Live View's clip grid, where there is room for it and the scale has chords.
   std::shared_ptr<DegreeGraphPanel> degree_panel_;
+  cellui::Connection degree_struck_;
   bool degree_panel_fits_ = false;
   // Whether the scale the layout was made for has degrees to show.
   bool laid_out_degrees_ = false;
