@@ -76,8 +76,9 @@ anchor (3/2, 5/4 and 7/4 above it, or the same below it), each only where the ga
 there. The *preferred* one of a note's two directions is what its key plays (extended-diamond.md, Chords).
 
 **Borrowed chord, borrowed note**
-A borrowed note is a note of the other scale in a chord whose root is of the song's scale, otonal or utonal; the chord is a borrowed chord. It is written "(borrowed)" in names,
-and the scale does not change (extended-diamond.md, Native roots and borrowed notes).
+A borrowed note is one that only the other harmonic side has, in a chord whose root is of the song's scale, otonal or utonal; the chord is a borrowed chord. A supporting note of the
+scale's own side is not borrowed. It is written "(borrowed)" in names,
+and the scale does not change (extended-diamond.md, Native, supporting and borrowed notes).
 
 **Native root, borrowed root**
 A root that the song's scale has, and one that only the other scale has. A chord on a borrowed root is the other scale's, and its name says so:
@@ -133,13 +134,11 @@ each slot triggered on the next bar. On a Launchpad it is the pad grid in the
 Live mode (the device's Session button). See launchpad.md and scenes.md.
 
 **Extended Diamond**
-The gamut of the otonal and utonal scales: 27 just ratios of the 7-limit, seven of them in both
-scales and ten in each alone, closed under the mirror r → 2/r. Thirteen are the
+The gamut of the otonal and utonal scales: 65 just ratios of the 7-limit, closed under the mirror r → 2/r. They are the ratios between
+the *identities* 1, 3, 5, 7, 9, 15, 21, 25, 27, 35 and 49, octave-reduced, but for 49/25 and 50/49. Thirteen are the
 **Diamond**, the 7-limit tonality diamond (every ratio between two of 1, 3,
-5 and 7, octave-reduced: 1/1 8/7 7/6 6/5 5/4 4/3 7/5 10/7 3/2 8/5 5/3 12/7
-7/4); the others are 28/27 and 27/14, 21/20 and 40/21, 16/15 and 15/8, 15/14 and 28/15, 10/9 and 9/5,
-9/8 and 16/9, 9/7 and 14/9. In 53-EDO they lie on 25 keys, two
-of which carry one ratio of each scale. The diamond is Max Meyer's (1929),
+5 and 7: 1/1 8/7 7/6 6/5 5/4 4/3 7/5 10/7 3/2 8/5 5/3 12/7
+7/4). In 53-EDO they lie on 47 keys. Its notes are the degrees of the two scales and the supporting notes of their chords. The diamond is Max Meyer's (1929),
 and Harry Partch's is its 11-limit form; the extension is the author's own.
 See extended-diamond.md.
 
@@ -205,7 +204,7 @@ fifth. No tuning of a fixed set of notes avoids a comma somewhere.
 
 The otonal and utonal scales (below) are different. The chord a key plays there is built
 from its note by exact intervals, and only from notes the gamut has at those ratios, so no chord asks a note to be two
-pitches. Where the scale lacks the ratio, the chord ends before it or borrows it from the other scale. One fixed pitch per note
+pitches. Where the scale lacks the ratio, a supporting note of its side has it, or the chord borrows it from the other side or ends before it. One fixed pitch per note
 therefore serves, whatever the chord, and a song in either
 scale is tuned with the whole Extended Diamond.
 
@@ -310,7 +309,8 @@ just-intonation literature. See otonal and utonal.
 
 **Otonal and utonal**
 Two scales of 17 notes that mirror each other around the tonic (r → 2/r), drawn
-from the Extended Diamond. Each grows from a core of seven notes, the
+from the Extended Diamond. A scale is the notes to play and to build chords on; the chords take their notes from the scale's whole
+**harmonic side** of the gamut, 34 ratios. Each grows from a core of seven notes, the
 **Otonal Core** and the **Utonal Core**. On C the otonal one is the chords
 C E G A♯↑ and F A C D♯ put together, 1/1 7/6 5/4 4/3 3/2 5/3
 7/4, all harmonics (12, 14, 15, 16, 18, 20,
@@ -319,8 +319,8 @@ sense; the fundamental is not the tonic but the note a fifth below it
 (F for C otonal), the tonic sitting on identity 3. The utonal core is
 the same turned upside down: 1/1 8/7 6/5 4/3 3/2 8/5 12/7, on C:
 C E𝄫 E♭ F G A♭ B𝄫, undertones of the note a fifth above the tonic.
-Both scales add F♭, G♯ and the two tritones to the core, and each adds six
-notes of its own, most of them near the tonic and its octave. Partch’s
+Each adds ten notes to its core, arithmetic and harmonic means of two notes of
+the cores. Partch’s
 Otonalities and Utonalities are chords, not scales; these scales and the rule for
 their chords are the author’s own. The construction and the chords are in extended-diamond.md.
 A third scale is the **diamond**, the 13 notes of the 7-limit
@@ -328,7 +328,6 @@ tonality diamond (the two cores and the two tritones).
 
 **Principal tritone**
 The tritone that makes a seventh chord with a scale's core: F♯↑ (7/5) in otonal, G♭↓ (10/7) in utonal.
-Both scales have both tritones.
 
 **Modulation**
 Moving a parameter by something other than an edit of it: what is stored stays
@@ -480,16 +479,19 @@ pitch-shifted from it to the song's when it plays.
 Where a hammer or pluck meets the string, as a fraction of its length. Modes
 with a node there are not excited: at 1/8, the 8th, 16th and 24th partials.
 
+**Supporting note**
+A note of the Extended Diamond that is on a scale's harmonic side and no degree of the scale. The chords of the scale have it as their own, it is not
+borrowed, and no chord is built on it. Each of otonal and utonal has 17 (extended-diamond.md, The gamut).
+
 **Superparticular and superpartient**
 Two classes of ratio in ancient and medieval theory. A superparticular
 ratio (Greek *epimoric*) exceeds the unison by one part, (n+1)/n: 3/2, 5/4,
 16/15. A superpartient ratio (*epimeric*) exceeds it by several parts: 5/3,
 7/5, 9/7. Every ratio between the unison and the octave is one or the other,
 and Pythagorean theory counted only multiple and superparticular ratios as
-consonant. Most notes of the Extended Diamond stand at a
+consonant. The notes of the two cores all stand at a
 superparticular ratio from the tonic or from its octave (5/3 lies 6/5 below
-the octave). The two tritones, 9/7 and 14/9 do so from neither and are called its
-superpartient notes. (The edge notes 21/20, 28/27, 40/21 and 27/14 are superparticular too.)
+the octave).
 
 **Swing**
 A timing feel that delays the second note of each eighth-note pair (4 rows),

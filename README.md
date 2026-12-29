@@ -103,8 +103,8 @@ The application draws on several traditions.
   tempered A♯ 18. With these naturals the plain D–A is 40:27, a comma
   short of a fifth; the pure fifth above D is A↑. The other tunings ignore the
   `↑`/`↓`, so a 53-EDO spelling usually names the right note in 31-EDO; the
-  exceptions among the scales below are otonal B♯↓ (27/14) and utonal B↑ (40/21), whose
-  nearest step there is 29, C♭. A
+  exceptions among the scales below are otonal F↓ (21/16) and utonal A♭↑ (80/49), whose
+  nearest steps there are E♯ and G𝄪. A
   double sharp or flat is 35:32, 7 steps, not two sharps (6 steps, as
   Johnston has it; C♯ sharpened again is D♭): 35:32 is 31-EDO's double
   sharp too (4 steps), so E𝄫 is 8:7 and B𝄫 12:7 in both tunings and the
@@ -118,18 +118,19 @@ The application draws on several traditions.
   seven notes, made by dividing the octave, the fourth and the fifth at their two means:
   C D♯ E F G A A♯↑ = 1/1 7/6 5/4 4/3 3/2 5/3 7/4 in **otonal**, which holds the 4:5:6:7
   chords C E G A♯↑ and F A C D♯, and C E𝄫 E♭ F G A♭ B𝄫 = 1/1 8/7 6/5 4/3 3/2 8/5 12/7 in
-  **utonal**, which holds the same chords mirrored. Around the core come both tritones
-  and more notes near the tonic and its octave, where melodies need small steps.
-  Every note of a scale has a power chord and most have a pure triad
-  or seventh chord, and a chord may borrow a note from the other scale. A scale is a frame
+  **utonal**, which holds the same chords mirrored. Ten more notes are the means of every two
+  notes of the two cores.
+  Every note of a scale has a power chord and most have a pure
+  seventh chord, and a chord may borrow a note from the other scale. A scale is a frame
   to compose in: on a Launchpad the notes of the other scale can be roots too.
-  The two scales are drawn from one gamut of 27 ratios, the **Extended Diamond**:
-  the 7-limit tonality diamond (every ratio between two of 1, 3, 5 and 7; Max
+  The chords of both are drawn from one gamut of 65 ratios, the **Extended Diamond**. It grows
+  from the 7-limit tonality diamond (every ratio between two of 1, 3, 5 and 7; Max
   Meyer, 1929, the smaller form of Harry Partch's diamond in *Genesis of a
-  Music*, 1949) and seven more mirrored pairs. The diamond itself is a third scale, **diamond**, with 13 notes.
+  Music*, 1949) by taking the products of those numbers, and 27, as well. Each scale's side of it has 34 ratios: its
+  17 notes and 17 that only support its chords. The diamond itself is a third scale, **diamond**, with 13 notes.
   A note sounds at its ratio to within the rounding of its tuning correction
   ([Just intonation](docs/user-interface.md#just-intonation)); without the
-  correction, 53-EDO is within 7 cents of every ratio.
+  correction, 53-EDO is within 11 cents of every ratio, and within 5 of the cores.
   Partch's own otonalities and utonalities are chords, not scales; the scales, the
   extension and the rule for their chords are the author's own. The construction and every chord are in
   [extended-diamond.md](docs/extended-diamond.md).
