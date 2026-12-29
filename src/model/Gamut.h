@@ -99,23 +99,29 @@ constexpr Quotients quotients() {
   return out;
 }
 
-// Whether a ratio is a melodic degree of its side: a note of the two cores together, or a mean of two of those notes within one
-// octave, both ends included.
-constexpr bool isMelodicDegree(Ratio ratio) {
+// Every pitch the melodic degrees are chosen from: the notes of the two cores together, and the two means of each pair of them
+// within one octave, both ends included. Made once: a compiler's limit on constant evaluation leaves no room to make them for each
+// ratio of the gamut.
+constexpr auto coreMeans() {
   std::array<Ratio, 15> cores{};
   std::size_t size = 0;
   for (auto side : {GamutSide::OTONAL, GamutSide::UTONAL}) {
     for (auto note : core(side)) cores[size++] = note;
   }
   cores[size++] = Ratio{2, 1};
+  std::array<Ratio, cores.size() * cores.size()> out{}; // the unused ones are 1/1, the tonic
+  std::size_t count = 0;
   for (auto low : cores) {
-    if (low.reduced() == ratio) return true;
+    out[count++] = low.reduced();
     for (auto high : cores) {
-      if (low < high && (arithmeticMean(low, high).reduced() == ratio || harmonicMean(low, high).reduced() == ratio)) return true;
+      if (!(low < high)) continue;
+      out[count++] = arithmeticMean(low, high).reduced();
+      out[count++] = harmonicMean(low, high).reduced();
     }
   }
-  return false;
+  return out;
 }
+inline constexpr auto kCoreMeans = coreMeans();
 
 // The 53-EDO key of a 7-limit ratio within the octave, counted by its primes: 3, 5 and 7 are 84, 123 and 149 steps. It is the
 // nearest key for every ratio of the gamut.
@@ -144,20 +150,22 @@ constexpr std::string_view spelling(int step, bool otonal) {
   return kNames[static_cast<std::size_t>(step)];
 }
 
-inline constexpr std::size_t kExtendedDiamondSize = quotients().size;
+inline constexpr Quotients kQuotients = quotients();
+inline constexpr std::size_t kExtendedDiamondSize = kQuotients.size;
 
 constexpr std::array<GamutNote, kExtendedDiamondSize> extendedDiamond() {
   std::array<GamutNote, kExtendedDiamondSize> out{};
-  const auto made = quotients();
+  const auto & made = kQuotients;
   for (std::size_t i = 0; i < out.size(); i++) {
     const auto & note = made.notes[i];
     out[i].ratio = note.ratio;
     out[i].side = !note.utonal ? GamutSide::OTONAL : !note.otonal ? GamutSide::UTONAL
                                                                   : GamutSide::BOTH;
     out[i].spelling = spelling(stepIn53(note.ratio), note.otonal);
-    out[i].degree = isMelodicDegree(note.ratio);
+    out[i].degree = std::find(kCoreMeans.begin(), kCoreMeans.end(), note.ratio) != kCoreMeans.end();
+    const Ratio mirror = note.ratio.mirror();
     for (std::size_t j = 0; j < out.size(); j++) {
-      if (made.notes[j].ratio == note.ratio.mirror()) out[i].mirror = j;
+      if (made.notes[j].ratio == mirror) out[i].mirror = j;
     }
   }
   return out;

@@ -1216,12 +1216,35 @@ int Controller::recordTakeChord(int group_id, const std::vector<TakeVoice> & voi
   return clock.step;
 }
 
+std::optional<int> Controller::takeValue(int group_id, int column) {
+  auto song = getCurrentSong();
+  const auto at = takeClock();
+  const auto cell = noteColumnOf(*song, group_id, column);
+  const int written = ChordStack::writtenColumn(cell.second);
+  const auto row = ensureClipRecordingClip(cell.first, at.step, at.bar_start);
+  auto clips = song->getClips(cell.first);
+  const auto clip_index = getClipRecordingClipIndex(cell.first);
+  if (written < 0 || row < 0 || clip_index < 0 || clip_index >= static_cast<int>(clips.size())) return std::nullopt;
+  auto clip = clips[static_cast<size_t>(clip_index)];
+  const auto note = clip.getLeafPattern().getNote(row % std::max(1, clip.getLength()), written);
+  return note.isNoteOn() ? std::optional<int>(note.getValue()) : std::nullopt;
+}
+
+std::vector<std::optional<int>> Controller::takeAlto(int group_id) {
+  std::vector<std::optional<int>> alto;
+  for (int column = chords::kAltoFirst; column < chords::kSopranoFirst; column++) alto.push_back(takeValue(group_id, column));
+  return alto;
+}
+
 void Controller::clearTakeTenor(int group_id, const std::vector<int> & keep) {
   if (takeStep(group_id) < 0) return;
   auto song = getCurrentSong();
   const auto at = takeClock();
   Song::Edit edit(*song, "record note");
-  for (int column = chords::kBassColumns; column < chords::kSopranoFirst; column++) {
+  // The Alto's closing note goes with it.
+  const bool alto_goes = std::find(keep.begin(), keep.end(), chords::kAltoFirst) == keep.end();
+  const bool closed = alto_goes && chords::closesAlto(takeValue(group_id, chords::kSopranoFirst), takeAlto(group_id), edoStepsFor(song->getTuning()));
+  for (int column = chords::kBassColumns; column < chords::kSopranoFirst + (closed ? 1 : 0); column++) {
     // The column and the second voice of it.
     for (int sounding : {column, column + ChordStack::kVoiceStride}) {
       if (std::find(keep.begin(), keep.end(), sounding) != keep.end()) continue;
@@ -1237,6 +1260,22 @@ void Controller::clearTakeTenor(int group_id, const std::vector<int> & keep) {
       if (!pattern.getNote(clip_row, written).isOff()) pattern.deleteNote(clip_row, written);
     }
   }
+}
+
+void Controller::clearTakeForLoneNote(int group_id, const std::vector<int> & ended) {
+  if (takeStep(group_id) < 0) return;
+  auto song = getCurrentSong();
+  Song::Edit edit(*song, "record note");
+  const auto alto = takeAlto(group_id);
+  std::vector<int> keep;
+  if (!chords::onlyClosesTenor(takeValue(group_id, chords::kBassColumns), alto, edoStepsFor(song->getTuning()))) {
+    for (int column = chords::kAltoFirst; column < chords::kSopranoFirst; column++) {
+      for (int sounding : {column, column + ChordStack::kVoiceStride}) {
+        if (std::find(ended.begin(), ended.end(), column) == ended.end() && std::find(ended.begin(), ended.end(), column + ChordStack::kVoiceStride) == ended.end()) keep.push_back(sounding);
+      }
+    }
+  }
+  clearTakeTenor(group_id, keep);
 }
 
 void Controller::recordTakeOff(int track_id, int column) {

@@ -678,6 +678,7 @@ vector<Spread> humanize(const vector<StackRole> & roles) {
     int percent = kFirstPercent, jitter = kFirstJitter;
     if (roles[i] == StackRole::LOWER_TENOR) percent = kLowerTenorPercent, jitter = kTenorJitter;
     if (roles[i] == StackRole::UPPER_TENOR) percent = kUpperTenorPercent, jitter = kTenorJitter;
+    if (roles[i] == StackRole::ALTO) percent = kAltoPercent, jitter = kAltoJitter;
     out.push_back({at, percent - jitter + std::min(2 * jitter, static_cast<int>(unit(source) * (2 * jitter + 1)))});
   }
   return out;
@@ -835,6 +836,30 @@ optional<Larger> largerChord(const ScaleChords & scale, const Completion & alto,
 
 } // namespace
 
+bool onlyClosesTenor(optional<int> tenor_anchor, const vector<optional<int>> & alto, int edo) {
+  if (!tenor_anchor || alto.empty() || alto.front() != *tenor_anchor + edo) return false;
+  return none_of(alto.begin() + 1, alto.end(), [](const optional<int> & value) { return value.has_value(); });
+}
+
+bool closesAlto(optional<int> note, const vector<optional<int>> & alto, int edo) {
+  return note && any_of(alto.begin(), alto.end(), [&](const optional<int> & value) { return value && *value + edo == *note; });
+}
+
+// The spread of an Alto's columns, the lowest note first; an empty column's is of no use.
+static vector<Spread> altoSpread(const vector<Column> & columns) {
+  vector<size_t> order;
+  for (size_t i = 0; i < columns.size(); i++) {
+    if (columns[i]) order.push_back(i);
+  }
+  stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return columns[a]->value < columns[b]->value; });
+  vector<StackRole> roles(order.size(), StackRole::ALTO);
+  if (!roles.empty()) roles.front() = StackRole::FIRST;
+  const auto drawn = humanize(roles);
+  vector<Spread> out(columns.size());
+  for (size_t i = 0; i < order.size(); i++) out[order[i]] = drawn[i];
+  return out;
+}
+
 Levels chordLevels(const ScaleChords & scale, optional<int> bass, int key_note, int width, const map<int, size_t> & known, bool shifted) {
   Levels out;
   width = cursorWidthOrBelow(width);
@@ -877,6 +902,7 @@ Levels chordLevels(const ScaleChords & scale, optional<int> bass, int key_note, 
     out.closing = kTenorColumns;
     out.closing_from = kAltoFirst;
     out.closing_to = kSopranoFirst;
+    if (!out.closes()) out.to = kTenorColumns; // the closing note's column is the Alto's
     out.spread.assign(tenor.spread.begin(), tenor.spread.end());
     out.status = Status::OK;
     out.chord.name = tenor.name;
@@ -901,6 +927,7 @@ Levels chordLevels(const ScaleChords & scale, optional<int> bass, int key_note, 
     out.status = Status::NO_CHORD;
     out.message = scale.noteName(*key_ratio) + (isRoot(scale.lists(), *key_ratio) ? " has no Alto: its chord ends at the Tenor" : " is no root: it plays alone");
     key_alone();
+    out.spread = altoSpread(out.upper);
     return out;
   }
   Completion chord = std::move(offered.chords.front());
@@ -911,6 +938,7 @@ Levels chordLevels(const ScaleChords & scale, optional<int> bass, int key_note, 
   if (width == kTriadWidth) {
     // The triad's closing note is the one the Alto's would be: the key's note an octave above the keyboard's.
     out.upper[kTriadColumns] = Placed{key_note + scale.edo(), *key_ratio};
+    out.spread = altoSpread(out.upper);
     return out;
   }
   // The Alto's closing note: the Soprano's anchor, in the first Soprano column where the Soprano is not used.
@@ -918,6 +946,7 @@ Levels chordLevels(const ScaleChords & scale, optional<int> bass, int key_note, 
   out.closing_from = kSopranoFirst;
   out.closing_to = kSopranoFirst + 1;
   out.upper[kAltoColumns] = Placed{key_note + scale.edo(), *key_ratio};
+  out.spread = altoSpread(out.upper);
   if (width == kAltoWidth) {
     out.to = out.upper.size();
     return out;
@@ -933,6 +962,7 @@ Levels chordLevels(const ScaleChords & scale, optional<int> bass, int key_note, 
   out.closing = -1;
   for (size_t i = 0; i < larger->soprano.size(); i++) out.upper[kAltoColumns + i] = larger->soprano[i];
   out.to = out.upper.size();
+  out.spread = altoSpread(out.upper);
   out.chord = larger->chord;
   nameUnder(out.chord);
   out.chord.downward = chord.downward;

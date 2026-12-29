@@ -2,6 +2,7 @@
 
 #include "../src/model/Chords.h"
 
+#include <map>
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -460,7 +461,21 @@ TEST(a_stack_starts_from_the_lowest_to_the_highest_at_random_intervals) {
     const std::size_t higher = downwards ? 0 : 1;
     CHECK(levels.spread[lower].seconds < levels.spread[higher].seconds && levels.spread[higher].seconds < levels.spread[2].seconds);
   }
-  CHECK(o.levels("C", std::nullopt, 8).spread.empty());
+  // So is an Alto with its closing note, each note near the velocity played.
+  for (const char * key : {"C", "B"}) {
+    auto levels = o.levels(key, std::nullopt, 8);
+    CHECK(levels.spread.size() == levels.upper.size());
+    std::map<int, Spread> rising;
+    for (std::size_t i = 0; i < levels.spread.size(); i++) {
+      if (levels.upper[i]) rising[levels.upper[i]->value] = levels.spread[i];
+    }
+    CHECK(rising.size() == 5 && rising.begin()->second.seconds == 0.0);
+    double before = -1.0;
+    for (auto & [value, spread] : rising) {
+      CHECK(spread.seconds > before && std::abs(spread.percent - kAltoPercent) <= kAltoJitter);
+      before = spread.seconds;
+    }
+  }
 }
 
 // A bass that shares no interval of the gamut with the chord key's note stands in the name alone, whatever the two are.

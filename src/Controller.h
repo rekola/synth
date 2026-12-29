@@ -533,7 +533,13 @@ class Controller {
   // time after the key in its delay (a delay ends with its row). A Tenor first replaces what the row holds, as clearTakeTenor().
   // Returns the step recorded at; -1 where no take runs on the group.
   int recordTakeChord(int group_id, const std::vector<TakeVoice> & voices, bool tenor, const std::vector<int> & keep = {});
-  // Clears the notes (not the offs) of the Tenor and the Alto on the row being recorded, less the stack columns `keep`.
+  // Clears what a note alone in the Tenor replaces on the row being recorded: the Tenor, its closing note where no Alto stands on
+  // it, and the stack columns `ended` of the notes it ended.
+  void clearTakeForLoneNote(int group_id, const std::vector<int> & ended);
+  // The note a stack column has on the row being recorded, and the Alto's.
+  std::optional<int> takeValue(int group_id, int column);
+  std::vector<std::optional<int>> takeAlto(int group_id);
+  // Clears the notes (not the offs) of the Tenor and the Alto, with its closing note, on the row being recorded, less the stack columns `keep`.
   void clearTakeTenor(int group_id, const std::vector<int> & keep = {});
   // The step of the live clock a take on the group records at now; -1 where none runs.
   int takeStep(int group_id) const;

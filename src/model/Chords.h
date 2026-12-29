@@ -222,8 +222,8 @@ enum class Register { TENOR,
 // The register's first column, counted from the Bass column.
 constexpr int firstColumnOf(Register at) { return at == Register::ALTO ? kAltoFirst : kBassColumns; }
 
-// How the notes of a stack of the Bass and the Tenor (or of a Tenor alone) start so that they do not fuse into one tone, and
-// do not repeat exactly: each starts a random few milliseconds after the one before, from the lowest up, and the higher the
+// How the notes of a stack of the Bass and the Tenor, of a Tenor or an Alto, or a Bass alone, start so that they do not fuse into one tone, and
+// do not repeat exactly: each starts a random few milliseconds after the one before, from the lowest up, and the higher in a Tenor the
 // softer, each with a velocity of its own near a share of the played one. Drawn once, when an entry is made, and written
 // in the delay and velocity columns. The ranges are the first guesses.
 constexpr double kStaggerMinSeconds = 0.004;
@@ -233,6 +233,8 @@ constexpr int kFirstJitter = 3;        // plus or minus
 constexpr int kLowerTenorPercent = 85; // the lower Tenor note's
 constexpr int kUpperTenorPercent = 75; // the higher one's (and the closing note's)
 constexpr int kTenorJitter = 5;        // plus or minus
+constexpr int kAltoPercent = 100;      // every Alto note's after the lowest (and the closing note's)
+constexpr int kAltoJitter = 5;         // plus or minus
 struct Spread {
   double seconds = 0.0; // the start, after the first note's
   int percent = 100;    // of the played velocity
@@ -240,7 +242,8 @@ struct Spread {
 // What a note of a stack is, for the share of velocity it gets.
 enum class StackRole { FIRST,
                        LOWER_TENOR,
-                       UPPER_TENOR };
+                       UPPER_TENOR,
+                       ALTO };
 // The spread of a stack whose notes are given lowest first. The first note starts on the row; each later one starts
 // kStaggerMinSeconds to kStaggerMaxSeconds after the one before it.
 std::vector<Spread> humanize(const std::vector<StackRole> & roles);
@@ -272,6 +275,13 @@ struct Tenor {
 // (the key's note at K + 2). Empty where the chord lacks a note of the Alto.
 std::vector<Column> sopranoOf(const ScaleChords & scale, const std::vector<int> & alto_notes, const std::vector<std::size_t> & alto_ratios, bool downward, const Completion & chord, int key_note, std::size_t key_ratio);
 
+// Whether the notes of an Alto's columns (their values, nothing for an empty column) are only the closing note of the Tenor
+// anchored on `tenor_anchor`, and no Alto of their own.
+bool onlyClosesTenor(std::optional<int> tenor_anchor, const std::vector<std::optional<int>> & alto, int edo);
+
+// Whether a note after the Alto (its value) is the closing note of the Alto with these columns: an octave above a note of it.
+bool closesAlto(std::optional<int> note, const std::vector<std::optional<int>> & alto, int edo);
+
 struct Levels {
   Status status = Status::NO_SCALE;
   std::string message;        // a status to show with the name (no larger chord, a register the cursor does not reach), or why there is none
@@ -286,6 +296,8 @@ struct Levels {
   int closing = -1;
   int closing_from = 0;
   int closing_to = 0;
+  // Whether there is a closing note: a note that is no root has none.
+  bool closes() const { return closing >= 0 && static_cast<std::size_t>(closing) < upper.size() && upper[static_cast<std::size_t>(closing)].has_value(); }
 };
 
 // The Tenor a bass key writes, an octave above it: the bass and the fifth of its preferred anchored chord, or the bass alone.
