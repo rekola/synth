@@ -5,7 +5,6 @@
 #include <cellui/SparklineImage.h>
 
 #include <array>
-#include <chrono>
 #include <vector>
 
 // The channel meter's state, no drawing: a bar for each channel with its own smoothing and peak marker. The UI
@@ -18,9 +17,10 @@ class ChannelLevels {
   static constexpr float kReleaseDbPerSecond = 140.0f;
 
   // A reading, one linear RMS per channel (missing ones are silent).
-  void feed(const std::vector<float> & rms, std::chrono::steady_clock::time_point now) {
-    auto dt = std::min(std::chrono::duration<float>(now - last_update_).count(), 0.25f);
-    last_update_ = now;
+  void feed(const std::vector<float> & rms, float block_duration_seconds) {
+    // Ballistics follow audio time, not visualization-thread scheduling. A delayed or
+    // burst-drained event queue must not turn into a large one-frame release step.
+    const float dt = std::clamp(block_duration_seconds, 0.0f, 0.25f);
     for (size_t i = 0; i < kMaxChannels; i++) {
       auto & channel = channels_[i];
       float level = i < rms.size() ? rms[i] : 0.0f;
@@ -89,5 +89,4 @@ class ChannelLevels {
   };
   std::array<Channel, kMaxChannels> channels_;
   bool direct_ = false;
-  std::chrono::steady_clock::time_point last_update_;
 };
