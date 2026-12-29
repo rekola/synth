@@ -1,10 +1,10 @@
 #include "TestFramework.h"
+#include "Sf2Fixture.h"
 
 #include "../src/model/Song.h"
 #include "../src/instruments/InstrumentProvider.h"
 #include "../src/instruments/GenericInstrument.h"
 #include "../src/state/MemoryParameterSource.h"
-#include <filesystem>
 #include "../src/audio/OfflineRenderer.h"
 #include "../src/ambisonic/ChannelConfiguration.h"
 
@@ -59,8 +59,8 @@ TEST(render_additive_struck_string_note_is_audible_and_finite) {
 }
 
 TEST(generic_instrument_shows_the_soundfont_preset_name_not_its_path) {
-  const char * font = "/usr/share/sounds/sf2/FluidR3_GM.sf2";
-  if (!std::filesystem::exists(font)) return;
+  const auto font = std::string(TESTS_SCRATCH_DIR) + "/synth_test_picked_bass.sf2";
+  sf2fixture::writeMinimalSf2(font, {sf2fixture::PresetSpec{"SynthTest Bass", 34, {}, {}}}); // program 34 is bass.electric.pick
   InstrumentProvider provider;
   provider.loadSoundFont(font);
   MemoryParameterSource params;
@@ -68,7 +68,7 @@ TEST(generic_instrument_shows_the_soundfont_preset_name_not_its_path) {
   GenericInstrument instrument;
   instrument.loadParameters(params);
   instrument.prepare(provider);
-  CHECK(instrument.getDisplayName() == "Picked Bass");
+  CHECK(instrument.getDisplayName() == "SynthTest Bass");
 }
 
 namespace {

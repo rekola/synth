@@ -598,23 +598,17 @@ TEST(a_change_of_quality_asks_for_a_frame) {
   CHECK(frames == 1);
 }
 
-TEST(profile_uses_quality_not_refresh_or_divisor_and_keeps_meter_ballistics) {
+TEST(profile_follows_the_quality_level_and_keeps_meter_ballistics) {
   using cellui::QualityLevel;
   for (auto quality : {QualityLevel::FULL, QualityLevel::ECONOMY, QualityLevel::REDUCED, QualityLevel::LOW, QualityLevel::MINIMAL}) {
-    for (double hz : {25., 30., 50., 59.997, 120., 240.}) {
-      for (unsigned divisor : {1u, 2u, 3u, 4u, 7u}) {
-        cellui::RenderingBudget budget{cellui::graphicalCadence(hz, cellui::RefreshSource::MODE, divisor),
-                                      cellui::qualityBudgetFor(quality, true)};
-        auto profile = profileFor(budget.quality);
-        CHECK(profile.scopes == (quality <= QualityLevel::REDUCED ? ScopeMode::CONTINUOUS :
-                                 quality == QualityLevel::LOW ? ScopeMode::HOVER : ScopeMode::PAUSED));
-        CHECK(profile.scope_period == std::chrono::milliseconds(quality >= QualityLevel::REDUCED ? 40 : 0));
-        CHECK(!profile.direct_meters);
-        CHECK(profile.page_scroll == (quality >= QualityLevel::LOW));
-        CHECK(scopeRuns(profile.scopes, false) == (quality <= QualityLevel::REDUCED));
-        CHECK(scopeRuns(profile.scopes, true) == (quality != QualityLevel::MINIMAL));
-      }
-    }
+    auto profile = profileFor(cellui::qualityBudgetFor(quality));
+    CHECK(profile.scopes == (quality <= QualityLevel::REDUCED ? ScopeMode::CONTINUOUS :
+                             quality == QualityLevel::LOW ? ScopeMode::HOVER : ScopeMode::PAUSED));
+    CHECK(profile.scope_period == std::chrono::milliseconds(quality >= QualityLevel::REDUCED ? 40 : 0));
+    CHECK(!profile.direct_meters);
+    CHECK(profile.page_scroll == (quality >= QualityLevel::LOW));
+    CHECK(scopeRuns(profile.scopes, false) == (quality <= QualityLevel::REDUCED));
+    CHECK(scopeRuns(profile.scopes, true) == (quality != QualityLevel::MINIMAL));
   }
 }
 

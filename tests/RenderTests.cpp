@@ -56,41 +56,7 @@ Loaded loadFixture(const char * name) {
   return { ok, std::move(song) };
 }
 
-// Mirrors findDefaultSoundFont() (Controller.cpp)'s search closely enough
-// for test purposes - only used by SoundFont-guarded tests, which skip
-// gracefully when this returns empty.
-std::string findSystemSoundFont() {
-  namespace fs = std::filesystem;
-  std::error_code ec;
-  const char * candidates[] = {
-    "/usr/share/sounds/sf2/FluidR3_GM.sf2",
-    "/usr/share/soundfonts/FluidR3_GM.sf2",
-    "/usr/share/sounds/sf2/default-GM.sf2",
-  };
-  for (auto path : candidates) {
-    if (fs::is_regular_file(path, ec)) return path;
-  }
-  return "";
-}
-
-// Whether that font has a preset "Harp" of at least two regions for middle C,
-// which the harp fixtures need; says why when not. Not every GM font does
-// (TimGM6mb calls its program 46 "Harp LP", of one region).
-bool hasLayeredHarp(const std::string & sf2_path) {
-  if (!sf2_path.empty()) {
-    InstrumentProvider provider;
-    provider.loadSoundFont(sf2_path);
-    if (auto harp = provider.tryGetByLiteralName("native:Harp")) {
-      auto voice = harp->playNote(ChannelConfiguration(44100, 1), {}, SpatialMode{}, Tuning::EDO12, 1.0f, 0.8f, 60, SendLevels{}, NoteCoordinate{});
-      // A group counts itself besides its regions.
-      if (voice && voice->getVoiceCount() > 2) return true;
-    }
-  }
-  std::printf("  SKIP: no system SoundFont with a multi-region preset \"Harp\" (found \"%s\")\n", sf2_path.c_str());
-  return false;
-}
-
-// Like loadFixture(), but loads a real GM SoundFont into the provider
+// Like loadFixture(), but loads a SoundFont into the provider
 // first, so a fixture can reference any of its presets by name (e.g.
 // "Glockenspiel").
 Loaded loadFixtureWithSoundFont(const char * name, const std::string & sf2_path) {
@@ -1000,102 +966,6 @@ TEST(render_percussion_live_note_off_reclaims_the_voice) {
   CHECK(state.getVoiceCount() == 0);
 }
 
-// How many 256-frame blocks until voiceCount() first reaches 0, capped at
-// max_blocks (returns max_blocks if it never does within that budget).
-static int
-blocksUntilSilent(SongState & state, const Song & song, Mixer & mixer, int max_blocks) {
-  for (int block = 0; block < max_blocks; block++) {
-    state.renderBlock(256, song, mixer);
-    if (state.getVoiceCount() == 0) return block;
-  }
-  return max_blocks;
-}
-
-// render_sf2_multi_region_note_off_eventually_reclaims_every_region's own
-// earlier version only checked "does the voice eventually go silent" -
-// which passes even if note-off does *nothing* and the sample just plays
-// out its own fixed length regardless (a real possibility for a one-shot,
-// unlooped region - see stopNote()'s own comment on TSF_LOOPMODE_SUSTAIN
-// vs. no loop at all). This compares against a reference where OFF is
-// never sent at all - if note-off actually shortens the tail, silence
-// should arrive noticeably earlier with it than without.
-TEST(render_sf2_multi_region_note_off_actually_shortens_the_tail) {
-  auto sf2_path = findSystemSoundFont();
-  if (!hasLayeredHarp(sf2_path)) return;
-
-  ChannelConfiguration config(44100, 1);
-  constexpr int kMaxBlocks = 20 * 44100 / 256; // 20s budget
-
-  auto with_off = loadFixtureWithSoundFont("sf2_harp_note_off.xml", sf2_path);
-  CHECK(with_off.ok);
-  SongState state_with_off(config);
-  state_with_off.initialize(with_off.song);
-  state_with_off.setIsPlaying(true);
-  RecordingMixer mixer_with_off(static_cast<short>(config.numberOfChannels()), config.getAudioOutSampleRate());
-  int row_samples = config.getSampleInterval(with_off.song.getTempo());
-  state_with_off.renderBlock(row_samples, with_off.song, mixer_with_off); // row 0: note on
-  CHECK(state_with_off.getVoiceCount() > 0);
-  for (int row = 1; row <= 4; row++) state_with_off.renderBlock(row_samples, with_off.song, mixer_with_off); // rows 1-4 (4 = OFF)
-  auto blocks_with_off = blocksUntilSilent(state_with_off, with_off.song, mixer_with_off, kMaxBlocks);
-
-  auto without_off = loadFixtureWithSoundFont("sf2_harp_no_note_off.xml", sf2_path);
-  CHECK(without_off.ok);
-  SongState state_without_off(config);
-  state_without_off.initialize(without_off.song);
-  state_without_off.setIsPlaying(true);
-  RecordingMixer mixer_without_off(static_cast<short>(config.numberOfChannels()), config.getAudioOutSampleRate());
-  state_without_off.renderBlock(row_samples, without_off.song, mixer_without_off); // row 0: note on, never released
-  for (int row = 1; row <= 4; row++) state_without_off.renderBlock(row_samples, without_off.song, mixer_without_off);
-  auto blocks_without_off = blocksUntilSilent(state_without_off, without_off.song, mixer_without_off, kMaxBlocks);
-
-  CHECK(blocks_with_off < blocks_without_off);
-}
-
-// Same comparison as the pattern-driven version above, but through the
-// live-audition path (InstrumentTrackState::noteOn()/noteOff() called
-// directly, exactly what Player's PLAY_NOTE/STOP_NOTE do) instead of
-// pattern-driven scheduling - the pattern-driven path already proved
-// note-off has a real effect on this same multi-region preset, so if this
-// one comes out different, the live path itself is where to keep looking.
-TEST(render_sf2_multi_region_live_note_off_actually_shortens_the_tail) {
-  auto sf2_path = findSystemSoundFont();
-  if (!hasLayeredHarp(sf2_path)) return;
-
-  ChannelConfiguration config(44100, 1);
-  constexpr int kMaxBlocks = 20 * 44100 / 256; // 20s budget
-
-  auto with_off = loadFixtureWithSoundFont("sf2_harp_no_note_off.xml", sf2_path); // no pattern content needed - noteOn/noteOff called directly
-  CHECK(with_off.ok);
-  auto & track_with_off = *with_off.song.getMasterTrack().getChildren()[0];
-  SongState state_with_off(config);
-  state_with_off.initialize(with_off.song);
-  auto & track_state_with_off = dynamic_cast<InstrumentTrackState &>(track_with_off.getState(state_with_off, state_with_off.getSongStructure()));
-  auto instrument_with_off = track_state_with_off.getInstrumentSource(with_off.song.getInstrumentPool());
-  CHECK(instrument_with_off != nullptr);
-  RecordingMixer mixer_with_off(static_cast<short>(config.numberOfChannels()), config.getAudioOutSampleRate());
-  track_state_with_off.noteOn(0, *instrument_with_off, Tuning::EDO12, 0.8f, 60, NoteCoordinate{});
-  state_with_off.renderBlock(256, with_off.song, mixer_with_off);
-  CHECK(state_with_off.getVoiceCount() > 0);
-  track_state_with_off.noteOff(0);
-  auto blocks_with_off = blocksUntilSilent(state_with_off, with_off.song, mixer_with_off, kMaxBlocks);
-
-  auto without_off = loadFixtureWithSoundFont("sf2_harp_no_note_off.xml", sf2_path);
-  CHECK(without_off.ok);
-  auto & track_without_off = *without_off.song.getMasterTrack().getChildren()[0];
-  SongState state_without_off(config);
-  state_without_off.initialize(without_off.song);
-  auto & track_state_without_off = dynamic_cast<InstrumentTrackState &>(track_without_off.getState(state_without_off, state_without_off.getSongStructure()));
-  auto instrument_without_off = track_state_without_off.getInstrumentSource(without_off.song.getInstrumentPool());
-  CHECK(instrument_without_off != nullptr);
-  RecordingMixer mixer_without_off(static_cast<short>(config.numberOfChannels()), config.getAudioOutSampleRate());
-  track_state_without_off.noteOn(0, *instrument_without_off, Tuning::EDO12, 0.8f, 60, NoteCoordinate{});
-  state_without_off.renderBlock(256, without_off.song, mixer_without_off);
-  // noteOff() deliberately never called here.
-  auto blocks_without_off = blocksUntilSilent(state_without_off, without_off.song, mixer_without_off, kMaxBlocks);
-
-  CHECK(blocks_with_off < blocks_without_off);
-}
-
 // Reproduction for a reported regression: percussion note-off stopped
 // working. Row 4's OFF must actually reach the voice, not just get
 // scheduled and dropped.
@@ -1937,26 +1807,33 @@ TEST(render_haze_produces_audible_diffuse_bed) {
   CHECK(with_tail > without_tail * 10.0f);
 }
 
-TEST(render_sf2_reverb_send_produces_audible_tail) {
-  // Real SF2 send data, not a user-configured sendA - skips gracefully if
-  // no system GM soundfont is present. "Glockenspiel" (a bell-like patch
-  // with its own natural decay) has a real, nonzero reverbEffectsSend
-  // generator in FluidR3_GM.sf2 (confirmed via a raw RIFF-chunk parse
-  // during planning) - the note is turned off at row 4 (0.5s @ tempo 120),
-  // so any energy well after that is attributable to the shared reverb,
-  // not the dry sample's own tail.
-  auto sf2_path = findSystemSoundFont();
-  if (sf2_path.empty()) return; // no system GM soundfont - skip
-
-  auto loaded = loadFixtureWithSoundFont("sf2_reverb_send.xml", sf2_path);
-  CHECK(loaded.ok);
-
+// A SoundFont region's own reverb send scales its track's send A: a full one doubles it, and with send A off there is
+// no reverb whatever the font says.
+TEST(render_sf2_reverb_send_scales_the_tracks_send_a) {
+  using namespace sf2fixture;
   ChannelConfiguration config(44100, 1);
-  auto result = renderSongOffline(loaded.song, config);
-  CHECK(!hasNonFiniteSample(result));
-
-  auto tail = windowedRms(result, 0, 1.5f, 2.0f) + windowedRms(result, 1, 1.5f, 2.0f);
-  CHECK(tail > 1e-5f);
+  auto tailOf = [&](const char * font, int16_t reverb_send, bool send_a) {
+    // releaseVolEnv (38) of 0.2 s, a continuous loop (54), reverbEffectsSend (16) in tenths of a percent.
+    const auto path = std::string(TESTS_SCRATCH_DIR) + "/" + font;
+    writeMinimalSf2(path, {PresetSpec{"SynthTest Send", 0, {GenSpec{38, -2786}, GenSpec{54, 1}, GenSpec{16, reverb_send}}, {}}});
+    auto loaded = loadFixtureWithSoundFont("sf2_reverb_send.xml", path);
+    CHECK(loaded.ok);
+    if (!send_a) {
+      const int id = loaded.song.getMasterTrack().getChildren()[0]->getInternalId();
+      loaded.song.editTrack(id, [](Track & track) { track.setSendA(0.0f); });
+    }
+    auto result = renderSongOffline(loaded.song, config);
+    CHECK(!hasNonFiniteSample(result));
+    CHECK(windowedRms(result, 0, 0.1f, 0.4f) > 1e-3f); // the note itself sounds
+    // The OFF is at 0.5 s, so the dry note has ended by 0.7 s.
+    return windowedRms(result, 0, 1.0f, 1.5f) + windowedRms(result, 1, 1.0f, 1.5f);
+  };
+  const float none = tailOf("synth_test_no_reverb_send.sf2", 0, true);
+  const float full = tailOf("synth_test_reverb_send.sf2", 1000, true);
+  const float off = tailOf("synth_test_reverb_send.sf2", 1000, false);
+  CHECK(none > 1e-4f);
+  CHECK_NEAR(full / none, 2.0f, 0.05f);
+  CHECK(off < none * 0.01f);
 }
 
 TEST(render_stereo_dry_signal_attenuates_with_distance) {

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <song temperament="12edo" tempo="120" timeSignature="1/16" volume="1.0">
   <instruments>
-    <instrument id="i1" from="native:Glockenspiel"/>
+    <instrument id="i1" from="native:SynthTest Send"/>
   </instruments>
   <tracks>
-    <track id="0" instrument="i1"/>
+    <track id="0" instrument="i1" sendA="-12.0412"/>
   </tracks>
   <arrangement>
     <pattern track="0">

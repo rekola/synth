@@ -1,4 +1,5 @@
 #include "TestFramework.h"
+#include "Sf2Fixture.h"
 
 #include "../src/model/Song.h"
 #include "../src/model/InstrumentTrack.h"
@@ -490,6 +491,18 @@ TEST(preview_note_retrigger_does_not_dip_a_slow_attack_instrument) {
   CHECK(peak_after > peak_before * 0.3f);
 }
 
+// Gives the controller a generated kit, so that the rhythm previews sound on a machine with no SoundFont. A hit rings
+// for about two rows at the default tempo: past its own row, and gone before the next hit of "Waltz" four rows later.
+// `font` is the file to write, one per test: the shards of a run share the directory.
+static void registerTestKit(Controller & controller, const char * font) {
+  using namespace sf2fixture;
+  const auto path = std::string(TESTS_SCRATCH_DIR) + "/" + font;
+  // decayVolEnv (36) of 0.25 s down to sustainVolEnv (37) of -100 dB.
+  writeMinimalSf2(path, {PresetSpec{"SynthTest Kit", 0, {GenSpec{36, -2400}, GenSpec{37, 1000}}, {}}});
+  auto & provider = const_cast<InstrumentProvider &>(controller.getInstrumentProvider());
+  provider.registerPath("kit", SoundFont(path).createInstrument(0));
+}
+
 // Same fix, the rhythm-preview side: retriggering PREVIEW_RHYTHM used to
 // clear() preview_voices_ outright, destroying every currently-sounding
 // hit mid-waveform. Fixed to fastRelease() them in place instead (Player.h's
@@ -499,6 +512,7 @@ TEST(preview_rhythm_retrigger_releases_still_sounding_hits_instead_of_cutting_th
   ChannelConfiguration config(44100, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
+  registerTestKit(controller, "synth_test_retrigger_kit.sf2");
 
   Player player(config, &controller);
 
@@ -506,7 +520,6 @@ TEST(preview_rhythm_retrigger_releases_still_sounding_hits_instead_of_cutting_th
   player.handlePlaybackControlEvent(first);
   auto interval = config.getSampleInterval(controller.getSong().getTempo());
   player.renderPreview(interval); // row 0's kick fires and is now sounding
-  if (player.getPreviewVoiceCountForTest() == 0) return; // no kit without a SoundFont
   CHECK(player.getPreviewVoiceCountForTest() > 0);
   auto sounding_before_retrigger = player.getPreviewVoiceCountForTest();
 
@@ -599,6 +612,7 @@ TEST(preview_rhythm_schedules_its_hits_and_stop_silences_it) {
   ChannelConfiguration config(44100, 1);
   Controller controller(config);
   controller.switchToBuffer(controller.freshBufferName());
+  registerTestKit(controller, "synth_test_schedule_kit.sf2");
 
   Player player(config, &controller);
   auto interval = config.getSampleInterval(controller.getSong().getTempo());
@@ -609,7 +623,6 @@ TEST(preview_rhythm_schedules_its_hits_and_stop_silences_it) {
   // Row 0's kick is scheduled at frame 0 - the very first block already
   // carries real, audible output.
   auto first_row = player.renderPreview(interval);
-  if (first_row.numberOfChannels() == 0) return; // no kit without a SoundFont
   CHECK(first_row.numberOfChannels() > 0);
   float peak = 0.0f;
   for (int c = 0; c < first_row.numberOfChannels(); c++) {
@@ -618,19 +631,23 @@ TEST(preview_rhythm_schedules_its_hits_and_stop_silences_it) {
   }
   CHECK(peak > 0.0f);
 
-  // Advancing through the rest of the 12-row loop (the rim hits at rows 4
-  // and 8 land somewhere in here) keeps producing real output - proof the
-  // scheduler is still firing block after block, not just coasting on row
-  // 0's kick's own release tail.
-  bool saw_sound_later = false;
-  for (int row = 1; row < 12; row++) {
+  // Rows 1-3 let the kick ring out; what sounds from row 4 on is the rim hits at rows 4 and 8, so the scheduler is
+  // still firing block after block.
+  auto renderRowPeak = [&] {
+    float row_peak = 0.0f;
     auto block = player.renderPreview(interval);
     for (int c = 0; c < block.numberOfChannels(); c++) {
       auto data = block.getChannelData(c);
-      for (int i = 0; i < block.numberOfFrames(); i++) if (std::fabs(data[i]) != 0.0f) saw_sound_later = true;
+      for (int i = 0; i < block.numberOfFrames(); i++) row_peak = std::max(row_peak, std::fabs(data[i]));
     }
-  }
-  CHECK(saw_sound_later);
+    return row_peak;
+  };
+  float row_peaks[12] = {};
+  for (int row = 1; row < 12; row++) row_peaks[row] = renderRowPeak();
+  CHECK(row_peaks[3] < peak * 0.01f);
+  CHECK(row_peaks[4] > peak * 0.1f);
+  CHECK(row_peaks[7] < peak * 0.01f);
+  CHECK(row_peaks[8] > peak * 0.1f);
 
   PlaybackControlEvent preview_stop(PlaybackControlEvent::PREVIEW_STOP);
   player.handlePlaybackControlEvent(preview_stop);
