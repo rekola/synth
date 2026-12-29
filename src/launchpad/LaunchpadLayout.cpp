@@ -241,7 +241,7 @@ computeConsonanceLevels(const Basis & basis, int edo_steps) {
   // Enharmonic-collision overlay: the recursion above always picks a
   // family for every pitch class, even where the EDO is too coarse to
   // keep two distinct, independently-real JI ratios apart (e.g. 9/8 and
-  // 10/9 both rounding to the same step - "D" - in 12/19/31-EDO) - it
+  // 10/9 both rounding to the same step - "D" - in 12/31-EDO) - it
   // just silently keeps whichever family's landmark got there first. Fill
   // in enharmonic_blend for those pitch classes instead, so the coloring
   // can show *how much* it isn't cleanly one family rather than silently

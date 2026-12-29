@@ -606,7 +606,7 @@ TEST(recognized_and_unrecognized_generator_overrides_coexist_in_one_document) {
 }
 
 TEST(get_tuning_for_track_is_percussion_for_percussion_control) {
-  Song song(Tuning::EDO19);
+  Song song(Tuning::EDO31);
   auto & track = song.addTrack(make_unique<PercussionTrack>());
   CHECK(song.getTuningForTrack(track) == Tuning::PERCUSSION);
 }
@@ -1475,7 +1475,7 @@ TEST(an_empty_slots_stop_button_round_trips_through_save_and_load) {
 }
 
 TEST(c_flat_note_name_round_trips_with_its_own_octave_number) {
-  for (auto tuning : {Tuning::EDO19, Tuning::EDO31}) {
+  for (auto tuning : {Tuning::EDO31}) {
     auto c_flat = Note("C♭5", tuning, 100, 0);
     auto b_natural = Note("B-4", tuning, 100, 0);
     CHECK(c_flat.getValue() == b_natural.getValue() + 1);
@@ -1505,7 +1505,7 @@ TEST(note_names_53edo_spell_just_intonation) {
   CHECK(steps("B♭4") == 45); // 9:5
   CHECK(steps("B♭↓4") == 44); // 16:9
   // The meantone tunings have no comma step: the arrows are ignored there.
-  for (auto tuning : {Tuning::EDO12, Tuning::EDO19, Tuning::EDO31}) {
+  for (auto tuning : {Tuning::EDO12, Tuning::EDO31}) {
     CHECK(Note::stringToKey(tuning, "A↑4") == Note::stringToKey(tuning, "A4"));
     CHECK(Note::stringToKey(tuning, "A♯↑4") == Note::stringToKey(tuning, "A♯4"));
     CHECK(Note::stringToKey(tuning, "E♭↓4") == Note::stringToKey(tuning, "E♭4"));
@@ -1523,7 +1523,7 @@ TEST(an_arrow_may_follow_a_sharp_or_a_flat) {
   CHECK(key(Tuning::EDO31, "A♯↑4") == 25);
   CHECK(key(Tuning::EDO31, "B♭↓4") == 26);
   CHECK(key(Tuning::EDO31, "D♭↓4") == 3);
-  for (auto tuning : {Tuning::EDO12, Tuning::EDO19, Tuning::EDO31}) {
+  for (auto tuning : {Tuning::EDO12, Tuning::EDO31}) {
     for (auto name : {"A♯", "B♭", "D♭", "B", "F"}) {
       for (auto arrow : {"↑", "↓"}) {
         CHECK(key(tuning, (std::string(name) + arrow + "4").c_str()) == key(tuning, (std::string(name) + "4").c_str()));
@@ -1536,12 +1536,43 @@ TEST(an_arrow_may_follow_a_sharp_or_a_flat) {
 }
 
 TEST(note_names_round_trip_for_every_value_in_every_tuning) {
-  for (auto tuning : {Tuning::EDO12, Tuning::EDO19, Tuning::EDO31, Tuning::EDO53}) {
+  for (auto tuning : {Tuning::EDO12, Tuning::EDO31, Tuning::EDO53}) {
     for (int v = 60; v < 400; ++v) {
       Note n(v, 100);
       CHECK(Note(n.toString(tuning), tuning, 100, 0).getValue() == v);
     }
   }
+}
+
+// A file names its tuning by the steps of the octave. One it can't be read in is refused: in another tuning every note would be wrong.
+TEST(a_file_names_its_tuning_and_an_unknown_one_is_refused) {
+  namespace fs = std::filesystem;
+  const auto path = (fs::path(TESTS_SCRATCH_DIR) / "song_tuning_scratch.xml").string();
+  InstrumentProvider provider;
+  for (auto [tuning, name] : {pair(Tuning::EDO12, "12edo"), pair(Tuning::EDO24, "24edo"), pair(Tuning::EDO31, "31edo"), pair(Tuning::EDO53, "53edo")}) {
+    CHECK(to_string(tuning) == name);
+    Song song(tuning, 5 * edoStepsFor(tuning) + 2);
+    CHECK(song.save(path));
+    Song loaded;
+    CHECK(loaded.open(path, provider));
+    CHECK(loaded.getTuning() == tuning);
+    CHECK(loaded.getKey() == song.getKey());
+  }
+  auto written = [&](const std::string & attributes) {
+    ofstream(path) << "<?xml version=\"1.0\"?><song" << attributes << "/>";
+    return path;
+  };
+  for (std::string name : {"19edo", "41edo"}) {
+    Song song(Tuning::EDO12);
+    std::string error;
+    CHECK(!song.open(written(" temperament=\"" + name + "\""), provider, &error));
+    CHECK(error.find(name) != std::string::npos);
+    CHECK(song.getTuning() == Tuning::EDO12);
+  }
+  Song unnamed(Tuning::EDO12);
+  CHECK(unnamed.open(written(""), provider));
+  CHECK(unnamed.getTuning() == Tuning::EDO53);
+  fs::remove(path);
 }
 
 // A track names its instrument by the instrument's id, so listing the pool in

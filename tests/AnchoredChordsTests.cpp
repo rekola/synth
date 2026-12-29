@@ -355,7 +355,7 @@ TEST(the_reciprocal_pair_shares_its_keys_and_keeps_its_ratio) {
 // A chord key gives its own preferred chord at each register: the Tenor is the Alto's root and fifth.
 TEST(the_tenor_and_the_alto_of_a_key_are_one_structure) {
   for (auto scale : kBothScales) {
-    for (auto tuning : {Tuning::EDO19, Tuning::EDO31, Tuning::EDO53}) {
+    for (auto tuning : {Tuning::EDO31, Tuning::EDO53}) {
       for (int key : {0, 9}) {
         const ScaleChords chords(scale, tuning, key);
         for (auto & row : tableOf(scale)) {

@@ -87,7 +87,7 @@ std::vector<Ratio> wholeGamut() {
   return out;
 }
 
-bool offersTheScales(Tuning tuning) { return tuning == Tuning::EDO19 || tuning == Tuning::EDO31 || tuning == Tuning::EDO53; }
+bool offersTheScales(Tuning tuning) { return tuning == Tuning::EDO31 || tuning == Tuning::EDO53; }
 
 } // namespace
 
@@ -261,7 +261,7 @@ TEST(the_extended_diamond_occupies_the_expected_keys_of_each_tuning) {
   };
   auto all_roots = ratios(Scale::OTONAL);
   for (auto ratio : ratios(Scale::UTONAL)) all_roots.push_back(ratio);
-  for (auto & row : {Row{Tuning::EDO53, 16, 27, 53}, Row{Tuning::EDO31, 16, 23, 31}, Row{Tuning::EDO24, 16, 20, 24}, Row{Tuning::EDO19, 15, 17, 19}, Row{Tuning::EDO12, 12, 12, 12}}) {
+  for (auto & row : {Row{Tuning::EDO53, 16, 27, 53}, Row{Tuning::EDO31, 16, 23, 31}, Row{Tuning::EDO24, 16, 20, 24}, Row{Tuning::EDO12, 12, 12, 12}}) {
     const int edo = edoStepsFor(row.tuning);
     for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
       CHECK(occupied(ratios(scale), edo) == row.scale);
@@ -309,7 +309,7 @@ TEST(no_gamut_ratio_is_more_than_half_a_step_from_its_key_in_53_edo) {
 // A key by itself is a degree of the song's scale where one lies on it, then one of the other scale, then a supporting note, the
 // song's side first; a root is never hidden by a supporting note.
 TEST(a_key_of_several_ratios_is_by_default_a_degree_of_the_songs_scale) {
-  for (auto tuning : {Tuning::EDO12, Tuning::EDO19, Tuning::EDO24, Tuning::EDO31, Tuning::EDO53}) {
+  for (auto tuning : {Tuning::EDO12, Tuning::EDO24, Tuning::EDO31, Tuning::EDO53}) {
     const int edo = edoStepsFor(tuning);
     for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
       const auto just = justScale(scale);
@@ -333,10 +333,9 @@ TEST(a_key_of_several_ratios_is_by_default_a_degree_of_the_songs_scale) {
   }
 }
 
-// A chord a key plays is read back from what is written as the chord it is: one of the song's scale in every tuning the scales have,
-// one of the other scale where corrections are finer than a cent.
+// A chord a key plays is read back from what is written as the chord it is, of the song's scale or the other one.
 TEST(chords_are_read_back_as_written) {
-  for (auto tuning : {Tuning::EDO19, Tuning::EDO31, Tuning::EDO53}) {
+  for (auto tuning : {Tuning::EDO31, Tuning::EDO53}) {
     const int edo = edoStepsFor(tuning);
     for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
       const chords::ScaleChords chords(scale, tuning, 0);
@@ -346,14 +345,11 @@ TEST(chords_are_read_back_as_written) {
           for (auto note : chord.notes) {
             const auto ratio = gamut::kExtendedDiamond[note].ratio;
             if (chords.noteAt(5 * edo + ratio.steps(edo), Note::quantizeTuningCorrection(ratio.correctionCents(edo))) == note) continue;
-            CHECK(!chords.contains(root));
             misread.insert(chords.noteName(root));
           }
         }
       }
-      const std::set<std::string> otonal = {"D𝄪", "F↓", "F♯↑", "G𝄪"}, utonal = {"F𝄫", "G♭↓", "A𝄫", "A♭↑"};
-      CHECK(misread == (tuning != Tuning::EDO19 ? std::set<std::string>() : scale == Scale::OTONAL ? utonal
-                                                                                                   : otonal));
+      CHECK(misread.empty());
     }
   }
 }
@@ -363,10 +359,9 @@ TEST(chords_are_read_back_as_written) {
 TEST(a_correction_names_the_exact_ratio_as_written_and_as_played) {
   using Pair = std::set<Ratio>;
   const std::map<Tuning, std::set<Pair>> alike = {
-      {Tuning::EDO19, {{360 / 343_r, 21 / 20_r}, {8 / 7_r, 343 / 300_r}, {60 / 49_r, 49 / 40_r}, {200 / 147_r, 49 / 36_r}, {72 / 49_r, 147 / 100_r}, {80 / 49_r, 49 / 30_r}, {600 / 343_r, 7 / 4_r}, {40 / 21_r, 343 / 180_r}}},
       {Tuning::EDO12, {{160 / 147_r, 49 / 45_r}, {60 / 49_r, 49 / 40_r}, {80 / 49_r, 49 / 30_r}, {90 / 49_r, 147 / 80_r}}},
   };
-  for (auto tuning : {Tuning::EDO12, Tuning::EDO19, Tuning::EDO24, Tuning::EDO31, Tuning::EDO53}) {
+  for (auto tuning : {Tuning::EDO12, Tuning::EDO24, Tuning::EDO31, Tuning::EDO53}) {
     const int edo = edoStepsFor(tuning);
     std::map<std::pair<int, double>, Pair> stored_as;
     for (auto & note : gamut::kExtendedDiamond) {

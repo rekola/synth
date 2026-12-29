@@ -14,7 +14,6 @@ using namespace LaunchpadLayout;
 
 TEST(edo_steps_matches_each_pitched_tuning_and_is_zero_for_unpitched_ones) {
   CHECK(edoSteps(Tuning::EDO12) == 12);
-  CHECK(edoSteps(Tuning::EDO19) == 19);
   CHECK(edoSteps(Tuning::EDO31) == 31);
   CHECK(edoSteps(Tuning::EDO53) == 53);
   CHECK(edoSteps(Tuning::PERCUSSION) == 0);
@@ -36,13 +35,7 @@ TEST(basis_for_31edo_matches_expected_generalization) {
   CHECK(!basis.degenerate);
 }
 
-TEST(basis_for_19edo_and_53edo_are_well_formed) {
-  auto basis19 = computeBasis(19);
-  CHECK(basis19.fifth == 11);
-  CHECK(basis19.whole_tone == 3);
-  CHECK(basis19.semitone == 2);
-  CHECK(!basis19.degenerate);
-
+TEST(basis_for_53edo_is_well_formed) {
   auto basis53 = computeBasis(53);
   CHECK(basis53.fifth == 31);
   CHECK(basis53.whole_tone == 9);
@@ -64,9 +57,6 @@ TEST(basis_major_and_minor_third_match_expected_step_counts) {
   CHECK(basis31.major_third == 10);
   CHECK(basis31.minor_third == 8);
   CHECK(basis31.major_third + basis31.minor_third == basis31.fifth);
-
-  auto basis19 = computeBasis(19);
-  CHECK(basis19.major_third + basis19.minor_third == basis19.fifth);
 
   auto basis53 = computeBasis(53);
   CHECK(basis53.major_third + basis53.minor_third == basis53.fifth);
@@ -112,7 +102,7 @@ TEST(compute_consonance_levels_tonic_fourth_fifth_for_12edo) {
 TEST(compute_consonance_levels_fourth_and_fifth_hues_are_close_but_distinct) {
   // Both level-2 landmarks use hues close to one shared center, but
   // (confirmed against real hardware) distinct rather than identical.
-  for (int edo_steps : {12, 19, 31, 53}) {
+  for (int edo_steps : {12, 31, 53}) {
     auto basis = computeBasis(edo_steps);
     auto levels = computeConsonanceLevels(basis, edo_steps);
     auto fourth_hue = levels[static_cast<size_t>(edo_steps - basis.fifth)].hue;
@@ -141,7 +131,7 @@ TEST(compute_consonance_levels_reaches_full_coverage_for_every_supported_edo) {
   // one: no catch-all/dissonant bucket is needed - every pitch class ends
   // up genuinely classified. depth==0 is otherwise impossible (TONIC is
   // depth 1, everything else deeper), so it doubles as "never assigned".
-  for (int edo_steps : {12, 19, 31, 53}) {
+  for (int edo_steps : {12, 31, 53}) {
     auto basis = computeBasis(edo_steps);
     auto levels = computeConsonanceLevels(basis, edo_steps);
     for (auto & classification : levels) {
@@ -157,8 +147,11 @@ TEST(compute_consonance_levels_max_depth_matches_worked_table) {
   // across depth 4+ rather than continuing to differentiate by shade -
   // every depth still keeps a real family hue, none are flattened to
   // gray), so this is mainly a termination/coverage regression guard.
-  struct { int edo_steps, expected_max_depth; } cases[] = {
-    {12, 4}, {19, 5}, {31, 6}, {53, 7},
+  struct { int edo_steps, expected_max_depth;
+  } cases[] = {
+      {12, 4},
+      {31, 6},
+      {53, 7},
   };
   for (auto & c : cases) {
     auto basis = computeBasis(c.edo_steps);
@@ -204,12 +197,9 @@ TEST(compute_consonance_levels_grades_enharmonic_blend_via_mediant_recursion) {
   // the regression guard.
   struct Case { int edo_steps; vector<pair<int, float>> expected_blend; };
   Case cases[] = {
-    {12, {{1, 1.0f}, {2, 0.32f}, {10, 0.32f}, {11, 1.0f}}},
-    {19, {{1, 1.0f}, {2, 0.4f}, {3, 0.16f}, {4, 0.32f}, {15, 0.32f}, {16, 0.16f}, {17, 0.4f}, {18, 1.0f}}},
-    {31, {{1, 1.0f}, {2, 0.5f}, {3, 0.25f}, {4, 1.0f / 6.0f}, {5, 1.0f / 6.0f},
-          {26, 1.0f / 6.0f}, {27, 1.0f / 6.0f}, {28, 0.25f}, {29, 0.5f}, {30, 1.0f}}},
-    {53, {{1, 1.0f}, {2, 0.36f}, {3, 0.32f}, {4, 0.16f}, {5, 0.16f}, {6, 0.16f}, {7, 0.16f},
-          {46, 0.16f}, {47, 0.16f}, {48, 0.16f}, {49, 0.16f}, {50, 0.32f}, {51, 0.36f}, {52, 1.0f}}},
+      {12, {{1, 1.0f}, {2, 0.32f}, {10, 0.32f}, {11, 1.0f}}},
+      {31, {{1, 1.0f}, {2, 0.5f}, {3, 0.25f}, {4, 1.0f / 6.0f}, {5, 1.0f / 6.0f}, {26, 1.0f / 6.0f}, {27, 1.0f / 6.0f}, {28, 0.25f}, {29, 0.5f}, {30, 1.0f}}},
+      {53, {{1, 1.0f}, {2, 0.36f}, {3, 0.32f}, {4, 0.16f}, {5, 0.16f}, {6, 0.16f}, {7, 0.16f}, {46, 0.16f}, {47, 0.16f}, {48, 0.16f}, {49, 0.16f}, {50, 0.32f}, {51, 0.36f}, {52, 1.0f}}},
   };
   for (auto & c : cases) {
     auto basis = computeBasis(c.edo_steps);
@@ -228,18 +218,14 @@ TEST(compute_consonance_levels_enharmonic_depth_marks_the_shallowest_colliding_r
   // enharmonic_depth is the same per-pitch-class minimum this function
   // internally tracks before normalizing it into enharmonic_blend, so
   // every pitch class with a nonzero blend must have a nonzero depth
-  // here too, and vice versa. D (12/19-EDO's pitch class 2, 31-EDO's
+  // here too, and vice versa. D (12-EDO's pitch class 2, 31-EDO's
   // pitch class 5) always lands at depth 3 - a third's own immediate
-  // split, the shallowest depth that actually occurs for every EDO this
-  // engine supports except 19-EDO, where splitting the fourth itself
-  // (8/7 vs 7/6) reaches depth 2, one level shallower still.
+  // split, the shallowest depth that actually occurs in these tunings.
   struct Case { int edo_steps; vector<pair<int, int>> expected_depth; };
   Case cases[] = {
-    {12, {{1, 3}, {2, 3}, {10, 3}, {11, 3}}},
-    {19, {{1, 4}, {2, 3}, {3, 3}, {4, 2}, {15, 2}, {16, 3}, {17, 3}, {18, 4}}},
-    {31, {{1, 4}, {2, 4}, {3, 3}, {4, 3}, {5, 3}, {26, 3}, {27, 3}, {28, 3}, {29, 4}, {30, 4}}},
-    {53, {{1, 5}, {2, 5}, {3, 4}, {4, 4}, {5, 3}, {6, 3}, {7, 3},
-          {46, 3}, {47, 3}, {48, 3}, {49, 4}, {50, 4}, {51, 5}, {52, 5}}},
+      {12, {{1, 3}, {2, 3}, {10, 3}, {11, 3}}},
+      {31, {{1, 4}, {2, 4}, {3, 3}, {4, 3}, {5, 3}, {26, 3}, {27, 3}, {28, 3}, {29, 4}, {30, 4}}},
+      {53, {{1, 5}, {2, 5}, {3, 4}, {4, 4}, {5, 3}, {6, 3}, {7, 3}, {46, 3}, {47, 3}, {48, 3}, {49, 4}, {50, 4}, {51, 5}, {52, 5}}},
   };
   for (auto & c : cases) {
     auto basis = computeBasis(c.edo_steps);

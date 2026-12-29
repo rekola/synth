@@ -1,6 +1,7 @@
 #include "TestFramework.h"
 
 #include "../src/model/ArrangementOps.h"
+#include "../src/model/Chords.h"
 #include "../src/model/Clip.h"
 #include "../src/model/ClipView.h"
 #include "../src/model/Gamut.h"
@@ -175,7 +176,7 @@ TEST(a_transposed_note_is_retuned_when_asked) {
 
 // 28/15 on the key of the otonal 15/8: a chord's note, whose ratio nothing but the note says.
 TEST(a_ratio_of_the_other_side_survives_transposing_and_applying) {
-  for (auto tuning : {Tuning::EDO19, Tuning::EDO31, Tuning::EDO53}) {
+  for (auto tuning : {Tuning::EDO31, Tuning::EDO53}) {
     const int edo = edoStepsFor(tuning), key = 5 * edo;
     Song song(tuning, key);
     song.setScale(Scale::OTONAL);
@@ -574,6 +575,60 @@ TEST(converting_tuned_notes_there_and_back_is_the_identity) {
   for (size_t i = 0; i < before.size() && i < after.size(); i++) {
     CHECK(after[i].getValue() == before[i].getValue());
     CHECK(after[i].getFx() == before[i].getFx());
+  }
+}
+
+// Every ratio of the extended diamond, tuned, is still read as itself after conversions between 31 and 53-EDO, however many, and
+// Apply Just Intonation then writes the exact correction of the tuning again.
+TEST(converting_between_31_and_53_edo_keeps_every_ratio_of_the_gamut) {
+  const auto & gamut = gamut::kExtendedDiamond;
+  for (auto [from, to] : {pair(Tuning::EDO31, Tuning::EDO53), pair(Tuning::EDO53, Tuning::EDO31)}) {
+    for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
+      for (int above : {0, 9}) { // the key's steps above C
+        const int edo = edoStepsFor(from), key = 5 * edo + above;
+        Song song(from, key);
+        song.setScale(scale);
+        auto track_id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+        auto arrangement = song.getArrangement();
+        auto exact = [&](Ratio ratio) {
+          const int steps = edoStepsFor(song.getTuning());
+          Note note(song.getKey() + ratio.steps(steps), 100);
+          CHECK(note.setTuningCorrection(ratio.correctionCents(steps)));
+          return note;
+        };
+        auto noteAt = [&](size_t i) { return arrangement.getNotes(static_cast<int>(i), track_id)[0]; };
+        for (size_t i = 0; i < gamut.size(); i++) arrangement.setNote(static_cast<int>(i), track_id, 0, exact(gamut[i].ratio));
+        auto checkRead = [&] {
+          const chords::ScaleChords chords(scale, song.getTuning(), song.getKey());
+          const auto corrections = just_intonation::scaleCorrectionsFor(song.getTuning(), scale, song.getKey());
+          for (size_t i = 0; i < gamut.size(); i++) {
+            const auto note = noteAt(i);
+            CHECK(note.getValue() == song.getKey() + gamut[i].ratio.steps(edoStepsFor(song.getTuning())));
+            CHECK(chords.noteAt(note.getValue(), note.getTuningCorrectionCents()) == i);
+            const auto * tuned = corrections.tunedTo(note.getValue(), note.getTuningCorrectionCents());
+            CHECK(tuned && tuned->ratio.reduced() == gamut[i].ratio);
+          }
+        };
+        auto checkApplied = [&] {
+          applyJustIntonationToSong(song, SongScope::ARRANGEMENT);
+          for (size_t i = 0; i < gamut.size(); i++) {
+            CHECK(noteAt(i).getValue() == exact(gamut[i].ratio).getValue());
+            CHECK(noteAt(i).getFx() == exact(gamut[i].ratio).getFx());
+          }
+        };
+        checkRead();
+        for (int trip = 0; trip < 3; trip++) {
+          for (auto tuning : {to, from}) {
+            CHECK(convertSongTuning(song, tuning) == static_cast<int>(gamut.size()));
+            checkRead();
+          }
+        }
+        CHECK(song.getKey() == key);
+        checkApplied();
+        convertSongTuning(song, to);
+        checkApplied();
+      }
+    }
   }
 }
 

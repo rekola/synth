@@ -284,7 +284,9 @@ class Note {
 
   // Steps in an octave.
   static constexpr int periodOf(Tuning tuning) {
-    return tuning == Tuning::EDO53 ? 53 : tuning == Tuning::EDO31 ? 31 : tuning == Tuning::EDO24 ? 24 : tuning == Tuning::EDO19 ? 19 : 12;
+    return tuning == Tuning::EDO53 ? 53 : tuning == Tuning::EDO31 ? 31
+                                      : tuning == Tuning::EDO24   ? 24
+                                                                  : 12;
   }
 
   // Whether a value lies below octave 0 (it has no digit to be written with).
@@ -309,8 +311,6 @@ class Note {
     static const char * note_names_24edo[] = {"C", "C𝄲", "C♯", "D𝄳", "D", "D𝄲", "D♯", "E𝄳",
                                               "E", "E𝄲", "F", "F𝄲", "F♯", "G𝄳", "G", "G𝄲",
                                               "G♯", "A𝄳", "A", "A𝄲", "A♯", "B𝄳", "B", "B𝄲"};
-    static const char * note_names_19edo[] = { "C", "C♯", "D♭", "D", "D♯", "E♭", "E", "E♯", "F", "F♯",
-					       "G♭", "G", "G♯", "A♭", "A", "A♯", "B♭", "B", "C♭" };
     static const char * note_names_12edo[] = { "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B" };
 
     // One short (1-3 letter) drum-notation-style abbreviation per GM
@@ -384,8 +384,6 @@ class Note {
       return note_names_31edo[value % 31];
     } else if (tuning == Tuning::EDO24) {
       return note_names_24edo[value % 24];
-    } else if (tuning == Tuning::EDO19) {
-      return note_names_19edo[value % 19];
     } else {
       return note_names_12edo[value % 12];
     }
@@ -501,37 +499,6 @@ class Note {
 	else if (accidental == "#" || accidental == "♯" || accidental == "𝄱" || accidental == "𝄰") value++;
 	else if (accidental == "bb" || accidental == "𝄫") value -= 2;
 	else if (accidental == "b" || accidental == "♭" || accidental == "𝄭" || accidental == "𝄬") value--;
-	else {
-          assert(accidental.empty() || accidental == "-" || accidental == "♮");
-        }
-
-        return value;
-      } else if (tuning == Tuning::EDO19) {
-	auto value = (octave + 1) * 19;
-
-	// C C♯ D♭ D D♯ E♭ E E♯/F♭ F F♯ G♭ G G♯ A♭ A A♯ B♭ B B♯/C♭ -
-	// docs/19edo_note_numbers.txt is this table's own source of truth.
-	// W-W-H-W-W-W-H with W=3 steps, H=2 - unlike EDO12/31/53's uniform
-	// "+N per natural-letter run" shape, 19edo's own H falls in the
-	// middle of the {C,D,E}/{F,G,A} groups (E-F, not just B-C), so each
-	// letter's own base offset is spelled out directly instead.
-	if (letter == 'C') value += 0;
-	else if (letter == 'D') value += 3;
-	else if (letter == 'E') value += 6;
-	else if (letter == 'F') value += 8;
-	else if (letter == 'G') value += 11;
-	else if (letter == 'A') value += 14;
-	else if (letter == 'B') value += 17;
-	else {
-	  assert(0);
-	}
-
-	if (accidental == "x" || accidental == "𝄪") value += 2;
-        else if (accidental == "#" || accidental == "♯" || accidental == "𝄱" || accidental == "𝄰")
-          value += 1;
-	else if (accidental == "bb" || accidental == "𝄫") value -= 2;
-        else if (accidental == "b" || accidental == "♭" || accidental == "𝄭" || accidental == "𝄬")
-          value -= 1;
 	else {
           assert(accidental.empty() || accidental == "-" || accidental == "♮");
         }
