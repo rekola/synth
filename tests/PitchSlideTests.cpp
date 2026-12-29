@@ -115,15 +115,23 @@ TEST(a_duration_glide_retargets_from_current_pitch_and_lands_exactly) {
   voice.playNote(440.0f, 0.6f, 42);
   voice.setPitchGlideBase(440.0, 0.0);
   CHECK(voice.retargetPitchGlideDuration(880.0, 0.0, 54, 1000));
-  voice.advanceOwnedPitchGlide(250);
+  auto advance = [&](int frames) {
+    for (int done = 0; done < frames;) {
+      const int count = voice.pitchGlideChunkSize(frames - done);
+      CHECK(count > 0 && count <= frames - done);
+      voice.advanceOwnedPitchGlide(count);
+      done += count;
+    }
+  };
+  advance(250);
   const float current = voice.endHz();
   CHECK_NEAR(current, 440.0 * std::exp2(0.25), 0.01);
   CHECK(voice.retargetPitchGlideDuration(330.0, 10.0, 37, 137));
-  CHECK(voice.pitchGlideChunkSize(1000) == 137);
-  voice.advanceOwnedPitchGlide(37);
+  const int first = voice.pitchGlideChunkSize(1000);
+  CHECK(first > 0 && first <= 137);
+  voice.advanceOwnedPitchGlide(first);
   CHECK_NEAR(voice.startHz(), current, 0.01);
-  CHECK(voice.pitchGlideChunkSize(1000) == 100);
-  voice.advanceOwnedPitchGlide(100);
+  advance(137 - first);
   CHECK_NEAR(voice.endHz(), 330.0 * std::exp2(10.0 / 1200.0), 0.01);
   CHECK(voice.pitchGlideChunkSize(1000) == 1000);
   voice.advanceOwnedPitchGlide(1000);

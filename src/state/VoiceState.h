@@ -339,7 +339,7 @@ class VoiceState : public TreeNode<VoiceState> {
   // sample where the voice lands, not at the end of the audio callback.
   int pitchGlideChunkSize(int limit) const {
     if (!glide_engaged_ || isWaiting() || glide_frames_left_ <= 0) return limit;
-    if (duration_glide_) return std::min(limit, glide_frames_left_);
+    if (duration_glide_) return pitchGlideDurationChunkSize(glide_frames_left_, std::min(limit, glide_frames_left_));
     if (glide_rate_ <= 0.0) return limit;
     return pitchGlideLandingFrames(glide_rate_, std::min(limit, glide_frames_left_));
   }
@@ -348,6 +348,11 @@ class VoiceState : public TreeNode<VoiceState> {
     if (duration_glide_ && glide_frames_left_ > 0) advancePitchGlideDuration(frames, glide_frames_left_);
     else advancePitchGlide(glide_frames_left_ > 0 ? glide_rate_ : 0.0, frames);
     glide_frames_left_ = std::max(0, glide_frames_left_ - frames);
+  }
+  virtual int pitchGlideDurationChunkSize(int remaining, int limit) const {
+    for (const auto & [id, child] : getChildren())
+      limit = child->pitchGlideDurationChunkSize(remaining, limit);
+    return limit;
   }
   virtual int pitchGlideLandingFrames(double rate, int limit) const {
     for (const auto & [id, child] : getChildren())

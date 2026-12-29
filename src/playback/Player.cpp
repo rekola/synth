@@ -894,6 +894,15 @@ Player::renderPreview(int frames) {
     auto & column = it->second;
     const int wait = std::min(frames, column.voice->framesToStart());
     column.voice->setFramesToStart(column.voice->framesToStart() - wait);
+    // The usual case still renders straight into the result, without an
+    // extra allocation for chunk bookkeeping.
+    if (wait == 0 && column.voice->isActive() && column.voice->pitchGlideChunkSize(frames) == frames) {
+      column.voice->advanceOwnedPitchGlide(frames);
+      rendered.push_back(column.voice->render(frames));
+      if (column.voice->isActive()) ++it;
+      else it = preview_columns_.erase(it);
+      continue;
+    }
     // A landing inside this callback must hold the target for its remainder.
     // Assemble the chunks at their real offsets, including a delayed attack.
     std::vector<std::pair<int, AudioBuffer>> chunks;

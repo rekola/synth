@@ -110,6 +110,15 @@ class InstrumentVoice : public PositionedVoice {
     if (step > 0.0 && distance != 0.0) glide_now_ = std::fabs(distance) <= step ? glide_target_ : glide_now_ + std::copysign(step, distance);
     setGlideEndpoints(start);
   }
+  int pitchGlideDurationChunkSize(int remaining, int limit) const override {
+    // Leaf renderers interpolate frequency ratios linearly, while the
+    // duration is a line in cents. Limit the approximation to a semitone
+    // per chunk (under one cent midpoint error), independent of block size.
+    constexpr double kMaxCents = 100.0;
+    const double distance = std::fabs(glide_target_ - glide_now_);
+    if (distance <= kMaxCents) return limit;
+    return std::min(limit, std::max(1, static_cast<int>(std::floor(remaining * kMaxCents / distance))));
+  }
   void advancePitchGlideDuration(int frames, int remaining) override {
     VoiceState::advancePitchGlideDuration(frames, remaining);
     const double start = glide_now_;

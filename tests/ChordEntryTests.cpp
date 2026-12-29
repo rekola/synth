@@ -4677,6 +4677,48 @@ TEST(a_chord_whose_notes_cross_the_end_of_a_row_is_recorded_on_one) {
   }
 }
 
+// A group take writes the same per-note code and corrected target that
+// the audio event receives, all at the gesture's captured clock. When two
+// attacks occupy one row, the first strike is still represented as a strike.
+TEST(a_group_take_records_the_live_glide_code_and_preserves_a_same_row_strike) {
+  for (bool same_row : {false, true}) {
+    RegisterFixture f(Writing::TAKE);
+    f.fill({});
+    {
+      Song::Edit edit(f.controller->getSong(), "raw take");
+      f.controller->getSong().setRecordQuantize(false);
+    }
+    f.at(1, 0.1);
+    f.downPlain('q');
+    f.wait();
+    f.events(PlaybackControlEvent::PLAY_NOTE);
+    const int row = same_row ? 1 : 2;
+    f.at(row, 0.9);
+    f.downPlain('r');
+    f.wait();
+    auto & queue = f.controller->getPlaybackEventQueue();
+    int glides = 0, delay = -1;
+    while (queue.hasEvents()) {
+      auto event = queue.pop();
+      if (!event || event->getType() != PlaybackControlEvent::GLIDE_NOTE) continue;
+      const auto note = f.patternOf(event->getParameter1()).getNote(row, ChordStack::writtenColumn(event->getParameter2()));
+      CHECK(note.isNoteOn());
+      CHECK(note.getValue() == event->getParameter3());
+      CHECK(note.getPitchGlideCode() == (same_row ? -1 : event->getParameter4()));
+      if (auto correction = event->getTuningCorrection()) {
+        CHECK_NEAR(note.getTuningCorrectionCents(), Note::quantizeTuningCorrection(*correction).value_or(0.0), 0.001);
+      }
+      if (delay < 0) delay = note.getDelay();
+      else CHECK(note.getDelay() == delay);
+      ++glides;
+    }
+    CHECK(glides > 0);
+    CHECK(delay >= 220);
+    f.upPlain('r');
+    f.upPlain('q');
+  }
+}
+
 // In a row with room for them the notes keep their spread.
 TEST(a_recorded_chord_keeps_the_time_between_its_notes) {
   chords::seedHumanizer(7);
