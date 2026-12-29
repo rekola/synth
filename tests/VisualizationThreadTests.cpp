@@ -107,6 +107,7 @@ TEST(visualization_thread_computes_channel_loudness_and_meter_label) {
   thread.handleAudioBlockEvent(ev);
 
   CHECK(sinks->level_calls == 1);
+  CHECK_NEAR(sinks->last_meter_block_duration, static_cast<float>(frames) / 3000.0f, 1e-7f);
 
   // AudioBuffer::calculateLoudness() is an RMS - a constant channel of
   // value c reads c at any block size.

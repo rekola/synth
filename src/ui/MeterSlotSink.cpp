@@ -4,7 +4,7 @@
 
 #include <optional>
 
-void MeterSlotSink::levels(const std::vector<float> & rms, const std::string & label) {
+void MeterSlotSink::levels(const std::vector<float> & rms, const std::string & label, float block_duration_seconds) {
   if (!live_.load(std::memory_order_acquire)) return;
   // The UI thread allows one of the two slots; the picture slot when it has pixels to draw in.
   const bool pictures = writer_.accepting();
@@ -34,11 +34,10 @@ void MeterSlotSink::levels(const std::vector<float> & rms, const std::string & l
   }
   // A new size, colours, a resume or being allowed again: what is shown is not this snapshot's.
   if (snapshot->generation != drawn_generation_) dirty_ = true;
-  auto now = std::chrono::steady_clock::now();
   // A reading equal to the last still goes in while the bars fall.
   if (rms != last_rms_ || !levels_.atRest()) {
     last_rms_ = rms;
-    levels_.feed(rms, now);
+    levels_.feed(rms, block_duration_seconds);
     dirty_ = true;
   }
   // A meter that has never sounded stays the cells' (blank) until it does.

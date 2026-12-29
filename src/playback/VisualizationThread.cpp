@@ -76,7 +76,12 @@ VisualizationThread::handleAudioBlockEvent(AudioBlockEvent & ev) {
   auto aux_b = ev.getAuxB().hasChannel(Channel::Main) ? ev.getAuxB().calculateLoudness() : std::vector<float>{0.0f};
   channel_loudness.insert(channel_loudness.end(), aux_a.begin(), aux_a.end());
   channel_loudness.insert(channel_loudness.end(), aux_b.begin(), aux_b.end());
-  if (meter_sink_) meter_sink_->levels(channel_loudness, meter_label);
+  // Meter ballistics use the duration represented by this audio block, not wall-clock
+  // time between visualization callbacks. The queue may be delayed or drained in bursts.
+  const float block_duration_seconds = sample_rate_ > 0
+      ? static_cast<float>(ev.getRawBus().numberOfFrames()) / static_cast<float>(sample_rate_)
+      : 0.0f;
+  if (meter_sink_) meter_sink_->levels(channel_loudness, meter_label, block_duration_seconds);
   if (spectrum_sink_) spectrum_sink_->flush();
   if (dirac_sink_) dirac_sink_->flush();
 

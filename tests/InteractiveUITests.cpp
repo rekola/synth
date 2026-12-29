@@ -598,7 +598,7 @@ TEST(a_change_of_quality_asks_for_a_frame) {
   CHECK(frames == 1);
 }
 
-TEST(profile_uses_quality_not_refresh_or_divisor_and_prioritizes_interaction_and_meters) {
+TEST(profile_uses_quality_not_refresh_or_divisor_and_keeps_meter_ballistics) {
   using cellui::QualityLevel;
   for (auto quality : {QualityLevel::FULL, QualityLevel::ECONOMY, QualityLevel::REDUCED, QualityLevel::LOW, QualityLevel::MINIMAL}) {
     for (double hz : {25., 30., 50., 59.997, 120., 240.}) {
@@ -609,7 +609,7 @@ TEST(profile_uses_quality_not_refresh_or_divisor_and_prioritizes_interaction_and
         CHECK(profile.scopes == (quality <= QualityLevel::REDUCED ? ScopeMode::CONTINUOUS :
                                  quality == QualityLevel::LOW ? ScopeMode::HOVER : ScopeMode::PAUSED));
         CHECK(profile.scope_period == std::chrono::milliseconds(quality >= QualityLevel::REDUCED ? 40 : 0));
-        CHECK(profile.direct_meters == (quality >= QualityLevel::REDUCED));
+        CHECK(!profile.direct_meters);
         CHECK(profile.page_scroll == (quality >= QualityLevel::LOW));
         CHECK(scopeRuns(profile.scopes, false) == (quality <= QualityLevel::REDUCED));
         CHECK(scopeRuns(profile.scopes, true) == (quality != QualityLevel::MINIMAL));
@@ -650,9 +650,8 @@ TEST(interval_meter_preserves_the_highest_reading_and_clipping_between_frames) {
 TEST(channel_meter_direct_readings_keep_transients_until_presented) {
   ChannelLevels levels;
   levels.setDirect(true);
-  auto now = std::chrono::steady_clock::now();
-  levels.feed({0.8f, 0.1f}, now);
-  levels.feed({0.0f, 0.2f}, now);
+  levels.feed({0.8f, 0.1f}, 0.01f);
+  levels.feed({0.0f, 0.2f}, 0.01f);
   levels.present();
   auto readings = levels.readings(2);
   CHECK(readings[0].fraction == 0.0f);
@@ -666,11 +665,10 @@ TEST(channel_meter_direct_readings_keep_transients_until_presented) {
 TEST(channel_meter_retains_a_pending_peak_across_a_measurement_mode_change) {
   ChannelLevels levels;
   levels.setDirect(true);
-  auto now = std::chrono::steady_clock::now();
-  levels.feed({1.0f}, now);
-  levels.feed({0.0f}, now);
+  levels.feed({1.0f}, 0.01f);
+  levels.feed({0.0f}, 0.01f);
   levels.setDirect(false);
-  levels.feed({0.0f}, now);
+  levels.feed({0.0f}, 0.01f);
   levels.present();
   CHECK(levels.readings(1)[0].peak == 1.0f);
 }

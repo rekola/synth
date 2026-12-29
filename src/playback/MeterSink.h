@@ -12,5 +12,5 @@ class MeterSink {
 
   // Whether the sink can draw the meter now (it has somewhere to draw).
   virtual bool takesMeter() const = 0;
-  virtual void levels(const std::vector<float> & rms, const std::string & label) = 0;
+  virtual void levels(const std::vector<float> & rms, const std::string & label, float block_duration_seconds = 0.01f) = 0;
 };
