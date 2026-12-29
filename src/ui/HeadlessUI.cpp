@@ -208,10 +208,10 @@ HeadlessUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io) {
   midi.addTo(waits, midi_group);
   launchpad_io.addTo(waits, launchpad_group);
 
-  addWaitGroup(app_->backend().eventLoop(), waits, midi_group, [&] {
+  const auto midi_source = addWaitGroup(app_->backend().eventLoop(), waits, midi_group, [&] {
     for (auto & ev : midi.readEvents()) deliver(ev);
   });
-  addWaitGroup(app_->backend().eventLoop(), waits, launchpad_group, [&] {
+  const auto launchpad_source = addWaitGroup(app_->backend().eventLoop(), waits, launchpad_group, [&] {
     for (auto & ev : launchpad_io.pollEvents()) deliver(ev);
   });
   // A turn ends at least every tick; the application ends the run on a shutdown signal or the end of the input.

@@ -2435,9 +2435,9 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   string waiting_stderr;
   auto & loop = backend_.eventLoop();
   auto add_source = [&](WaitSet::Group group, cellui::EventLoop::Handler handler) {
-    addWaitGroup(loop, waits, group, std::move(handler));
+    return addWaitGroup(loop, waits, group, std::move(handler));
   };
-  add_source(stderr_group, [&] {
+  const auto stderr_source = add_source(stderr_group, [&] {
     statCount("fd" + std::to_string(stderr_group));
     turn_->other_wake = true;
 #ifdef _WIN32
@@ -2473,7 +2473,7 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
       }
     }
   });
-  add_source(midi_group, [&] {
+  const auto midi_source = add_source(midi_group, [&] {
     statCount("fd" + std::to_string(midi_group));
     turn_->other_wake = true;
     auto evs = midi.readEvents();
@@ -2481,7 +2481,7 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
 
     for (auto & ev : evs) deliver(ev);
   });
-  add_source(launchpad_group, [&] {
+  const auto launchpad_source = add_source(launchpad_group, [&] {
     statCount("fd" + std::to_string(launchpad_group));
     turn_->other_wake = true;
     auto evs = launchpad_io.pollEvents();
