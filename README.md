@@ -14,7 +14,7 @@ Example song made with synth: [watch on YouTube](https://www.youtube.com/watch?v
 ## Features
 
 - Live sequencer with sample and note based clips
-- Microtonal: 12, 19, 24, 31 or 53 equal divisions of the octave (EDO)
+- Microtonal: 12, 24, 31 or 53 equal divisions of the octave (EDO)
 - Just intonation (static only)
 - Chord entry that writes a chord's registers to the instruments of a group track
 - SoundFont 2 (General MIDI) instruments
@@ -64,7 +64,7 @@ The application draws on several traditions.
 
 ## Scales and Tunings
 
-- **Tunings.** A song is tuned to 12, 19, 24, 31 or 53 equal divisions of the
+- **Tunings.** A song is tuned to 12, 24, 31 or 53 equal divisions of the
   octave (EDO); a new song starts in 53-EDO, whose fifths are almost pure, with a percussion track and a group of a bass and a piano to play chords on.
   Jing Fang noted in the first century BC that 53 fifths nearly make 31
   octaves, Nicholas Mercator worked the division out in the 17th century, and
@@ -78,7 +78,7 @@ The application draws on several traditions.
   in several ways. In 12-EDO, E♯ is F. In 31-EDO, E♯ and F are different pitches,
   but D𝄪 and F𝄫 are the same one. Note numbers for each tuning are in `docs/`,
   for example [53edo_note_numbers.txt](docs/53edo_note_numbers.txt).
-- **Notation.** In 12, 19 and 31-EDO the note names are a chain of fifths: the seven
+- **Notation.** In 12 and 31-EDO the note names are a chain of fifths: the seven
   natural notes C D E F G A B are the usual seven consecutive fifths
   (F C G D A E B), and each further fifth up adds a sharp, each fifth down a
   flat (F♯ is the fifth above B, B♭ the fifth below F). The tuning only decides how
@@ -209,7 +209,7 @@ The major things that are missing are the following:
 * Lighting control (DMX/ArtNet)
 * Continuous MIDI recording with retroactive capture
 * Collaborative Editing
-* A Launchpad layout of the Extended Diamond gamut for tunings other than 53-EDO (12, 19 and 31-EDO keep the whole-tone/semitone keyboard)
+* A Launchpad layout of the Extended Diamond gamut for tunings other than 53-EDO (12, 24 and 31-EDO keep the whole-tone/semitone keyboard)
 
 ### Minor Missing Features
 

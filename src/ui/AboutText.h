@@ -6,7 +6,7 @@ inline constexpr const char * kAboutTitle = "About";
 
 inline constexpr const char * kAboutMarkdown = R"(# synth
 
-A **microtonal tracker** and synthesizer: 12, 19, 31 and 53 notes to the octave, with songs stored as plain XML.
+A **microtonal tracker** and synthesizer: 12, 24, 31 and 53 notes to the octave, with songs stored as plain XML.
 
 It mixes the keybindings of *Emacs*, the pattern editing of classic trackers and the clip launching of live sequencers.
 

@@ -117,10 +117,10 @@ with tempfile.TemporaryDirectory() as tmp:
     check(rc == 0 and out.split("\n")[:3] == ["Time signature 3/4", 'save-buffers-kill-terminal needs "yes" to quit with unsaved changes', "1.1.1"] and out.count("1.1.1") == 1,
           "save-buffers-kill-terminal asks for a yes with unsaved changes and then ends the program: %r" % out)
 
-    rc, out, err = run("set-song-tuning 53\nset-song-tuning\nset-song-tuning 19\nset-song-tuning 19\nset-song-tuning 1\nset-song-tuning x\n")
+    rc, out, err = run("set-song-tuning 53\nset-song-tuning\nset-song-tuning 24\nset-song-tuning 24\nset-song-scale m\nset-song-tuning 19\n")
     lines = out.split("\n")
-    check(lines[0].startswith("Tuning 53-EDO") and lines[1:8] == ["Tuning:", "  12-EDO", "  19-EDO", "  24-EDO", "  31-EDO", "  53-EDO *", "Give one of these after the command's name"]
-          and lines[8].startswith("Tuning 19-EDO") and lines[9:13] == ["19-EDO is already in use", '"1" is ambiguous:', "  12-EDO", "  19-EDO"] and lines[13] == 'No choice named "x"',
+    check(lines[0].startswith("Tuning 53-EDO") and lines[1:7] == ["Tuning:", "  12-EDO", "  24-EDO", "  31-EDO", "  53-EDO *", "Give one of these after the command's name"]
+          and lines[7].startswith("Tuning 24-EDO") and lines[8:12] == ["24-EDO is already in use", '"m" is ambiguous:', "  Major", "  Minor"] and lines[12] == 'No choice named "19"',
           "a choice command lists its choices with the one in use marked, takes a label or a unique prefix, and says what matched nothing or too much: %r" % out)
     rc, out, err = run("set-song-tuning 53\nset-song-scale nis tu\nset-song-scale zz\nselect-theme\nselect-theme LIG\n")
     lines = out.split("\n")

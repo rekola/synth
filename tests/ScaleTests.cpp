@@ -58,14 +58,13 @@ TEST(scale_major_12edo_transposed_to_key) {
 }
 
 // The two 16-note scales (docs/extended-diamond.md), by each ratio's nearest step,
-// going on in the next octave: 16 steps each in 53-EDO, 16 in 31 and 15 in 19.
+// going on in the next octave: 16 steps each in 53 and 31-EDO.
 TEST(scale_otonal_utonal_step_through_their_keys) {
   struct Row {
     Tuning tuning;
     vector<int> otonal, utonal;
   };
   const vector<Row> rows = {
-      {Tuning::EDO19, {0, 2, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 19, 21, 22, 23}, {0, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 15, 16, 17, 19, 21, 22, 23}},
       {Tuning::EDO31, {0, 3, 5, 7, 9, 10, 12, 13, 15, 17, 18, 22, 23, 25, 26, 28, 31, 34, 36}, {0, 3, 5, 6, 8, 9, 13, 14, 16, 18, 19, 21, 22, 24, 26, 28, 31, 34, 36}},
       {Tuning::EDO53, {0, 5, 9, 12, 16, 17, 21, 22, 26, 29, 31, 38, 39, 43, 45, 48, 53}, {0, 5, 8, 10, 14, 15, 22, 24, 27, 31, 32, 36, 37, 41, 44, 48, 53}},
   };

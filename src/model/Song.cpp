@@ -192,13 +192,13 @@ static bool parsePatternContent(XMLElement & pattern_element, Pattern & pattern,
   return true;
 }
 
-static Tuning parse_tuning(string_view tuning_text, Tuning default_tuning = Tuning::EDO53) {
-  if (tuning_text == "12edo") return Tuning::EDO12;
-  else if (tuning_text == "31edo") return Tuning::EDO31;
-  else if (tuning_text == "19edo") return Tuning::EDO19;
-  else if (tuning_text == "53edo") return Tuning::EDO53;
-  assert(0);
-  return default_tuning;
+// The pitched tuning a file names; a file without one is in 53-EDO.
+static std::optional<Tuning> parseTuning(string_view text) {
+  if (text.empty()) return Tuning::EDO53;
+  for (auto tuning : kPitchedTunings) {
+    if (text == to_string(tuning)) return tuning;
+  }
+  return std::nullopt;
 }
 
 // <generator name="..." value="..."/> children of an <instrument> element -
@@ -1278,6 +1278,12 @@ Song::open(const std::string & filename, const InstrumentProvider & provider, st
 
   auto song = doc.FirstChildElement("song");
   if (song) {
+    // Read in another tuning, every note would be a wrong one.
+    if (auto tuning = XMLParameterSource(song).get<std::string>("temperament"); !parseTuning(tuning)) {
+      fail("the tuning \"" + tuning + "\" is not supported");
+      setlocale(LC_ALL, oldLocale.c_str());
+      return false;
+    }
     loadParameters(XMLParameterSource(song)); // resets both bus slots to their compiled defaults
 
     // <bus>'s presence fully overrides the default bus (A = reverb,
@@ -1854,7 +1860,7 @@ void
 Song::loadParameters(const ParameterSource & input) {
   SongObject::loadParameters(input);
 
-  auto song_tuning = parse_tuning(input.get<std::string>("temperament"), Tuning::EDO53);
+  auto song_tuning = parseTuning(input.get<std::string>("temperament")).value_or(Tuning::EDO53);
   setTuning(song_tuning);
 
   auto key_text = input.get<std::string>("key");

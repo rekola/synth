@@ -446,10 +446,9 @@ TEST(rational_scale_validation_distinguishes_membership_from_key_collisions) {
   CHECK((Ratio{15, 14}.steps(53) == Ratio{16, 15}.steps(53)));
   CHECK(hasDistinctScaleSteps(o, 53) && hasDistinctScaleSteps(u, 53));
   CHECK(hasDistinctScaleSteps(o, 31) && hasDistinctScaleSteps(u, 31));
-  CHECK(!hasDistinctScaleSteps(o, 19) && !hasDistinctScaleSteps(u, 19));
   CHECK(!hasDistinctScaleSteps(o, 12) && !hasDistinctScaleSteps(u, 12));
   CHECK(scaleSupportsTuning(Scale::OTONAL, Tuning::EDO31));
-  CHECK(scaleSupportsTuning(Scale::OTONAL, Tuning::EDO19)); // its degrees there have corrections each
+  CHECK(!scaleSupportsTuning(Scale::OTONAL, Tuning::EDO12) && !scaleSupportsTuning(Scale::OTONAL, Tuning::EDO24));
   CHECK(!scaleSupportsTuning(Scale::DIAMOND, Tuning::EDO24));
   CHECK(scaleSupportsTuning(Scale::DIAMOND, Tuning::EDO31));
 }

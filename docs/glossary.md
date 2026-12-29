@@ -367,8 +367,8 @@ exact, and its spellings put a comma arrow on every note of the chain beyond
 F, C, G and D: E↑, A↑ and B↑ above, B♭↓, E♭↓ and A♭↓ below. The ends of the
 chain lie two commas from their plain names and are respelled: D♭ as C♯↑,
 G♭ as F♯↑ and F♯ as G♭↓. The table gives the conventional names. 31-EDO cannot tune it under
-any spelling (81/64 lies between its steps 10 and 11), and 12 and 19-EDO
-approximate it as they do every just ratio.
+any spelling (81/64 lies between its steps 10 and 11), and 12-EDO
+approximates it as it does every just ratio.
 
 | Name | Strings | Mode | Notes on C |
 | --- | --- | --- | --- |
@@ -513,7 +513,7 @@ status).
 A note's pitch offset, stored in its fx as a fine `+hh`/`-hh` (sixteenths of
 a cent, up to 15 15/16) or a coarse `>hh`/`<hh` (whole cents, up to 255)
 (commands.md). Not the song's tuning, which always means the EDO
-(12/19/24/31/53 steps per octave). It is rounded when written: to the
+(12/24/31/53 steps per octave). It is rounded when written: to the
 nearest 1/16 cent where it fits the fine form, otherwise to the nearest cent;
 more than 255 cents is not written.
 

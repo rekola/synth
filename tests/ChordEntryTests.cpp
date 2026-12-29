@@ -1772,7 +1772,7 @@ TEST(while_recording_a_second_chord_key_is_written_on_the_row_the_transport_reac
 
 // An octave from 10 up is written as one hexadecimal digit and read back.
 TEST(octaves_above_nine_are_written_and_read_in_hex) {
-  for (auto tuning : {Tuning::EDO12, Tuning::EDO19, Tuning::EDO31, Tuning::EDO53}) {
+  for (auto tuning : {Tuning::EDO12, Tuning::EDO31, Tuning::EDO53}) {
     for (int octave : {0, 4, 9, 10, 11, 15}) {
       Note note(std::string("C-") + Note::octaveDigit(octave), tuning);
       auto text = note.toString(tuning);
@@ -3493,8 +3493,8 @@ TEST(roots_that_share_a_key_are_entered_at_their_own_ratios) {
     std::array<Ratio, 2> ratios;
   };
   const std::vector<Pair> pairs = {
-      {Tuning::EDO19, Scale::OTONAL, {"E", "D𝄪"}, {Ratio{5, 4}, Ratio{49, 40}}},
-      {Tuning::EDO19, Scale::UTONAL, {"A♭", "A♭↑"}, {Ratio{8, 5}, Ratio{80, 49}}},
+      {Tuning::EDO12, Scale::OTONAL, {"E", "D𝄪"}, {Ratio{5, 4}, Ratio{49, 40}}},
+      {Tuning::EDO12, Scale::UTONAL, {"A♭", "A♭↑"}, {Ratio{8, 5}, Ratio{80, 49}}},
   };
   for (auto & [tuning, scale, names, ratios] : pairs) {
     const int edo = edoStepsFor(tuning);
@@ -5684,12 +5684,11 @@ TEST(the_reciprocal_pairs_chords_keep_their_ratios_through_everything_done_to_th
   }
 }
 
-// The harmonic seventh of utonal A𝄫 in an otonal song: recorded, saved and tuned, its corrections stay. In 19-EDO that of the
-// third, 40/21, is also that of the otonal 343/180, which it is then read as, so the palette knows the chord in the finer tunings only.
-TEST(a_chord_of_the_other_scale_keeps_its_corrections_and_is_known_again_where_they_are_fine_enough) {
+// The harmonic seventh of utonal A𝄫 in an otonal song: recorded, saved and tuned, its corrections stay. The palette knows the chord
+// again.
+TEST(a_chord_of_the_other_scale_keeps_its_corrections_and_is_known_again) {
   const std::vector<Ratio> ratios = {{32, 21}, {40, 21}, {8, 7}, {4, 3}}; // root, third, fifth, seventh
-  CHECK(fxOf({40, 21}, 19) == fxOf({343, 180}, 19));
-  for (auto tuning : {Tuning::EDO19, Tuning::EDO31, Tuning::EDO53}) {
+  for (auto tuning : {Tuning::EDO31, Tuning::EDO53}) {
     const int edo = edoStepsFor(tuning);
     std::set<std::string> expected;
     for (auto ratio : ratios) expected.insert(fxOf(ratio, edo));
@@ -5752,9 +5751,7 @@ TEST(a_chord_of_the_other_scale_keeps_its_corrections_and_is_known_again_where_t
     f.press(cellui::Key::Home);
     f.press(cellui::Key::Up);
     f.execute("chord-palette");
-    const bool known = tuning != Tuning::EDO19;
-    CHECK(f.shows((name + " (utonal)").c_str()) == known);
-    CHECK(f.shows("does not recognise") == !known);
+    CHECK(f.shows((name + " (utonal)").c_str()));
     f.press(cellui::Key::Enter);
     CHECK(notesOf(song) == written);
   }
