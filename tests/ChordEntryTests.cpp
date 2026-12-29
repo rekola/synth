@@ -1,3 +1,4 @@
+#include "../src/model/PitchGlideDuration.h"
 #include "../src/launchpad/PressureFloor.h"
 #include "TestFramework.h"
 
@@ -30,6 +31,10 @@
 #include "../src/ui/NoteText.h"
 #include "../src/playback/NoteRoute.h"
 #include "../src/model/InstrumentTrack.h"
+#include "../src/ambisonic/Mixer.h"
+#include "../src/ambisonic/MixerFactory.h"
+#include "../src/instruments/Oscillator.h"
+#include "../src/state/SongState.h"
 
 #include <cellui/Graph.h>
 
@@ -2282,13 +2287,13 @@ TEST(a_bass_and_a_chord_key_pressed_together_say_one_status) {
 // ---- Hammering on and off ----
 
 namespace {
-// The glide command a row carries: its code, or -1 for none.
+// A track row's duration code. Automatic entry no longer writes a
+// legacy rate command or continuation rows.
 int glideAt(ChordFixture & f, int r) {
   auto target = resolveEditTarget(f.controller->getSong(), f.track_id, r);
-  for (auto & command : target.pattern->getCommandsAt(target.effective_row)) {
-    if (command.isPitchGlide()) return command.getPitchGlideCode();
-  }
-  return -1;
+  for (auto & command : target.pattern->getCommandsAt(target.effective_row))
+    CHECK(!command.isPitchGlide());
+  return pitch_glide::rowCode(target.pattern, target.effective_row);
 }
 bool offAt(ChordFixture & f, int r, int column) {
   auto target = resolveEditTarget(f.controller->getSong(), f.track_id, r);
@@ -2314,19 +2319,9 @@ Heard heard(ChordFixture & f) {
   }
   return out;
 }
-// The code a hammer's row should carry: the furthest any column goes, in steps.
-int rateOf(const V & from, const V & to) {
-  int furthest = 0;
-  for (size_t i = 0; i < from.size() && i < to.size(); i++) furthest = std::max(furthest, std::abs(to[i] - from[i]));
-  return hammer::glideCode(furthest);
-}
-// The rows a glide from one set of notes to the other takes: the hammer's row and the G00 rows after it.
-int landing(const V & from, const V & to) {
-  std::vector<std::optional<int>> a, b;
-  for (int v : from) a.push_back(v);
-  for (int v : to) b.push_back(v);
-  return hammer::landingRows(hammer::plan(a, b));
-}
+// Each gesture writes exactly one row (even for an octave).
+int rateOf(const V &, const V &) { return pitch_glide::defaultCode(); }
+int landing(const V &, const V &) { return 1; }
 const V kChordC = {C, E, G, Asu, 53 + C};
 const V kChordF = {F, A, 53 + C, 53 + Ds, 53 + F};
 } // namespace
@@ -2353,8 +2348,8 @@ TEST(a_chord_key_hammered_on_and_off_writes_a_row_for_each_and_glides) {
   const int span = landing(kChordC, kChordF);
   CHECK(f.chordRow(1 + span) == kChordC);
   CHECK(glideAt(f, 1 + span) == rateOf(kChordF, kChordC));
-  // The glide goes on in the rows after the one that carries its rate, until the furthest note has landed.
-  for (int r = 2; r < 1 + span; r++) CHECK(glideAt(f, r) == 0);
+  // No continuation row is needed; releasing the key writes the next target.
+  CHECK(span == 1);
   auto off = heard(f);
   CHECK(off.struck.empty() && off.glided.size() == 5);
   f.up('q');
@@ -2559,6 +2554,67 @@ TEST(while_recording_a_hammer_is_written_on_the_transport_rows) {
   CHECK(f.alto(6) == (V{C, E, G, Asu}));
   CHECK(glideAt(f, 6) >= 0);
   CHECK(f.blank(1) && f.blank(5));
+}
+
+// A key hammered on late in a row still brings its note all the way when the song is played: the recorded cells, played by a
+// sine, end on the note the key gave.
+TEST(a_hammer_recorded_late_in_a_row_reaches_its_note) {
+  for (double at : {0.0, 0.5, 0.9}) {
+    ChordFixture f;
+    f.group();
+    f.press(' ');
+    transportAt(f, 0);
+    f.down('z');
+    f.wait();
+    PlaybackInfo info = f.controller->getPlaybackInfo();
+    info.setAbsolutePos(4);
+    info.setSampleInterval(1000);
+    info.setSamplePos(static_cast<int>(at * 1000));
+    f.controller->setPlaybackInfo(info);
+    f.ui->step();
+    f.down('v'); // C to F, 22 steps
+    f.wait();
+
+    constexpr int kRows = 16;
+    Song song(Tuning::EDO53);
+    song.addInstrument(std::make_unique<Oscillator>(WaveformType::SINE));
+    const int id = song.addTrack(std::make_unique<InstrumentTrack>(0)).getInternalId();
+    auto arrangement = song.getArrangement();
+    Note last;
+    for (int r = 0; r < kRows; r++) {
+      const auto recorded = resolveEditTarget(f.controller->getSong(), f.track_id, r);
+      const auto note = recorded.pattern->getNote(recorded.effective_row, 0);
+      if (note.hasContent()) arrangement.setNote(r, id, 0, note);
+      if (note.isNoteOn()) last = note;
+      for (auto & command : recorded.pattern->getCommandsAt(recorded.effective_row)) {
+        if (command.isDefined()) arrangement.setCommand(r, id, command);
+      }
+    }
+    CHECK(last.isNoteOn() && last.getValue() == kC - kBassOffset + F);
+
+    ChannelConfiguration config(44100, 1);
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setIsPlaying(true);
+    const int row = config.getSampleInterval(song.getTempo());
+    state.renderBlock(kRows * row - 1, song, *mixer);
+    const auto out = mixer->encode();
+    const float * left = out.getChannelData(0);
+    // The pitch of the last four rows, from the rising zero crossings.
+    double first = -1.0, final = -1.0;
+    int periods = -1;
+    for (int i = (kRows - 4) * row; i < kRows * row - 1; i++) {
+      if (!(left[i - 1] < 0 && left[i] >= 0)) continue;
+      final = i - static_cast<double>(left[i]) / (static_cast<double>(left[i]) - static_cast<double>(left[i - 1]));
+      if (periods < 0) first = final;
+      periods++;
+    }
+    CHECK(periods > 10);
+    const double hz = 44100.0 * periods / (final - first);
+    const double wanted = static_cast<double>(getFrequencyFor(Tuning::EDO53, last.getValue())) * std::exp2(last.getTuningCorrectionCents() / 1200.0);
+    CHECK_NEAR(static_cast<float>(1200.0 * std::log2(hz / wanted)), 0.0f, 2.0f); // cents
+  }
 }
 
 // A terminal that reports no releases cannot tell a key is held: no hammering.
@@ -4612,6 +4668,48 @@ TEST(a_chord_whose_notes_cross_the_end_of_a_row_is_recorded_on_one) {
         CHECK(f.cells(3) == next); // its row has notes: no off
       }
     }
+  }
+}
+
+// A group take writes the same per-note code and corrected target that
+// the audio event receives, all at the gesture's captured clock. When two
+// attacks occupy one row, the first strike is still represented as a strike.
+TEST(a_group_take_records_the_live_glide_code_and_preserves_a_same_row_strike) {
+  for (bool same_row : {false, true}) {
+    RegisterFixture f(Writing::TAKE);
+    f.fill({});
+    {
+      Song::Edit edit(f.controller->getSong(), "raw take");
+      f.controller->getSong().setRecordQuantize(false);
+    }
+    f.at(1, 0.1);
+    f.downPlain('q');
+    f.wait();
+    f.events(PlaybackControlEvent::PLAY_NOTE);
+    const int row = same_row ? 1 : 2;
+    f.at(row, 0.9);
+    f.downPlain('r');
+    f.wait();
+    auto & queue = f.controller->getPlaybackEventQueue();
+    int glides = 0, delay = -1;
+    while (queue.hasEvents()) {
+      auto event = queue.pop();
+      if (!event || event->getType() != PlaybackControlEvent::GLIDE_NOTE) continue;
+      const auto note = f.patternOf(event->getParameter1()).getNote(row, ChordStack::writtenColumn(event->getParameter2()));
+      CHECK(note.isNoteOn());
+      CHECK(note.getValue() == event->getParameter3());
+      CHECK(pitch_glide::rowCode(f.patternOf(event->getParameter1()), row) == (same_row ? -1 : event->getParameter4()));
+      if (auto correction = event->getTuningCorrection()) {
+        CHECK_NEAR(note.getTuningCorrectionCents(), Note::quantizeTuningCorrection(*correction).value_or(0.0), 0.001);
+      }
+      if (delay < 0) delay = note.getDelay();
+      else CHECK(note.getDelay() == delay);
+      ++glides;
+    }
+    CHECK(glides > 0);
+    CHECK(delay >= 220);
+    f.upPlain('r');
+    f.upPlain('q');
   }
 }
 

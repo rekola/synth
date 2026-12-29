@@ -1,3 +1,4 @@
+#include "model/PitchGlideDuration.h"
 #include "Controller.h"
 
 #include <filesystem>
@@ -1160,7 +1161,12 @@ void Controller::trimGroupTakes(int group_id) {
   }
 }
 
+void Controller::beginTakeGesture() {
+  take_gesture_clock_ = takeClock();
+}
+
 ClipPlayer::Step Controller::takeClock() const {
+  if (take_gesture_clock_) return *take_gesture_clock_;
   auto song = getCurrentSong();
   return song && song->getRecordQuantize() ? clip_player_.quantizedStep() : clip_player_.rawStep();
 }
@@ -1173,11 +1179,11 @@ int Controller::takeStep(int group_id) const {
   return taken ? takeClock().step : -1;
 }
 
-void Controller::recordTakeNote(int track_id, int column, int value, int velocity, std::optional<double> correction) {
-  writeTakeNote(track_id, column, takeClock(), value, velocity, correction);
+void Controller::recordTakeNote(int track_id, int column, int value, int velocity, std::optional<double> correction, int glide_code) {
+  writeTakeNote(track_id, column, takeClock(), value, velocity, correction, glide_code);
 }
 
-void Controller::writeTakeNote(int track_id, int column, const ClipPlayer::Step & at, int value, int velocity, std::optional<double> correction) {
+void Controller::writeTakeNote(int track_id, int column, const ClipPlayer::Step & at, int value, int velocity, std::optional<double> correction, int glide_code) {
   column = ChordStack::writtenColumn(column);
   if (column < 0) return;
   auto it = clip_recording_takes_.find(track_id);
@@ -1196,7 +1202,12 @@ void Controller::writeTakeNote(int track_id, int column, const ClipPlayer::Step 
   if (correction) note.setTuningCorrection(*correction);
   else tuneNewNote(*song, track_id, note);
   Song::Edit edit(*song, "record note");
-  clip.getLeafPattern().setNote(row % std::max(1, clip.getLength()), column, note);
+  auto pattern = clip.getLeafPattern();
+  const int clip_row = row % std::max(1, clip.getLength());
+  const auto previous = pattern.getNote(clip_row, column);
+  if (glide_code >= 0 && (!previous.isNoteOn() || pitch_glide::rowCode(pattern, clip_row) >= 0))
+    pitch_glide::writeRow(pattern, clip_row, glide_code);
+  pattern.setNote(clip_row, column, note);
 }
 
 int Controller::recordTakeChord(int group_id, const std::vector<TakeVoice> & voices, bool tenor, const std::vector<int> & keep) {
@@ -1285,7 +1296,7 @@ void Controller::recordTakeOff(int track_id, int column) {
   auto song = getCurrentSong();
   if (it == clip_recording_takes_.end() || !it->second.clip_ready || !song) return;
   endNotePressure(track_id, column);
-  const auto take_step = song->getRecordQuantize() ? clip_player_.quantizedStep() : clip_player_.rawStep();
+  const auto take_step = takeClock();
   const auto row = ensureClipRecordingClip(track_id, take_step.step, take_step.bar_start);
   auto clips = song->getClips(track_id);
   const auto clip_index = getClipRecordingClipIndex(track_id);

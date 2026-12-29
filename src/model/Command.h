@@ -55,7 +55,7 @@ class Command {
   // there's exactly one authoritative definition of "valid", here, not one
   // in the caller and a second one duplicated/drifting inside this class.
   // Column 0/1 (docs/commands.md's two-character mnemonic - ZB, ZT, 0U,
-  // 0D, 0G, 0V, 0I, 0O, 0T, 0L, 0F, 0M, 0P, YM, YA, YB, YL, YR, YZ, YU, YD)
+  // 0D, 0G, 0V, 0I, 0O, 0T, 0L, 0F, 0M, 0P, YM, YA, YB, YL, YR, YZ, YU, YD, YG)
   // accepts [A-Za-z0-9-]; column 2/3 (the hex argument) accepts the
   // narrower [A-Fa-f0-9-]. Column 0 is 'Z' (a global command, not scoped
   // to any one track/device - ZBxx pattern break, ZTxx tempo), 'Y' (this
@@ -106,7 +106,7 @@ class Command {
     if (!isDefined()) return true;
     if (values_[1] == '-' || values_[2] == '-' || values_[3] == '-') return false;
     if (values_[0] == 'Z') return isPatternBreak() || (isTempoSet() && getTempoBpm() > 0);
-    if (values_[0] == 'Y') return std::string_view("MABZLRUD").find(values_[1]) != std::string_view::npos;
+    if (values_[0] == 'Y') return std::string_view("MABZLRUDG").find(values_[1]) != std::string_view::npos;
     return values_[0] == '0' && std::string_view("UDGHRPWLVT").find(values_[1]) != std::string_view::npos;
   }
 
@@ -192,6 +192,11 @@ class Command {
   }
   float getPitchGlideSteps() const { return static_cast<float>(getPitchGlideCode()) / 16.0f; }
   bool isPitchGlideInstant() const { return getPitchGlideCode() == 0xFF; }
+
+  // YGxx: explicit duration legato for all note targets on this track's
+  // row. No rate memory: YG00 is instant and positive codes are wall time.
+  bool isDurationPitchGlide() const { return values_[0] == 'Y' && values_[1] == 'G'; }
+  int getDurationPitchGlideCode() const { return getPitchGlideCode(); }
 
   // 0Hxx - glide the overtone profile of a column's sounding note toward the
   // overtones it shares with the note on this row, which is not retriggered;

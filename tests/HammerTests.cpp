@@ -3,25 +3,40 @@
 #include <cmath>
 
 #include "../src/model/Hammer.h"
+#include "../src/model/PitchGlideDuration.h"
+#include "../src/model/Pattern.h"
 
 using hammer::Move;
 
-TEST(the_glide_code_brings_the_furthest_note_in_the_arrival_fraction_of_a_row) {
-  // Sixteenths of a step a row: n steps in a fraction of a row is n / fraction steps a row.
-  for (int steps : {1, 2, 5}) CHECK(hammer::glideCode(steps) == static_cast<int>(std::ceil(steps * 16.0 / hammer::kArrivalFraction)));
-  // Further than the command can say a rate for: its highest, never FF, which is instant.
-  CHECK(hammer::glideCode(20) == hammer::kMaxGlideCode);
-  CHECK(hammer::glideCode(53) == hammer::kMaxGlideCode);
-  // Never zero, which would repeat the last rate.
-  CHECK(hammer::glideCode(0) == 1);
+TEST(duration_glide_codes_are_monotonic_and_round_trip) {
+  using namespace pitch_glide;
+  CHECK(milliseconds(0) == 0.0);
+  CHECK(encode(0.0) == 0);
+  CHECK(encode(0.1) == 1);
+  CHECK(milliseconds(255) > 3000.0);
+  for (int code = 1; code <= 255; ++code) {
+    CHECK(milliseconds(code) > milliseconds(code - 1));
+    CHECK(encode(milliseconds(code)) == code);
+    CHECK(parse(text(code)) == code);
+  }
+  for (double ms : {1.0, 10.0, 45.0, 100.0, 1200.0, 3000.0})
+    CHECK(std::fabs(milliseconds(encode(ms)) / ms - 1.0) < 0.018);
 }
 
-TEST(a_glide_too_long_for_a_row_goes_on_in_the_rows_after) {
-  CHECK(hammer::landingRows(hammer::plan({10}, {17})) == 1);
-  CHECK(hammer::landingRows(hammer::plan({10}, {25})) == 1); // 15 steps: the highest rate, nearly a row
-  CHECK(hammer::landingRows(hammer::plan({10}, {26})) == 2);
-  CHECK(hammer::landingRows(hammer::plan({10}, {110})) == 7);
-  CHECK(hammer::landingRows(hammer::plan({std::nullopt}, {110})) == 1);
+TEST(track_duration_glide_does_not_replace_local_tuning_or_other_commands) {
+  Pattern pattern;
+  Note note(60, 128, 200);
+  CHECK(note.setTuningCorrection(49.0));
+  pattern.setNote(0, 0, note);
+  pattern.setCommand(0, Command("0P80"));
+  pitch_glide::writeRow(pattern, 0, 0);
+  CHECK(pitch_glide::rowCode(pattern, 0) == 0);
+  CHECK(to_string(pattern.getCommand(0, 0)) == to_string(Command("0P80")));
+  pitch_glide::writeRow(pattern, 0, 131);
+  CHECK(pitch_glide::rowCode(pattern, 0) == 131);
+  CHECK(pattern.getCommandsAt(0).size() == 2);
+  CHECK(pattern.getNotes(0)[0].getTuningCorrectionCents() == 49.0);
+  static_assert(sizeof(Note) == 8);
 }
 
 TEST(a_hammer_moves_each_column_from_what_sounds_to_what_is_aimed_at) {
@@ -32,7 +47,6 @@ TEST(a_hammer_moves_each_column_from_what_sounds_to_what_is_aimed_at) {
   CHECK(moves[0].glides() && moves[1].glides());
   CHECK(moves[2].ends() && moves[3].ends()); // no target, also where the target is shorter
   CHECK(hammer::furthest(moves) == 2);
-  CHECK(hammer::rowGlideCode(moves) == hammer::glideCode(2));
 }
 
 TEST(a_column_with_a_target_and_nothing_sounding_starts_a_note) {
@@ -40,7 +54,7 @@ TEST(a_column_with_a_target_and_nothing_sounding_starts_a_note) {
   CHECK(moves[0].glides() && moves[1].starts());
   CHECK(hammer::furthest(moves) == 0);
   // Nothing glides: no command.
-  CHECK(!hammer::rowGlideCode(hammer::plan({std::nullopt}, {5})));
+  CHECK(hammer::plan({std::nullopt}, {5})[0].starts());
 }
 
 TEST(every_note_moves_as_far_as_the_root_and_the_intervals_hold) {

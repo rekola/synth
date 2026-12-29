@@ -1,3 +1,4 @@
+#include "model/PitchGlideDuration.h"
 #include "Glyphs.h"
 #include "../playback/KeyboardNotes.h"
 #include "PatternEditor.h"
@@ -6364,11 +6365,8 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
   line.root = target.note;
   // The Bass column of a Tenor's line is not its own: no note is placed there.
   const std::ptrdiff_t own = bass && line.shifted ? chords::kBassColumns : 0;
-  const std::vector<std::optional<int>> own_sounding(sounding.begin() + own, sounding.end()), own_aimed(aimed.begin() + own, aimed.end());
-  const auto placed = getController().chordPlayer().voiceLeading() ? hammer::voiceLead(own_sounding, own_aimed) : hammer::retarget(own_sounding, own_aimed, shift);
-  std::copy(placed.begin(), placed.end(), aimed.begin() + own);
-  auto moves = hammer::plan(sounding, aimed);
-  const auto code = hammer::rowGlideCode(moves);
+  auto moves = hammer::planTransition(sounding, aimed, own, getController().chordPlayer().voiceLeading(), shift);
+  const int code = pitch_glide::defaultCode();
 
   // The row: the transport's, or one edit step below the last.
   const int step = std::max(1, edit_step_size);
@@ -6376,16 +6374,33 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
   const int delay = transport_owns_row ? info.getCurrentDelay() : 0;
   if (row.block < source_->blockCount() && row.row >= 0) {
     Song::Edit edit(song, "hammer", Song::Edit::Kind::CONTENT);
+    // A row can represent only one attack: replacing a strike by a later
+    // target in that same row must still strike on playback.
+    std::vector<Note> previous;
+    for (auto & slot : line.slots)
+      previous.push_back(slot.written < 0 ? Note() : noteAt(line.track_id, row, slot.written));
     // Every note of the line is written anew: a line of Tenors (chord keys without Shift, bass keys with it) replaces as a Tenor does.
-    if (bass == line.shifted) clearForTenor(line.track_id, row, 1, 0, bass ? heldAlto(line.track_id, row) : std::vector<int>());
+    if (bass == line.shifted) {
+      auto keep = bass ? heldAlto(line.track_id, row) : std::vector<int>();
+      for (auto & slot : line.slots) if (slot.value && slot.written >= 0) keep.push_back(slot.written);
+      clearForTenor(line.track_id, row, 1, 0, keep);
+    }
+    std::map<int, bool> gliding_tracks;
     for (size_t i = 0; i < moves.size(); i++) {
       if (line.slots[i].written < 0) continue;
       if (moves[i].ends()) {
-        if (Controller::takesOff(noteAt(line.track_id, row, line.slots[i].written))) setNoteAt(line.track_id, row, line.slots[i].written, Note::off(constants::NEUTRAL_VELOCITY, delay));
+        if (Controller::takesOff(previous[i]) && Controller::takesOff(noteAt(line.track_id, row, line.slots[i].written))) setNoteAt(line.track_id, row, line.slots[i].written, Note::off(constants::NEUTRAL_VELOCITY, delay));
       } else if (moves[i].to) {
         for (const auto & aim : result.columns) {
           if (aim && aim->value == moves[i].to.value_or(-1)) {
-            setNoteAt(line.track_id, row, line.slots[i].written, levelNote(song, line.track_id, *aim, delay));
+            auto note = levelNote(song, line.track_id, *aim, delay);
+            if (moves[i].glides()) {
+              const int leaf = noteColumnOf(song, line.track_id, line.slots[i].written).first;
+              // With a track-wide command, a row of same-row strike
+              // replacements alone must not become a glide.
+              gliding_tracks[leaf] |= !transport_owns_row || !previous[i].isNoteOn();
+            }
+            setNoteAt(line.track_id, row, line.slots[i].written, note);
             claimColumn(line.track_id, line.slots[i].written, line.owner);
             break;
           }
@@ -6397,43 +6412,13 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
     for (auto & end : raised) {
       if (Controller::takesOff(noteAt(line.track_id, row, end.column))) setNoteAt(line.track_id, row, end.column, Note::off(constants::NEUTRAL_VELOCITY, delay));
     }
-    if (code) {
-      // The command goes on each track that has a note gliding: a group's are its children.
-      std::vector<int> gliding;
-      for (size_t i = 0; i < moves.size(); i++) {
-        if (!moves[i].glides() || line.slots[i].written < 0) continue;
-        const int id = noteColumnOf(song, line.track_id, line.slots[i].written).first;
-        if (std::find(gliding.begin(), gliding.end(), id) == gliding.end()) gliding.push_back(id);
+    auto grid = source_->editGrid(row, true);
+    for (const auto & [leaf, new_target] : gliding_tracks) {
+      int command_row = 0;
+      if (auto pattern = grid->obtainCommands(leaf, row.row, command_row)) {
+        if (new_target || pitch_glide::rowCode(pattern, command_row) >= 0)
+          pitch_glide::writeRow(pattern, command_row, code);
       }
-      if (gliding.empty()) gliding.push_back(noteColumnOf(song, line.track_id, 0).first);
-      // The rate on the row, then `G00` on the rows after it, so the glide goes on until the furthest note has landed.
-      const int landing = hammer::landingRows(moves);
-      const int gap = transport_owns_row ? 1 : step;
-      for (int k = 0; k < landing; k++) {
-        const RowAddress at = k == 0 ? row : source_->advance(row, k * gap);
-        if (at.block >= source_->blockCount() || at.row < 0) break;
-        const int glide_code = k == 0 ? code.value_or(0) : 0;
-        // The command goes in the column that has a glide or the first free.
-        auto grid = source_->editGrid(at, true);
-        for (int glide_track : gliding) {
-          int command_row = 0;
-          if (auto pattern = grid->obtainCommands(glide_track, at.row, command_row)) {
-            static const char kHex[] = "0123456789ABCDEF";
-            Command glide(std::string{'0', 'G', kHex[glide_code >> 4], kHex[glide_code & 15]});
-            int column = -1;
-            const auto commands = pattern->getCommandsAt(command_row);
-            for (size_t c = 0; c < commands.size(); c++) {
-              if (commands[c].isPitchGlide()) column = static_cast<int>(c);
-            }
-            if (column >= 0) {
-              pattern->setCommand(command_row, column, glide);
-            } else {
-              pattern->pushCommand(command_row, glide);
-            }
-          }
-        }
-      }
-      if (!transport_owns_row) line.rows += landing - 1; // the next hammer lands below them
     }
   }
   line.rows++;
@@ -6465,7 +6450,7 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
     auto & slot = line.slots[i];
     const int to = moves[i].to.value_or(0);
     if (moves[i].glides()) {
-      if (monitoring && slot.live >= 0) player.glideNote(line.track_id, slot.live, to, code.value_or(1), correctionAt(to));
+      if (monitoring && slot.live >= 0) player.glideNote(line.track_id, slot.live, to, pitch_glide::defaultCode(), correctionAt(to));
       slot.value = moves[i].to;
       slot.ratio = ratioAt(to);
     } else if (moves[i].ends()) {

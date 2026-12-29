@@ -92,6 +92,12 @@ class InstrumentVoice : public PositionedVoice {
 
   // 0Gxx glide: the glide offset is separate from the slide offset and the
   // two add. It moves a chunk at a time, linearly across the chunk.
+  bool supportsPitchGlide() const override { return true; }
+  int pitchGlideLandingFrames(double rate, int limit) const override {
+    const double distance = std::fabs(glide_target_ - glide_now_);
+    if (rate <= 0.0 || distance == 0.0 || distance > rate * limit) return limit;
+    return std::min(limit, std::max(1, static_cast<int>(std::ceil(distance / rate))));
+  }
   void setPitchGlideTarget(double cents) override {
     VoiceState::setPitchGlideTarget(cents);
     glide_target_ = cents;
@@ -102,10 +108,24 @@ class InstrumentVoice : public PositionedVoice {
     const double step = cents_per_frame * frames;
     const double start = glide_now_;
     if (step > 0.0 && distance != 0.0) glide_now_ = std::fabs(distance) <= step ? glide_target_ : glide_now_ + std::copysign(step, distance);
-    if (start == glide_start_ && glide_now_ == glide_end_) return;
-    glide_start_ = start;
-    glide_end_ = glide_now_;
-    updateRatios();
+    setGlideEndpoints(start);
+  }
+  int pitchGlideDurationChunkSize(int remaining, int limit) const override {
+    // Leaf renderers interpolate frequency ratios linearly, while the
+    // duration is a line in cents. Limit the approximation to a semitone
+    // per chunk (under one cent midpoint error), independent of block size.
+    constexpr double kMaxCents = 100.0;
+    const double distance = std::fabs(glide_target_ - glide_now_);
+    if (distance <= kMaxCents) return limit;
+    return std::min(limit, std::max(1, static_cast<int>(std::floor(remaining * kMaxCents / distance))));
+  }
+  void advancePitchGlideDuration(int frames, int remaining) override {
+    VoiceState::advancePitchGlideDuration(frames, remaining);
+    const double start = glide_now_;
+    // Same linear ramp as ValueRamp, in double precision for cents: exact
+    // snap at its own boundary and proportional advance from current pitch.
+    glide_now_ = frames >= remaining ? glide_target_ : start + (glide_target_ - start) * frames / remaining;
+    setGlideEndpoints(start);
   }
   void jumpPitchGlide() override {
     VoiceState::jumpPitchGlide();
@@ -174,6 +194,12 @@ private:
     if (!(cents > -kLimit)) cents = -kLimit;
     if (cents > kLimit) cents = kLimit;
     return std::exp2(static_cast<float>(cents) / 1200.0f);
+  }
+  void setGlideEndpoints(double start) {
+    if (start == glide_start_ && glide_now_ == glide_end_) return;
+    glide_start_ = start;
+    glide_end_ = glide_now_;
+    updateRatios();
   }
   void updateRatios() {
     slide_ratio_start_ = slideRatio(slide_start_cents_ + glide_start_ + offset_start_cents_);

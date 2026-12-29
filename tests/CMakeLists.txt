@@ -57,6 +57,7 @@ add_executable(synth_tests
 	OvertoneGlideTests.cpp
 	PeakLimiterTests.cpp
 	PitchSlideTests.cpp
+	LegatoTests.cpp
 	TuningCorrectionPitchTests.cpp
 	GlobalPitchTests.cpp
 	SamplePitchTests.cpp
