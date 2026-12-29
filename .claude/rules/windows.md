@@ -23,7 +23,7 @@ paths:
 - cellui's terminal backend is POSIX only, so on Windows `InteractiveUI` runs
   on the Win32 window (`--ui window`, what `auto` picks; see
   cellui's CLAUDE.md). The loop waits on handles (`WaitSet::handles()`,
-  `Backend::inputHandles()`, `EventLoop::addHandles()`); stderr reaches the
+  `ui/WaitSources.h`, cellui's `EventLoop::addSource()`); stderr reaches the
   status line through `util/StderrCapture.h`, a reader thread on a pipe,
   since a pipe cannot be waited on. The pixel scopes use canvas' GDI+ backend.
 - CI (`.github/workflows/ci-windows-x86_64.yml`) builds, runs ctest and
