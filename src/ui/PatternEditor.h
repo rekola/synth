@@ -536,6 +536,9 @@ private:
   // The stack groups whose first track is `index`, outermost first: the cursor stops on each just before it.
   std::vector<int> groupsBefore(const Song & song, const std::vector<int> & track_ids, int index) const;
   void selectGroup(int group_id);
+  // In Live View the master has no column either: `group_id_` names it, with the cursor's track the last one.
+  bool onMaster() const;
+  bool refusedOnMaster();
   void toggleOnCommandTracks(const std::function<bool(const Track &)> & is_on, const std::function<void(int)> & toggle);
   void copyStackToClipboard(const PatternGrid & grid, const ChordStack & stack, const std::vector<int> & track_ids, int row_lo, int row_hi);
   // The track the cursor is on: the selected group, else the column's.
@@ -959,8 +962,8 @@ private:
     int y, rows, x, cols, track_id;
   };
   std::vector<HeadingBox> heading_boxes_;
-  // The one at a screen position that a click can select, or -1. An effect and the master have a column, and so can
-  // be selected, in the arrangement only.
+  // The one at a screen position that a click can select, or -1. An effect has a column, and so can be selected, in
+  // the arrangement only.
   int headingAt(int screen_y, int screen_x) const;
   bool inHeading(int screen_y, int screen_x) const;
   void selectHeading(int track_id);

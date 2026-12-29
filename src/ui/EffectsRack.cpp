@@ -1274,8 +1274,7 @@ void EffectsRack::focus(cellui::Widget * widget, bool at_once) {
   // The track worked on is the current one everywhere; what is of several leaves it as it is among them.
   if (auto unit = selected(); unit && inTree(*unit)) {
     const auto tracks = effectedit::tracksIn(song, unit->node);
-    const int current = song.getCurrentTrackId();
-    if (!tracks.empty() && std::find(tracks.begin(), tracks.end(), current) == tracks.end()) {
+    if (!tracks.empty() && !processes(*unit, song.getCurrentTrackId())) {
       song.setCurrentTrackId(tracks.front());
       seen_track_ = song.getCurrentTrackId();
       currentChanged();

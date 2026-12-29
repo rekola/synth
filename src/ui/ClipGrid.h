@@ -152,7 +152,7 @@ class ClipGrid : public UIElement {
   // track.
   void setSceneCallback(std::function<void(int clip_index)> cb) { scene_callback_ = std::move(cb); }
   void setStopAllCallback(std::function<void()> cb) { stop_all_callback_ = std::move(cb); }
-  // The cursor came to a group's column.
+  // The cursor came to a group's column, or the master's header was clicked.
   void setGroupCallback(std::function<void(int group_id)> cb) { group_callback_ = std::move(cb); }
   // Rows needed to show everything without scrolling (the header plus
   // every row below it).
