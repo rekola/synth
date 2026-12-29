@@ -27,6 +27,7 @@
 #include "../src/model/SampleTrack.h"
 
 #include "../src/playback/KeyboardNotes.h"
+#include "../src/ui/NoteText.h"
 #include "../src/playback/NoteRoute.h"
 #include "../src/model/InstrumentTrack.h"
 
@@ -5893,6 +5894,30 @@ TEST(the_live_degree_graph_leaves_the_auditioned_chord_when_the_transport_starts
   CHECK(f.degree() == "G");
   f.play('q'); // played over the song: not part of it
   CHECK(f.degree() == "G");
+}
+
+// A comma arrow has its hue by itself and in a sharp or flat, the other accidentals the colour asked for, and nothing else one.
+TEST(note_text_styles_arrows_and_plain_accidentals) {
+  const ::StyleProvider styles;
+  const cellui::Color ink(1, 2, 3);
+  const auto colorOf = [&](const std::string & glyph, std::optional<cellui::Color> accidental) {
+    const auto line = styledNoteText("A" + glyph + " 7/4", styles, accidental);
+    CHECK(line.plain() == "A" + glyph + " 7/4");
+    std::optional<cellui::Color> color;
+    for (auto & span : line.spans) {
+      if (span.text == glyph)
+        color = span.color;
+      else
+        CHECK(!span.color);
+    }
+    return color;
+  };
+  for (auto up : {"↑", "\U0001D130", "\U0001D12C"}) CHECK(colorOf(up, ink) == styles.comma_up_color);
+  for (auto down : {"↓", "\U0001D131", "\U0001D12D"}) CHECK(colorOf(down, ink) == styles.comma_down_color);
+  for (auto plain : {"♯", "♭", "\U0001D12A", "\U0001D12B", "\U0001D132", "\U0001D133"}) {
+    CHECK(colorOf(plain, ink) == ink);
+    CHECK(!colorOf(plain, std::nullopt));
+  }
 }
 
 // A press in the panel sounds the degree's Tenor while the button is down, with Shift its Alto, and the stopped song's
