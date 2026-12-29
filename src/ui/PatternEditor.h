@@ -929,6 +929,25 @@ private:
   std::vector<RowSpans> row_spans_;
   // Where the heading puts each track: what a click goes by where a row draws nothing of one.
   std::vector<ColumnSpan> heading_spans_;
+  // The boxes of the heading as last drawn: the track, effect, group or master each one names.
+  struct HeadingBox {
+    int y, rows, x, cols, track_id;
+  };
+  std::vector<HeadingBox> heading_boxes_;
+  // The one at a screen position that a click can select, or -1. An effect and the master have a column, and so can
+  // be selected, in the arrangement only.
+  int headingAt(int screen_y, int screen_x) const;
+  bool inHeading(int screen_y, int screen_x) const;
+  void selectHeading(int track_id);
+  void setHoveredHeading(int track_id);
+  // The left button went down on the heading: the box it is held on looks pressed while the pointer is over it, and is
+  // selected by the release there. The whole gesture stays the heading's.
+  struct HeadingPress {
+    int track_id = -1;
+    bool over = false;
+  };
+  std::optional<HeadingPress> heading_press_;
+  int hovered_heading_ = -1;
   // A left-button press picks a cell, dragging from it selects a region;
   // `drag`: the pointer moving with the button held, not a fresh press.
   bool handleMouse(int screen_y, int screen_x, bool release, bool drag);
