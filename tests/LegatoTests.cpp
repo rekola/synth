@@ -175,3 +175,21 @@ TEST(track_duration_glide_retargets_held_voices_and_strikes_new_columns) {
   CHECK(r.power(1.6, 1.9, bent) > 0.8 * r.power(3.1, 3.4, bent));
   CHECK(r.power(3.1, 3.9, bent) > 10 * r.power(3.1, 3.9, kNote));
 }
+
+// A section's held voices travel very different distances, but their
+// targets must both be in tune at the declared duration's landing.
+TEST(a_track_duration_glide_coordinates_unequal_chord_intervals) {
+  const int near_target = kNote + 5, far_target = kNote + 19;
+  auto r = render(sine(), [&](auto & a, int id) {
+    a.setNote(0, id, 1, Note(kNote - 13, 100));
+    a.setCommand(1, id, Command(pitch_glide::text(pitch_glide::encode(60))));
+    a.setNote(1, id, 0, Note(near_target, 100));
+    a.setNote(1, id, 1, Note(far_target, 100));
+  });
+  for (int target : {near_target, far_target}) {
+    const double held = r.power(3.1, 3.35, target);
+    CHECK(held > 0.0);
+    CHECK(r.power(1.60, 1.85, target) > 0.8 * held);
+    CHECK(r.power(1.05, 1.30, target) < 0.35 * held);
+  }
+}
