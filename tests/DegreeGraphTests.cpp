@@ -78,12 +78,12 @@ TEST(degree_graph_keeps_the_degrees_that_have_only_a_tenor) {
   for (auto kind : {Scale::OTONAL, Scale::UTONAL}) {
     const auto degrees = degreesOf(ScaleChords(kind, Tuning::EDO53, 0));
     CHECK(degrees.size() == 17);
-    CHECK(std::count_if(degrees.begin(), degrees.end(), [](const Degree & d) { return d.alto.has_value(); }) == 11);
+    CHECK(std::count_if(degrees.begin(), degrees.end(), [](const Degree & d) { return d.alto.has_value(); }) == 16);
     for (auto & degree : degrees) CHECK(degree.tenor.notes.size() == 2);
   }
   const auto degrees = degreesOf(otonal());
-  CHECK(named(degrees, otonal(), "G♭↓").tenor.name == "G♭↓ harmonic fifth");
-  CHECK(!named(degrees, otonal(), "G♭↓").alto);
+  CHECK(named(degrees, otonal(), "D𝄪").tenor.name == "D𝄪 subharmonic fifth");
+  CHECK(!named(degrees, otonal(), "D𝄪").alto);
 }
 
 // The degrees' own affinity is of the interval between them, whatever register is heard; the Tenors and the Altos are compared beside it.
@@ -193,7 +193,7 @@ TEST(degree_graph_of_the_utonal_scale_is_the_mirror_of_the_otonal) {
   CHECK(pathsOf(Scale::DIAMOND, true) == pathsOf(Scale::DIAMOND, false));
 }
 
-// Every pair a simple interval apart is joined, however many nearer notes either has, and in the scales that makes 27 paths.
+// Every pair a simple interval apart is joined, however many nearer notes either has, and in the scales that makes 28 paths.
 TEST(degree_graph_joins_every_simple_interval) {
   auto index = [](Ratio ratio) {
     const auto at = std::find_if(gamut::kExtendedDiamond.begin(), gamut::kExtendedDiamond.end(), [&](const GamutNote & note) { return note.ratio == ratio; });
@@ -211,7 +211,7 @@ TEST(degree_graph_joins_every_simple_interval) {
         if (simple.contains(interval)) CHECK(joined.contains({a, b}));
       }
     }
-    if (kind != Scale::DIAMOND) CHECK(joined.size() == 27);
+    if (kind != Scale::DIAMOND) CHECK(joined.size() == 28);
     if (kind != Scale::OTONAL) continue;
     auto place = [&](Ratio ratio) { return static_cast<std::size_t>(std::find(ratios.begin(), ratios.end(), index(ratio)) - ratios.begin()); };
     for (auto [low, high] : std::vector<std::pair<Ratio, Ratio>>{{{1, 1}, {9, 8}}, {{4, 3}, {3, 2}}, {{5, 3}, {15, 8}}}) CHECK(joined.contains({place(low), place(high)}));

@@ -1,6 +1,6 @@
 # Extended Diamond: implementation plan
 
-The 27-ratio Extended Diamond with two reciprocal 17-note scales, chords built from
+The 65-ratio Extended Diamond with its two 34-note harmonic sides and two reciprocal 17-note scales, chords built from
 one rule instead of tables, and borrowing that is always on. The system itself is
 described in `docs/extended-diamond.md`; this file has the implementation, the
 decisions made on the way and what is left to decide. Delete it when the
@@ -21,48 +21,53 @@ open questions are settled.
 | Registers: a power chord is a Tenor only | `chords::complete()`, `ChordPalette::tenor` | done |
 | Tests, documentation | `tests/`, `docs/`, `CLAUDE.md` files | done |
 
-There is one definition of each thing. The gamut table gives each ratio and the side it is on; the scales are
-selections by side; the cores are computed from the means and checked against the table at
-compile time; every chord table in the documentation comes from `anchoredChords()`, and the tests hold the expected
+There is one definition of each thing. The gamut is generated from the eleven identities at compile time, with the side of each ratio;
+the cores are computed from the means, and the degrees are the means of the two cores together that a side has; every capacity follows from the size of the generated table;
+every chord table in the documentation comes from `anchoredChords()`, and the tests hold the expected
 otonal table and derive the utonal one from it by mirroring.
 
 ## Keyboard assignment
 
-The `q` row has the core and the principal tritone, the number row the rest. Both scales have the same
-shape, and the note a key has in one is the nearest in pitch to the one it has in the other.
+The `q` row has the core and the principal tritone, the number row the rest. Provisional. Both scales have the same
+shape, and the number row is in order of pitch.
 
 | Key | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 0 | + |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| otonal | C♯↑ | D♭↓ | D | F♭ | – | G♭↓ | G♯ | B♭ | B | B♯↓ | C♯↑′ |
-| utonal | C♯ | D♭↓ | D↓ | F♭ | – | F♯↑ | G♯ | B♭↓ | B | B↑ | C♯′ |
+| otonal | D♭↓ | D | D𝄪 | F↓ | F↑ | F𝄪 | G𝄪 | B♭ | B | – | D♭↓′ |
+| utonal | D♭↓ | D↓ | F𝄫 | G𝄫 | G↓ | A𝄫 | A♭↑ | B♭↓ | B | – | D♭↓′ |
 
 | Key | q | w | e | r | t | y | u | i | o | p |
 |---|---|---|---|---|---|---|---|---|---|---|
 | otonal | C | D♯ | E | F | F♯↑ | G | A | A♯↑ | C′ | D♯′ |
 | utonal | C | E𝄫 | E♭ | F | G♭↓ | G | A♭ | B𝄫 | C′ | E𝄫′ |
 
-- `t` is always the principal tritone, so the seventh chords of the core are on one row. The other tritone is on
-  `6`, beside it.
-- Seventeen notes on 18 keys leave one free. It is `5`, because no note lies between F♭ and the
-  tritones, so every other key stays at or beside its place in pitch.
+- `t` is always the principal tritone, so the seventh chords of the core are on one row.
+- Seventeen notes on 18 keys leave one free, `0`.
 - The two lower rows play the same notes as roots.
 
 ## Launchpad
 
-Provisional. One lattice for both scales: 4 steps right, 9 up, the tonic at column 3 of row 1 (`docs/drums-and-sequencer.md` has the table). All 25 keys
-of the gamut are within the octave above the tonic. Three things are kept apart in the code, so that each can change alone: which
+Provisional. One lattice for both scales: 5 steps right, 9 up, the tonic at column 4 of row 2 (`docs/drums-and-sequencer.md` has the table). What was compared:
+
+| Lattice | Gamut keys (of 47) | Root keys (of 29) | Reach from the tonic, in steps |
+|---|---|---|---|
+| 4 and 9, tonic at (3, 1), the one before | 41 | 27, without 29 (F𝄪) and 38 (G𝄪) | −21 to 70 |
+| 5 and 9, tonic at (3, 0) | 46 | 29 | −15 to 83 |
+| 5 and 9, tonic at (4, 2), chosen | 47 | 29 | −38 to 60 |
+
+With the chosen one 23 of the 29 root keys are in the octave above the tonic and six only in the octave below or above it. Three things are kept apart in the code, so that each can change alone: which
 pitch a pad has (`kGamutLattice`), which way its chord goes (`scaleOfRoot()` and the preferred direction) and which
 register a device plays (`LaunchpadManager::chordRegister()`, the Tenor). A degree without a structure at the register does not change the
 register. A MIDI keyboard's chord keys still play the Alto.
 
-The hue of a pad says which scale has its note, which separates the three cases that matter: a shared pitch (yellow to
-orange), a key with a ratio of each scale (the song's own hue) and a root that only the other scale has (the
-other scale's hue, pale), which plays the chord it has there.
+The hue of a pad says which side has its note and the saturation what it is: a root of the song's scale, a root that only the other scale has (paler), which plays the chord it has
+there, or a supporting note (palest), which plays alone. A key with several ratios takes a root first, the song's before the other scale's.
 
 ## Exact ratios
 
 The model keeps a tempered key and a correction. A correction within 1 cent of a gamut ratio on that key names
-the ratio, which is unambiguous, since the closest two ratios on one key are 7.7 cents apart. Everything
+the ratio. In 53-EDO that is unambiguous, since the closest two ratios on one key are 7.7 cents apart. 49/40 and 60/49, and 80/49 and 49/30, are 0.72 cents apart and on
+one key in every coarser tuning. The nearest ratio is taken, and where the correction is stored in whole cents (12 and 19-EDO) and fits both, the one the key has by itself. Everything
 that used to look up the ratio from the key alone now takes the correction as well.
 
 - Transposing moves the key and leaves the correction as written, so a block moved up and down again is what it was. Where a note
@@ -79,7 +84,7 @@ such a note at its key's own ratio.
 - **The Diamond** follows the same rule on its own 13 notes, with a tie going to the harmonic direction. Its six notes without a third have
   no Alto. The major sevenths and 7♯9s that hold them are chords of another note, extend no Tenor of theirs and are the palette's.
 - **The library is unchanged in its forms** and is generated from them over the gamut. A chord of the library must be named after a native note.
-- **`choir1.xml` is not rewritten.** It has notes at 49/40, 49/30 and other ratios that are not in the gamut. Each carries
+- **`choir1.xml` is not rewritten.** It has notes at ratios that were not in the gamut when it was written. Each carries
   its own correction, so the song sounds as it did.
 
 ## Open musical questions
@@ -88,7 +93,7 @@ such a note at its key's own ratio.
 2. **The Soprano.** Undetermined. The library's larger chords are in the palette. Over a triad the
    first larger chord is often one that is anchored elsewhere (F♯↑ gives a subharmonic minor ninth), which is no
    continuation of the Alto.
-3. **Key `5`** is free.
+3. **Key `0`** is free.
 4. **The Diamond** has notes without an Alto and two without a Tenor. Nothing is invented for them; whether its key layout should show it is open.
 5. **Two ratios on a pad.** In 53-EDO the pads of steps 5 and 48 play the ratio of the song's scale, so the other one is no root there. Accepted for now: a chord that
    holds the other ratio has it exactly.
@@ -100,3 +105,6 @@ such a note at its key's own ratio.
    the exception for a matching Alto may instead be removed after musical testing, so that every Tenor replaces every Alto.
 7. **Modulation between the scales**, and how it meets the degree graph.
 8. **The structural model of the degree graph** (`plans/degree-graph.md`).
+9. **Generating the degrees octave-invariantly**, with the means of intervals that cross the octave as well. Not implemented.
+10. **More identities** (45, 63, 81, 343) and other primes. Not implemented.
+11. **The supporting notes** on the keyboard, which has no keys for them, and as roots, which they are not.

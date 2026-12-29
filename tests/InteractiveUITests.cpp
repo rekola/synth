@@ -1338,17 +1338,23 @@ TEST(terminal_ui_degree_graph_shows_and_sounds_the_scales_degrees) {
     CHECK(f.text().find("Alto: C harmonic seventh, C E G A♯↑") != std::string::npos);
     struck();
     f.press(cellui::Key::PageDown);
-    CHECK(cursor().rfind("C♯↑ 21/20", 0) == 0);
+    CHECK(cursor().rfind("D♭↓ 15/14", 0) == 0);
+    for (int i = 0; i < 2; i++) f.press(cellui::Key::PageDown);
+    now += std::chrono::seconds(1);
+    f.controller->chordPlayer().tick();
+    struck();
+    f.press(cellui::Key::PageDown);
+    CHECK(cursor().rfind("D𝄪 49/40", 0) == 0);
     CHECK(f.text().find("Alto: none") != std::string::npos);
     now += std::chrono::seconds(1);
     f.controller->chordPlayer().tick();
     CHECK(struck().size() == 2);
     // With Shift the way goes on to a degree with an Alto, which is heard whole.
     f.press(cellui::Key::PageDown, cellui::kModShift);
-    CHECK(cursor().rfind("D♭↓ 15/14", 0) == 0);
+    CHECK(cursor().rfind("E 5/4", 0) == 0);
     now += std::chrono::seconds(1);
     f.controller->chordPlayer().tick();
-    CHECK(struck().size() == 3);
+    CHECK(struck().size() == 4);
   });
   f.execute("degree-graph");
   CHECK(shown);

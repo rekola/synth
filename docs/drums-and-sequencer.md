@@ -28,25 +28,26 @@ Note mode (96) shows a playing surface that follows the track:
 - **Pitched track**: an isomorphic keyboard, with the song's key at the anchor
   pad at the device's octave.
   - **53-EDO** (the default) has a layout of its own for the Extended Diamond gamut: a pad right is
-    4 steps (about 21/20) and a pad up 9 (9/8), with the tonic on the fourth pad of the second row from the bottom.
-    It is the same for every scale. Each of the gamut's 25 keys has a pad between the tonic and its octave, so all
-    of otonal and all of utonal are there without an octave shift, and notes a 9/8 apart (C D, F G, A B) are one
-    above the other. On C, with rows and columns counted from 0, `·` a pad of no note of the gamut, `′` an octave up and `₋` one down:
+    5 steps (16/15) and a pad up 9 (9/8), with the tonic on the fifth pad of the third row from the bottom.
+    It is the same for every scale. All 47 keys of the gamut and all 29 keys that have a root have a pad, though some only in
+    the octave below or above, and notes 9/8 apart (C D, F G, A B) are one
+    above the other. On C, with rows and columns counted from 0, brackets around a supporting note, `·` a pad of no note of the gamut, `′` an octave up and `₋` one down:
 
     | Row | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
     |---|---|---|---|---|---|---|---|---|
-    | 7 | · | · | B♯↓ | · | D♭↓′ | D′ | · | E′ |
-    | 6 | · | · | B𝄫 | B♭ | B↑ | **C′** | C♯↑′ | D↓′ |
-    | 5 | · | · | · | A♭ | · | B♭↓ | B | · |
-    | 4 | · | F♭ | · | G♭↓ | G | · | A | A♯↑ |
-    | 3 | · | E𝄫 | E♭ | · | F | F♯↑ | · | G♯ |
-    | 2 | B♯↓₋ | · | D♭↓ | D | · | E | · | · |
-    | 1 | B𝄫₋ | B♭₋ | B↑₋ | **C** | C♯↑ | D↓ | D♯ | · |
-    | 0 | · | A♭₋ | · | B♭↓₋ | B₋ | · | C♯ | · |
+    | 7 | (F♯) | G↓ | · | (A↑) | B♭ | (C♭) | (D𝄫′) | (C𝄪′) |
+    | 6 | D𝄪 | F↓ | F♯↑ | G | A♭ | B𝄫 | (A𝄪) | (B♯) |
+    | 5 | (C𝄪) | D♯ | E | F | G♭↓ | A𝄫 | A♭↑ | · |
+    | 4 | (B♯₋) | (C♯) | D↓ | (E♭↓) | · | F↑ | (G♭) | (G♯↓) |
+    | 3 | · | (B↓₋) | · | (C♯↑) | D | E♭ | (F♭) | G𝄫 |
+    | 2 | (G♯↓₋) | G𝄪₋ | A♯↑₋ | B₋ | **C** | D♭↓ | E𝄫 | F𝄫 |
+    | 1 | G𝄫₋ | F𝄪₋ | (G♯₋) | A₋ | B♭↓₋ | (B↑₋) | · | (D♭) |
+    | 0 | F𝄫₋ | (E♯₋) | (F♯₋) | G↓₋ | · | (A↑₋) | B♭₋ | (C♭₋) |
 
-    Two keys carry a ratio of each scale (D♭↓ and B); their pads play the song's own. Every other pad of the gamut
-    plays its one ratio, and a dot the plain 53-EDO step. The scale of the song decides that, which way a
-    chord goes from a note both scales have, and which pads are lit as the song's own (Pad colors, below); it moves no pad.
+    A key with two ratios plays a note of the song's scale if it has one, then one of the other scale, then a supporting note of the song's
+    side ([Two ratios on a key](extended-diamond.md#two-ratios-on-a-key)); a dot is the plain 53-EDO step. The scale of the song decides that, which way a
+    chord goes from C, F and G, and which pads are lit as the song's own (Pad colors, below); it moves no pad.
+    A supporting note is no root: its pad plays that note alone.
     The layout is **provisional**: it is derived from the gamut and has not been tried enough under the hands.
   - **Other tunings** keep the whole-tone/semitone keyboard: fixed intervals of the
     song's tuning, the pads colored by how consonant their interval to the tonic is.
@@ -56,18 +57,17 @@ Note mode (96) shows a playing surface that follows the track:
     are the song's scale in order instead: the degrees, tonic first, left to right and
     then bottom to top, continuing into the next octave (32 pads: otonal's 17 notes
     and the first 15 of the octave above). The scale is the song's own, so the
-    notes its chords borrow are not in it, and with no scale every step of the tuning. A
+    supporting notes and those its chords borrow are not in it, and with no scale every step of the tuning. A
     percussion track has its drum rack as ever.
 
 ## Pad colors
 
 **53-EDO.** A pad's hue says which scale its note is in
 ([extended-diamond.md](extended-diamond.md), The scales). The notes that both scales have are yellow
-(the tonic and its octave, the most prominent), two close ambers (the fourth and the fifth) and a muted orange
-(the tritones, F♭ and G♯). Otonal's own notes are magenta and utonal's own blue, whichever scale the song is in,
+(the tonic and its octave, the most prominent) and two close ambers (the fourth and the fifth). Otonal's own notes are magenta and utonal's own blue, whichever scale the song is in,
 so the pads of the other hue are the roots that only the other scale has. On a group track such a pad plays the Tenor its note has there, and the song's
-scale stays ([extended-diamond.md](extended-diamond.md#native-roots-and-borrowed-notes)). The song's own notes are the more
-saturated, the core of its scale the most, and the notes only the other scale has are pale. Two keys carry a ratio of each scale; there the pad has the hue of the song's scale, whose ratio it plays.
+scale stays ([extended-diamond.md](extended-diamond.md#native-supporting-and-borrowed-notes)). The song's own notes are the more
+saturated, the core of its scale the most, the notes only the other scale has are pale, and the supporting notes of both sides, which are no roots, the palest. Where a key carries two ratios the pad has the hue of the one it plays.
 A pad that is no note of the gamut is grey. Prominence is the saturation, since the pad's lightness
 shows how loud its note sounds. The rest of this section is the other tunings.
 

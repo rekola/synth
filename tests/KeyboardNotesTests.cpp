@@ -1,5 +1,6 @@
 #include "TestFramework.h"
 
+#include "../src/model/Chords.h"
 #include "../src/playback/KeyboardNotes.h"
 #include "../src/model/Note.h"
 #include "../src/model/JustIntonation.h"
@@ -16,8 +17,8 @@ cellui::Input key(int id) {
 
 TEST(keyboard_notes_31edo_utonal) {
   CHECK(keyToMidiNote(key('q'), Tuning::EDO31, Scale::UTONAL) == "C");
-  CHECK(keyToMidiNote(key('2'), Tuning::EDO31, Scale::UTONAL) == "D♭↓");
-  CHECK(rootKeyName('d', Scale::UTONAL) == "D↓");
+  CHECK(keyToMidiNote(key('1'), Tuning::EDO31, Scale::UTONAL) == "D♭↓");
+  CHECK(rootKeyName('s', Scale::UTONAL) == "D↓");
   CHECK(keyToMidiNote(key('e'), Tuning::EDO31, Scale::UTONAL) == "E♭");
 }
 
@@ -37,14 +38,15 @@ TEST(keyboard_notes_otonal_and_utonal_have_a_key_for_each_note) {
     CHECK(played.size() == 17);
     CHECK(played == std::set<std::string>(names.begin(), names.end()));
   }
-  CHECK(keyToMidiNote(key('2'), Tuning::EDO53, Scale::OTONAL) == "D♭↓");
-  CHECK(keyToMidiNote(key('2'), Tuning::EDO53, Scale::UTONAL) == "D♭↓");
-  CHECK(keyToMidiNote(key('0'), Tuning::EDO53, Scale::OTONAL) == "B♯↓");
-  CHECK(keyToMidiNote(key('0'), Tuning::EDO53, Scale::UTONAL) == "B↑");
-  CHECK(keyToMidiNote(key('+'), Tuning::EDO53, Scale::OTONAL) == "C♯↑'");
-  CHECK(keyToMidiNote(key('+'), Tuning::EDO53, Scale::UTONAL) == "C♯'");
-  CHECK(keyToMidiNote(key('5'), Tuning::EDO53, Scale::OTONAL).empty());
-  CHECK(keyToMidiNote(key('5'), Tuning::EDO53, Scale::UTONAL).empty());
+  // The number row has the notes the q row lacks in rising order.
+  const std::vector<std::pair<Scale, std::vector<const char *>>> rows = {
+      {Scale::OTONAL, {"D♭↓", "D", "D𝄪", "F↓", "F↑", "F𝄪", "G𝄪", "B♭", "B"}},
+      {Scale::UTONAL, {"D♭↓", "D↓", "F𝄫", "G𝄫", "G↓", "A𝄫", "A♭↑", "B♭↓", "B"}}};
+  for (auto & [scale, row] : rows) {
+    for (std::size_t i = 0; i < row.size(); i++) CHECK(keyToMidiNote(key('1' + static_cast<int>(i)), Tuning::EDO53, scale) == row[i]);
+    CHECK(keyToMidiNote(key('0'), Tuning::EDO53, scale).empty());
+    CHECK(keyToMidiNote(key('+'), Tuning::EDO53, scale) == "D♭↓'");
+  }
   // The dead key ´ has no note.
   CHECK(keyToMidiNote(key(0xB4), Tuning::EDO53, Scale::OTONAL).empty());
   CHECK(keyToMidiNote(key(0xB4), Tuning::EDO53, Scale::UTONAL).empty());
@@ -206,7 +208,26 @@ TEST(keyboard_notes_every_note_is_a_root_and_no_borrowed_note_is) {
   }
 }
 
-// The row under the hand is the core and one tritone, in rising order; the other tritone, 9/7 and 14/9 are on the number row.
+// Where two roots share a tempered key, each key of the keyboard still gives its own ratio, which its correction names.
+TEST(keyboard_notes_keep_the_exact_ratio_of_roots_that_share_a_key) {
+  for (auto tuning : {Tuning::EDO12, Tuning::EDO19, Tuning::EDO24, Tuning::EDO31, Tuning::EDO53}) {
+    for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
+      const chords::ScaleChords chords(scale, tuning, 0);
+      std::set<std::size_t> entered;
+      for (int id = 32; id < 127; id++) {
+        const auto note = keyToNote(id, tuning, scale, 0, 4);
+        if (!note) continue;
+        const auto written = Note::quantizeTuningCorrection(note->correction_cents);
+        CHECK(chords.noteAt(note->value, note->correction_cents) == note->gamut_index);
+        CHECK(written && chords.noteAt(note->value, written) == note->gamut_index);
+        entered.insert(note->gamut_index);
+      }
+      CHECK(entered.size() == 17);
+    }
+  }
+}
+
+// The row under the hand is the core and one tritone, in rising order.
 TEST(keyboard_notes_the_q_row_is_the_core_with_the_principal_tritone) {
   auto ratio = [](int id, Scale scale) { return gamut::kExtendedDiamond[noteAt(id, scale, 0).gamut_index].ratio; };
   const std::string row = "qwertyui";
@@ -220,9 +241,6 @@ TEST(keyboard_notes_the_q_row_is_the_core_with_the_principal_tritone) {
       expected.push_back(r);
     }
     CHECK(played == expected);
-    CHECK(ratio('6', scale) == tritone.mirror());
-    CHECK((ratio('4', scale) == Ratio{9, 7}));
-    CHECK((ratio('7', scale) == Ratio{14, 9}));
   }
 }
 
@@ -233,18 +251,17 @@ TEST(keyboard_notes_root_keys_mirror_the_chord_keys) {
     CHECK(rootKeyName('.', scale) == "C'");
     CHECK(rootKeyName('-', scale) == keyToMidiNote('p', Tuning::EDO53, scale));
     CHECK(rootKeyName('k', scale) == keyToMidiNote('8', Tuning::EDO53, scale));
-    CHECK(rootKeyName('s', scale) == "D♭↓");
+    CHECK(rootKeyName('a', scale) == "D♭↓");
     CHECK(rootKeyName('g', scale) == keyToMidiNote('5', Tuning::EDO53, scale));
     CHECK(keyToMidiNote('z', Tuning::EDO53, scale).empty());
     CHECK(!isRootKey('q', scale));
   }
   CHECK(!isRootKey('z', Scale::DIAMOND));
-  CHECK(rootKeyName('f', Scale::OTONAL) == "F♭");
-  CHECK(rootKeyName('h', Scale::OTONAL) == "G♭↓");
-  CHECK(rootKeyName('j', Scale::OTONAL) == "G♯");
+  CHECK(rootKeyName('d', Scale::OTONAL) == "D𝄪");
   CHECK(rootKeyName('l', Scale::OTONAL) == "B");
-  CHECK(rootKeyName('d', Scale::UTONAL) == "D↓");
-  CHECK(rootKeyName(0xF6, Scale::UTONAL) == "B↑");
+  CHECK(rootKeyName('d', Scale::UTONAL) == "F𝄫");
+  CHECK(rootKeyName(0xF6, Scale::UTONAL).empty()); // the root key of 0, which has no note
+  CHECK(rootKeyName(0xE4, Scale::UTONAL) == "D♭↓'");
   CHECK(rootKeyName('\'', Scale::OTONAL).empty());
   CHECK(rootKeyName('<', Scale::OTONAL).empty());
 }

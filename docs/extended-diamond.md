@@ -2,20 +2,27 @@
 
 **Otonal** and **utonal** are the application's two default scales. Each has 17
 notes in 7-limit just intonation, and each is the other turned upside down
-(r → 2/r). Both are drawn from one gamut of 27 ratios, the **Extended Diamond**.
+(r → 2/r). Their chords are drawn from one gamut of 65 ratios, the **Extended Diamond**.
 Everything here is given on C and can be built on any tonic.
+
+Four things are kept apart:
+
+- The **gamut** is every pitch chords are built from: 65 ratios.
+- A **harmonic side** is the otonal or the utonal part of the gamut: 34 ratios each, three of them (C, F and G) on both.
+- A **melodic scale** is the notes to play and to build chords on: 17 *degrees* of a side.
+- A **preferred chord** is the structure a degree carries, in the direction that suits it.
+
+The notes of a side that are no degrees are its **supporting notes**, 17 on each side. A chord of the
+scale has them as its own; they are not borrowed. They are not roots, and no chord is built on them.
 
 The scales are made for three things:
 
 - **Chords.** Each scale grows from a core of seven notes that holds its simplest
-  chords. Every one of its notes carries at least a power chord, and most a triad or a
+  chords. Every one of its notes carries at least a power chord, and most a
   seventh chord, in pure intervals.
 - **Character.** Otonal and utonal sound different. They are not two spellings of
   one collection, and neither is a completed version of the other.
-- **Melody.** The notes lie widest apart towards the middle of the octave and closest near the
-  tonic and its octave, where a line needs small steps to arrive and leave. Both
-  tritones are there. This is an aim and not a rule: the steps do not
-  shrink one by one towards the ends.
+- **Melody.** A scale has few enough notes to be played as one, whatever its chords need besides them.
 
 It is not an aim that every note has a seventh chord, that the gamut is closed under
 some operation, or that no two of its ratios fall on one key of a tuning.
@@ -23,11 +30,62 @@ some operation, or that no two of its ratios fall on one key of a tuning.
 **Notation.** Notes have the names of the project's Johnston-inspired 53-EDO notation (README,
 Scales and Tunings): the natural notes are the just major scale, and an
 arrow raises or lowers a note by one step of 53-EDO. A ratio has the name of the
-key nearest to it: 7/4 is A♯↑, 7/6 is D♯, 8/7 is E𝄫 and 12/7 is B𝄫. D♭↓ and B
-each name two ratios, one in each scale (see
+key nearest to it: 7/4 is A♯↑, 7/6 is D♯, 8/7 is E𝄫 and 12/7 is B𝄫. Of the names of a key one
+without an arrow is preferred: 49/40 is D𝄪 and not E↓, 35/24 F𝄪 and not G♭↑. The
+ratio and not the name is what identifies a note: D♭↓ and B
+each name two degrees, one in each scale (see
 [Two ratios on a key](#two-ratios-on-a-key)). A prime marks a note an octave up.
 
-## Construction
+## The gamut
+
+The Diamond is every ratio between two of the odd numbers 1, 3, 5 and 7, its **identities**. The Extended Diamond is
+made in the same way from eleven:
+
+| Identities | Where they come from |
+|---|---|
+| 1, 3, 5, 7 | the Diamond |
+| 9, 15, 21, 25, 35, 49 | every product of two of 3, 5 and 7 |
+| 27 | 3 × 9 |
+
+Each identity is divided by each other one and the result brought into the octave. The *greater over the smaller* is
+**otonal**, the *smaller over the greater* **utonal**: 7/4 is 7 over 1 and otonal, 8/7 is 1 over 7 and utonal. The tonic, the fourth and the fifth
+belong to both. That gives 67 different ratios. Two are left out, 49/25 and 50/49: no fifth of theirs, up or down, is
+in the gamut, and each shares a 53-EDO key with another note of its side.
+
+| | |
+|---|---|
+| Ratios | 65 |
+| On each harmonic side | 34 |
+| On both | 3: C 1/1, F 4/3, G 3/2 |
+| Keys of 53-EDO | 47, and 34 for each side |
+
+Turning a ratio upside down exchanges the identities, so the two sides are exact mirrors.
+
+These are the supporting notes, each beside its mirror. The other notes of the gamut are the degrees, below.
+
+| Otonal | Ratio | 53-EDO | | Utonal | Ratio | 53-EDO |
+|---|---|---|---|---|---|---|
+| D𝄫 | 49/48 | 2 | | B♯ | 96/49 | 51 |
+| C♯ | 25/24 | 3 | | C♭ | 48/25 | 50 |
+| C♯↑ | 21/20 | 4 | | B↑ | 40/21 | 49 |
+| D♭ | 27/25 | 6 | | B↓ | 50/27 | 47 |
+| C𝄪 | 35/32 | 7 | | C𝄫 | 64/35 | 46 |
+| E♭↓ | 25/21 | 13 | | A↑ | 42/25 | 40 |
+| F♭ | 9/7 | 19 | | G♯ | 14/9 | 34 |
+| E♯ | 35/27 | 20 | | G♯↓ | 54/35 | 33 |
+| E𝄪 | 49/36 | 24 | | F𝄪 | 72/49 | 29 |
+| F♯ | 25/18 | 25 | | G♭ | 36/25 | 28 |
+| G♯↓ | 49/32 | 33 | | E♯ | 64/49 | 20 |
+| G♯ | 25/16 | 34 | | F♭ | 32/25 | 19 |
+| A↑ | 27/16 | 40 | | E♭↓ | 32/27 | 13 |
+| B♭↓ | 25/14 | 44 | | D | 28/25 | 9 |
+| A𝄪 | 49/27 | 46 | | C𝄪 | 54/49 | 7 |
+| C♭ | 27/14 | 50 | | C♯ | 28/27 | 3 |
+| B♯ | 35/18 | 51 | | D𝄫 | 36/35 | 2 |
+
+## The melodic scales
+
+The degrees come from another construction, which knows nothing of the identities.
 
 ### Two means
 
@@ -62,96 +120,59 @@ utonal one is C A♭ F E𝄫 and G E♭ C B𝄫, undertones of the G a fifth abo
 cores are the foundation of the scales and not scales of their own in the
 application.
 
-### Superparticular families
+### The other degrees
 
-A superparticular ratio is (n + 1)/n. The odd numbers 5, 7, 9 and 15 each give
-two of them, one for each scale, and the ratios as far below the octave as those
-are above the tonic:
+Both means are then taken of every two notes of the *two cores together*, within the octave from C to C′. Most of what comes out has
+higher primes or is not in the gamut. What the gamut has are the cores and ten more notes for each side:
 
-| n | Otonal: n/(n − 1) | Otonal: 2n/(n + 1) | Utonal: (n + 1)/n | Utonal: 2(n − 1)/n |
-|---|---|---|---|---|
-| 5 | E 5/4 | A 5/3 | E♭ 6/5 | A♭ 8/5 |
-| 7 | D♯ 7/6 | A♯↑ 7/4 | E𝄫 8/7 | B𝄫 12/7 |
-| 9 | D 9/8 | B♭ 9/5 | D↓ 10/9 | B♭↓ 16/9 |
-| 15 | D♭↓ 15/14 | B 15/8 | D♭↓ 16/15 | B 28/15 |
+| Otonal | Ratio | A mean of | | Utonal | Ratio | A mean of |
+|---|---|---|---|---|---|---|
+| D♭↓ | 15/14 | C and E𝄫, arithmetic | | B | 28/15 | A♯↑ and C′, harmonic |
+| D | 9/8 | C and E, arithmetic | | B♭↓ | 16/9 | A♭ and C′, harmonic |
+| D𝄪 | 49/40 | E♭ and E, arithmetic | | A♭↑ | 80/49 | A♭ and A, harmonic |
+| F↓ | 21/16 | D♯ and G, harmonic | | A𝄫 | 32/21 | F and B𝄫, arithmetic |
+| F↑ | 27/20 | E♭ and G, arithmetic | | G↓ | 40/27 | F and A, harmonic |
+| F♯↑ | 7/5 | D♯ and A♯↑, harmonic | | G♭↓ | 10/7 | E𝄫 and B𝄫, arithmetic |
+| F𝄪 | 35/24 | D♯ and A♯↑, arithmetic | | G𝄫 | 48/35 | E𝄫 and B𝄫, harmonic |
+| G𝄪 | 49/30 | A♭ and A, arithmetic | | F𝄫 | 60/49 | E♭ and E, harmonic |
+| B♭ | 9/5 | A♭ and C′, arithmetic | | D↓ | 10/9 | C and E, harmonic |
+| B | 15/8 | A♯↑ and C′, arithmetic | | D♭↓ | 16/15 | C and E𝄫, harmonic |
 
-The families of 5 and 7 are the cores. Those of 9 and 15 bring the notes nearer the
-tonic and its octave: the larger n is, the closer the pair lies to them.
-
-### Tritones and shared superpartients
-
-Four notes are at no superparticular ratio from the tonic or its octave. They are
-means between notes of the families, and both scales have all four:
-
-| Note | Ratio | Mean |
-|---|---|---|
-| F♭ | 9/7 | harmonic, of D (9/8) and G (3/2) |
-| F♯↑ | 7/5 | harmonic, of D♯ (7/6) and A♯↑ (7/4) |
-| G♭↓ | 10/7 | harmonic, of E (5/4) and A (5/3) |
-| G♯ | 14/9 | harmonic, of F♯↑ (7/5) and A♯↑ (7/4) |
-
-F♯↑ and G♭↓, the two tritones, mirror each other, and so do F♭ and G♯. F♯↑ is the
+Some have a second pair they are a mean of. F♯↑ is the
 *principal tritone* of otonal, the one that makes a seventh chord with its core
 (C D♯ F♯↑ A♯↑), and G♭↓ that of utonal (E𝄫 G♭↓ B𝄫 C).
 
-### Edge pitches
+### The scales
 
-One more note on each side of the tonic closes the approach to it. All four come
-from one construction, the two means of a span that crosses the octave:
-
-| Span | Arithmetic mean (otonal) | Harmonic mean (utonal) |
-|---|---|---|
-| B𝄫 12/7 – D♭↓′ 15/7 | B♯↓ 27/14 | B↑ 40/21 |
-| B 28/15 – D♯′ 7/3 | C♯↑ 21/10 = 21/20 | C♯ 56/27 = 28/27 |
-
-The two spans mirror each other. The four ratios belong to the superparticular families of 21 and 27,
-which are not complete in the gamut: their other members (22/21, 21/11, 27/26 and
-52/27) need the primes 11 and 13.
-
-The gamut stops here. Dividing further goes on giving 7-limit ratios; that
-these 27 are enough is a musical choice, not a proof.
-
-## The scales
+Each row has a note of otonal and its mirror in utonal, so utonal is read from the bottom up. The cores are in bold.
 
 | Otonal | Ratio | 53-EDO | | Utonal | Ratio | 53-EDO |
 |---|---|---|---|---|---|---|
 | **C** | 1/1 | 0 | | **C** | 1/1 | 0 |
-| C♯↑ | 21/20 | 4 | | C♯ | 28/27 | 3 |
-| D♭↓ | 15/14 | 5 | | D♭↓ | 16/15 | 5 |
-| D | 9/8 | 9 | | D↓ | 10/9 | 8 |
-| **D♯** | 7/6 | 12 | | **E𝄫** | 8/7 | 10 |
-| **E** | 5/4 | 17 | | **E♭** | 6/5 | 14 |
-| F♭ | 9/7 | 19 | | F♭ | 9/7 | 19 |
-| **F** | 4/3 | 22 | | **F** | 4/3 | 22 |
-| F♯↑ | 7/5 | 26 | | F♯↑ | 7/5 | 26 |
-| G♭↓ | 10/7 | 27 | | G♭↓ | 10/7 | 27 |
-| **G** | 3/2 | 31 | | **G** | 3/2 | 31 |
-| G♯ | 14/9 | 34 | | G♯ | 14/9 | 34 |
-| **A** | 5/3 | 39 | | **A♭** | 8/5 | 36 |
-| **A♯↑** | 7/4 | 43 | | **B𝄫** | 12/7 | 41 |
-| B♭ | 9/5 | 45 | | B♭↓ | 16/9 | 44 |
-| B | 15/8 | 48 | | B | 28/15 | 48 |
-| B♯↓ | 27/14 | 50 | | B↑ | 40/21 | 49 |
+| D♭↓ | 15/14 | 5 | | B | 28/15 | 48 |
+| D | 9/8 | 9 | | B♭↓ | 16/9 | 44 |
+| **D♯** | 7/6 | 12 | | **B𝄫** | 12/7 | 41 |
+| D𝄪 | 49/40 | 16 | | A♭↑ | 80/49 | 37 |
+| **E** | 5/4 | 17 | | **A♭** | 8/5 | 36 |
+| F↓ | 21/16 | 21 | | A𝄫 | 32/21 | 32 |
+| **F** | 4/3 | 22 | | **G** | 3/2 | 31 |
+| F↑ | 27/20 | 23 | | G↓ | 40/27 | 30 |
+| F♯↑ | 7/5 | 26 | | G♭↓ | 10/7 | 27 |
+| F𝄪 | 35/24 | 29 | | G𝄫 | 48/35 | 24 |
+| **G** | 3/2 | 31 | | **F** | 4/3 | 22 |
+| G𝄪 | 49/30 | 38 | | F𝄫 | 60/49 | 15 |
+| **A** | 5/3 | 39 | | **E♭** | 6/5 | 14 |
+| **A♯↑** | 7/4 | 43 | | **E𝄫** | 8/7 | 10 |
+| B♭ | 9/5 | 45 | | D↓ | 10/9 | 8 |
+| B | 15/8 | 48 | | D♭↓ | 16/15 | 5 |
 
-The core of each scale is in bold. Read one column down and the other up to see the
-mirror: C♯↑ 21/20 and B↑ 40/21, D♭↓ 15/14 and B 28/15, and so on.
+Together the scales have 31 roots: C, F and G are in both, and fourteen in each alone.
 
-**Gamut and scale.** The Extended Diamond has 27 ratios: the seven that both scales
-have (C F♭ F F♯↑ G♭↓ G G♯) and ten of each scale's own. Every note of the gamut is a
-note of a scale. The three things of this document are different in kind:
+A scale is a frame to compose in and forbids no note. A song in either scale is tuned with the whole gamut, so every supporting note
+and every note of the other scale is at hand at its exact ratio.
 
-- The **gamut** is every pitch there is.
-- A **scale** is a choice of roots from it and the direction that harmony leans in. It is a
-  frame to compose in, and forbids no note.
-- A **chord** is a structure built on one root.
-
-A song in either scale is tuned with the whole gamut, so every note of the other scale is at hand at its exact ratio.
-
-**Diamond and Extended Diamond.** The **Diamond** is the 7-limit tonality diamond, every
-ratio between two of 1, 3, 5 and 7: 13 notes, the two cores and the two tritones. It is a
-scale of the application too ([below](#the-diamond-scale)). The Extended Diamond holds
-all of it and adds seven mirrored pairs: 28/27 and 27/14, 21/20 and 40/21, 16/15 and 15/8,
-15/14 and 28/15, 10/9 and 9/5, 9/8 and 16/9, 9/7 and 14/9.
+The **Diamond**, 13 notes, is a scale of the application too ([below](#the-diamond-scale)). The Extended Diamond holds
+all of it: the cores and the two tritones are its notes.
 
 ## Chords
 
@@ -177,97 +198,102 @@ Tenor and no Alto. A triad without a seventh is a complete Alto.
 A subharmonic triad is what is usually called a minor triad: C F A♭, hanging from C,
 is F minor. The chord is named after its anchor ("C subharmonic triad").
 
-### Native roots and borrowed notes
+### Native, supporting and borrowed notes
 
-The notes of the song's own scale are its *native roots*, and the scale says which chord each prefers.
-The other members of a chord may be **borrowed** from the other scale: otonal G has the subharmonic seventh G C [E♭] [B𝄫],
-where the brackets mark borrowed notes. Borrowing is always on, and changes nothing about the scale. Chord entry and the chord
-palette say "(borrowed)" of such a chord.
+A member of a chord is one of three things:
 
-A **borrowed root** is another thing: a chord built on a note that only the other scale has. It is that scale's chord,
-in the direction that scale prefers, and the name says which: "E𝄫 harmonic seventh (utonal)" in an otonal song. It is played by
+- a **degree** of the song's scale;
+- a **supporting note** of the scale's side. The harmonic seventh of D♯, D♯ F𝄪 A♯↑ D𝄫, ends on one. It is as native to the chord as a degree is;
+- a **borrowed** note, one that only the other side has. Otonal G has the subharmonic seventh G C [E♭] [B𝄫], where the brackets mark
+  the borrowed notes.
+
+Borrowing is always on, and changes nothing about the scale. Chord entry and the chord
+palette say "(borrowed)" of a chord with a borrowed note, and never of one that only has supporting notes.
+
+A **borrowed root** is another thing: a chord built on a degree that only the other scale has. It is that scale's chord,
+in the direction that scale prefers, and the name says which: "E𝄫 subharmonic seventh (utonal)" in an otonal song. It is played by
 choosing the root, and the song's scale stays what it was.
 
 | | Computer keyboard | Launchpad (53-EDO) |
 |---|---|---|
-| Keys or pads | the 17 notes of the song's scale | those, and the other scale's: every note of the gamut |
+| Keys or pads | the 17 degrees of the song's scale | the whole gamut |
 | Roots | native ones | native and borrowed ones |
-| Two ratios on a key | the scale's own | the scale's own |
+| Supporting notes | none | played as single notes |
 
-A note that both scales have takes the chord it has in the song's scale.
+A supporting note played by a chord pad is that note alone: no chord, no fifth and no closing note. The palette offers the library's chords of degrees
+that hold it, where there are any.
 
 ### The preferred direction
 
-Many notes have a chord in both directions. The one a key plays is its **preferred**
+Many degrees have a chord in both directions. The one a key plays is its **preferred**
 chord, and one rule finds it:
 
 1. Only a direction with a fifth counts.
-2. The one with more notes of the scale itself, the anchor not counted, comes first.
-3. If they are equal, the one with more notes in all.
+2. The one with more native notes, up to the seventh and without the anchor, comes first. Native is everything on the scale's harmonic side, a degree or not.
+3. If they are equal, the one that borrows fewer notes.
 4. If they are still equal, the harmonic one in otonal and the subharmonic one in utonal.
 
-"The scale" is the one the root is a note of, which for a borrowed root is not the song's.
+"The scale" is the one the root is a degree of, which for a borrowed root is not the song's.
 
-A note has the same preferred chord in every register, so its Tenor is always the
+No degree has an exception. In otonal the seven notes of the core and the principal tritone all come out harmonic, in utonal subharmonic.
+A degree has the same preferred chord in every register, so its Tenor is always the
 beginning of its Alto. The other direction stays available in the chord
 palette.
 
 ### The chords of otonal
 
-The members are in the order fifth, third, seventh.
+The members are in the order fifth, third, seventh. The ninth (× 9/4 or ÷ 9/4) is the one the gamut has above a whole seventh chord. It takes no
+part in the choice of the direction, and no key plays it.
 
-| Anchor | Preferred chord | Other direction |
-|---|---|---|
-| C | harmonic seventh: G E A♯↑ | subharmonic seventh: F [A♭] [E𝄫] |
-| C♯↑ | subharmonic fifth: F♯↑ | |
-| D♭↓ | subharmonic triad: G♭↓ [B𝄫] | |
-| D | subharmonic seventh: G B♭ F♭ | |
-| D♯ | subharmonic seventh: G♯ [B] F | harmonic fifth: A♯↑ |
-| E | subharmonic seventh: A C G♭↓ | harmonic fifth: B |
-| F♭ | harmonic fifth: B♯↓ | subharmonic fifth: [B𝄫] |
-| F | harmonic seventh: C A D♯ | subharmonic triad: [B♭↓] [D♭↓] |
-| F♯↑ | harmonic triad: C♯↑ A♯↑ | subharmonic fifth: [B] |
-| G♭↓ | harmonic fifth: D♭↓ | subharmonic triad: [B↑] [E𝄫] |
-| G | harmonic triad: D B | subharmonic seventh: C [E♭] [B𝄫] |
-| G♯ | harmonic fifth: D♯ | subharmonic fifth: [C♯] |
-| A | subharmonic seventh: [D↓] F [B↑] | harmonic fifth: E |
-| A♯↑ | subharmonic seventh: D♯ F♯↑ C | |
-| B♭ | subharmonic fifth: [E♭] | |
-| B | subharmonic seventh: E G D♭↓ | |
-| B♯↓ | subharmonic fifth: F♭ | |
+| Anchor | Preferred chord | Ninth | Other direction |
+|---|---|---|---|
+| C | harmonic seventh: G E A♯↑ | D | subharmonic seventh: F [A♭] [E𝄫] |
+| D♭↓ | subharmonic seventh: [G♭↓] [B𝄫] [F𝄫] | [B↑] | |
+| D | subharmonic seventh: G B♭ F♭ | C | harmonic fifth: A↑ |
+| D♯ | harmonic seventh: A♯↑ F𝄪 D𝄫 | F↓ | subharmonic seventh: [G♯] [B] F |
+| D𝄪 | subharmonic fifth: G𝄪 | | |
+| E | harmonic seventh: B G♯ C𝄪 | | subharmonic seventh: A C [G♭↓] |
+| F↓ | subharmonic seventh: A♯↑ C♯↑ G | D♯ | |
+| F | harmonic seventh: C A D♯ | G | subharmonic seventh: [B♭↓] [D♭↓] [A𝄫] |
+| F↑ | subharmonic seventh: B♭ D♭ [G♯↓] | [E♭] | |
+| F♯↑ | harmonic seventh: C♯↑ A♯↑ D𝄪 | | subharmonic seventh: [B] [D] [A♭] |
+| F𝄪 | subharmonic seventh: B♯ D♯ A | E♯ | harmonic fifth: C𝄪 |
+| G | harmonic seventh: D B F↓ | A↑ | subharmonic seventh: C [E♭] [B𝄫] |
+| G𝄪 | harmonic triad: D𝄪 D𝄫 | | |
+| A | harmonic seventh: E C♯ F𝄪 | B | subharmonic seventh: [D↓] F [B↑] |
+| A♯↑ | harmonic seventh: F↓ C𝄪 G♯↓ | | subharmonic seventh: D♯ F♯↑ C |
+| B♭ | harmonic triad: F↑ D | | subharmonic seventh: [E♭] [G♭] [D𝄫] |
+| B | subharmonic seventh: E G D♭↓ | A | |
 
-[B] and [D♭↓] are the utonal 28/15 and 16/15, not the otonal notes of the same names.
+A name in brackets is the utonal ratio of that name: [B] is 28/15 and [D] 28/25, not the otonal 15/8 and 9/8.
 
 ### The chords of utonal
 
 These are the mirror of the table above, note for note, with harmonic and subharmonic
 exchanged.
 
-| Anchor | Preferred chord | Other direction |
-|---|---|---|
-| C | subharmonic seventh: F A♭ E𝄫 | harmonic seventh: G [E] [A♯↑] |
-| C♯ | harmonic fifth: G♯ | |
-| D♭↓ | harmonic seventh: A♭ F B | |
-| D↓ | harmonic fifth: [A] | |
-| E𝄫 | harmonic seventh: B𝄫 G♭↓ C | |
-| E♭ | harmonic seventh: [B♭] G [C♯↑] | subharmonic fifth: A♭ |
-| F♭ | subharmonic fifth: B𝄫 | harmonic fifth: [B♯↓] |
-| F | subharmonic triad: B♭↓ D♭↓ | harmonic seventh: C [A] [D♯] |
-| F♯↑ | subharmonic fifth: B | harmonic triad: [C♯↑] [A♯↑] |
-| G♭↓ | subharmonic triad: B↑ E𝄫 | harmonic fifth: [D♭↓] |
-| G | subharmonic seventh: C E♭ B𝄫 | harmonic triad: [D] [B] |
-| G♯ | subharmonic fifth: C♯ | harmonic fifth: [D♯] |
-| A♭ | harmonic seventh: E♭ C F♯↑ | subharmonic fifth: D♭↓ |
-| B𝄫 | harmonic seventh: F♭ [D♭↓] G | subharmonic fifth: E𝄫 |
-| B♭↓ | harmonic seventh: F D↓ G♯ | |
-| B | harmonic triad: F♯↑ [D♯] | |
-| B↑ | harmonic fifth: G♭↓ | |
+| Anchor | Preferred chord | Ninth | Other direction |
+|---|---|---|---|
+| C | subharmonic seventh: F A♭ E𝄫 | B♭↓ | harmonic seventh: G [E] [A♯↑] |
+| D♭↓ | harmonic seventh: A♭ F B | E♭ | |
+| D↓ | subharmonic triad: G↓ B♭↓ | | harmonic seventh: [A] [F♯] [B♯] |
+| E𝄫 | subharmonic seventh: A𝄫 C𝄫 E♯ | | harmonic seventh: B𝄫 G♭↓ C |
+| E♭ | subharmonic seventh: A♭ C♭ G𝄫 | D♭↓ | harmonic seventh: [B♭] G [C♯↑] |
+| F𝄫 | subharmonic triad: A♭↑ B♯ | | |
+| F | subharmonic seventh: B♭↓ D♭↓ A𝄫 | E♭↓ | harmonic seventh: C [A] [D♯] |
+| G𝄫 | harmonic seventh: D𝄫 B𝄫 E♭ | G♯↓ | subharmonic fifth: C𝄫 |
+| G♭↓ | subharmonic seventh: B↑ E𝄫 A♭↑ | | harmonic seventh: [D♭↓] [B♭↓] [E] |
+| G↓ | harmonic seventh: D↓ B↓ [E♯] | [A] | |
+| G | subharmonic seventh: C E♭ B𝄫 | F | harmonic seventh: [D] [B] [F↓] |
+| A𝄫 | harmonic seventh: E𝄫 B↑ F | B𝄫 | |
+| A♭ | subharmonic seventh: D♭↓ F♭ C𝄫 | | harmonic seventh: E♭ C [F♯↑] |
+| A♭↑ | harmonic fifth: F𝄫 | | |
+| B𝄫 | subharmonic seventh: E𝄫 G𝄫 B♯ | A𝄫 | harmonic seventh: [F♭] [D♭↓] G |
+| B♭↓ | harmonic seventh: F D↓ G♯ | C | subharmonic fifth: E♭↓ |
+| B | harmonic seventh: [F♯↑] [D♯] [G𝄪] | [C♯↑] | |
 
-[B] and [D♭↓] are the otonal 15/8 and 15/14 here.
-
-In each scale all 17 notes have a power chord. Eleven have an Alto: eight a seventh chord and three a
-triad. The chords of the other six end at the Tenor. Four preferred chords need a borrowed
-note.
+In each scale all 17 degrees have a Tenor and 16 have an Alto: 14 a seventh chord and two a triad. The chord of the last ends at the Tenor.
+Eleven have a ninth, nine of them without a borrowed note. Two preferred chords borrow: those of D♭↓ and F↑ in otonal, of B and G↓ in utonal.
 
 ### The register model
 
@@ -280,7 +306,7 @@ The four registers each ask something different of the scale:
 | Alto | the triad or seventh chord of a note's preferred chord |
 | Soprano | not settled |
 
-The Bass and the Tenor are there for every note of the gamut. An Alto is there only
+The Bass and the Tenor are there for every root. An Alto is there only
 where the third is: a power chord is a Tenor and is never written as an Alto, so a note without a third has
 an Alto only where one of its other chords is chosen in the palette.
 
@@ -294,8 +320,9 @@ which keys play which register.
 The anchored chords are what a key plays. The chord palette also
 *recognizes and offers* chords of other forms, and any notes can be written by hand. A chord is in the
 library of a scale if it has one of the forms below, its notes are all ratios
-of the gamut, and the note it is named after is a note of the scale. Its other
-notes may be borrowed; chords without a borrowed note are listed first.
+of the gamut, and the note it is named after is a degree of the scale. Its other
+notes may be degrees, supporting or borrowed; chords without a borrowed note are listed first. No chord of the library changes what a key
+plays, and none fills in for an Alto that a degree lacks.
 
 | Notes | Kind | Proportion |
 |---|---|---|
@@ -381,21 +408,22 @@ the cents from the key to the ratio ([user-interface.md](user-interface.md#just-
 With the correction a note sounds at its ratio to within 1/32 cent, or half a
 cent where the correction is stored in whole cents.
 
-| Tuning | Keys of each scale | Keys of the gamut | Farthest ratio of a core | Farthest of the gamut |
-|---|---|---|---|---|
-| 53-EDO | 17 | 25 | 4.8 cents | 6.2 cents |
-| 31-EDO | 17 | 21 | 6.0 cents | 14.5 cents |
-| 24-EDO | 15 | 18 | 18.8 cents | 19.4 cents |
-| 19-EDO | 17 | 19 | 21.5 cents | 21.5 cents |
-| 12-EDO | 12 | 12 | 33.1 cents | 37.0 cents |
+| Tuning | Keys of each scale | Keys of both scales | Keys of the gamut | Farthest ratio of a core | Farthest root | Farthest of the gamut |
+|---|---|---|---|---|---|---|
+| 53-EDO | 17 | 29 | 47 | 4.8 cents | 11.0 cents | 11.0 cents |
+| 31-EDO | 16 | 23 | 31 | 6.0 cents | 16.3 cents | 17.1 cents |
+| 24-EDO | 16 | 20 | 24 | 18.8 cents | 20.8 cents | 22.6 cents |
+| 19-EDO | 15 | 17 | 19 | 21.5 cents | 28.7 cents | 28.8 cents |
+| 12-EDO | 12 | 12 | 12 | 33.1 cents | 49.4 cents | 49.4 cents |
 
-In 53, 31 and 19-EDO every note of a scale has a key of its own. In 24 and 12-EDO
-some notes of one scale share a key, and the note keyboard then gives each its own ratio.
+In 53-EDO every degree of a scale has a key of its own, and so has every note of a side. In the other tunings some degrees of one
+scale share a key (in 31-EDO otonal F and F↑, utonal G and G↓), and the note keyboard then gives each its own ratio. The scales are offered in 19, 31 and
+53-EDO.
 
 ### Two ratios on a key
 
 Where two ratios of the gamut are nearest to the same key, the key carries both.
-In 53-EDO that happens twice, each time with one ratio of each scale, 225/224
+In 53-EDO 18 keys do, each with one ratio of each side. On two of them both are roots, 225/224
 (7.7 cents) apart:
 
 | Key | Name | Otonal | Utonal |
@@ -403,17 +431,19 @@ In 53-EDO that happens twice, each time with one ratio of each scale, 225/224
 | 5 | D♭↓ | 15/14, 6.2 cents above the key | 16/15, 1.5 cents below |
 | 48 | B | 15/8, 1.5 cents above | 28/15, 6.2 cents below |
 
-In 31-EDO there are six such keys: 28/27 and 21/20, 16/15 and 15/14, 10/9 and 9/8,
-16/9 and 9/5, 28/15 and 15/8, 40/21 and 27/14. 19-EDO has two more: 8/7 and 7/6, 12/7 and
-7/4.
+These rules decide which ratio sounds:
 
-One rule decides which ratio sounds:
-
-- A note played by itself, on the computer keyboard, a pad or a MIDI key, is the ratio of the song's scale.
-- A note of a chord is the ratio of the chord. In otonal the key B plays 15/8, but the
-  seventh chord on D♯ holds D♯ G♯ [B] F with B at 28/15, a pure 5/4 below D♯.
+- A key of the computer keyboard is its own ratio, in every tuning.
+- A pad, a MIDI key or a note typed by name is the first of these that its key has: a degree of the song's scale, a degree of the other scale, a
+  supporting note of the song's side, any other. Of two alike it is the nearer one. So a supporting note never hides a root.
+- A note of a chord is the ratio of the chord. In otonal the key B plays 15/8, but the subharmonic
+  seventh of D♯ holds D♯ [G♯] [B] F with B at 28/15, a pure 5/4 below D♯.
 - The ratio is kept in the note's correction, which stays as it is written through playback, recording, transposing and a change of
   scale or key. *Apply Just Intonation* keeps a note that sounds at a ratio of the gamut.
+
+49/40 and 60/49 are only 0.7 cents apart, and so are 80/49 and 49/30. They share a key in every tuning but 53-EDO. In 24 and 31-EDO their
+corrections still tell them apart. In 19 and 12-EDO the corrections are too large to be stored in fractions of a cent, and a written note is read as the one the
+key has by the rule above.
 
 So 28/15 cannot be chosen as a *root* in an otonal 53-EDO song, nor 16/15, 15/8 in a utonal one or 15/14: their pads
 play the song's own ratio. To enter one, choose the other scale, play it and choose the scale back; the notes keep their pitches.

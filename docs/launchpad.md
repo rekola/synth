@@ -32,7 +32,7 @@ the keyboard (see [Edit arm](user-interface.md#edit-arm)). Armed, it enters its 
 cursor steps down by the edit step, and on a group track a pad enters the Tenor of its note, the power chord, in the Tenor's columns and so on the track that has
 that register. Disarmed, a pad plays the same and nothing is written, and a take on the group records the same. The Tenor is
 provisional, as the one register every degree of otonal and utonal has: which registers a Launchpad, or each of several, should play is not decided. A
-pad whose note has no fifth (the Diamond's tritones) plays that note alone, and never another register. On a track of its own
+pad whose note has no fifth (a supporting note of the Extended Diamond, or the Diamond's tritones) plays that note alone, and never another register. On a track of its own
 a pad plays one note, and the root device of two grouped Launchpads plays the Bass. Neither the device's
 mode nor where the notes go follows the window's focus. `toggle-edit-arm` arms and disarms it.
 

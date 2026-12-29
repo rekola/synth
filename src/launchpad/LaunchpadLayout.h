@@ -83,27 +83,24 @@ namespace LaunchpadLayout {
     int enharmonic_depth = 0;
   };
 
-  // The 53-EDO layout of the extended diamond gamut: a pad right is 4 steps (about 21/20), a pad up 9 (9/8). One geometry for
-  // both scales: every pitch class of the gamut has a pad between the tonic's and that of its octave, in either song. A note is
-  // told by its step alone, so of two ratios on one step the pad plays the song's own. Provisional: how it lies under the hands
-  // is not known. Other tunings keep the layout of computeBasis().
+  // The 53-EDO layout of the extended diamond gamut: a pad right is 5 steps (16/15), a pad up 9 (9/8). One geometry for
+  // both scales: every pitch class of the gamut has a pad, the roots of either scale included, some of them only below the tonic
+  // or above its octave. A note is told by its step alone, so of several ratios on one step the pad plays the key's default
+  // (chords::ScaleChords::noteAt()). Provisional: how it lies under the hands is not known. Other tunings keep the layout of
+  // computeBasis().
   struct Lattice {
     int x_step, y_step;
     int origin_x, origin_y; // the pad of the tonic (base_note)
   };
-  inline constexpr Lattice kGamutLattice{4, 9, 3, 1};
+  inline constexpr Lattice kGamutLattice{5, 9, 4, 2};
   constexpr int noteForPad(const Lattice & lattice, int x, int y, int base_note) {
     return base_note + (x - lattice.origin_x) * lattice.x_step + (y - lattice.origin_y) * lattice.y_step;
   }
-  // Which part of the scale's structure the pitch class (steps above the tonic) is, which is what colours its pad:
-  // 1 the tonic (and its octave), 2 the fourth and fifth, 3 the rest of the 7-note core, 4 another note of the
-  // scale; 0 a pitch class of no note of the scale.
-  int latticeTier(int pitch_class, bool utonal);
 
-  // What a pad of the lattice shows. BOTH is a ratio the two scales share exactly. OTONAL or UTONAL is a note of one
-  // of them alone: the song's own, or the other's, whose chord there is that scale's. A pitch class
-  // that carries another ratio in each scale takes the side of the song's. `tier` is the note's in that scale, 0
-  // for a pitch class outside the whole gamut. `native` is whether the song's own scale has the note.
+  // What a pad of the lattice shows: the harmonic side of the ratio it plays, BOTH for one the two share. `native` is whether
+  // the song's scale is of that side. `tier` is which part of the structure the ratio is: 1 the tonic (and its octave), 2 the
+  // fourth and fifth, 3 the rest of its side's 7-note core, 4 another root, 5 a supporting note, which is no root and plays
+  // alone; 0 a pitch class outside the gamut.
   enum class LatticeSide { NONE,
                            BOTH,
                            OTONAL,
