@@ -595,6 +595,10 @@ cellui::Dial & ClipGrid::dialAt(int track_id, int send) {
 void ClipGrid::setCursorTrack(int track_id) {
   const Song & song = getController().getSong();
   auto columns = song.getClipColumnIds();
+  if (track_id == song.getMasterTrack().getInternalId()) {
+    cursor_track_index_ = static_cast<int>(columns.size());
+    return;
+  }
   auto it = std::find(columns.begin(), columns.end(), track_id);
   // A track folded away is stood for by its group.
   if (it == columns.end()) {
@@ -755,6 +759,8 @@ bool ClipGrid::handleMouse(int row, int col, float fy, bool shift, bool release)
       const auto track_id = track_ids[static_cast<size_t>(target.column)];
       selectColumn(track_id);
       if (song.isGroupTrack(track_id) && target.launch && target.physical == -1) getController().toggleTrackCollapsed(track_id);
+    } else if (target.physical == -1 && group_callback_) {
+      group_callback_(song.getMasterTrack().getInternalId());
     }
     return true;
   }
@@ -1742,8 +1748,9 @@ ClipGrid::renderMasterColumn(const StyleProvider & styles, int x, int rows, bool
 
   // Header: the master has no Mute/Solo or Monitor - only leaf tracks do.
   auto & header_plane = header();
-  header_plane.setFgColor(styles.window_accent_fg_color);
-  header_plane.setBgColor(styles.heading_bg_color);
+  const bool header_pressed = isPressed(num_tracks, -1);
+  header_plane.setFgColor(header_pressed ? styles.highlight_fg_color : styles.window_accent_fg_color);
+  header_plane.setBgColor(header_pressed ? styles.row_pressed_bg_color : styles.heading_bg_color);
   header_plane.putstr(0, x, string(static_cast<size_t>(kColWidth), ' '));
   // One cell in, where a track's name starts after its colour chip.
   header_plane.putText(0, x + 1, kColWidth - 1, "Master", cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::ELLIPSIS});

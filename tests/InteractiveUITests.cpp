@@ -1550,24 +1550,101 @@ TEST(terminal_ui_pattern_heading_is_selected_by_the_release_and_never_drags) {
   CHECK(selected != idle && selected != pressed);
 }
 
-TEST(terminal_ui_pattern_heading_selects_the_master_where_it_has_a_column) {
+TEST(terminal_ui_pattern_heading_selects_the_master_in_the_arrangement) {
   HeadingFixture h(UI::View::ARRANGEMENT);
   const auto master = h.find("▸ master");
   CHECK(master.first > 0);
   h.mouse(master, true);
   h.mouse(master, false);
   CHECK(h.song.getCurrentTrackId() == h.song.getMasterTrack().getInternalId());
+}
 
-  // In Live View the editor has no column for it, and the track under the pointer is not taken for it.
-  HeadingFixture live(UI::View::LIVE);
-  const int before = live.song.getCurrentTrackId();
-  auto over = live.find("▸ master");
-  CHECK(over.first > 0);
-  over.second = live.find("◂ group").second;
-  CHECK(over.second > 0);
-  live.mouse(over, true);
-  live.mouse(over, false);
-  CHECK(live.song.getCurrentTrackId() == before);
+// In Live View the master has no column: it is selected as a group is, and nothing there reaches the last track's notes.
+TEST(terminal_ui_live_view_pattern_editor_selects_the_master) {
+  HeadingFixture h(UI::View::LIVE);
+  const int master_id = h.song.getMasterTrack().getInternalId();
+  const int last = h.song.getPlayableTrackIds().back();
+  Clip clip(last);
+  clip.setLength(16);
+  clip.getLeafPattern().setNote(0, 0, Note(5 * 53, 100, 0));
+  h.song.addClip(std::move(clip));
+  h.f.ui->step();
+  const auto note = [&] { return h.song.getClips(last)[0].getLeafPattern().getNote(0, 0); };
+
+  // The editor's heading is the one below the clip grid's.
+  const auto group = h.find("◂ group");
+  std::pair<int, int> master{group.first - 1, group.second};
+  CHECK(h.f.line(static_cast<size_t>(master.first)).find("master") != std::string::npos);
+  const auto idle = h.bg(master);
+  h.move(master);
+  CHECK(h.bg(master) != idle);
+  h.mouse(master, true);
+  CHECK(h.song.getCurrentTrackId() != master_id);
+  h.mouse(master, false);
+  for (int i = 0; i < 3; i++) h.f.ui->step();
+  CHECK(h.song.getCurrentTrackId() == master_id);
+
+  h.f.controller->sendCommand("toggle-edit-arm");
+  for (const char * name : {"kill-region", "clear-cell", "kill-row", "insert-row", "transpose-region-up", "yank", "toggle-mute"}) h.f.controller->sendCommand(name);
+  h.f.press('z');
+  h.f.press(cellui::Key::Delete);
+  for (int i = 0; i < 3; i++) h.f.ui->step();
+  CHECK(note().isNoteOn() && note().getValue() == 5 * 53);
+  CHECK(!dynamic_cast<const LeafTrack &>(*h.song.getMasterTrack().getChildByInternalId(last)).isMuted());
+  CHECK(h.song.getCurrentTrackId() == master_id);
+
+  // It is the stop after the last track, and stays selected from one view to the other.
+  h.f.press(cellui::Key::Left);
+  CHECK(h.song.getCurrentTrackId() == last);
+  h.f.press(cellui::Key::Right);
+  CHECK(h.song.getCurrentTrackId() == master_id);
+  h.f.controller->sendCommand("arrangement-view");
+  for (int i = 0; i < 3; i++) h.f.ui->step();
+  CHECK(h.song.getCurrentTrackId() == master_id);
+  h.f.controller->sendCommand("live-view");
+  for (int i = 0; i < 3; i++) h.f.ui->step();
+  CHECK(h.song.getCurrentTrackId() == master_id);
+}
+
+// Every view shows the group that was selected, and none takes one of its tracks for it.
+TEST(terminal_ui_a_view_switch_keeps_the_selected_group) {
+  HeadingFixture h(UI::View::LIVE);
+  const auto group = h.find("◂ group");
+  h.mouse(group, true);
+  h.mouse(group, false);
+  CHECK(h.song.getCurrentTrackId() == h.stack);
+  for (const char * view : {"arrangement-view", "live-view", "rack-view", "arrangement-view", "rack-view", "live-view"}) {
+    h.f.controller->sendCommand(view);
+    for (int i = 0; i < 3; i++) h.f.ui->step();
+    CHECK(h.song.getCurrentTrackId() == h.stack);
+  }
+}
+
+// The clip grid's header of the master selects it, as a track's does.
+TEST(terminal_ui_clip_grid_header_selects_the_master) {
+  HeadingFixture h(UI::View::LIVE);
+  const auto master = h.find("Master");
+  CHECK(master.first >= 0);
+  h.mouse(master, true);
+  h.mouse(master, false);
+  for (int i = 0; i < 3; i++) h.f.ui->step();
+  CHECK(h.song.getCurrentTrackId() == h.song.getMasterTrack().getInternalId());
+}
+
+// The master's box in the heading goes down over its own column, both lines of it.
+TEST(terminal_ui_pattern_heading_of_the_master_covers_its_effect_column) {
+  HeadingFixture h(UI::View::ARRANGEMENT);
+  const auto master = h.find("▸ master");
+  h.mouse(master, true);
+  h.mouse(master, false);
+  h.f.controller->sendCommand("toggle-track-collapse");
+  h.move({master.first + 8, master.second});
+  const auto top = h.f.line(static_cast<size_t>(master.first));
+  const int border = cellui::utf8::displayWidth(top.substr(0, top.rfind("│")));
+  for (int y = 0; y < 4; y++) {
+    for (int x = border - 4; x < border; x++) CHECK(h.bg({master.first + y, x}) == h.bg(master));
+    CHECK(h.bg({master.first + y, border}) != h.bg(master));
+  }
 }
 
 // Left and Right alone stop on a group, just before its first track.

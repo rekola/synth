@@ -1072,13 +1072,18 @@ InteractiveUI::initializeWidgets() {
     if (!pattern_editor_->isLiveMode()) return;
     auto & song = getController().getSong();
     const auto current = song.getCurrentTrackId();
+    if (current == song.getMasterTrack().getInternalId()) return void(commands_.execute("launch-scene")); // the master's slots are the scenes
     const int scene = pattern_editor_->getLiveScene(ChordStack::leadOf(song, current));
     getController().getClipPlayer().launchSlot(current, scene);
   });
   commands_.define(cellui::Command{"launch-scene"}, [this]() {
     if (!pattern_editor_->isLiveMode()) return;
     auto & song = getController().getSong();
-    getController().getClipPlayer().launchScene(pattern_editor_->getLiveScene(ChordStack::leadOf(song, song.getCurrentTrackId())), song.getPlayableTrackIds());
+    const auto playable = song.getPlayableTrackIds();
+    int track_id = ChordStack::leadOf(song, song.getCurrentTrackId());
+    // The master has no position of its own: the editor's cursor then stands on the last track's.
+    if (track_id == song.getMasterTrack().getInternalId() && !playable.empty()) track_id = playable.back();
+    getController().getClipPlayer().launchScene(pattern_editor_->getLiveScene(track_id), playable);
   });
   commands_.define(cellui::Command{"stop-all-clips"}, [this]() {
     getController().getClipPlayer().stopAllTracks();

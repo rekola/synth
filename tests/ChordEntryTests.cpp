@@ -2975,6 +2975,7 @@ TEST(chord_stack_row_line_in_live_view_covers_the_divider_between_its_tracks) {
       for (int i = 0; i < 8 && song.getCurrentTrackId() != id; i++) f.press(key, kModCtrl);
       CHECK(song.getCurrentTrackId() == id);
     };
+    go(f.parts[0], cellui::Key::Right); // the group is still the one selected
     // A track shows its rows once the cursor has moved on it.
     for (auto id : f.parts) {
       go(f.parts[0], cellui::Key::Left);

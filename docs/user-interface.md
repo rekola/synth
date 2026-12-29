@@ -745,6 +745,8 @@ removing or reordering the tracks changes it:
 
 To reach the group, move left or right, by columns or by tracks: it is a stop just before its
 first track. A click on the group's heading selects it too, here or in the clip grid.
+It stays selected when you switch views. The master is selected the same ways: by its heading,
+and in Live View's pattern editor as the last stop, after every track.
 A group has no effect column: effect commands belong to a track, an effect or the master.
 
 On the group the cursor covers every column of the stack and is as high as the edit step, and nothing changes its width.
