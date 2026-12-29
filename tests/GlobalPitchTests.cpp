@@ -49,6 +49,16 @@ struct Rig {
     auto arrangement = song.getArrangement();
     if (s.note_row >= 0) arrangement.setNote(s.note_row, ids[static_cast<size_t>(s.note_track)], 0, Note(referenceNoteFor(s.tuning), 100));
     for (auto & c : s.commands) arrangement.setCommand(c.row, ids[static_cast<size_t>(c.track)], Command(c.text));
+    start();
+  }
+
+  // The song of a file.
+  explicit Rig(const string & path) {
+    CHECK(song.open(path, InstrumentProvider()));
+    start();
+  }
+
+  void start() {
     mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
     state = make_unique<SongState>(config);
     state->initialize(song);
@@ -130,6 +140,43 @@ TEST(standard_pitch_sets_a4_in_every_tuning) {
     Rig high(s);
     high.play(1);
     CHECK_NEAR(high.measure() / f440, 2.0, 0.003);
+  }
+}
+
+// A 24-EDO song with every pitch class, tuned and untuned, is the same song and sounds the same after a save.
+TEST(a_24_edo_song_is_reopened_with_its_notes_and_pitches) {
+  const int kC4 = 5 * 24, kKey = kC4 + 18; // the key of A
+  const auto path = string(TESTS_SCRATCH_DIR) + "/every_24_edo_step.xml";
+  const char * corrections[] = {"", "+58", "-A8", ">14", "<18"}; // none, 5.5 and -10.5 cents, 20 and -24 cents
+  vector<Note> written;
+  for (int step = 0; step < 24; step++) {
+    Note note(kC4 + step, 100);
+    note.setFx(corrections[step % 5]);
+    written.push_back(note);
+  }
+  Song song(Tuning::EDO24, kKey);
+  song.addInstrument(make_unique<Oscillator>(WaveformType::SINE));
+  auto id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
+  for (int step = 0; step < 24; step++) song.getArrangement().setNote(4 * step, id, 0, written[static_cast<size_t>(step)]);
+  CHECK(song.save(path));
+
+  Rig rig(path);
+  filesystem::remove(path);
+  CHECK(rig.song.getTuning() == Tuning::EDO24);
+  CHECK(rig.song.getKey() == kKey);
+  const auto ids = rig.song.getPlayableTrackIds();
+  CHECK(ids.size() == 1);
+  if (ids.size() != 1) return;
+  for (int step = 0; step < 24; step++) {
+    const auto & note = written[static_cast<size_t>(step)];
+    const auto notes = rig.song.getArrangement().getNotes(4 * step, ids[0]);
+    CHECK(notes.size() == 1);
+    if (notes.size() != 1) return;
+    CHECK(notes[0].getValue() == note.getValue());
+    CHECK(notes[0].getFx() == note.getFx());
+    rig.play(3);                                                               // the note before has died away
+    const double cents = 50.0 * (step - 18) + note.getTuningCorrectionCents(); // from A4
+    CHECK_NEAR(1200.0 * log2(rig.measure() / 440.0), cents, 2.0);
   }
 }
 
