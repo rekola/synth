@@ -99,3 +99,37 @@ TEST(voice_leading_ends_the_note_with_no_partner_and_starts_the_extra_one) {
   aimed = hammer::voiceLead({0, 4, std::nullopt}, {1, 5, 9});
   CHECK(aimed[0] == 1 && aimed[1] == 5 && aimed[2] == 9);
 }
+
+
+TEST(automatic_articulation_duration_and_speed_are_distinct) {
+  const auto trombone = PitchArticulation::generalMidi(0, 57);
+  const auto ah = PitchArticulation::generalMidi(0, 52);
+  const auto ooh = PitchArticulation::generalMidi(0, 53);
+  const auto synth_voice = PitchArticulation::generalMidi(0, 54);
+  for (auto profile : {trombone, ah, ooh, synth_voice}) {
+    CHECK(hammer::articulationCode(profile, 100.0) == pitch_glide::defaultCode());
+    CHECK(hammer::articulationCode(profile, 1200.0) == pitch_glide::defaultCode());
+  }
+  const auto guitar = PitchArticulation::generalMidi(0, 25);
+  CHECK_NEAR(pitch_glide::milliseconds(hammer::articulationCode(guitar, 100.0)), 10.0, 0.18);
+  CHECK_NEAR(pitch_glide::milliseconds(hammer::articulationCode(guitar, 700.0)), 70.0, 1.26);
+  CHECK(hammer::articulationCode(guitar, 0.0) == 0);
+  CHECK(hammer::articulationCode(guitar, 0.1) == 1); // nonzero movement stays nonzero
+  CHECK(hammer::articulationCode(PitchArticulation::generalMidi(0, 0), 100.0) == -1);
+  CHECK(hammer::articulationCode(PitchArticulation::generalMidi(1, 0), 100.0) == pitch_glide::defaultCode());
+}
+
+TEST(interrupted_speed_articulation_estimates_the_dispatched_pitch_not_the_old_target) {
+  const auto guitar = PitchArticulation::generalMidi(0, 25);
+  const auto start = hammer::PitchMotion::Time{};
+  const int code = hammer::articulationCode(guitar, 1000.0);
+  const hammer::PitchMotion motion{0.0, 1000.0, start, code};
+  const auto when = start + std::chrono::milliseconds(20);
+  CHECK_NEAR(motion.at(when), 200.0, 4.0);
+  const double back = motion.at(when);
+  CHECK_NEAR(pitch_glide::milliseconds(hammer::articulationCode(guitar, back)), 20.0, 0.75);
+  CHECK(motion.at(start - std::chrono::milliseconds(1)) == 0.0);
+  CHECK(motion.at(start + std::chrono::seconds(1)) == 1000.0);
+  const hammer::PitchMotion immediate{0.0, 1000.0, start, 0};
+  CHECK(immediate.at(start) == 1000.0);
+}

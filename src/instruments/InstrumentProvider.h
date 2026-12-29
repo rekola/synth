@@ -18,7 +18,7 @@ inline bool isKitPath(std::string_view path) {
 class InstrumentProvider {
  public:
   void loadSoundFont(std::string filename, bool as_midi_default = true) {
-    auto sf = std::make_unique<SoundFont>(std::move(filename));
+    auto sf = std::make_unique<SoundFont>(std::move(filename), as_midi_default);
 
     if (as_midi_default) {
       // Every GM bank-0 program, under its canonical taxonomy path - see

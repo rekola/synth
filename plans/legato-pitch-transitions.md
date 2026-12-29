@@ -1,6 +1,6 @@
 # Reliable legato and instrument-specific pitch transitions
 
-**Status:** revised after independent review (request changes, addressed below). The plan and its implementation share one pull request; the reproducing tests are in, the fixes are not yet.
+**Status:** Phases 1–4 merged in #792. Phase 5 instrument defaults are a follow-up; listening and tuning the provisional defaults remain open.
 **Review baseline:** main `81ecc5d`; initial inspection at `663ccf62`. Recheck current main before each phase.
 
 ## Goal
@@ -105,6 +105,31 @@ First reproduce the review's four engine failures with deterministic tests; thei
 
 - After listening to phase 4, implement code-defined instrument profiles that derive a YGxx duration either directly or from pitch distance and predefined speed. Validate actual-pitch retargeting and resolved-duration recording for interrupted and uninterrupted bends. No new pattern command or row-gated continuation. Resolve the same policy for both gestures unless a code-only hammer-off override is justified. Tempo-linked defaults, if used, resolve to the explicit recorded wall-clock parameter.
 - Guitar hammer-on/slide tests should compare audible speeds over different intervals; trombone and Aahs/Oohs should reach together with no unwanted attack. Piano and unsupported instruments strike normally. Tune defaults by ear, not universal assumptions about an instrument family. No new profile editor/persistence or physical synthesis overhaul.
+
+#### Initial phase 5 implementation
+
+The resolved SoundFont bank/program supplies provisional defaults: GM
+bank 0 piano/chromatic percussion (0–15) strike; fretted guitar (24–30)
+uses 10,000 cents/s; fretless bass (35) uses 2,400 cents/s. The latter is
+a continuous-slide example, not a dedicated slide-guitar patch. Trombone,
+choir Aahs/Oohs, synth voice, and unclassified sounds use 45 ms. Built-in
+FM/other synths without a dedicated profile retain the existing default;
+the voice capability check remains authoritative. Non-GM banks and fonts loaded without GM mapping are not
+classified as GM; drum bank 128 strikes. No note attribute or second
+command. The one-child instrument wrapper and GenericInstrument forward
+the policy. For mixed-layer custom instruments, the default is 45 ms.
+
+The shared gesture resolver estimates pitch linearly in corrected cents
+using the previously dispatched, encoded duration. It selects a code
+for each actual leaf's farthest-moving note, and uses that code for the
+sound and the write. Step entry estimates along the authored row timeline
+(at the song tempo); a running transport, group take, or preview uses
+the gesture clock. A clock change starts from the previous target. These
+are duration estimates, not an audio-thread pitch read; an arpeggiated
+attack, buffering, swing or tempo automation and a separately timed
+step audition can differ from the estimate. The audio-side exact landing
+contract is unchanged. Hammer-off uses the same profile pending listening.
+No acoustic/physical accuracy or ear-tuned values are claimed.
 
 ## 4. Acceptance criteria and evidence
 

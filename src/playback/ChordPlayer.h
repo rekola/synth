@@ -121,6 +121,16 @@ class ChordPlayer {
   void sendNote(int track_id, int column, int note, int velocity, bool recorded = true, std::optional<double> correction = std::nullopt, double delay = 0.0);
   void stopNote(int track_id, int column, bool recorded = true);
   void glideNote(int track_id, int column, int note, int duration_code, std::optional<double> correction = std::nullopt);
+  // Resolve the instrument policy once per actual leaf track, with one
+  // YG duration for all its continuing voices. A negative code is a strike.
+  struct HammerPitch {
+    int column;
+    int from, to;
+    std::optional<std::size_t> from_ratio, to_ratio;
+    std::optional<hammer::PitchMotion> * motion;
+  };
+  std::map<int, int> hammerCodes(int track_id, const std::vector<HammerPitch> & pitches, std::optional<hammer::PitchMotion::Time> when = std::nullopt) const;
+  int hammerLeaf(int track_id, int column) const;
   // Whether the track is a group with a chord stack.
   bool isStack(int track_id) const;
   // Whether the player sounds a note sent to the track: an instrument, percussion, or a group through its chord stack.
@@ -152,6 +162,7 @@ class ChordPlayer {
     bool silent = false;                   // a bass key with Shift: its Tenor sounds, the Bass does not
     int take_step = -1;                    // the step a take has recorded its Tenor at
     std::vector<std::optional<int>> slots; // a bass key: the note of each column of its register, empty where the scale lacks it
+    std::vector<std::optional<std::size_t>> slot_ratios; // the corresponding initial tuning corrections
   };
   struct Body {
     int track_id = -1;
@@ -171,6 +182,7 @@ class ChordPlayer {
     std::optional<int> value;
     int column = -1; // where it sounds
     std::optional<std::size_t> ratio; // of the value
+    std::optional<hammer::PitchMotion> motion = std::nullopt;
   };
   struct LineKey {
     int key;

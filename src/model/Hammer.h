@@ -8,6 +8,9 @@
 #include <optional>
 #include <vector>
 
+#include "PitchArticulation.h"
+#include "PitchGlideDuration.h"
+
 // Hammering on and off: while a key is held, another key of the same kind (a bass key under a bass key, a chord key under a
 // chord key) moves the sounding notes to its own chord without striking them again, and releasing the newest one moves them
 // back to the one before it. These are the parts that need no editor or player.
@@ -15,6 +18,26 @@ namespace hammer {
 
 // Keys let go within this time of each other are let go together: no hammer-off is made for the newest of them.
 constexpr std::chrono::milliseconds kReleaseTogether{40};
+
+// Estimate the already dispatched movement on the gesture thread only.
+// The audio thread owns its real pitch. An estimate can affect the next
+// duration, never its landing pitch. Remember the *encoded* duration.
+struct PitchMotion {
+  using Time = std::chrono::steady_clock::time_point;
+  double from = 0.0, to = 0.0;
+  Time start{};
+  int code = 0;
+
+  double at(Time now) const {
+    if (code <= 0) return to;
+    const double elapsed = std::chrono::duration<double, std::milli>(now - start).count();
+    return std::lerp(from, to, std::clamp(elapsed / pitch_glide::milliseconds(code), 0.0, 1.0));
+  }
+};
+
+inline int articulationCode(PitchArticulation profile, double furthest_cents) {
+  return profile.mode == PitchArticulation::Mode::STRIKE ? -1 : pitch_glide::encode(profile.milliseconds(furthest_cents));
+}
 
 // What one column does in a hammer: its note before and after (none: nothing sounds there, or nothing is aimed there).
 struct Move {

@@ -196,3 +196,12 @@ three-character FX column, which can retain its JI correction.
   glide (unless the row is split or the notes use different tracks).
   Recording keeps the last target, preserves same-row note-ons over OFFs,
   and does not add YG merely for a strike replaced within its own row.
+
+
+Automatic keyboard hammers derive the recorded duration from the sound's
+code-defined articulation profile. Sustained sounds (including trombone,
+choir and synth voice) use a common duration, while GM fretted guitars
+and fretless bass derive it from their largest corrected pitch distance
+on the track. Sampled GM piano and chromatic percussion strike instead.
+These are automatic defaults only: explicit YG commands always mean
+the duration specified, regardless of the instrument's keyboard policy.

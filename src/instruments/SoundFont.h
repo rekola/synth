@@ -9,7 +9,7 @@ class SoundFontFile;
 
 class SoundFont : public InstrumentSet {
  public:  
-  explicit SoundFont(std::string filename) : filename_(std::move(filename)) {
+  explicit SoundFont(std::string filename, bool gm_articulation = false) : filename_(std::move(filename)), gm_articulation_(gm_articulation) {
     openFile();
   }
 
@@ -36,6 +36,7 @@ protected:
 private:
   std::string filename_;
   std::shared_ptr<SoundFontFile> sf_;
+  bool gm_articulation_ = false;
 };
 
 #endif

@@ -4,6 +4,8 @@
 #include "../Controller.h"
 #include "../model/Chords.h"
 #include "../model/LeafTrack.h"
+#include "../model/InstrumentTrack.h"
+#include "../model/JustIntonation.h"
 #include "../model/Song.h"
 
 #include <algorithm>
@@ -136,6 +138,59 @@ void ChordPlayer::glideNote(int track_id, int column, int note, int duration_cod
   auto event = make_unique<PlaybackControlEvent>(PlaybackControlEvent::GLIDE_NOTE, controller_.getCurrentSongName(), cell.first, cell.second, note, duration_code, constants::DEFAULT_NOTE_ON_VELOCITY);
   if (correction) event->setTuningCorrection(*correction);
   send(std::move(event));
+}
+
+int ChordPlayer::hammerLeaf(int track_id, int column) const {
+  return track_id == kPreviewTrack ? track_id : noteColumnOf(controller_.getSong(), track_id, column).first;
+}
+
+std::map<int, int> ChordPlayer::hammerCodes(int track_id, const std::vector<HammerPitch> & pitches, std::optional<hammer::PitchMotion::Time> when) const {
+  const auto & song = controller_.getSong();
+  const auto tuning = tuningOf(track_id).value_or(song.getTuning());
+  const int edo = std::max(1, edoStepsFor(tuning));
+  const auto corrections = just_intonation::scaleCorrectionsFor(tuning, song.getScale(), song.getKey());
+  const auto now = when.value_or(controller_.now());
+  auto cents = [&](int note, std::optional<std::size_t> ratio) {
+    auto correction = correctionForRatio(track_id, ratio);
+    if (!correction) correction = corrections.forNote(note);
+    return 1200.0 * note / edo + Note::quantizeTuningCorrection(correction.value_or(0.0)).value_or(0.0);
+  };
+  auto profile = [&](int leaf) -> PitchArticulation {
+    if (leaf == kPreviewTrack) {
+      auto & provider = controller_.getInstrumentProvider();
+      std::shared_ptr<Track> instrument = provider.tryGetByLiteralName(preview_instrument_);
+      if (!instrument) instrument = provider.resolvePath(preview_instrument_);
+      return instrument ? instrument->pitchArticulation() : PitchArticulation{};
+    }
+    const auto * track = song.getMasterTrack().getChildByInternalId(leaf);
+    const auto * inst_track = dynamic_cast<const InstrumentTrack *>(track);
+    if (inst_track) {
+      const auto * instrument = song.getInstrumentPool().getByIndex(inst_track->getInstrumentId());
+      if (instrument) return instrument->pitchArticulation();
+    }
+    return {};
+  };
+  // Work out all distances before changing any estimate. One duration
+  // per leaf (not per note) keeps choral/chord motion coordinated and
+  // preserves the existing effect-column model.
+  std::map<int, double> furthest;
+  struct Motion { int leaf; double from, to; };
+  std::vector<Motion> motions;
+  for (const auto & pitch : pitches) {
+    const int leaf = hammerLeaf(track_id, pitch.column);
+    const double from = *pitch.motion ? (*pitch.motion)->at(now) : cents(pitch.from, pitch.from_ratio);
+    const double to = cents(pitch.to, pitch.to_ratio);
+    furthest[leaf] = std::max(furthest[leaf], std::fabs(to - from));
+    motions.push_back({leaf, from, to});
+  }
+  std::map<int, int> codes;
+  for (const auto & [leaf, distance] : furthest)
+    codes[leaf] = hammer::articulationCode(profile(leaf), distance);
+  for (size_t i = 0; i < pitches.size(); ++i) {
+    const auto & motion = motions[i];
+    *pitches[i].motion = hammer::PitchMotion{motion.from, motion.to, now, codes.at(motion.leaf)};
+  }
+  return codes;
 }
 
 void ChordPlayer::playNote(int track_id, int column, int note, std::optional<double> correction, int percent) {
@@ -481,6 +536,7 @@ void ChordPlayer::strike(int key, int track_id, int first_column, int note, std:
     h.ratio = ratio;
     h.order = next_order_++;
     h.slots = {note};
+    h.slot_ratios = {ratio};
     // Shift gives the Tenor and its closing note.
     if (tenor_key) {
       chords::ScaleChords scale(song.getScale(), *tuning, song.getKey());
@@ -501,18 +557,18 @@ void ChordPlayer::strike(int key, int track_id, int first_column, int note, std:
         h.silent = true;
         h.column = first_column;
         h.slots.clear();
+        h.slot_ratios = {std::nullopt};
         h.slots.push_back(std::nullopt); // the Bass column: nothing sounds there
         for (size_t i = 1; i < levels.upper.size(); i++) {
           const auto & upper_note = levels.upper[i];
-          if (upper_note)
-            h.slots.push_back(upper_note->value);
-          else
-            h.slots.push_back(std::nullopt);
+          h.slots.push_back(upper_note ? std::optional<int>(upper_note->value) : std::nullopt);
+          h.slot_ratios.push_back(upper_note ? std::optional<std::size_t>(upper_note->ratio) : std::nullopt);
         }
         std::vector<chords::Column> columns(levels.upper.begin() + 1, levels.upper.end());
         if (supplied) {
           columns.pop_back();
           h.slots.pop_back();
+          h.slot_ratios.pop_back();
         }
         std::vector<chords::Spread> spreads(levels.spread.size() > 1 ? levels.spread.begin() + 1 : levels.spread.end(), levels.spread.end());
         Held * target = nullptr;
@@ -831,6 +887,7 @@ bool ChordPlayer::startLine(Line & line, bool bass, int track_id, bool shifted) 
     for (size_t i = 0; i < base->slots.size(); i++) {
       Slot slot;
       slot.value = base->slots[i];
+      if (i < base->slot_ratios.size()) slot.ratio = base->slot_ratios[i];
       if (slot.value) slot.column = i == 0 ? base->column : (extra < base->extra.size() ? base->extra[extra++] : -1);
       line.slots.push_back(slot);
     }
@@ -939,11 +996,20 @@ void ChordPlayer::hammerTo(Line & line, bool bass, const LineKey & target) {
     for (const auto & aim : result.columns) if (aim && aim->value == value) return correctionForRatio(line.track_id, aim->ratio);
     return std::nullopt;
   };
+  std::vector<HammerPitch> pitches;
+  for (size_t i = 0; i < moves.size(); ++i) {
+    auto & slot = line.slots[i];
+    if (moves[i].glides())
+      pitches.push_back({slot.column, *moves[i].from, *moves[i].to, slot.ratio, ratioAt(*moves[i].to), &slot.motion});
+  }
+  const auto codes = hammerCodes(line.track_id, pitches);
   for (size_t i = 0; i < moves.size(); i++) {
     auto & slot = line.slots[i];
     const int to = moves[i].to.value_or(0);
     if (moves[i].glides()) {
-      glideNote(line.track_id, slot.column, to, pitch_glide::defaultCode(), correctionAt(to));
+      const int code = codes.at(hammerLeaf(line.track_id, slot.column));
+      if (code >= 0) glideNote(line.track_id, slot.column, to, code, correctionAt(to));
+      else playNote(line.track_id, slot.column, to, correctionAt(to));
       slot.value = moves[i].to;
       slot.ratio = ratioAt(to);
     } else if (moves[i].ends()) {

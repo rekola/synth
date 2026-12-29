@@ -12,6 +12,7 @@
 #include "ParameterDescriptor.h"
 #include "Routing.h"
 #include "Tuning.h"
+#include "PitchArticulation.h"
 
 #include <span>
 #include <string_view>
@@ -64,6 +65,12 @@ class Track : public StatefulSongObject {
   // sets an explicit extent on the track.
   virtual float getDefaultExtent() const {
     return getChildren().empty() ? 0.0f : getChildren()[0]->getDefaultExtent();
+  }
+
+  // Automatic legato policy of the underlying sound. Wrappers forward it
+  // like extent; an arbitrary multi-layer synth keeps the common default.
+  virtual PitchArticulation pitchArticulation() const {
+    return getChildren().size() == 1 ? getChildren()[0]->pitchArticulation() : PitchArticulation{};
   }
 
   // The string a UI should show for this node - never persisted, purely
