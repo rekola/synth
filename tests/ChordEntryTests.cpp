@@ -30,6 +30,10 @@
 #include "../src/ui/NoteText.h"
 #include "../src/playback/NoteRoute.h"
 #include "../src/model/InstrumentTrack.h"
+#include "../src/ambisonic/Mixer.h"
+#include "../src/ambisonic/MixerFactory.h"
+#include "../src/instruments/Oscillator.h"
+#include "../src/state/SongState.h"
 
 #include <cellui/Graph.h>
 
@@ -2559,6 +2563,67 @@ TEST(while_recording_a_hammer_is_written_on_the_transport_rows) {
   CHECK(f.alto(6) == (V{C, E, G, Asu}));
   CHECK(glideAt(f, 6) >= 0);
   CHECK(f.blank(1) && f.blank(5));
+}
+
+// A key hammered on late in a row still brings its note all the way when the song is played: the recorded cells, played by a
+// sine, end on the note the key gave.
+TEST(a_hammer_recorded_late_in_a_row_reaches_its_note) {
+  for (double at : {0.0, 0.5, 0.9}) {
+    ChordFixture f;
+    f.group();
+    f.press(' ');
+    transportAt(f, 0);
+    f.down('z');
+    f.wait();
+    PlaybackInfo info = f.controller->getPlaybackInfo();
+    info.setAbsolutePos(4);
+    info.setSampleInterval(1000);
+    info.setSamplePos(static_cast<int>(at * 1000));
+    f.controller->setPlaybackInfo(info);
+    f.ui->step();
+    f.down('v'); // C to F, 22 steps
+    f.wait();
+
+    constexpr int kRows = 16;
+    Song song(Tuning::EDO53);
+    song.addInstrument(std::make_unique<Oscillator>(WaveformType::SINE));
+    const int id = song.addTrack(std::make_unique<InstrumentTrack>(0)).getInternalId();
+    auto arrangement = song.getArrangement();
+    Note last;
+    for (int r = 0; r < kRows; r++) {
+      const auto recorded = resolveEditTarget(f.controller->getSong(), f.track_id, r);
+      const auto note = recorded.pattern->getNote(recorded.effective_row, 0);
+      if (note.hasContent()) arrangement.setNote(r, id, 0, note);
+      if (note.isNoteOn()) last = note;
+      for (auto & command : recorded.pattern->getCommandsAt(recorded.effective_row)) {
+        if (command.isDefined()) arrangement.setCommand(r, id, command);
+      }
+    }
+    CHECK(last.isNoteOn() && last.getValue() == kC - kBassOffset + F);
+
+    ChannelConfiguration config(44100, 1);
+    auto mixer = createMixer(config, MixerType::AMBISONIC_STEREO);
+    SongState state(config);
+    state.initialize(song);
+    state.setIsPlaying(true);
+    const int row = config.getSampleInterval(song.getTempo());
+    state.renderBlock(kRows * row - 1, song, *mixer);
+    const auto out = mixer->encode();
+    const float * left = out.getChannelData(0);
+    // The pitch of the last four rows, from the rising zero crossings.
+    double first = -1.0, final = -1.0;
+    int periods = -1;
+    for (int i = (kRows - 4) * row; i < kRows * row - 1; i++) {
+      if (!(left[i - 1] < 0 && left[i] >= 0)) continue;
+      final = i - static_cast<double>(left[i]) / (static_cast<double>(left[i]) - static_cast<double>(left[i - 1]));
+      if (periods < 0) first = final;
+      periods++;
+    }
+    CHECK(periods > 10);
+    const double hz = 44100.0 * periods / (final - first);
+    const double wanted = static_cast<double>(getFrequencyFor(Tuning::EDO53, last.getValue())) * std::exp2(last.getTuningCorrectionCents() / 1200.0);
+    CHECK_NEAR(static_cast<float>(1200.0 * std::log2(hz / wanted)), 0.0f, 2.0f); // cents
+  }
 }
 
 // A terminal that reports no releases cannot tell a key is held: no hammering.
