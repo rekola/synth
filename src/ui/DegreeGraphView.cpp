@@ -2,6 +2,7 @@
 
 #include "../Controller.h"
 #include "../model/Gamut.h"
+#include "NoteText.h"
 
 #include <algorithm>
 #include <fmt/format.h>
@@ -55,6 +56,16 @@ class DegreeGraphModel : public cellui::GraphModel {
 
   std::shared_ptr<const cellui::GraphTopology> topology() const override { return topology_; }
   std::string label(uint32_t node) const override { return labels_[node]; }
+  // The comma arrows in their hues, as faint as the name; a dimmed name has none.
+  cellui::TextEmphasis labelEmphasis(uint32_t node) const override {
+    const uint8_t color = (*colors_)[node];
+    if (color == kDimmed) return {};
+    auto emphasis = commaEmphasis(labels_[node], synthStyles(plane_));
+    if (color >= kFaint) {
+      for (auto & hue : emphasis.colors) hue = hue.blend(kFaintMix, plane_.getStyles().window_bg_color);
+    }
+    return emphasis;
+  }
   std::optional<uint64_t> nodeKey(uint32_t node) const override { return keys_[node]; }
   std::shared_ptr<const std::vector<uint8_t>> nodeColors() const override { return colors_; }
   std::vector<Paint> palette() const override {

@@ -27,6 +27,7 @@
 #include "../src/model/SampleTrack.h"
 
 #include "../src/playback/KeyboardNotes.h"
+#include "../src/ui/NoteText.h"
 #include "../src/playback/NoteRoute.h"
 #include "../src/model/InstrumentTrack.h"
 
@@ -5715,6 +5716,19 @@ TEST(the_live_degree_graph_leaves_the_auditioned_chord_when_the_transport_starts
   CHECK(f.degree() == "G");
   f.play('q'); // played over the song: not part of it
   CHECK(f.degree() == "G");
+}
+
+// A comma arrow has its hue by itself and in a sharp or flat, and nothing else in the text does.
+TEST(comma_emphasis_marks_each_arrow_by_itself_or_in_an_accidental) {
+  const ::StyleProvider styles;
+  for (auto [arrow, up] : {std::pair{"↑", true}, {"\U0001D130", true}, {"\U0001D12C", true}, {"↓", false}, {"\U0001D131", false}, {"\U0001D12D", false}}) {
+    const auto emphasis = commaEmphasis("A" + std::string(arrow) + " 7/4", styles);
+    CHECK(emphasis.ranges.size() == 1 && emphasis.colors.size() == 1 && !emphasis.bold);
+    if (emphasis.ranges.size() != 1 || emphasis.colors.size() != 1) continue;
+    CHECK(emphasis.ranges[0] == std::pair(1, 1 + static_cast<int>(std::strlen(arrow))));
+    CHECK(emphasis.colors[0] == (up ? styles.comma_up_color : styles.comma_down_color));
+  }
+  CHECK(commaEmphasis("A♯ 5/3", styles).empty());
 }
 
 // A press in the panel sounds the degree's Tenor while the button is down, with Shift its Alto, and the stopped song's

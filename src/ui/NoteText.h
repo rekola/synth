@@ -4,6 +4,7 @@
 #include "StyleProvider.h"
 
 #include <cellui/StyledText.h>
+#include <cellui/TextStyle.h>
 #include <string>
 #include <string_view>
 
@@ -39,6 +40,22 @@ inline cellui::StyledLine styledNoteText(const std::string & text, const StylePr
   }
   flush();
   return line;
+}
+
+// The same comma arrows as parts of `text`, for what the display lays out as one text.
+inline cellui::TextEmphasis commaEmphasis(const std::string & text, const StyleProvider & styles) {
+  cellui::TextEmphasis emphasis;
+  emphasis.bold = false;
+  int at = 0;
+  for (auto & span : styledNoteText(text, styles).spans) {
+    const int end = at + static_cast<int>(span.text.size());
+    if (span.color) {
+      emphasis.ranges.push_back({at, end});
+      emphasis.colors.push_back(*span.color);
+    }
+    at = end;
+  }
+  return emphasis;
 }
 
 #endif
