@@ -431,20 +431,21 @@ Color padTrackColor(int ordinal) {
   }
 
   // A pad of the 53-EDO lattice over the whole gamut (LaunchpadLayout::latticeNote()): hue says which side the note is
-  // on (yellow to orange for the notes both scales share), saturation whether the song's own scale has it and then whether
-  // it is in the core, and a pitch class of no note grey. Only hue and saturation survive padColor(), and green stays out of it (see
+  // on (yellow to orange for the notes both scales share), saturation whether it is a root, whether the song's own scale has it
+  // and whether it is in the core, and a pitch class of no note grey. Only hue and saturation survive padColor(), and green stays out of it (see
   // consonanceColor()).
   Rgb latticeColor(const LaunchpadLayout::LatticeNote & note, int pitch_class) {
     using Side = LaunchpadLayout::LatticeSide;
     if (note.side == Side::NONE) return hslToRgb({0.0f, 0.0f, 0.5f});
     if (note.side == Side::BOTH) {
       if (note.tier == 1) return hslToRgb({50.0f, 1.0f, 0.5f});          // yellow, as the tonic always was
-      if (note.tier >= 4) return hslToRgb({36.0f, 0.45f, 0.5f});         // the tritones and the shared 9/7 and 14/9
       return hslToRgb({pitch_class <= 26 ? 12.0f : 24.0f, 0.85f, 0.5f}); // the fourth and the fifth, apart in hue
     }
-    // The side is the hue (otonal magenta, utonal blue), the song's own core the full saturation and the other scale's notes the palest.
+    // The side is the hue (otonal magenta, utonal blue), the song's own core the full saturation, then its other roots,
+    // the other scale's roots and the supporting notes, which are no roots.
     auto hue = note.side == Side::OTONAL ? 320.0f : 210.0f;
-    auto saturation = !note.native ? 0.4f : note.tier <= 3 ? 1.0f
+    auto saturation = note.tier >= 5 ? 0.2f : !note.native ? 0.4f
+                                          : note.tier <= 3 ? 1.0f
                                                            : 0.7f;
     return hslToRgb({hue, saturation, 0.5f});
   }
@@ -1933,7 +1934,7 @@ void LaunchpadManager::handlePadEvent(const LaunchpadPadEvent & ev, Controller &
   if (ev.getKind() == LaunchpadPadEvent::PRESS && recording_track_ids.empty() &&
       controller.getFocusedClipTrackId() < 0 && (stack || !controller.isArrangementRecordArmed())) {
     auto velocity7 = LaunchpadProtocol::getModelInfo(ev.getModel()).velocity_sensitive ? ev.getVelocity() : 100;
-    // The pad's gamut note, so a chord is built on its ratio: the scale's own, or the other side's for a pad out of the scale.
+    // The pad's gamut note, so a chord is built on its ratio: the scale's own, else the other scale's, else a supporting note.
     std::optional<std::size_t> ratio;
     if (auto track = song.getMasterTrack().getChildByInternalId(track_id)) {
       ratio = chords::ScaleChords(song.getScale(), song.getTuningForTrack(*track), song.getKey()).noteAt(note_value);

@@ -419,75 +419,51 @@ TEST(send_dial_points_apart_for_every_fader_row) {
 
 // ---- The 53-EDO lattice ----
 
-TEST(lattice_tiers_count_the_notes_of_each_step_of_the_scale) {
+TEST(lattice_pads_tell_roots_of_either_scale_from_supporting_notes) {
   for (bool utonal : {false, true}) {
-    map<int, int> count;
-    for (int pc = 0; pc < 53; pc++) count[latticeTier(pc, utonal)]++;
-    CHECK(count[1] == 1); // the tonic
-    CHECK(count[2] == 2); // the fourth and the fifth
-    CHECK(count[3] == 4); // the rest of the core
-    CHECK(count[4] == 10); // the other notes of the scale
-    CHECK(count[0] == 53 - 17); // a borrowed-only note is no note of the scale
+    map<int, int> own, other; // by tier
+    for (int pc = 0; pc < 53; pc++) {
+      const auto note = latticeNote(pc, utonal);
+      (note.native ? own : other)[note.tier]++;
+    }
+    CHECK(own[1] == 1);         // the tonic
+    CHECK(own[2] == 2);         // the fourth and the fifth
+    CHECK(own[3] == 4);         // the rest of the core
+    CHECK(own[4] == 10);        // the scale's other roots
+    CHECK(other[3] == 4);       // the other scale's core
+    CHECK(other[4] == 8);       // and its other roots, less the two on keys of the song's own
+    CHECK(other[0] == 53 - 47); // no note of the gamut
+    CHECK(own[5] + other[5] == 47 - 29);
   }
   // Otonal C: D♯ E A A♯↑ are the core; utonal C: E𝄫 E♭ A♭ B𝄫.
-  for (int pc : {12, 17, 39, 43}) CHECK(latticeTier(pc, false) == 3);
-  for (int pc : {10, 14, 36, 41}) CHECK(latticeTier(pc, true) == 3);
-  CHECK(latticeTier(22, false) == 2 && latticeTier(31, false) == 2);
-}
-
-TEST(lattice_notes_cover_the_whole_gamut_and_name_their_side) {
   for (bool utonal : {false, true}) {
-    int count[4] = {0, 0, 0, 0};
-    for (int pc = 0; pc < 53; pc++) count[static_cast<int>(latticeNote(pc, utonal).side)]++;
-    // The exactly shared notes only: two ratios on one step are the song's own side.
-    CHECK(count[static_cast<int>(LatticeSide::BOTH)] == 7);
-    CHECK(count[static_cast<int>(LatticeSide::NONE)] == 53 - 25);
+    for (int pc : {12, 17, 39, 43}) CHECK(latticeNote(pc, utonal).tier == 3 && latticeNote(pc, utonal).side == LatticeSide::OTONAL);
+    for (int pc : {10, 14, 36, 41}) CHECK(latticeNote(pc, utonal).tier == 3 && latticeNote(pc, utonal).side == LatticeSide::UTONAL);
+    for (int pc : {0, 22, 31}) CHECK(latticeNote(pc, utonal).side == LatticeSide::BOTH && latticeNote(pc, utonal).native);
+    // Two roots on one step are the song's own.
     for (int pc : {5, 48}) CHECK(latticeNote(pc, utonal).side == (utonal ? LatticeSide::UTONAL : LatticeSide::OTONAL));
-  }
-  // Otonal C: E (5/4) is otonal and E♭ (6/5) utonal, whichever scale the song is in.
-  for (bool utonal : {false, true}) {
-    CHECK(latticeNote(17, utonal).side == LatticeSide::OTONAL);
-    CHECK(latticeNote(14, utonal).side == LatticeSide::UTONAL);
+    // 9/8 and 16/9 are not hidden by the supporting notes on their steps.
+    CHECK(latticeNote(9, utonal).tier == 4 && latticeNote(9, utonal).side == LatticeSide::OTONAL);
+    CHECK(latticeNote(44, utonal).tier == 4 && latticeNote(44, utonal).side == LatticeSide::UTONAL);
   }
 }
 
-// One geometry for every scale: 4 steps right, 9 up, the tonic on the fourth pad of the second row. Notes a 9/8 apart are one
-// above the other.
-TEST(lattice_puts_every_note_of_the_gamut_between_the_tonic_and_its_octave) {
-  CHECK(noteForPad(kGamutLattice, 3, 1, 1000) == 1000);
-  std::map<int, std::pair<int, int>> pads; // steps above the tonic, within the octave
+// One geometry for every scale: 5 steps right, 9 up. Notes a 9/8 apart are one above the other.
+TEST(lattice_has_a_pad_for_every_note_and_every_root_of_the_gamut) {
+  CHECK(noteForPad(kGamutLattice, 4, 2, 1000) == 1000);
+  std::set<int> pads; // steps above the tonic, octaves ignored
   for (int y = 0; y < 8; y++) {
     for (int x = 0; x < 8; x++) {
       const int step = noteForPad(kGamutLattice, x, y, 0);
-      CHECK(step == 4 * (x - 3) + 9 * (y - 1));
-      if (step >= 0 && step <= 53) CHECK(pads.emplace(step, std::pair(x, y)).second);
+      CHECK(step == 5 * (x - 4) + 9 * (y - 2));
+      pads.insert(((step % 53) + 53) % 53);
     }
   }
-  std::set<int> gamut_steps;
+  std::set<int> gamut_steps, root_steps;
   for (const auto & note : gamut::kExtendedDiamond) {
     gamut_steps.insert(note.ratio.steps(53));
-    CHECK(pads.contains(note.ratio.steps(53)));
+    if (note.degree) root_steps.insert(note.ratio.steps(53));
   }
-  CHECK(gamut_steps.size() == 25);       // 27 ratios, two pairs of them on one step
-  CHECK(pads.at(53) == std::pair(5, 6)); // the tonic's octave
-  for (auto [low, high] : std::vector<std::pair<Ratio, Ratio>>{{{1, 1}, {9, 8}}, {{4, 3}, {3, 2}}, {{5, 3}, {15, 8}}}) {
-    const auto from = pads.at(low.steps(53)), to = pads.at(high.steps(53));
-    CHECK(from.first == to.first && from.second + 1 == to.second);
-  }
-}
-
-// The scale of the song says which notes of the lattice are its own, not where they are.
-TEST(lattice_notes_say_which_are_the_songs_own) {
-  for (bool utonal : {false, true}) {
-    int native = 0;
-    for (int pc = 0; pc < 53; pc++) {
-      const auto note = latticeNote(pc, utonal);
-      native += note.native;
-      CHECK(note.native == (latticeTier(pc, utonal) > 0));
-      if (note.side == LatticeSide::BOTH) CHECK(note.native);
-      if (note.side == LatticeSide::OTONAL) CHECK(note.native == !utonal);
-      if (note.side == LatticeSide::UTONAL) CHECK(note.native == utonal);
-    }
-    CHECK(native == 17);
-  }
+  CHECK(gamut_steps.size() == 47 && root_steps.size() == 29);
+  CHECK(std::includes(pads.begin(), pads.end(), gamut_steps.begin(), gamut_steps.end()));
 }

@@ -371,8 +371,8 @@ PatternEditor::PatternEditor(cellui::Plane & parent)
       if (clipboard_.scope == SelectionScope::TRACK) {
         pastePatternBlock(*grid, cells, context_length, point.row, track_ids, current_cursor.track);
       } else if (stack && clipboard_.scope == SelectionScope::NOTE_COLUMN) {
-        ensureColumns(group_id_, 0);
         pasteStackBlock(*grid, *stack, cells, context_length, point.row);
+        ensureColumns(group_id_, 0);
       } else if (clipboard_.scope == SelectionScope::NOTE_COLUMN) {
         auto track_id = track_ids[static_cast<size_t>(current_cursor.track)];
         auto track_info = getTrackInfoFor(song, track_id);
@@ -2746,15 +2746,13 @@ void PatternEditor::selectGroup(int group_id) {
       for (auto child : stack->children()) scene_source_->selectClip(child);
     }
   }
-  const Song & song = getController().getSong();
-  const bool refused = song.isTrackPinned() && song.getCurrentTrackId() != group_id; // render() takes the cursor back
-  if (!refused && chords::hasChords(song.getScale())) ensureColumns(group_id, 0);
 }
 
 void PatternEditor::ensureColumns(int track_id, int columns) {
   auto & controller = getController();
   if (auto stack = ChordStack::of(controller.getSong(), track_id)) {
-    for (auto child : stack->children()) controller.ensureNoteColumns(child, stack->columnsOf(child));
+    // A register gets its columns with its first notes: one that is never played takes no room.
+    for (auto child : stack->children()) controller.ensureNoteColumns(child, std::min(stack->columnsOf(child), usedNoteColumns(controller.getSong(), child)));
   } else {
     controller.ensureNoteColumns(track_id, columns);
   }
@@ -5322,7 +5320,6 @@ void PatternEditor::syncNoteColumns(const Song & song) {
     getController().trimNoteColumns(columns_track_id_);
   }
   columns_track_id_ = track_id;
-  if (group_id_ >= 0 && chords::hasChords(song.getScale())) ensureColumns(group_id_, 0);
 }
 
 Note PatternEditor::chordNote(const Song & song, int value) const {

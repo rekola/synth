@@ -3,11 +3,13 @@
 
 #include <algorithm>
 #include <array>
-#include <span>
+#include <cmath>
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Gamut.h"
@@ -181,12 +183,12 @@ static inline Scale scaleFromString(const std::string & text) {
 // and minor the duodene, otonal and utonal the extended diamond, the seven
 // Babylonian modes the Pythagorean gamut. The maqamat and NONE have none: they
 // are tempered and get no tuning corrections. The scale itself is a selection
-// from its gamut. Otonal is the extended diamond's notes of its side (or of
-// both), seventeen of them:
-// 1/1 21/20 15/14 9/8 7/6 5/4 9/7 4/3 7/5 10/7 3/2 14/9 5/3 7/4 9/5 15/8 27/14
-// (C C♯↑ D♭↓ D D♯ E F♭ F F♯↑ G♭↓ G G♯ A A♯↑ B♭ B B♯↓); utonal is its mirror
-// image, 1/1 28/27 16/15 10/9 8/7 6/5 9/7 4/3 7/5 10/7 3/2 14/9 8/5 12/7 16/9
-// 28/15 40/21 (C C♯ D♭↓ D↓ E𝄫 E♭ F♭ F F♯↑ G♭↓ G G♯ A♭ B𝄫 B♭↓ B B↑).
+// from its gamut. Otonal is the seventeen melodic degrees on the extended diamond's otonal side
+// (JustScale::contains()), which has seventeen supporting notes more (JustScale::isNative()):
+// 1/1 15/14 9/8 7/6 49/40 5/4 21/16 4/3 27/20 7/5 35/24 3/2 49/30 5/3 7/4 9/5 15/8
+// (C D♭↓ D D♯ D𝄪 E F↓ F F↑ F♯↑ F𝄪 G G𝄪 A A♯↑ B♭ B); utonal is its mirror image,
+// 1/1 16/15 10/9 8/7 6/5 60/49 4/3 48/35 10/7 40/27 3/2 32/21 8/5 80/49 12/7 16/9 28/15
+// (C D♭↓ D↓ E𝄫 E♭ F𝄫 F G𝄫 G♭↓ G↓ G A𝄫 A♭ A♭↑ B𝄫 B♭↓ B).
 // The terms are Partch's, though his otonalities
 // are chords, not these scales. Each Babylonian mode is seven notes of the
 // Pythagorean gamut, 3-limit and meant for 53-EDO only (scaleSupportsTuning());
@@ -267,7 +269,7 @@ static_assert(allInGamut(kMinorRatios, gamut::kDuodene));
 
 struct JustScale {
   std::span<const GamutNote> gamut;
-  std::optional<GamutSide> side; // nullopt: every note of the gamut
+  std::optional<GamutSide> side; // the scale is the degrees of this side; nullopt: of the gamut
   // When not empty, exactly these ratios are the scale (side unused);
   // allInGamut() checks them against the gamut.
   std::span<const Ratio> only = {};
@@ -278,11 +280,21 @@ struct JustScale {
     for (const auto & note : gamut) {
       if (note.ratio != ratio) continue;
       if (!only.empty()) return std::find(only.begin(), only.end(), ratio) != only.end();
-      return !side || note.side == GamutSide::BOTH || note.side == *side;
+      return note.degree && (!side || onSide(note.side, *side));
     }
     return false;
   }
   constexpr bool contains(const GamutNote & note) const { return contains(note.ratio); }
+  // Whether a note of the gamut is on the scale's harmonic side, a degree or a supporting note. A scale that has no side has
+  // its own notes only.
+  constexpr bool isNative(const GamutNote & note) const { return side ? onSide(note.side, *side) : contains(note); }
+  // Which of the gamut's notes on one key a note there is by default, the lowest first: a degree of the scale, one of another
+  // scale, a supporting note of the scale's side, any other. Of two alike the one nearer to the key.
+  constexpr int keyPriority(const GamutNote & note) const {
+    return contains(note) ? 0 : note.degree          ? 1
+                            : side && isNative(note) ? 2
+                                                     : 3;
+  }
 };
 
 static inline bool isBabylonianMode(Scale scale) {
@@ -335,6 +347,32 @@ constexpr std::optional<JustScale> justScale(Scale scale) {
   return std::nullopt;
 }
 
+// Of the gamut's notes on one key, the one a written correction means: the nearest. A correction too large to be stored in
+// fractions of a cent is a whole number of them, which two ratios 2401/2400 (0.7 cents) apart can share: then the one a note
+// on the key is by default (JustScale::keyPriority()).
+class CorrectedNote {
+ public:
+  explicit CorrectedNote(double cents) : cents_(cents), whole_(cents == std::round(cents)) {}
+  // Whether this note is a better answer than those offered before it.
+  bool offer(double correction_cents, int priority) {
+    // Finer than a comma, wider than a correction written in whole cents.
+    constexpr double kTolerance = 1.0;
+    const double off = std::fabs(correction_cents - cents_);
+    if (off > kTolerance) return false;
+    const Rank rank{whole_ && off <= 0.5 ? priority : kFar, off};
+    if (best_ && !(rank < *best_)) return false;
+    best_ = rank;
+    return true;
+  }
+
+ private:
+  using Rank = std::pair<int, double>;
+  static constexpr int kFar = 4; // after every priority
+  double cents_;
+  bool whole_;
+  std::optional<Rank> best_;
+};
+
 // Exact scale identities must occupy distinct pitch-class keys for a tuning
 // to represent the complete scale with one fixed ratio on each key.
 inline bool hasDistinctScaleSteps(const JustScale & scale, int edo) {
@@ -351,8 +389,11 @@ inline bool hasDistinctScaleSteps(const JustScale & scale, int edo) {
 
 // The historic modes specifically require 53-EDO's Pythagorean notation.
 // Other rational scales require distinct keys; the gamut itself may collide.
+// Otonal and utonal are the exception: two of their degrees share a key in every
+// tuning but 53-EDO, and are entered with a correction each.
 static inline bool scaleSupportsTuning(Scale scale, Tuning tuning) {
   if (isBabylonianMode(scale) && tuning != Tuning::EDO53) return false;
+  if (scale == Scale::OTONAL || scale == Scale::UTONAL) return tuning == Tuning::EDO19 || tuning == Tuning::EDO31 || tuning == Tuning::EDO53;
   if (auto just = justScale(scale)) return hasDistinctScaleSteps(*just, edoStepsFor(tuning));
   return true;
 }
@@ -380,7 +421,7 @@ static inline std::vector<std::size_t> scaleGamutIndices(Scale scale) {
 // note-name syntax. Empty for Scale::NONE. Song::getScaleDegreesWindow()
 // resolves a maqām's names in the song's tuning; a scale with a gamut it takes
 // from the ratios instead, since a name read in a tuning that ignores the arrow
-// can land on another step (otonal B♯↓ is B♯'s step in 31-EDO, and the
+// can land on another step (the
 // Babylonian modes' E, A and B♭ carry arrows). The names are what note entry
 // and the docs spell those degrees with.
 static inline std::vector<std::string_view> scaleDegreeNames(Scale scale) {

@@ -178,9 +178,12 @@ TEST(chords_one_note_is_completed_to_the_chord_it_anchors) {
   CHECK(two.chords[1].name == "C subharmonic fifth");
 
   // A note whose chord ends at the fifth has that as its Tenor, and no more than what the library offers of three notes and over.
-  auto tenor = completeIn(Scale::OTONAL, {4}, 2);
-  CHECK(tenor.chords[0].notes == notes({4, Fsu - 53}));
-  CHECK(tenor.chords[0].name == "C♯↑ subharmonic fifth" && tenor.chords[0].preferred);
+  auto tenor = completeIn(Scale::OTONAL, {16}, 2);
+  CHECK(tenor.chords[0].notes == notes({16, 38 - 53}));
+  CHECK(tenor.chords[0].name == "D𝄪 subharmonic fifth" && tenor.chords[0].preferred);
+  for (auto & chord : completeIn(Scale::OTONAL, {16}, 4).chords) CHECK(chord.notes.size() >= 3 && !chord.preferred);
+  // A supporting note has no chord of its own, and is found in those of the roots.
+  for (auto & chord : completeIn(Scale::OTONAL, {4}, 2).chords) CHECK(!chord.anchored && !chord.preferred);
   auto csharp = completeIn(Scale::OTONAL, {4}, 4);
   for (auto & chord : csharp.chords) CHECK(chord.notes.size() >= 3 && !chord.preferred);
   CHECK(offers(csharp, "F♯↑ major from C♯↑", {4, Fsu, Asu}));
@@ -447,14 +450,16 @@ TEST(rational_scale_validation_distinguishes_membership_from_key_collisions) {
   const auto & u = *utonal;
   CHECK((o.contains(Ratio{15, 8}) && !o.contains(Ratio{28, 15})));
   CHECK((u.contains(Ratio{28, 15}) && !u.contains(Ratio{15, 8})));
-  CHECK((!o.contains(Ratio{21, 16})));
+  CHECK((o.contains(Ratio{21, 16}) && !u.contains(Ratio{21, 16})));
+  CHECK((!o.contains(Ratio{21, 20}) && !o.contains(Ratio{27, 16}) && !o.contains(Ratio{27, 14})));
   CHECK((Ratio{15, 8} / Ratio{28, 15} == Ratio{225, 224}));
   CHECK((Ratio{15, 8}.steps(53) == Ratio{28, 15}.steps(53)));
   CHECK((Ratio{15, 14} / Ratio{16, 15} == Ratio{225, 224}));
   CHECK((Ratio{15, 14}.steps(53) == Ratio{16, 15}.steps(53)));
   CHECK(hasDistinctScaleSteps(o, 53) && hasDistinctScaleSteps(u, 53));
+  CHECK(!hasDistinctScaleSteps(o, 31) && !hasDistinctScaleSteps(u, 31));
   CHECK(!hasDistinctScaleSteps(o, 12) && !hasDistinctScaleSteps(u, 12));
-  CHECK(scaleSupportsTuning(Scale::OTONAL, Tuning::EDO31));
+  CHECK(scaleSupportsTuning(Scale::OTONAL, Tuning::EDO31)); // its degrees there have corrections each
   CHECK(scaleSupportsTuning(Scale::OTONAL, Tuning::EDO19));
   CHECK(!scaleSupportsTuning(Scale::DIAMOND, Tuning::EDO24));
   CHECK(scaleSupportsTuning(Scale::DIAMOND, Tuning::EDO31));

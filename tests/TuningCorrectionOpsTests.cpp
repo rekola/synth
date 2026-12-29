@@ -439,6 +439,9 @@ TEST(a_new_note_of_a_just_scale_is_written_with_its_correction) {
   Note major_note(kKey + 18, 100);
   tuneNewNote(song, pitched, major_note);
   CHECK(major_note.getFx() == "+53"); // 3/2: a major song's live notes are tuned too
+  Note outside(kKey + 1, 100);
+  tuneNewNote(song, pitched, outside);
+  CHECK(!outside.hasFx()); // no note of the gamut
 
   song.setScale(Scale::OTONAL);
   tuneNewNote(song, pitched, note);
@@ -446,9 +449,6 @@ TEST(a_new_note_of_a_just_scale_is_written_with_its_correction) {
   Note utonal(kKey + 8, 100);
   tuneNewNote(song, pitched, utonal);
   CHECK(utonal.getFx() == "+5F"); // 6/5, borrowed from the utonal side of the gamut
-  Note outside(kKey + 1, 100);
-  tuneNewNote(song, pitched, outside);
-  CHECK(!outside.hasFx());
   Note drum(kKey + 7, 100);
   tuneNewNote(song, drums, drum);
   CHECK(!drum.hasFx());
@@ -689,7 +689,12 @@ TEST(every_note_of_the_otonal_and_utonal_scales_sounds_within_a_32nd_of_a_cent_o
       CHECK(notes.size() == steps.size());
       for (size_t i = 0; i < steps.size() && i < notes.size(); i++) {
         double sounding = steps[i] * 1200.0 / edo + notes[i].getTuningCorrectionCents();
-        CHECK(std::fabs(sounding - ratios[i]) <= 1.0 / 32 + 1e-9);
+        // Of two degrees on a key a new note is the nearer one.
+        double off = 1200.0;
+        for (size_t other = 0; other < steps.size(); other++) {
+          if (steps[other] == steps[i]) off = std::min(off, std::fabs(sounding - ratios[other]));
+        }
+        CHECK(off <= 1.0 / 32 + 1e-9);
       }
     }
   }

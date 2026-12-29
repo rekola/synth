@@ -1,6 +1,6 @@
 #include "LaunchpadLayout.h"
 #include "../util/constants.h"
-#include "../model/Gamut.h"
+#include "../model/Chords.h"
 
 #include <algorithm>
 #include <cmath>
@@ -123,34 +123,24 @@ noteForPad(const Basis & basis, int x, int y, int base_note) {
 }
 
 namespace {
-// The note of the otonal or utonal scale on a 53-EDO pitch class, which holds one at most.
-const GamutNote * scaleNoteAt(int pitch_class, bool utonal) {
-  const int pc = ((pitch_class % 53) + 53) % 53;
-  const auto other = utonal ? GamutSide::OTONAL : GamutSide::UTONAL;
-  for (const auto & note : gamut::kExtendedDiamond) {
-    if (note.side != other && note.ratio.steps(53) == pc) return &note;
-  }
-  return nullptr;
+int tierOf(const GamutNote & note) {
+  if (note.ratio == Ratio{1, 1}) return 1;
+  if (note.ratio == Ratio{4, 3} || note.ratio == Ratio{3, 2}) return 2;
+  if (!note.degree) return 5;
+  const auto core = gamut::core(note.side);
+  return std::find(core.begin(), core.end(), note.ratio) != core.end() ? 3 : 4;
 }
 } // namespace
 
-int latticeTier(int pitch_class, bool utonal) {
-  const auto * note = scaleNoteAt(pitch_class, utonal);
-  if (!note) return 0;
-  if (note->ratio == Ratio{1, 1}) return 1;
-  if (note->ratio == Ratio{4, 3} || note->ratio == Ratio{3, 2}) return 2;
-  const auto core = gamut::core(utonal ? GamutSide::UTONAL : GamutSide::OTONAL);
-  return std::find(core.begin(), core.end(), note->ratio) != core.end() ? 3 : 4;
-}
-
 LatticeNote latticeNote(int pitch_class, bool utonal) {
-  bool side = utonal;
-  const auto * note = scaleNoteAt(pitch_class, side);
-  if (!note) note = scaleNoteAt(pitch_class, side = !utonal);
-  if (!note) return {};
-  const int tier = latticeTier(pitch_class, side);
-  if (note->side == GamutSide::BOTH) return {LatticeSide::BOTH, tier, true};
-  return {side ? LatticeSide::UTONAL : LatticeSide::OTONAL, tier, side == utonal};
+  const int value = 53 + ((pitch_class % 53) + 53) % 53;
+  const auto scale = utonal ? Scale::UTONAL : Scale::OTONAL;
+  const auto index = chords::ScaleChords(scale, Tuning::EDO53, 0).noteAt(value);
+  if (!index) return {};
+  const auto & note = gamut::kExtendedDiamond[*index];
+  const auto side = note.side == GamutSide::BOTH ? LatticeSide::BOTH : note.side == GamutSide::UTONAL ? LatticeSide::UTONAL
+                                                                                                      : LatticeSide::OTONAL;
+  return {side, tierOf(note), onSide(note.side, utonal ? GamutSide::UTONAL : GamutSide::OTONAL)};
 }
 
 vector<PadClassification>

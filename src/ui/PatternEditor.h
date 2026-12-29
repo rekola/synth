@@ -552,7 +552,7 @@ private:
   // Moves the cursor on from what was entered.
   void stepFromEntry(int rows);
   Entered entered_;
-  // Gives a track (or each child of a stack) the note columns up to `columns`.
+  // Gives a track the note columns up to `columns`, or each child of a stack those of its columns that have notes.
   void ensureColumns(int track_id, int columns);
   void syncNoteColumns(const Song & song);
 

@@ -57,17 +57,17 @@ TEST(scale_major_12edo_transposed_to_key) {
   for (size_t i = 0; i < expected.size(); i++) CHECK(degrees[i] == expected[i]);
 }
 
-// The two 17-note scales (docs/extended-diamond.md), by each ratio's nearest step: 17
-// steps each in 19, 31 and 53-EDO, then the tonic an octave up.
-TEST(scale_otonal_utonal_have_seventeen_keys) {
+// The two 17-note scales (docs/extended-diamond.md), by each ratio's nearest step,
+// going on in the next octave: 17 steps each in 53-EDO, 16 in 31 and 15 in 19.
+TEST(scale_otonal_utonal_step_through_their_keys) {
   struct Row {
     Tuning tuning;
     vector<int> otonal, utonal;
   };
   const vector<Row> rows = {
-      {Tuning::EDO19, {0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 19}, {0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19}},
-      {Tuning::EDO31, {0, 2, 3, 5, 7, 10, 11, 13, 15, 16, 18, 20, 23, 25, 26, 28, 29, 31}, {0, 2, 3, 5, 6, 8, 11, 13, 15, 16, 18, 20, 21, 24, 26, 28, 29, 31}},
-      {Tuning::EDO53, {0, 4, 5, 9, 12, 17, 19, 22, 26, 27, 31, 34, 39, 43, 45, 48, 50, 53}, {0, 3, 5, 8, 10, 14, 19, 22, 26, 27, 31, 34, 36, 41, 44, 48, 49, 53}},
+      {Tuning::EDO19, {0, 2, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 19, 21, 22}, {0, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 15, 16, 17, 19, 21, 22}},
+      {Tuning::EDO31, {0, 3, 5, 7, 9, 10, 12, 13, 15, 17, 18, 22, 23, 25, 26, 28, 31, 34}, {0, 3, 5, 6, 8, 9, 13, 14, 16, 18, 19, 21, 22, 24, 26, 28, 31, 34}},
+      {Tuning::EDO53, {0, 5, 9, 12, 16, 17, 21, 22, 23, 26, 29, 31, 38, 39, 43, 45, 48, 53}, {0, 5, 8, 10, 14, 15, 22, 24, 27, 30, 31, 32, 36, 37, 41, 44, 48, 53}},
   };
   for (auto & row : rows) {
     Song song(row.tuning, -1);

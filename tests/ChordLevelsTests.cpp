@@ -116,9 +116,9 @@ TEST(the_columns_of_the_acceptance_rows) {
   CHECK(at9("C", "C", false, true) == "C2 C3 G3 C4 E4 G4 A♯↑4 C5 – – –");
   CHECK(at9("C", "F", false, true) == "F2 F3 C4 C4 E4 G4 A♯↑4 C5 – – –");
   // An Alto without a seventh leaves its column empty.
-  CHECK(at9("F♯↑", std::nullopt, false, false) == "– – – F♯↑4 A♯↑4 C♯↑5 – F♯↑5 – – –");
+  CHECK(at9("B♭", std::nullopt, false, false) == "– – – B♭4 D5 F↑5 – B♭5 – – –");
   // A key whose chord ends at the Tenor has its note alone.
-  CHECK(at9("F♭", std::nullopt, false, false) == "– – – F♭4 – – – – – – –");
+  CHECK(at9("D𝄪", std::nullopt, false, false) == "– – – D𝄪4 – – – – – – –");
   CHECK(o.name("C", std::nullopt, 11) == "C harmonic seventh");
   CHECK(o.name("C", std::nullopt, 11, true) == "C harmonic ninth");
   CHECK(o.name("F", std::nullopt, 11, true) == "F harmonic ninth");
@@ -135,7 +135,7 @@ TEST(the_columns_of_the_acceptance_rows) {
   CHECK(join(o.row("F", "F", 4, false, false)) == "F2 F3 C4 F4");
   // A chord key at a width of four writes the Tenor on its own note; at seven the triad and its closing note; at eight the Alto and its closing note.
   CHECK(join(o.row("C", std::nullopt, 4)) == "– C3 G3 C4");
-  CHECK(join(o.row("A", std::nullopt, 7)) == "– – – A4 F4 D↓4 A5");
+  CHECK(join(o.row("A", std::nullopt, 7)) == "– – – A4 C♯5 E5 A5");
   CHECK(join(o.row("C", std::nullopt, 8)) == "– – – C4 E4 G4 A♯↑4 C5");
   CHECK(join(o.row("C", "F", 4, false, true)) == "F2 C3 G3 C4");
   // The Tenor's closing note is in the first Alto column, and a chord key written after it replaces it.
@@ -154,8 +154,8 @@ TEST(shift_on_a_bass_key_adds_the_tenor_and_its_closing_note) {
   CHECK(made.closing == 3 && made.closing_from == kAltoFirst && made.closing_to == kSopranoFirst);
   CHECK(made.spread.size() == 4 && made.spread[0].seconds == 0.0);
   CHECK(o.shiftedBass("C", 1).upper.empty());
-  CHECK(join(Row{spelled(o.shiftedBass("E", 8).upper[1]), spelled(o.shiftedBass("E", 8).upper[2]), spelled(o.shiftedBass("E", 8).upper[3])}) == "E3 A2 E4");
-  CHECK(o.shiftedBass("E", 8).chord.name == "E subharmonic fifth");
+  CHECK(join(Row{spelled(o.shiftedBass("B", 8).upper[1]), spelled(o.shiftedBass("B", 8).upper[2]), spelled(o.shiftedBass("B", 8).upper[3])}) == "B3 E3 B4");
+  CHECK(o.shiftedBass("B", 8).chord.name == "B subharmonic fifth");
   CHECK(o.shiftedBass("F♯↑", 8).chord.name == "F♯↑ harmonic fifth");
   CHECK(u.shiftedBass("C", 8).chord.name == "C subharmonic fifth");
   // A note that anchors nothing: its own name.
@@ -225,7 +225,8 @@ TEST(shift_gives_the_ninth_first_and_never_a_six_note_chord) {
   CHECK(o.name("B", std::nullopt, 11, true) == "B subharmonic ninth");
   CHECK(o.name("D", std::nullopt, 11, true) == "D subharmonic ninth");
   // A key whose Alto is in no ninth takes the first other five-note chord of the library.
-  CHECK(o.name("A", std::nullopt, 11, true) == "A subharmonic 7♯9 with fifth (borrowed)");
+  CHECK(o.name("A", std::nullopt, 11, true) == "A harmonic ninth");
+  CHECK(o.name("E", std::nullopt, 11, true) == "E 7♯9 with fifth");
   // The diamond has neither the ninth nor the fifteenth of C.
   Keys d(Scale::DIAMOND);
   CHECK(d.name("C", std::nullopt, 11, true) == "C 7♯9 with fifth");
@@ -310,7 +311,7 @@ TEST(the_library_has_the_minor_seventh_and_the_minor_ninths) {
 // The triad width gives the anchored chord without its seventh, and in otonal and utonal nothing where the chord ends at the Tenor.
 TEST(a_key_gives_the_triad_it_anchors) {
   Keys o(Scale::OTONAL);
-  CHECK(o.name("A", std::nullopt, 7) == "A subharmonic triad (borrowed)");
+  CHECK(o.name("A", std::nullopt, 7) == "A harmonic triad");
   CHECK(o.name("G", std::nullopt, 7) == "G harmonic triad");
   CHECK(join(o.row("C", std::nullopt, 7)) == "– – – C4 E4 G4 C5");
   Keys u(Scale::UTONAL);
@@ -365,7 +366,7 @@ TEST(the_names_say_what_is_written) {
   CHECK(o.name("C", std::nullopt, 8) == "C harmonic seventh");
   CHECK(o.name("C", std::nullopt, 11) == "C harmonic seventh");
   CHECK(u.name("C", std::nullopt, 11) == "C subharmonic seventh");
-  CHECK(o.name("E", std::nullopt, 11).find("E subharmonic seventh") == 0);
+  CHECK(o.name("E", std::nullopt, 11) == "E harmonic seventh");
   CHECK(o.name("C", "F", 11).find(" / F") != std::string::npos);
   CHECK(o.name("C", "C", 4) == "C harmonic fifth");
   // A fifth is named only where it is written.
@@ -373,7 +374,7 @@ TEST(the_names_say_what_is_written) {
   CHECK(d.tenor("F♯↑").columns[1] == std::nullopt);
   CHECK(d.tenor("F♯↑").name == "F♯↑");
   CHECK(o.tenor("C").name == "C harmonic fifth");
-  CHECK(o.tenor("E").name == "E subharmonic fifth");
+  CHECK(o.tenor("B").name == "B subharmonic fifth");
   CHECK(u.tenor("C").name == "C subharmonic fifth");
 }
 
@@ -384,13 +385,13 @@ TEST(the_bass_key_writes_a_tenor_in_the_octave_above_it) {
   auto show = [](const Tenor & t) { return spelled(t.columns[0]) + " " + spelled(t.columns[1]); };
   CHECK(show(o.tenor("C")) == "C3 G3");
   CHECK(!o.tenor("C").downward);
-  CHECK(show(o.tenor("E")) == "E3 A2");
-  CHECK(o.tenor("E").downward);
+  CHECK(show(o.tenor("B")) == "B3 E3");
+  CHECK(o.tenor("B").downward);
   CHECK(show(u.tenor("C")) == "C3 F2");
   CHECK(u.tenor("C").downward);
   // The closing note is the anchor an octave up.
   CHECK(spelled(o.tenor("C").closing) == "C4");
-  CHECK(spelled(o.tenor("E").closing) == "E4");
+  CHECK(spelled(o.tenor("B").closing) == "B4");
   for (auto which : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
     Keys keys(which);
     for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
@@ -400,6 +401,9 @@ TEST(the_bass_key_writes_a_tenor_in_the_octave_above_it) {
       CHECK(tenor.columns.size() == 2);
       if (tenor.columns.size() != 2) continue;
       CHECK(tenor.columns[0] && valueOf(tenor.columns[0]) == bass + kEdo && ratioOf(tenor.columns[0]) == i);
+      // A supporting note is no root: it is one note.
+      CHECK(tenor.closing.has_value() == isRoot(which, i));
+      if (!tenor.closing) continue;
       CHECK(valueOf(tenor.closing) == bass + 2 * kEdo);
       if (!tenor.columns[1]) continue;
       const int fifth = tenor.downward ? valueOf(tenor.columns[0]) - valueOf(tenor.columns[1]) : valueOf(tenor.columns[1]) - valueOf(tenor.columns[0]);
@@ -433,7 +437,7 @@ TEST(a_stack_starts_from_the_lowest_to_the_highest_at_random_intervals) {
   for (auto & e : entries) all_alike = all_alike && e == entries[0];
   CHECK(!all_alike);
   // A downward Tenor starts with the fifth below the anchor, then the anchor.
-  auto down = o.tenor("E");
+  auto down = o.tenor("B");
   CHECK(down.downward && down.spread[1].seconds < down.spread[0].seconds);
   // The same seed gives the same entries.
   seedHumanizer(7);
@@ -448,7 +452,7 @@ TEST(a_stack_starts_from_the_lowest_to_the_highest_at_random_intervals) {
     CHECK(spread[1].seconds > spread[0].seconds && spread[2].seconds > spread[1].seconds);
   }
   // The Tenor a chord key writes at four columns is spread the same way, the lowest note first.
-  for (const char * key : {"C", "E"}) {
+  for (const char * key : {"C", "B"}) {
     auto levels = o.levels(key, std::nullopt, 4);
     CHECK(levels.spread.size() == 3);
     const bool downwards = levels.chord.downward;
@@ -485,17 +489,17 @@ TEST(no_bass_keeps_a_chord_key_from_its_chord) {
     }
   }
   Keys k(Scale::OTONAL);
-  CHECK(k.name("F♯↑", "G♯", 8) == "F♯↑ harmonic triad / G♯");
+  CHECK(k.name("F♯↑", "G♯", 8) == "F♯↑ harmonic seventh / G♯");
 }
 
 // The bass names the chord and changes none of its notes, and the chord key changes none of the bass's.
 TEST(the_bass_and_the_chord_key_each_give_their_own) {
   Keys k(Scale::OTONAL);
   CHECK(join(k.row("C", "F", 8, false, true)) == "F2 F3 C4 C4 E4 G4 A♯↑4 C5");
-  CHECK(join(k.row("C", "E", 8, false, true)) == "E2 E3 A2 C4 E4 G4 A♯↑4 C5");
+  CHECK(join(k.row("C", "E", 8, false, true)) == "E2 E3 B3 C4 E4 G4 A♯↑4 C5");
   CHECK(k.name("C", "E", 8) == "C harmonic seventh / E");
-  CHECK(k.name("E", "C", 8) == "E subharmonic seventh / C");
-  CHECK(k.name("E", "E", 8) == "E subharmonic seventh");
+  CHECK(k.name("E", "C", 8) == "E harmonic seventh / C");
+  CHECK(k.name("E", "E", 8) == "E harmonic seventh");
   for (const char * bass : {"C", "E", "G", "F", "D"}) {
     for (const char * chord : {"C", "E", "G", "A", "D"}) {
       const auto alone = k.levels(chord, std::nullopt, 8).chord;
@@ -593,7 +597,7 @@ TEST(a_downward_chord_is_named_by_the_note_it_hangs_from) {
   Keys o(Scale::OTONAL);
   CHECK(o.name("D", std::nullopt, 11, true) == "D subharmonic ninth");
   CHECK(o.name("B", std::nullopt, 11, true) == "B subharmonic ninth");
-  CHECK(o.name("E", std::nullopt, 11, true) == "E subharmonic ninth (borrowed)");
+  CHECK(o.name("F↑", std::nullopt, 11, true) == "F↑ subharmonic ninth (borrowed)");
 }
 
 // An extra note of an upward chord goes in the lowest octave above every Alto note (and the extra before it); one of a downward

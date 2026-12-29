@@ -17,7 +17,8 @@
 // The rule is relative to the key alone: each key (step above the tonic, whole
 // octaves ignored, they are pure in every EDO) gets the gamut note whose
 // nearest step in the current tuning is that key. Where several notes have the
-// same key, the one in the song's scale has it, else the one nearer to the key
+// same key, a degree of the song's scale has it before any other
+// (JustScale::keyPriority()), and of two alike the one nearer to the key
 // in cents; where none does, the key stays tempered. There is no search for
 // simple ratios and no chord context, so some triads are a comma off: in C
 // major the D-A fifth is 40/27. A fixed note set cannot have every fifth and
@@ -54,6 +55,7 @@ struct ScaleCorrections {
     int step = 0;
     double cents = 0.0;
     Ratio ratio;
+    int priority = 0; // JustScale::keyPriority()
     bool operator==(const Tuned &) const = default;
   };
   std::array<Tuned, largestGamut()> notes{};
@@ -72,8 +74,7 @@ struct ScaleCorrections {
   };
   // With the correction it is written with, the ratio that has it.
   std::optional<NoteRatio> ratioForNote(int note_value, std::optional<double> correction_cents = std::nullopt) const;
-  // The note of the gamut a corrected note is tuned to, if any: within a cent, which is finer than what parts two
-  // ratios of one key and wider than a correction in whole cents.
+  // The note of the gamut a corrected note is tuned to, if any (CorrectedNote).
   const Tuned * tunedTo(int note_value, double correction_cents) const;
   bool operator==(const ScaleCorrections & o) const {
     return edo == o.edo && key == o.key && cents == o.cents && present == o.present && ratios == o.ratios && note_count == o.note_count && notes == o.notes;

@@ -3380,7 +3380,7 @@ TEST(terminal_ui_a_click_on_a_clip_grid_header_selects_the_track_or_the_group) {
       f.ui->step();
       f.ui->step();
       CHECK(song.getCurrentTrackId() == columns[column]);
-      CHECK((dynamic_cast<const LeafTrack &>(*song.getMasterTrack().getChildByInternalId(columns[3])).getMinNoteColumns() > 1) == (column == 1)); // the stack's columns are the group's
+      CHECK((dynamic_cast<const LeafTrack &>(*song.getMasterTrack().getChildByInternalId(columns[3])).getMinNoteColumns() == 1)); // the group's registers take no room before they have notes
       // The pattern editor has taken it over: its focus does not bring another selection back.
       f.otherWindow();
       f.ui->step();

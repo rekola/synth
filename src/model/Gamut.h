@@ -3,8 +3,10 @@
 
 #include "Ratio.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string_view>
 
@@ -14,17 +16,21 @@
 // which the otonal and utonal scales select from, Ellis's duodene (kDuodene),
 // and the Pythagorean gamut (kPythagorean), a chain of fifths.
 //
-// The extended diamond is the 7-limit tonality diamond (every ratio between two
-// of 1, 3, 5 and 7, octave-reduced) with seven more reciprocal pairs: 27 ratios
-// on 25 keys of 53-EDO. Two keys (5 and 48) carry two ratios a comma of 225/224
-// apart, one per scale; the song's scale decides which one the key carries. The
-// gamut is closed under the mirror r -> 2/r, which swaps the sides.
+// The extended diamond is made from eleven odd identities (gamut::kIdentities):
+// every quotient of two of them, octave-reduced, less one reciprocal pair: 65
+// ratios on 47 keys of 53-EDO. A quotient of the greater by the smaller is
+// otonal, its reciprocal utonal, so the gamut has two harmonic sides of 34,
+// each the mirror r -> 2/r of the other; the tonic, the fourth and the fifth are
+// in both. Seventeen notes of each side are the degrees of its melodic scale, the
+// roots; the others are supporting notes, which chords are made with.
 // docs/extended-diamond.md has the construction.
 enum class GamutSide {
-  BOTH,   // in both scales
-  OTONAL, // in the otonal scale only
-  UTONAL, // in the utonal scale only
+  BOTH,   // on both sides
+  OTONAL, // on the otonal side only
+  UTONAL, // on the utonal side only
 };
+
+constexpr bool onSide(GamutSide note, GamutSide side) { return note == GamutSide::BOTH || note == side; }
 
 struct GamutNote {
   Ratio ratio;
@@ -35,43 +41,12 @@ struct GamutNote {
   // Index of the mirror note in the same table (itself for 1/1), or
   // gamut::kNoMirror when the table is not closed under mirroring.
   std::size_t mirror;
+  // A degree of the melodic scale of its side. False for a supporting note.
+  bool degree = true;
 };
 
 namespace gamut {
 inline constexpr std::size_t kNoMirror = static_cast<std::size_t>(-1);
-
-// By ascending ratio, so the mirror of index i is 27 - i (1/1 is its own). The
-// otonal scale is the BOTH and OTONAL notes, the utonal scale the BOTH and
-// UTONAL ones: seventeen each, seven of them shared.
-inline constexpr std::array<GamutNote, 27> kExtendedDiamond = {{
-    {Ratio{1, 1}, GamutSide::BOTH, "C", 0},
-    {Ratio{28, 27}, GamutSide::UTONAL, "C♯", 26},
-    {Ratio{21, 20}, GamutSide::OTONAL, "C♯↑", 25},
-    {Ratio{16, 15}, GamutSide::UTONAL, "D♭↓", 24},
-    {Ratio{15, 14}, GamutSide::OTONAL, "D♭↓", 23},
-    {Ratio{10, 9}, GamutSide::UTONAL, "D↓", 22},
-    {Ratio{9, 8}, GamutSide::OTONAL, "D", 21},
-    {Ratio{8, 7}, GamutSide::UTONAL, "E𝄫", 20},
-    {Ratio{7, 6}, GamutSide::OTONAL, "D♯", 19},
-    {Ratio{6, 5}, GamutSide::UTONAL, "E♭", 18},
-    {Ratio{5, 4}, GamutSide::OTONAL, "E", 17},
-    {Ratio{9, 7}, GamutSide::BOTH, "F♭", 16},
-    {Ratio{4, 3}, GamutSide::BOTH, "F", 15},
-    {Ratio{7, 5}, GamutSide::BOTH, "F♯↑", 14},
-    {Ratio{10, 7}, GamutSide::BOTH, "G♭↓", 13},
-    {Ratio{3, 2}, GamutSide::BOTH, "G", 12},
-    {Ratio{14, 9}, GamutSide::BOTH, "G♯", 11},
-    {Ratio{8, 5}, GamutSide::UTONAL, "A♭", 10},
-    {Ratio{5, 3}, GamutSide::OTONAL, "A", 9},
-    {Ratio{12, 7}, GamutSide::UTONAL, "B𝄫", 8},
-    {Ratio{7, 4}, GamutSide::OTONAL, "A♯↑", 7},
-    {Ratio{16, 9}, GamutSide::UTONAL, "B♭↓", 6},
-    {Ratio{9, 5}, GamutSide::OTONAL, "B♭", 5},
-    {Ratio{28, 15}, GamutSide::UTONAL, "B", 4},
-    {Ratio{15, 8}, GamutSide::OTONAL, "B", 3},
-    {Ratio{40, 21}, GamutSide::UTONAL, "B↑", 2},
-    {Ratio{27, 14}, GamutSide::OTONAL, "B♯↓", 1},
-}};
 
 // The seven-note core of each scale: the octave divided at the fourth (its
 // harmonic mean) and the fifth (its arithmetic mean), then the fourth and the
@@ -82,6 +57,120 @@ constexpr std::array<Ratio, 7> core(GamutSide side) {
   constexpr Ratio fourth = harmonicMean(tonic, octave), fifth = arithmeticMean(tonic, octave);
   auto divide = [&](Ratio low, Ratio high) { return side == GamutSide::UTONAL ? harmonicMean(low, high) : arithmeticMean(low, high); };
   return {tonic, divide(tonic, fourth), divide(tonic, fifth), fourth, fifth, divide(fourth, octave), divide(fifth, octave)};
+}
+
+// The odd identities of the extended diamond: those of the 7-limit diamond (1, 3, 5, 7), every product of two of them, and 27.
+inline constexpr std::array<int, 11> kIdentities = {1, 3, 5, 7, 9, 15, 21, 25, 27, 35, 49};
+
+// A quotient of the identities that is left out, with its reciprocal: neither carries a fifth, and each falls on the key of
+// another note of its side in 53-EDO.
+inline constexpr Ratio kExcluded{49, 25};
+
+namespace detail {
+struct SidedRatio {
+  Ratio ratio;
+  bool otonal = false, utonal = false;
+};
+
+// Every distinct quotient with the sides it is on, ascending; `size` of them.
+struct Quotients {
+  std::array<SidedRatio, kIdentities.size() * kIdentities.size()> notes{};
+  std::size_t size = 0;
+  constexpr void add(Ratio ratio, bool otonal, bool utonal) {
+    if (ratio == kExcluded || ratio == kExcluded.mirror()) return;
+    for (std::size_t i = 0; i < size; i++) {
+      if (notes[i].ratio != ratio) continue;
+      notes[i].otonal |= otonal;
+      notes[i].utonal |= utonal;
+      return;
+    }
+    notes[size++] = {ratio, otonal, utonal};
+  }
+};
+
+constexpr Quotients quotients() {
+  Quotients out;
+  for (int a : kIdentities) {
+    for (int b : kIdentities) out.add(Ratio{a, b}.reduced(), a >= b, a <= b);
+  }
+  // The fourth and the fifth are in both cores, so on both sides.
+  for (auto ratio : {Ratio{4, 3}, Ratio{3, 2}}) out.add(ratio, true, true);
+  std::sort(out.notes.begin(), out.notes.begin() + static_cast<std::ptrdiff_t>(out.size), [](const SidedRatio & a, const SidedRatio & b) { return a.ratio < b.ratio; });
+  return out;
+}
+
+// Whether a ratio is a melodic degree of its side: a note of the two cores together, or a mean of two of those notes within one
+// octave, both ends included.
+constexpr bool isMelodicDegree(Ratio ratio) {
+  std::array<Ratio, 15> cores{};
+  std::size_t size = 0;
+  for (auto side : {GamutSide::OTONAL, GamutSide::UTONAL}) {
+    for (auto note : core(side)) cores[size++] = note;
+  }
+  cores[size++] = Ratio{2, 1};
+  for (auto low : cores) {
+    if (low.reduced() == ratio) return true;
+    for (auto high : cores) {
+      if (low < high && (arithmeticMean(low, high).reduced() == ratio || harmonicMean(low, high).reduced() == ratio)) return true;
+    }
+  }
+  return false;
+}
+
+// The 53-EDO key of a 7-limit ratio within the octave, counted by its primes: 3, 5 and 7 are 84, 123 and 149 steps. It is the
+// nearest key for every ratio of the gamut.
+constexpr int stepIn53(Ratio ratio) {
+  auto steps = [](int n) {
+    int out = 0;
+    for (; n % 2 == 0; n /= 2) out += 53;
+    for (; n % 3 == 0; n /= 3) out += 84;
+    for (; n % 5 == 0; n /= 5) out += 123;
+    for (; n % 7 == 0; n /= 7) out += 149;
+    return out;
+  };
+  return steps(ratio.num) - steps(ratio.den);
+}
+
+// The name of a 53-EDO key in the extended diamond: without an arrow wherever one of the usual accidentals reaches the key.
+// Where a sharp and a flat both do, an otonal note has the sharp.
+constexpr std::string_view spelling(int step, bool otonal) {
+  constexpr std::array<std::string_view, 53> kNames = {
+      "C", "C↑", "D𝄫", "C♯", "C♯↑", "D♭↓", "D♭", "C𝄪", "D↓", "D", "E𝄫", "D♯↓", "D♯", "E♭↓",
+      "E♭", "F𝄫", "D𝄪", "E", "E↑", "F♭", "E♯", "F↓", "F", "F↑", "G𝄫", "F♯", "F♯↑",
+      "G♭↓", "G♭", "F𝄪", "G↓", "G", "A𝄫", "G♯↓", "G♯", "A♭↓", "A♭", "A♭↑", "G𝄪", "A",
+      "A↑", "B𝄫", "A♯", "A♯↑", "B♭↓", "B♭", "C𝄫", "B↓", "B", "B↑", "C♭", "B♯", "C↓"};
+  if (otonal && step == 24) return "E𝄪";
+  if (otonal && step == 46) return "A𝄪";
+  return kNames[static_cast<std::size_t>(step)];
+}
+
+inline constexpr std::size_t kExtendedDiamondSize = quotients().size;
+
+constexpr std::array<GamutNote, kExtendedDiamondSize> extendedDiamond() {
+  std::array<GamutNote, kExtendedDiamondSize> out{};
+  const auto made = quotients();
+  for (std::size_t i = 0; i < out.size(); i++) {
+    const auto & note = made.notes[i];
+    out[i].ratio = note.ratio;
+    out[i].side = !note.utonal ? GamutSide::OTONAL : !note.otonal ? GamutSide::UTONAL
+                                                                  : GamutSide::BOTH;
+    out[i].spelling = spelling(stepIn53(note.ratio), note.otonal);
+    out[i].degree = isMelodicDegree(note.ratio);
+    for (std::size_t j = 0; j < out.size(); j++) {
+      if (made.notes[j].ratio == note.ratio.mirror()) out[i].mirror = j;
+    }
+  }
+  return out;
+}
+} // namespace detail
+
+// By ascending ratio, so the mirror of index i is size() - i (1/1 is its own).
+inline constexpr auto kExtendedDiamond = detail::extendedDiamond();
+
+constexpr std::size_t countIn(std::span<const GamutNote> table, GamutSide side, bool degrees_only) {
+  std::size_t count = 0;
+  for (const auto & note : table) count += onSide(note.side, side) && (note.degree || !degrees_only);
+  return count;
 }
 
 // The Pythagorean gamut: thirteen notes of the chain of fifths, six below the
@@ -144,6 +233,9 @@ constexpr bool hasDistinctNormalizedRatios(std::span<const GamutNote> table) {
   }
   return true;
 }
+static_assert(kExtendedDiamond.size() == 65);
+static_assert(countIn(kExtendedDiamond, GamutSide::OTONAL, false) == 34 && countIn(kExtendedDiamond, GamutSide::UTONAL, false) == 34);
+static_assert(countIn(kExtendedDiamond, GamutSide::OTONAL, true) == 17 && countIn(kExtendedDiamond, GamutSide::UTONAL, true) == 17);
 static_assert(hasDistinctNormalizedRatios(kExtendedDiamond));
 static_assert(hasDistinctNormalizedRatios(kPythagorean));
 static_assert(hasDistinctNormalizedRatios(kDuodene));
