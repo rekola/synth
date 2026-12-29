@@ -1,5 +1,5 @@
 #include "JustIntonation.h"
-#include "Note.h"
+#include "CorrectedNote.h"
 
 #include <algorithm>
 #include <array>

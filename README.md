@@ -113,21 +113,22 @@ The application draws on several traditions.
   "Ben Johnston's Extended Just Intonation: A Guide for Interpreters",
   *Perspectives of New Music* 29/2 (1991).
 - **Otonal and utonal.** The application's two default scales, given here in
-  the key of C; they can be built on any tonic. Each has 17 notes in just
+  the key of C; they can be built on any tonic. Each has 16 notes in just
   intonation, and each is the other turned upside down. They grow from a core of
   seven notes, made by dividing the octave, the fourth and the fifth at their two means:
   C D♯ E F G A A♯↑ = 1/1 7/6 5/4 4/3 3/2 5/3 7/4 in **otonal**, which holds the 4:5:6:7
   chords C E G A♯↑ and F A C D♯, and C E𝄫 E♭ F G A♭ B𝄫 = 1/1 8/7 6/5 4/3 3/2 8/5 12/7 in
-  **utonal**, which holds the same chords mirrored. Ten more notes are the means of every two
+  **utonal**, which holds the same chords mirrored. Nine more notes are means of two
   notes of the two cores.
-  Every note of a scale has a power chord and most have a pure
-  seventh chord, and a chord may borrow a note from the other scale. A scale is a frame
+  Every note of a scale has a pure
+  seventh chord of the scale's own side. A scale is a frame
   to compose in: on a Launchpad the notes of the other scale can be roots too.
-  The chords of both are drawn from one gamut of 67 ratios, the **Extended Diamond**. It grows
+  The chords of both are drawn from one gamut of 147 ratios, the **Extended Diamond**. It grows
   from the 7-limit tonality diamond (every ratio between two of 1, 3, 5 and 7; Max
   Meyer, 1929, the smaller form of Harry Partch's diamond in *Genesis of a
-  Music*, 1949) by taking the products of those numbers, and 27, as well. Each scale's side of it has 35 ratios: its
-  17 notes and 18 that only support its chords. The diamond itself is a third scale, **diamond**, with 13 notes.
+  Music*, 1949) by taking every product of up to three of 3, 5 and 7 as well; the products of up to two alone, 55 ratios, decide which
+  notes can be roots. Each scale's side of it has 75 ratios: its
+  16 notes and 59 that only support its chords. The diamond itself is a third scale, **diamond**, with 13 notes.
   A note sounds at its ratio to within the rounding of its tuning correction
   ([Just intonation](docs/user-interface.md#just-intonation)); without the
   correction, 53-EDO is within 11 cents of every ratio, and within 5 of the cores.

@@ -73,12 +73,13 @@ TEST(degree_graph_has_each_note_of_the_scale_once_with_what_its_key_plays) {
   CHECK(degreesOf(ScaleChords(Scale::MAJOR, Tuning::EDO53, 0)).empty());
 }
 
-// A degree whose chord ends at the Tenor is a degree like the others; the alternative Alto of the other direction gives it none.
-TEST(degree_graph_keeps_the_degrees_that_have_only_a_tenor) {
+// Every degree of the scales has a Tenor and an Alto, and the supporting notes in them are no nodes. A degree of the diamond whose
+// chord ends at the Tenor is a degree like the others.
+TEST(degree_graph_has_a_tenor_and_an_alto_on_every_degree_of_the_scales) {
   for (auto kind : {Scale::OTONAL, Scale::UTONAL}) {
     const auto degrees = degreesOf(ScaleChords(kind, Tuning::EDO53, 0));
-    CHECK(degrees.size() == 17);
-    CHECK(std::count_if(degrees.begin(), degrees.end(), [](const Degree & d) { return d.alto.has_value(); }) == 17);
+    CHECK(degrees.size() == 16);
+    CHECK(std::count_if(degrees.begin(), degrees.end(), [](const Degree & d) { return d.alto.has_value(); }) == 16);
     for (auto & degree : degrees) CHECK(degree.tenor.notes.size() == 2);
   }
   const ScaleChords diamond(Scale::DIAMOND, Tuning::EDO53, 0);
@@ -194,7 +195,7 @@ TEST(degree_graph_of_the_utonal_scale_is_the_mirror_of_the_otonal) {
   CHECK(pathsOf(Scale::DIAMOND, true) == pathsOf(Scale::DIAMOND, false));
 }
 
-// Every pair a simple interval apart is joined, however many nearer notes either has, and in the scales that makes 28 paths.
+// Every pair a simple interval apart is joined, however many nearer notes either has, and in the scales that makes 27 paths.
 TEST(degree_graph_joins_every_simple_interval) {
   auto index = [](Ratio ratio) {
     const auto at = std::find_if(gamut::kExtendedDiamond.begin(), gamut::kExtendedDiamond.end(), [&](const GamutNote & note) { return note.ratio == ratio; });
@@ -212,7 +213,7 @@ TEST(degree_graph_joins_every_simple_interval) {
         if (simple.contains(interval)) CHECK(joined.contains({a, b}));
       }
     }
-    if (kind != Scale::DIAMOND) CHECK(joined.size() == 28);
+    if (kind != Scale::DIAMOND) CHECK(joined.size() == 27);
     if (kind != Scale::OTONAL) continue;
     auto place = [&](Ratio ratio) { return static_cast<std::size_t>(std::find(ratios.begin(), ratios.end(), index(ratio)) - ratios.begin()); };
     for (auto [low, high] : std::vector<std::pair<Ratio, Ratio>>{{{1, 1}, {9, 8}}, {{4, 3}, {3, 2}}, {{5, 3}, {15, 8}}}) CHECK(joined.contains({place(low), place(high)}));

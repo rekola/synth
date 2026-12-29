@@ -16,7 +16,7 @@ the reciprocal interval.
 
 `degreeEdges()` joins every pair whose `odd(n)*odd(d)` is at most 9 (3/2, 5/4, 7/4, 9/8 and their inversions), each degree to its two nearest, and the nearest pairs that join parts left apart. Without
 the first rule a 9/8 was joined or not according to how many nearer degrees its two ends happened to have. Pairs equally near are
-taken or left together, because so many are equal that any choice among them would be one of order. Otonal and utonal have 28 edges on 17 degrees,
+taken or left together, because so many are equal that any choice among them would be one of order. Otonal and utonal have 27 edges on 16 degrees,
 the Diamond 19 on 13, and utonal's are the mirror of otonal's.
 
 ## The four relationships looked at
@@ -28,10 +28,10 @@ the Diamond 19 on 13, and utonal's are the mirror of otonal's.
   whole and not a nearness of two notes.
 - **Identities of the Diamond.** Two of its notes p/q are related if they share the p or the q (they are then in one otonal or utonal chord of the diamond). 36 of
   its 78 pairs are, and so are 18 of the Diamond's 19 edges, all but F–G (9/8), though the affinity knows nothing of identities. The relation alone is yes or no and would
-  give 36 equal edges. With the eleven identities of the Extended Diamond every degree is such a ratio, and 96 of otonal's
-  136 pairs are related, which is too many to tell anything.
+  give 36 equal edges. With the ten identities of the reference diamond every degree is such a ratio, and 80 of otonal's
+  120 pairs are related, with the twenty of the gamut 117, which is too many to tell anything.
 - **The harmonic and arithmetic means.** The notes of the core are means of the octave, the fourth and the fifth. The relation is of three notes and depends
-  on the octave each is taken in. In otonal 33 triples of a mean and its two ends are found, many of which nobody would hear as such (affinities down to 0.24 between the mean and an
+  on the octave each is taken in. In otonal many triples of a mean and its two ends are found, most of which nobody would hear as such (affinities down to 0.24 between the mean and an
   end). Restricted to the construction itself it has only the core.
 
 The last two are structural facts that a combined score would have to weigh against each other with no ground for the weights, so nothing is
@@ -43,7 +43,7 @@ The comparison of two Tenors or two Altos (`movement()`) is information beside a
 0.10 exact notes in common, 0.50 voice leading (`exp(-0.5*(mean/200 + largest/400))` over the best pairing of the voices),
 0.25 degree affinity and 0.15 likeness of structure. The weights are a first guess and have not been tested on listeners.
 
-Between G and F it gives 0.51 for the Tenors and 0.50 for the Altos: an Alto of more notes on one side does not make two degrees look far apart. The two are a 9/8 apart
+Between G and F it gives 0.51 for the Tenors and 0.59 for the Altos. The two are a 9/8 apart
 (0.5), which is an edge.
 
 ## Open

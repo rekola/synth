@@ -429,11 +429,11 @@ TEST(lattice_pads_tell_roots_of_either_scale_from_supporting_notes) {
     CHECK(own[1] == 1);         // the tonic
     CHECK(own[2] == 2);         // the fourth and the fifth
     CHECK(own[3] == 4);         // the rest of the core
-    CHECK(own[4] == 10);        // the scale's other roots
+    CHECK(own[4] == 9);         // the scale's other roots
     CHECK(other[3] == 4);       // the other scale's core
-    CHECK(other[4] == 8);       // and its other roots, less the two on keys of the song's own
-    CHECK(other[0] == 53 - 47); // no note of the gamut
-    CHECK(own[5] + other[5] == 47 - 29);
+    CHECK(other[4] == 7);       // and its other roots, less the two on keys of the song's own
+    CHECK(own[5] + other[5] == 53 - 27); // the gamut is on every key
+    CHECK(own[5] > 0 && other[5] > 0);
   }
   // Otonal C: D♯ E A A♯↑ are the core; utonal C: E𝄫 E♭ A♭ B𝄫.
   for (bool utonal : {false, true}) {
@@ -449,7 +449,7 @@ TEST(lattice_pads_tell_roots_of_either_scale_from_supporting_notes) {
 }
 
 // One geometry for every scale: 5 steps right, 9 up. Notes a 9/8 apart are one above the other.
-TEST(lattice_has_a_pad_for_every_note_and_every_root_of_the_gamut) {
+TEST(lattice_has_a_pad_for_every_root_and_all_but_one_key_of_the_gamut) {
   CHECK(noteForPad(kGamutLattice, 4, 2, 1000) == 1000);
   std::set<int> pads; // steps above the tonic, octaves ignored
   for (int y = 0; y < 8; y++) {
@@ -464,6 +464,8 @@ TEST(lattice_has_a_pad_for_every_note_and_every_root_of_the_gamut) {
     gamut_steps.insert(note.ratio.steps(53));
     if (note.degree) root_steps.insert(note.ratio.steps(53));
   }
-  CHECK(gamut_steps.size() == 47 && root_steps.size() == 29);
-  CHECK(std::includes(pads.begin(), pads.end(), gamut_steps.begin(), gamut_steps.end()));
+  CHECK(gamut_steps.size() == 53 && root_steps.size() == 27);
+  CHECK(std::includes(pads.begin(), pads.end(), root_steps.begin(), root_steps.end()));
+  // The key eleven steps above the tonic, a supporting note's, has none.
+  CHECK(pads.size() == 52 && !pads.count(11));
 }

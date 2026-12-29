@@ -49,8 +49,8 @@ Tenor moves the Alto's anchor, so entering one replaces, in every row of the cur
 | Soprano | stays |
 
 It is the same with the transport stopped or running and in a take over a group's clips, and for a Tenor from the computer
-keyboard. A pad of a supporting note or outside the gamut enters no Tenor. The first plays its note alone in the Tenor's place, and since it has
-no closing note an Alto on the row stays; only the closing note of the Tenor it replaces goes. The second plays nothing on a group track and changes nothing.
+keyboard. A pad of a supporting note enters no Tenor. It plays its note alone in the Tenor's place, and since it has
+no closing note an Alto on the row stays; only the closing note of the Tenor it replaces goes.
 
 An entry is one undo step (a take is one as a whole). Note-offs stay, as they end earlier notes. A pad that only
 plays changes nothing on the row.

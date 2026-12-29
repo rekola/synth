@@ -41,8 +41,8 @@ TEST(degree_of_a_chord_is_its_anchor_in_either_direction) {
   const std::vector<SoundingNote> harmonic = {sounding(Ratio(1, 1), 5), sounding(Ratio(5, 4), 5), sounding(Ratio(3, 2), 5), sounding(Ratio(7, 4), 5)};
   CHECK(degreeOf(otonal(), harmonic) == c);
   CHECK(degreeOf(otonal(), harmonic, indexOf(Ratio(3, 2))) == c); // wherever the song was before
-  // C F A♭ hangs from C.
-  CHECK(degreeOf(otonal(), {sounding(Ratio(4, 3), 5), sounding(Ratio(8, 5), 5), sounding(Ratio(1, 1), 6)}) == c);
+  // D B♭ G hangs from D.
+  CHECK(degreeOf(otonal(), {sounding(Ratio(3, 2), 5), sounding(Ratio(9, 5), 5), sounding(Ratio(9, 8), 6)}) == indexOf(Ratio(9, 8)));
   CHECK(!degreeOf(otonal(), {}));
 }
 

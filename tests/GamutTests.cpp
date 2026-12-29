@@ -49,7 +49,6 @@ const std::vector<std::pair<Degree, Degree>> kDegrees = {
     {{5 / 4_r, "E", 17}, {8 / 5_r, "A♭", 36}},
     {{21 / 16_r, "F↓", 21}, {32 / 21_r, "A𝄫", 32}},
     {{4 / 3_r, "F", 22}, {3 / 2_r, "G", 31}},
-    {{27 / 20_r, "F↑", 23}, {40 / 27_r, "G↓", 30}},
     {{7 / 5_r, "F♯↑", 26}, {10 / 7_r, "G♭↓", 27}},
     {{35 / 24_r, "F𝄪", 29}, {48 / 35_r, "G𝄫", 24}},
     {{3 / 2_r, "G", 31}, {4 / 3_r, "F", 22}},
@@ -92,10 +91,21 @@ bool offersTheScales(Tuning tuning) { return tuning == Tuning::EDO19 || tuning =
 
 } // namespace
 
-// The quotients made here with nothing of the table's: the greater identity over the smaller is otonal.
-TEST(the_extended_diamond_is_the_quotients_of_its_identities) {
+namespace {
+// The identities as the documentation lists them, layer by layer.
+const std::vector<int> kFirstTwoLayers = {1, 3, 5, 7, 9, 15, 21, 25, 35, 49};
+const std::vector<int> kThirdLayer = {27, 45, 63, 75, 105, 125, 147, 175, 245, 343};
+
+std::vector<int> allIdentities() {
+  auto out = kFirstTwoLayers;
+  out.insert(out.end(), kThirdLayer.begin(), kThirdLayer.end());
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+// The quotients of identities with the sides they are on, made here with nothing of the table's.
+std::map<Ratio, std::pair<bool, bool>> quotientsOf(const std::vector<int> & identities) {
   std::map<Ratio, std::pair<bool, bool>> made;
-  const std::vector<int> identities = {1, 3, 5, 7, 9, 15, 21, 25, 27, 35, 49};
   for (int a : identities) {
     for (int b : identities) {
       auto & [otonal, utonal] = made[Ratio(a, b).reduced()];
@@ -103,24 +113,46 @@ TEST(the_extended_diamond_is_the_quotients_of_its_identities) {
       utonal |= a <= b;
     }
   }
-  CHECK(made.size() == 67);
   made[4 / 3_r] = made[3 / 2_r] = {true, true};
-  CHECK(gamut::kExtendedDiamond.size() == 67 && made.size() == 67);
+  return made;
+}
+} // namespace
+
+TEST(the_identities_are_the_products_of_the_odd_primes_layer_by_layer) {
+  CHECK(std::vector<int>(gamut::kReferenceIdentities.begin(), gamut::kReferenceIdentities.end()) == kFirstTwoLayers);
+  CHECK(std::vector<int>(gamut::kIdentities.begin(), gamut::kIdentities.end()) == allIdentities());
+}
+
+// The greater identity over the smaller is otonal.
+TEST(the_extended_diamond_is_the_quotients_of_its_identities) {
+  const auto made = quotientsOf(allIdentities());
+  CHECK(gamut::kExtendedDiamond.size() == 147 && made.size() == 147);
   std::size_t i = 0;
   for (auto & [ratio, sides] : made) {
+    if (i >= gamut::kExtendedDiamond.size()) break;
     const auto & note = gamut::kExtendedDiamond[i++];
     CHECK(note.ratio == ratio);
     CHECK(onSide(note.side, GamutSide::OTONAL) == sides.first && onSide(note.side, GamutSide::UTONAL) == sides.second);
   }
   for (auto side : {GamutSide::OTONAL, GamutSide::UTONAL}) {
-    CHECK(onOneSide(side).size() == 35);
-    CHECK(occupied(onOneSide(side), 53) == 34); // two supporting notes share a key: 50/49 and 36/35, 49/25 and 35/18
+    CHECK(onOneSide(side).size() == 75);
+    CHECK(occupied(onOneSide(side), 53) == 49);
   }
   std::vector<Ratio> shared;
   for (auto & note : gamut::kExtendedDiamond) {
     if (note.side == GamutSide::BOTH) shared.push_back(note.ratio);
   }
   CHECK((shared == std::vector<Ratio>{1 / 1_r, 4 / 3_r, 3 / 2_r}));
+}
+
+TEST(the_reference_diamond_is_the_quotients_of_the_first_two_layers) {
+  const auto made = quotientsOf(kFirstTwoLayers);
+  CHECK(made.size() == 55);
+  for (auto & note : gamut::kExtendedDiamond) {
+    CHECK(note.reference == (made.count(note.ratio) > 0));
+    CHECK(note.reference == gamut::kExtendedDiamond[note.mirror].reference);
+    if (note.degree) CHECK(note.reference);
+  }
 }
 
 TEST(the_extended_diamond_spells_a_note_for_its_53_edo_key_without_an_arrow_where_it_can) {
@@ -165,7 +197,8 @@ TEST(the_extended_diamond_is_closed_under_r_to_2_over_r_and_the_mirror_swaps_sid
   CHECK(gamut::mirrorsAreConsistent(gamut::kExtendedDiamond));
 }
 
-// The degrees made here from the cores: the means of two of their notes within the octave that the gamut has.
+// The degrees made here from the cores: the means of two of their notes within the octave that the reference diamond has. The
+// larger gamut has four more of the means, which are no roots.
 TEST(the_melodic_scales_are_the_means_of_the_two_cores) {
   std::vector<Ratio> cores = {1 / 1_r, 8 / 7_r, 7 / 6_r, 6 / 5_r, 5 / 4_r, 4 / 3_r, 3 / 2_r, 8 / 5_r, 5 / 3_r, 12 / 7_r, 7 / 4_r, 2 / 1_r};
   std::set<Ratio> made;
@@ -177,25 +210,31 @@ TEST(the_melodic_scales_are_the_means_of_the_two_cores) {
       made.insert(harmonicMean(low, high).reduced());
     }
   }
+  const auto reference = quotientsOf(kFirstTwoLayers);
+  std::set<Ratio> left_out;
+  for (auto & note : gamut::kExtendedDiamond) {
+    if (made.count(note.ratio) && !reference.count(note.ratio)) left_out.insert(note.ratio);
+  }
+  CHECK((left_out == std::set<Ratio>{27 / 20_r, 40 / 27_r, 45 / 28_r, 56 / 45_r}));
   std::set<Ratio> roots;
   for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
     std::vector<Ratio> expected;
     for (auto ratio : onOneSide(scale == Scale::OTONAL ? GamutSide::OTONAL : GamutSide::UTONAL)) {
-      if (made.count(ratio)) expected.push_back(ratio);
+      if (made.count(ratio) && reference.count(ratio)) expected.push_back(ratio);
     }
     CHECK(ratios(scale) == expected);
     roots.insert(expected.begin(), expected.end());
   }
-  CHECK(roots.size() == 31);
+  CHECK(roots.size() == 29);
   for (auto & note : gamut::kExtendedDiamond) CHECK(note.degree == (roots.count(note.ratio) > 0));
 }
 
-TEST(otonal_and_utonal_have_exactly_their_seventeen_degrees) {
+TEST(otonal_and_utonal_have_exactly_their_sixteen_degrees) {
   for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
     const auto expected = degreesIn(scale);
     const auto names = scaleDegreeNames(scale);
     const auto have = ratios(scale);
-    CHECK(have.size() == 17 && names.size() == 17 && expected.size() == 17);
+    CHECK(have.size() == 16 && names.size() == 16 && expected.size() == 16);
     for (std::size_t i = 0; i < std::min({have.size(), names.size(), expected.size()}); i++) {
       CHECK(have[i] == expected[i].ratio);
       CHECK(names[i] == expected[i].spelling);
@@ -207,7 +246,7 @@ TEST(otonal_and_utonal_have_exactly_their_seventeen_degrees) {
   CHECK(found.has_value());
   if (!found.has_value()) return;
   const JustScale just = *found;
-  for (auto ratio : {21 / 20_r, 27 / 16_r, 27 / 14_r, 49 / 25_r}) {
+  for (auto ratio : {21 / 20_r, 27 / 20_r, 45 / 28_r, 27 / 16_r, 343 / 320_r, 49 / 25_r}) {
     CHECK(!just.contains(ratio));
     for (auto & note : gamut::kExtendedDiamond) {
       if (note.ratio == ratio) CHECK(just.isNative(note) && !note.degree);
@@ -222,7 +261,7 @@ TEST(the_extended_diamond_occupies_the_expected_keys_of_each_tuning) {
   };
   auto all_roots = ratios(Scale::OTONAL);
   for (auto ratio : ratios(Scale::UTONAL)) all_roots.push_back(ratio);
-  for (auto & row : {Row{Tuning::EDO53, 17, 29, 47}, Row{Tuning::EDO31, 16, 23, 31}, Row{Tuning::EDO24, 16, 20, 24}, Row{Tuning::EDO19, 15, 17, 19}, Row{Tuning::EDO12, 12, 12, 12}}) {
+  for (auto & row : {Row{Tuning::EDO53, 16, 27, 53}, Row{Tuning::EDO31, 16, 23, 31}, Row{Tuning::EDO24, 16, 20, 24}, Row{Tuning::EDO19, 15, 17, 19}, Row{Tuning::EDO12, 12, 12, 12}}) {
     const int edo = edoStepsFor(row.tuning);
     for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
       CHECK(occupied(ratios(scale), edo) == row.scale);
@@ -246,25 +285,25 @@ TEST(the_removed_scales_are_gone) {
   CHECK(scaleFromString(to_string(Scale::UTONAL)) == Scale::UTONAL);
 }
 
-TEST(the_two_scales_step_through_seventeen_degrees_in_53_edo) {
+TEST(the_two_scales_step_through_sixteen_degrees_in_53_edo) {
   auto steps = [](Tuning tuning, Scale scale) {
     std::vector<int> out;
     for (auto i : scaleGamutIndices(scale)) out.push_back(gamut::kExtendedDiamond[i].ratio.steps(edoStepsFor(tuning)));
     return out;
   };
-  CHECK((steps(Tuning::EDO53, Scale::OTONAL) == std::vector<int>{0, 5, 9, 12, 16, 17, 21, 22, 23, 26, 29, 31, 38, 39, 43, 45, 48}));
-  CHECK((steps(Tuning::EDO53, Scale::UTONAL) == std::vector<int>{0, 5, 8, 10, 14, 15, 22, 24, 27, 30, 31, 32, 36, 37, 41, 44, 48}));
+  CHECK((steps(Tuning::EDO53, Scale::OTONAL) == std::vector<int>{0, 5, 9, 12, 16, 17, 21, 22, 26, 29, 31, 38, 39, 43, 45, 48}));
+  CHECK((steps(Tuning::EDO53, Scale::UTONAL) == std::vector<int>{0, 5, 8, 10, 14, 15, 22, 24, 27, 31, 32, 36, 37, 41, 44, 48}));
   // The Launchpad's step view reads these: a window of the song's scale
   // degrees, on to the tonic an octave up.
   Song song(Tuning::EDO53, -1);
   song.setScale(Scale::OTONAL);
-  auto window = song.getScaleDegreesWindow(0, 18);
-  CHECK(window.size() == 18);
-  CHECK(window.front() == 0 && window[16] == 48 && window[17] == 53);
+  auto window = song.getScaleDegreesWindow(0, 17);
+  CHECK(window.size() == 17);
+  CHECK(window.front() == 0 && window[15] == 48 && window[16] == 53);
 }
 
-TEST(no_gamut_ratio_is_more_than_11_cents_from_its_key_in_53_edo) {
-  for (auto & note : gamut::kExtendedDiamond) CHECK(std::fabs(note.ratio.correctionCents(53)) < 11.0);
+TEST(no_gamut_ratio_is_more_than_half_a_step_from_its_key_in_53_edo) {
+  for (auto & note : gamut::kExtendedDiamond) CHECK(std::fabs(note.ratio.correctionCents(53)) <= 600.0 / 53);
 }
 
 // A key by itself is a degree of the song's scale where one lies on it, then one of the other scale, then a supporting note, the
@@ -294,26 +333,52 @@ TEST(a_key_of_several_ratios_is_by_default_a_degree_of_the_songs_scale) {
   }
 }
 
+// A correction finer than a whole cent tells every two ratios of a key apart. A greater one is in whole cents, too coarse for ratios
+// 2401/2400 (0.7 cents) apart, one of each side: those listed are stored alike, and are read as the song's own.
 TEST(a_correction_names_the_exact_ratio_as_written_and_as_played) {
+  using Pair = std::set<Ratio>;
+  const std::map<Tuning, std::set<Pair>> alike = {
+      {Tuning::EDO19, {{360 / 343_r, 21 / 20_r}, {8 / 7_r, 343 / 300_r}, {60 / 49_r, 49 / 40_r}, {200 / 147_r, 49 / 36_r}, {72 / 49_r, 147 / 100_r}, {80 / 49_r, 49 / 30_r}, {600 / 343_r, 7 / 4_r}, {40 / 21_r, 343 / 180_r}}},
+      {Tuning::EDO12, {{160 / 147_r, 49 / 45_r}, {60 / 49_r, 49 / 40_r}, {80 / 49_r, 49 / 30_r}, {90 / 49_r, 147 / 80_r}}},
+  };
   for (auto tuning : {Tuning::EDO12, Tuning::EDO19, Tuning::EDO24, Tuning::EDO31, Tuning::EDO53}) {
     const int edo = edoStepsFor(tuning);
+    std::map<std::pair<int, double>, Pair> stored_as;
+    for (auto & note : gamut::kExtendedDiamond) {
+      const auto stored = Note::quantizeTuningCorrection(note.ratio.correctionCents(edo));
+      CHECK(stored.has_value());
+      if (stored) stored_as[{keyOf(note.ratio, edo), *stored}].insert(note.ratio);
+    }
+    std::set<Pair> found;
+    for (auto & [at, ratios] : stored_as) {
+      if (ratios.size() > 1) found.insert(ratios);
+    }
+    CHECK(found == (alike.count(tuning) ? alike.at(tuning) : std::set<Pair>()));
     for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
       const auto corrections = scaleCorrectionsFor(tuning, scale, 0);
       const chords::ScaleChords chords(scale, tuning, 0);
+      const auto just = justScale(scale);
+      if (!just) continue;
+      const JustScale rules = *just;
       for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
         const auto ratio = gamut::kExtendedDiamond[i].ratio;
         const int value = 5 * edo + ratio.steps(edo);
         const double exact = ratio.correctionCents(edo);
         CHECK(chords.noteAt(value, exact) == i);
         const auto stored = Note::quantizeTuningCorrection(exact);
-        CHECK(stored.has_value());
         if (!stored) continue;
-        const auto read = chords.noteAt(value, stored);
-        const auto * tuned = corrections.tunedTo(value, *stored);
-        CHECK(read && tuned && tuned->ratio.reduced() == gamut::kExtendedDiamond[*read].ratio);
-        // 49/40 and 60/49 are 0.7 cents apart, less than whole cents tell: there the song's own is read. So are their mirrors.
-        const bool twin = ratio == 49 / 40_r || ratio == 60 / 49_r || ratio == 49 / 30_r || ratio == 80 / 49_r;
-        if (!twin || std::fabs(exact) < 15.0 || chords.contains(i)) CHECK(read == i);
+        const double written = *stored;
+        const auto read = chords.noteAt(value, written);
+        const auto * tuned = corrections.tunedTo(value, written);
+        CHECK(read.has_value());
+        CHECK(tuned != nullptr);
+        if (!read || !tuned) continue;
+        const auto & named = gamut::kExtendedDiamond[*read];
+        CHECK(tuned->ratio.reduced() == named.ratio);
+        const auto & same = stored_as[{keyOf(ratio, edo), written}];
+        CHECK(same.count(named.ratio) == 1);
+        CHECK(rules.keyPriority(named) <= rules.keyPriority(gamut::kExtendedDiamond[i]));
+        if (same.size() == 1) CHECK(read == i);
       }
     }
   }

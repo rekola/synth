@@ -25,9 +25,9 @@ gone from the code, but restoring it is small: `getScaleDegreesWindow()` is
 still there, and only `resolveKeyboardNotes()` needs a second branch.
 
 **Is the old one suitable?** For major and minor, yes: 7 degrees, rows a
-fourth apart, every pad a scale note, four octaves on the grid. Otonal and utonal have 17
+fourth apart, every pad a scale note, four octaves on the grid. Otonal and utonal have 16
 notes, so an in-key grid spans fewer octaves (the step view already lays the scale out
-in order), and in 53-EDO the lattice has every note of the scale, 15 of the 29 roots of both on the four playing rows. The cost of any in-key
+in order), and in 53-EDO the lattice has every note of the scale, 14 of the 27 root keys of both on the four playing rows. The cost of any in-key
 layout is that it is not isomorphic: a chord's shape depends on which degree
 it starts on. Pad colours stay the consonance colours by pitch class.
 

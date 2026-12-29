@@ -12,7 +12,7 @@
 #include <vector>
 
 // The chords of the otonal, utonal and diamond scales. A degree of the scale anchors
-// chords of its own (anchoredChords()), which the keys give, of any notes of the gamut; the library is every
+// chords of its own (anchoredChords()), which the keys give, of the notes of its harmonic side; the library is every
 // chord of the known forms the scale has room for (degreeChords()), for the palette
 // and for naming. No other scale has chords. Notes are identified by their ratio (an
 // index into the extended diamond, gamut::kExtendedDiamond), never by name or key:
@@ -65,9 +65,8 @@ inline bool hasChords(Scale scale) {
   return scale == Scale::OTONAL || scale == Scale::UTONAL || scale == Scale::DIAMOND;
 }
 
-// The library's chords that have this note, in order, each read upward from it: chords named after a note of the scale, those
-// with no borrowed note first. In otonal and utonal any note of the gamut may be a member. One of the scale's own harmonic side
-// is native to the chord, whether or not it is a degree of the scale; one of the other side only is borrowed.
+// The library's chords that have this note, in order, each read upward from it: chords named after a note of the scale whose
+// notes are all on its harmonic side, whether or not they are degrees of it. None has a note of the other side.
 // `size` 4 (or less) is the list of chords of three and four notes, 5 the
 // five-note chords, 6 the six-note ones.
 const std::vector<Entry> & degreeChords(Scale scale, std::size_t gamut_index, int size = 4);
@@ -77,14 +76,14 @@ const std::vector<Entry> & degreeChords(Scale scale, std::size_t gamut_index, in
 Scale scaleOfRoot(Scale scale, std::size_t gamut_index);
 
 // The chord a root anchors in one direction, built cumulatively: the Tenor's fifth (3/2 above it, or below it),
-// then the third (5/4) and the seventh (7/4) of the Alto, each only if the gamut has it and the one before is there. In otonal
-// and utonal these may be borrowed from the other scale.
+// then the third (5/4) and the seventh (7/4) of the Alto, each only if the scale's harmonic side has it and the one before is
+// there. Many of them are supporting notes, which are no roots.
 struct AnchoredChord {
   Direction direction = Direction::UPWARD;
   std::vector<std::size_t> notes; // gamut indices: the anchor, its fifth, third and seventh; two to four
 };
-// The note's anchored chords in the scale it is a root of (scaleOfRoot()), the preferred one first: the one with more notes of
-// that scale's harmonic side, then the one with fewer borrowed notes, then the direction the scale is named for (upward but for
+// The note's anchored chords in the scale it is a root of (scaleOfRoot()), the preferred one first: the larger, then the one
+// that lies whole in the reference diamond (GamutNote::reference), then the direction the scale is named for (upward but for
 // utonal). A direction without a fifth has none; empty for a note that is no root (isRoot()).
 std::vector<AnchoredChord> anchoredChords(Scale scale, std::size_t anchor);
 // Whether a chord is built on the note: a degree of the scale, or in otonal and utonal of the other one.
@@ -114,14 +113,13 @@ class ScaleChords {
   int stepOf(std::size_t gamut_index) const;
   // Whether the gamut note is a degree of the scale.
   bool contains(std::size_t gamut_index) const;
-  // Whether the scale's chords may have the gamut note: in otonal and utonal any.
+  // Whether a note of the song may be the gamut note: in otonal and utonal any, whichever side it is on.
   bool offers(std::size_t gamut_index) const;
-  // Whether it is of the other harmonic side only. A supporting note of the scale's own side is not borrowed.
-  bool isBorrowed(std::size_t gamut_index) const;
   // Whether the note value is on the gamut note's key.
   bool matches(int note_value, std::size_t gamut_index) const;
-  // The library's chords that have the note, less those with two notes on one key of the tuning.
-  std::vector<const Entry *> chordsOf(std::size_t gamut_index, int size = 4) const;
+  // The library's chords that have the note, less those with two notes on one key of the tuning: of the song's scale, or of
+  // `collection`.
+  std::vector<const Entry *> chordsOf(std::size_t gamut_index, int size = 4, std::optional<Scale> collection = std::nullopt) const;
   // A scale note's name, without an octave: the gamut's spelling on C, the
   // tuning's name for its key elsewhere.
   std::string noteName(std::size_t gamut_index) const;
@@ -139,9 +137,8 @@ class ScaleChords {
 struct Completion {
   std::vector<int> notes; // note values, rising
   std::vector<std::size_t> ratios; // each note's gamut index, as `notes`
-  std::string name;
-  bool borrowed = false; // a note of it is not on the harmonic side of the song's scale; the name says so, or names the scale its root is of
-  std::size_t root = 0;  // the gamut note the chord is named after
+  std::string name;                // ends in the other scale's name where the chord is of that one's collection
+  std::size_t root = 0;            // the gamut note the chord is named after
   bool downward = false;
   Kind kind = Kind::MAJOR; // the library chord it was read from (of an anchored chord, the form it has)
   bool anchored = false;   // the given note's own chord (anchoredChords())
@@ -168,7 +165,8 @@ struct Result {
 // anchors first, the preferred one before the other, cut to `size` (the fifth, then the third, then the seventh). A size of two
 // is a Tenor and a larger one an Alto, so a chord that ends at the fifth is given at two alone. Then every chord of the
 // library that has it, which is none of the note's own: the first is not `preferred` where the note anchors none. Several give the library's chords
-// that contain them all, octaves ignored: the given notes at their own octaves, and the chord's other notes until there are
+// that contain them all, octaves ignored; its notes are all of the song's scale's side, or of the other scale's where the given
+// notes are of that and not of the song's: the given notes at their own octaves, and the chord's other notes until there are
 // `size`, within the octave above the lowest given note for an upward chord, below the highest one (the nearest first) for a
 // downward chord. A chord with fewer notes is not padded.
 // `known` gives the ratio (gamut index) of a given note value that the caller

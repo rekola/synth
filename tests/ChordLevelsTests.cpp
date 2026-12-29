@@ -116,8 +116,8 @@ TEST(the_columns_of_the_acceptance_rows) {
   CHECK(at9("B", std::nullopt, true, false) == "– – – B4 G4 E4 D♭↓4 B5 A5 – B6");
   CHECK(at9("C", "C", false, true) == "C2 C3 G3 C4 E4 G4 A♯↑4 C5 – – –");
   CHECK(at9("C", "F", false, true) == "F2 F3 C4 C4 E4 G4 A♯↑4 C5 – – –");
-  // An Alto without a seventh leaves its column empty.
-  CHECK(at9("B♭", std::nullopt, false, false) == "– – – B♭4 D5 F↑5 – B♭5 – – –");
+  // The seventh and the fifth are supporting notes, which have no key.
+  CHECK(at9("B♭", std::nullopt, false, false) == "– – – B♭4 D5 F↑5 A♭↓5 B♭5 – – –");
   // A key whose chord ends at the Tenor has its note alone.
   CHECK(join(Keys(Scale::DIAMOND).row("D♯", std::nullopt, 11, false, false)) == "– – – D♯4 – – – – – – –");
   CHECK(at9("D𝄪", std::nullopt, false, false) == "– – – D𝄪4 B♯3 G𝄪3 F♯↑3 D𝄪5 – – –");
@@ -226,9 +226,10 @@ TEST(shift_gives_the_ninth_first_and_never_a_six_note_chord) {
   CHECK(o.name("F", std::nullopt, 11, true) == "F harmonic ninth");
   CHECK(o.name("B", std::nullopt, 11, true) == "B subharmonic ninth");
   CHECK(o.name("D", std::nullopt, 11, true) == "D subharmonic ninth");
-  // A key whose Alto is in no ninth takes the first other five-note chord of the library.
   CHECK(o.name("A", std::nullopt, 11, true) == "A harmonic ninth");
-  CHECK(o.name("E", std::nullopt, 11, true) == "E 7♯9 with fifth");
+  CHECK(o.name("E", std::nullopt, 11, true) == "E harmonic ninth");
+  // A key whose Alto is in no ninth takes the first other five-note chord of the library.
+  CHECK(o.name("D♭↓", std::nullopt, 11, true) == "D♭↓ 7♯9 with fifth");
   // The diamond has neither the ninth nor the fifteenth of C.
   Keys d(Scale::DIAMOND);
   CHECK(d.name("C", std::nullopt, 11, true) == "C 7♯9 with fifth");
@@ -536,7 +537,7 @@ TEST(a_key_gives_its_own_chord_at_every_width) {
   for (auto which : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
     Keys k(which);
     for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
-      if (!k.scale.offers(i) || k.scale.isBorrowed(i)) continue;
+      if (!k.scale.offers(i)) continue;
       const int value = kC + k.scale.stepOf(i);
       auto alto = chordLevels(k.scale, std::nullopt, value, 8, {{value, i}});
       if (alto.status != Status::OK) continue;
@@ -613,7 +614,7 @@ TEST(a_downward_chord_is_named_by_the_note_it_hangs_from) {
   Keys o(Scale::OTONAL);
   CHECK(o.name("D", std::nullopt, 11, true) == "D subharmonic ninth");
   CHECK(o.name("B", std::nullopt, 11, true) == "B subharmonic ninth");
-  CHECK(o.name("F↑", std::nullopt, 11, true) == "F↑ subharmonic ninth (borrowed)");
+  CHECK(o.name("F↓", std::nullopt, 11, true) == "F↓ subharmonic ninth");
 }
 
 // An extra note of an upward chord goes in the lowest octave above every Alto note (and the extra before it); one of a downward

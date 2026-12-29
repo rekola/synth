@@ -302,12 +302,12 @@ covers a command, a key, a pad and autoplay alike.
   as it is pressed, and `applyChordCompletion()` rewrites the cursor's columns
   with `chords::complete()`'s first result (`model/Chords.h`). For one note that is its preferred anchored chord
   (`anchoredChords()`: the exact fifth, third and seventh in each direction, each on top of the one before, then the one rule
-  that ranks the two directions: more native members, then fewer borrowed; no table and no exception by degree), then the other direction, then the library
-  (`degreeChords()`: every chord of the known forms (`forms()`) named after a note of the scale, those with no borrowed note first).
+  that ranks the two directions: more members, then all in the reference diamond (`GamutNote::reference`), then the scale's own; no table and no exception by degree), then the other direction, then the library
+  (`degreeChords()`: every chord of the known forms (`forms()`) named after a note of the scale, with notes of its side only).
   Several notes take the library only. Upward chords are built from
-  their lowest note, downward ones from their top note, which is the first column, the column order falling. Otonal and utonal
-  chords may always have notes of the other harmonic side (`isAvailable()`, `ScaleChords::isBorrowed()`; "(borrowed)" in the name), the keyboard's roots never are. A supporting note (on the scale's
-  side, `JustScale::isNative()`, and no degree of it, `contains()`) is neither borrowed nor a root. A pad's
+  their lowest note, downward ones from their top note, which is the first column, the column order falling. No chord made for
+  the user has notes of both harmonic sides: `complete()` takes the lists of the song's scale, or of the other one where the given notes are only on that side ("(utonal)"/"(otonal)" in the name). A supporting note (on the scale's
+  side, `JustScale::isNative()`, and no degree of it, `contains()`) is in chords and is no root. A pad's
   root of the other scale has that scale's chords (`scaleOfRoot()`; "(utonal)"/"(otonal)" in the name). The diamond's six notes without a third have no Alto: the library's
   chords that hold them are listed and not `preferred`. There are names and completion for the otonal, utonal and diamond scales only) when the deadline passes
   (`tickChordEntry()`, from the independent control tick) or the last key is released. A held

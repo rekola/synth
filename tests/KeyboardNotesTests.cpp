@@ -22,7 +22,7 @@ TEST(keyboard_notes_31edo_utonal) {
   CHECK(keyToMidiNote(key('e'), Tuning::EDO31, Scale::UTONAL) == "E♭");
 }
 
-// All seventeen notes of otonal and utonal are on keys, and every key plays a note of
+// All sixteen notes of otonal and utonal are on keys, and every key plays a note of
 // the scale (or the octave above one), in the spelling the scale uses.
 TEST(keyboard_notes_otonal_and_utonal_have_a_key_for_each_note) {
   for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
@@ -35,22 +35,21 @@ TEST(keyboard_notes_otonal_and_utonal_have_a_key_for_each_note) {
       CHECK(std::find(names.begin(), names.end(), name) != names.end());
       played.insert(name);
     }
-    CHECK(played.size() == 17);
+    CHECK(played.size() == 16);
     CHECK(played == std::set<std::string>(names.begin(), names.end()));
   }
   // The number row has the notes the q row lacks in rising order.
   const std::vector<std::pair<Scale, std::vector<const char *>>> rows = {
-      {Scale::OTONAL, {"D♭↓", "D", "D𝄪", "F↓", "F↑", "F𝄪", "G𝄪", "B♭", "B"}},
-      {Scale::UTONAL, {"D♭↓", "D↓", "F𝄫", "G𝄫", "G↓", "A𝄫", "A♭↑", "B♭↓", "B"}}};
+      {Scale::OTONAL, {"D♭↓", "D", "D𝄪", "F↓", "F𝄪", "G𝄪", "B♭", "B"}},
+      {Scale::UTONAL, {"D♭↓", "D↓", "F𝄫", "G𝄫", "A𝄫", "A♭↑", "B♭↓", "B"}}};
   for (auto & [scale, row] : rows) {
     for (std::size_t i = 0; i < row.size(); i++) CHECK(keyToMidiNote(key('1' + static_cast<int>(i)), Tuning::EDO53, scale) == row[i]);
-    CHECK(keyToMidiNote(key('0'), Tuning::EDO53, scale) == "D♭↓'"); // the next octave begins
-    CHECK(keyToMidiNote(key('+'), Tuning::EDO53, scale) == std::string(row[1]) + "'");
+    for (char unassigned : {'9', '0', '+'}) CHECK(keyToMidiNote(key(unassigned), Tuning::EDO53, scale).empty());
   }
   // The dead key ´ has no note.
   CHECK(keyToMidiNote(key(0xB4), Tuning::EDO53, Scale::OTONAL).empty());
   CHECK(keyToMidiNote(key(0xB4), Tuning::EDO53, Scale::UTONAL).empty());
-  // Every note is a different key of 53-EDO, and the keys are the scale's.
+  // Every note is a different key of 53-EDO.
   for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
     std::set<int> keys;
     for (int id = 32; id < 256; id++) {
@@ -59,7 +58,7 @@ TEST(keyboard_notes_otonal_and_utonal_have_a_key_for_each_note) {
       while (name.back() == '\'') name.pop_back();
       keys.insert(Note::stringToKey(Tuning::EDO53, name) - Note::stringToKey(Tuning::EDO53, "C"));
     }
-    CHECK(keys.size() == 17);
+    CHECK(keys.size() == 16);
   }
 }
 
@@ -193,9 +192,9 @@ TEST(keyboard_notes_other_layouts_give_no_ratio) {
   CHECK(!keyToNote('x', Tuning::PERCUSSION, Scale::NONE, 0, 4).has_value());
 }
 
-// Every chord key and every root key gives a note of the scale, so a borrowed note is never a root from the keyboard,
+// Every chord key and every root key gives a note of the scale, so a supporting note is never a root from the keyboard,
 // and both rows have all of them.
-TEST(keyboard_notes_every_note_is_a_root_and_no_borrowed_note_is) {
+TEST(keyboard_notes_every_note_is_a_root) {
   for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
     const auto native = scaleGamutIndices(scale);
     std::set<std::size_t> chords, roots;
@@ -222,7 +221,7 @@ TEST(keyboard_notes_keep_the_exact_ratio_of_roots_that_share_a_key) {
         CHECK(written && chords.noteAt(note->value, written) == note->gamut_index);
         entered.insert(note->gamut_index);
       }
-      CHECK(entered.size() == 17);
+      CHECK(entered.size() == 16);
     }
   }
 }
@@ -258,11 +257,9 @@ TEST(keyboard_notes_root_keys_mirror_the_chord_keys) {
   }
   CHECK(!isRootKey('z', Scale::DIAMOND));
   CHECK(rootKeyName('d', Scale::OTONAL) == "D𝄪");
-  CHECK(rootKeyName('l', Scale::OTONAL) == "B");
+  CHECK(rootKeyName('k', Scale::OTONAL) == "B");
   CHECK(rootKeyName('d', Scale::UTONAL) == "F𝄫");
-  CHECK(rootKeyName(0xF6, Scale::UTONAL) == "D♭↓'"); // the root key of 0
-  CHECK(rootKeyName(0xE4, Scale::UTONAL) == "D↓'");
-  CHECK(rootKeyName(0xE4, Scale::OTONAL) == "D'");
+  for (int unassigned : {int('l'), 0xF6, 0xE4}) CHECK(rootKeyName(unassigned, Scale::UTONAL).empty() && rootKeyName(unassigned, Scale::OTONAL).empty());
   CHECK(rootKeyName('\'', Scale::OTONAL).empty());
   CHECK(rootKeyName('<', Scale::OTONAL).empty());
 }

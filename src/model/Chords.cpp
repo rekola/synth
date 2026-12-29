@@ -1,4 +1,5 @@
 #include "Chords.h"
+#include "CorrectedNote.h"
 #include "Note.h"
 
 #include <algorithm>
@@ -140,10 +141,13 @@ bool isNative(Scale scale, size_t index) {
   return just && hasChords(scale) && index < gamut::kExtendedDiamond.size() && just->isNative(gamut::kExtendedDiamond[index]);
 }
 
-// Whether a chord of the scale may have this note: for otonal and utonal any of the gamut, for the diamond its own.
-bool isAvailable(Scale scale, size_t index) {
-  if (index >= gamut::kExtendedDiamond.size()) return false;
-  return scale == Scale::OTONAL || scale == Scale::UTONAL || isNative(scale, index);
+// The scale whose collection has all these notes: the song's, else in otonal and utonal the other one, else the song's still, which
+// then has no chord of them.
+Scale collectionOf(Scale scale, const vector<size_t> & notes) {
+  if (scale != Scale::OTONAL && scale != Scale::UTONAL) return scale;
+  const Scale other = scale == Scale::OTONAL ? Scale::UTONAL : Scale::OTONAL;
+  auto holds = [&](Scale which) { return all_of(notes.begin(), notes.end(), [&](size_t note) { return isNative(which, note); }); };
+  return !holds(scale) && holds(other) ? other : scale;
 }
 
 const Form * formOf(Kind kind) {
@@ -223,18 +227,15 @@ Entry readFrom(Kind kind, size_t root, const vector<size_t> & notes, size_t degr
 }
 
 // A scale's chords of up to four notes, of five, or of six: every chord of every form that is named after a degree of the
-// scale and whose notes are all available to it, each read upward from each of its notes. Those with no borrowed note come
-// first; then by kind, and by ascending lowest note within a kind.
+// scale and whose notes are all on its side, each read upward from each of its notes, by kind and by ascending lowest note
+// within a kind.
 ChordTable buildTable(Scale scale, int list) {
   ChordTable table;
-  for (bool borrowed : {false, true}) {
-    forEachChord(list, [&](Kind kind, const vector<size_t> & notes, size_t root) {
-      if (!isDegree(scale, root)) return;
-      if (!all_of(notes.begin(), notes.end(), [&](size_t note) { return isAvailable(scale, note); })) return;
-      if (all_of(notes.begin(), notes.end(), [&](size_t note) { return isNative(scale, note); }) == borrowed) return;
-      for (auto degree : notes) table[degree].push_back(readFrom(kind, root, notes, degree));
-    });
-  }
+  forEachChord(list, [&](Kind kind, const vector<size_t> & notes, size_t root) {
+    if (!isDegree(scale, root)) return;
+    if (!all_of(notes.begin(), notes.end(), [&](size_t note) { return isNative(scale, note); })) return;
+    for (auto degree : notes) table[degree].push_back(readFrom(kind, root, notes, degree));
+  });
   return table;
 }
 
@@ -287,27 +288,21 @@ vector<AnchoredChord> anchoredChords(Scale song_scale, size_t anchor) {
   const Scale scale = scaleOfRoot(song_scale, anchor);
   if (!isDegree(scale, anchor)) return out;
   const Direction named_for = scale == Scale::UTONAL ? Direction::DOWNWARD : Direction::UPWARD;
-  // The notes of the scale's side, then the borrowed ones; the anchor, native to its own scale, counts for neither.
-  auto membership = [&](const AnchoredChord & chord) {
-    const auto natives = count_if(chord.notes.begin() + 1, chord.notes.end(), [&](size_t note) { return isNative(scale, note); });
-    return pair(natives, static_cast<std::ptrdiff_t>(chord.notes.size()) - 1 - natives);
-  };
   for (auto direction : {named_for, named_for == Direction::UPWARD ? Direction::DOWNWARD : Direction::UPWARD}) {
     AnchoredChord chord{direction, {anchor}};
     // The fifth, the third and the seventh, each only on top of the one before.
     for (auto interval : {Ratio{3, 2}, Ratio{5, 4}, Ratio{7, 4}}) {
       auto note = gamutIndexOf(direction == Direction::UPWARD ? ratioOf(anchor) * interval : ratioOf(anchor) / interval);
-      if (!note || !isAvailable(scale, *note)) break;
+      if (!note || !isNative(scale, *note)) break;
       chord.notes.push_back(*note);
     }
     if (chord.notes.size() > 1) out.push_back(std::move(chord));
   }
-  // Equal in both counts, the direction the scale is named for stays first.
-  stable_sort(out.begin(), out.end(), [&](const AnchoredChord & a, const AnchoredChord & b) {
-    const auto [a_native, a_borrowed] = membership(a);
-    const auto [b_native, b_borrowed] = membership(b);
-    return a_native != b_native ? a_native > b_native : a_borrowed < b_borrowed;
-  });
+  // The larger one, then the one within the reference diamond. Equal in both, the direction the scale is named for stays first.
+  auto rank = [](const AnchoredChord & chord) {
+    return pair(chord.notes.size(), all_of(chord.notes.begin(), chord.notes.end(), [](size_t note) { return gamut::kExtendedDiamond[note].reference; }));
+  };
+  stable_sort(out.begin(), out.end(), [&](const AnchoredChord & a, const AnchoredChord & b) { return rank(a) > rank(b); });
   return out;
 }
 
@@ -340,7 +335,7 @@ ScaleChords::ScaleChords(Scale scale, Tuning tuning, int key) : scale_(scale), t
   if (!just) return;
   auto rank = [&](size_t i) { return pair(just->keyPriority(gamut::kExtendedDiamond[i]), fabs(ratioOf(i).correctionCents(edo))); };
   for (size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
-    if (!isAvailable(scale, i)) continue;
+    if (!offers(i)) continue;
     auto & held = defaults_[static_cast<size_t>(stepOf(i))];
     if (!held || rank(i) < rank(*held)) held = i;
   }
@@ -348,9 +343,7 @@ ScaleChords::ScaleChords(Scale scale, Tuning tuning, int key) : scale_(scale), t
 
 bool ScaleChords::contains(size_t gamut_index) const { return edo_ > 0 && isDegree(scale_, gamut_index); }
 
-bool ScaleChords::offers(size_t gamut_index) const { return edo_ > 0 && isAvailable(scale_, gamut_index); }
-
-bool ScaleChords::isBorrowed(size_t gamut_index) const { return offers(gamut_index) && !isNative(scale_, gamut_index); }
+bool ScaleChords::offers(size_t gamut_index) const { return edo_ > 0 && gamut_index < gamut::kExtendedDiamond.size() && (scale_ != Scale::DIAMOND || isNative(scale_, gamut_index)); }
 
 optional<size_t> ScaleChords::degreeOf(int note_value) const {
   const auto note = noteAt(note_value);
@@ -382,10 +375,10 @@ int ScaleChords::stepOf(size_t gamut_index) const {
   return ((ratioOf(gamut_index).steps(edo_) % edo_) + edo_) % edo_;
 }
 
-vector<const Entry *> ScaleChords::chordsOf(size_t gamut_index, int size) const {
+vector<const Entry *> ScaleChords::chordsOf(size_t gamut_index, int size, optional<Scale> collection) const {
   vector<const Entry *> out;
   if (edo_ <= 0) return out;
-  for (auto & entry : degreeChords(scale_, gamut_index, size)) {
+  for (auto & entry : degreeChords(collection.value_or(scale_), gamut_index, size)) {
     // A coarse tuning may have two of a chord's notes on one key.
     set<int> steps;
     for (auto note : entry.notes) steps.insert(stepOf(note));
@@ -437,14 +430,9 @@ Completion anchoredCompletion(const ScaleChords & scale, const AnchoredChord & a
   return chord;
 }
 
-// Says in the name what is not of the song's scale and its harmonic side: members borrowed by one of its chords, or the whole chord of a root of the
-// other scale.
-void markBorrowed(const ScaleChords & scale, Completion & chord) {
-  chord.borrowed = any_of(chord.ratios.begin(), chord.ratios.end(), [&](size_t note) { return scale.isBorrowed(note); });
-  if (!scale.contains(chord.root))
-    chord.name += " (" + to_string(scaleOfRoot(scale.lists(), chord.root)) + ")";
-  else if (chord.borrowed)
-    chord.name += " (borrowed)";
+// What a chord's name ends in where it is of the other scale's collection.
+string collectionSuffix(const ScaleChords & scale, Scale collection) {
+  return collection == scale.lists() ? string() : " (" + to_string(collection) + ")";
 }
 
 } // namespace
@@ -477,6 +465,8 @@ Result complete(const ScaleChords & scale, vector<int> given, int size, const ma
     if (find(given_notes.begin(), given_notes.end(), *note) == given_notes.end()) given_notes.push_back(*note);
   }
   const bool single = given.size() == 1;
+  // A chord's notes are all of one side: the song's, or the other one's where the given notes are of that.
+  const Scale collection = collectionOf(scale.lists(), given_notes);
   auto high_degree = ratio_of(given.back()); // a note of the scale: the loop above would have returned
   if (!high_degree) return result;
 
@@ -580,16 +570,16 @@ Result complete(const ScaleChords & scale, vector<int> given, int size, const ma
   // downward chords of the highest note's, those of the direction the scale is named for first.
   auto candidates = [&](int list) {
     vector<const Entry *> out;
-    if (single) return scale.chordsOf(*low_degree, list);
+    if (single) return scale.chordsOf(*low_degree, list, collection);
     vector<const Entry *> up, down;
-    for (auto entry : scale.chordsOf(*low_degree, list)) {
+    for (auto entry : scale.chordsOf(*low_degree, list, collection)) {
       if (directionOf(entry->kind) == Direction::UPWARD) up.push_back(entry);
     }
-    for (auto entry : scale.chordsOf(*high_degree, list)) {
+    for (auto entry : scale.chordsOf(*high_degree, list, collection)) {
       if (directionOf(entry->kind) == Direction::DOWNWARD) down.push_back(entry);
     }
 
-    bool upward_first = scale.lists() != Scale::UTONAL;
+    bool upward_first = collection != Scale::UTONAL;
     out = upward_first ? up : down;
     out.insert(out.end(), upward_first ? down.begin() : up.begin(), upward_first ? down.end() : up.end());
     return out;
@@ -619,7 +609,7 @@ Result complete(const ScaleChords & scale, vector<int> given, int size, const ma
       for (auto entry : candidates(5)) add(entry);
     }
   }
-  for (auto & chord : result.chords) markBorrowed(scale, chord);
+  for (auto & chord : result.chords) chord.name += collectionSuffix(scale, collection);
   if (!result.chords.empty()) result.status = Status::OK;
   return result;
 }
@@ -717,10 +707,9 @@ Tenor tenorOn(const ScaleChords & scale, int anchor, size_t note, bool after_bas
   if (auto chord = preferredChord(scale, note)) {
     auto power = anchoredCompletion(scale, *chord, anchor, 2);
     if (!power.notes.empty()) {
-      markBorrowed(scale, power);
       out.downward = power.downward;
       out.columns[1] = Placed{power.notes[1], power.ratios[1]};
-      out.name = power.name;
+      out.name = power.name + collectionSuffix(scale, scaleOfRoot(scale.lists(), note));
     }
   }
   // The notes start in turn, the lowest first and the closing note last: an upward Tenor is anchor, second; a downward one
@@ -829,7 +818,7 @@ optional<Larger> largerChord(const ScaleChords & scale, const Completion & alto,
   read.kind = out.chord.kind;
   read.root = out.chord.root;
   read.notes = {key_ratio};
-  out.chord.name = scale.chordName(read) + (out.chord.borrowed ? " (borrowed)" : "");
+  out.chord.name = scale.chordName(read) + collectionSuffix(scale, collectionOf(scale.lists(), alto.ratios));
   out.soprano = sopranoOf(scale, alto.notes, alto.ratios, alto.downward, out.chord, key_note, key_ratio);
   return out;
 }

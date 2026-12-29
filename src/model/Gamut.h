@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <span>
 #include <string_view>
 
@@ -16,14 +17,15 @@
 // which the otonal and utonal scales select from, Ellis's duodene (kDuodene),
 // and the Pythagorean gamut (kPythagorean), a chain of fifths.
 //
-// The extended diamond is made from eleven odd identities (gamut::kIdentities):
-// every quotient of two of them, octave-reduced, less one reciprocal pair: 65
-// ratios on 47 keys of 53-EDO. A quotient of the greater by the smaller is
-// otonal, its reciprocal utonal, so the gamut has two harmonic sides of 34,
-// each the mirror r -> 2/r of the other; the tonic, the fourth and the fifth are
-// in both. Seventeen notes of each side are the degrees of its melodic scale, the
-// roots; the others are supporting notes, which chords are made with.
-// docs/extended-diamond.md has the construction.
+// The extended diamond is the third-order diamond: every quotient of two odd
+// identities, the products of at most three of the primes 3, 5 and 7
+// (gamut::kIdentities), octave-reduced: 147 ratios on all 53 keys of 53-EDO. A quotient
+// of the greater by the smaller is otonal, its reciprocal utonal, so the gamut has
+// two harmonic sides of 75, each the mirror r -> 2/r of the other; the tonic, the
+// fourth and the fifth are in both. The second-order diamond inside it, of products of
+// at most two of the primes, is the melodic reference: the roots, sixteen on each side,
+// are chosen from it alone. The other notes are supporting notes, which chords are made
+// with. docs/extended-diamond.md has the construction.
 enum class GamutSide {
   BOTH,   // on both sides
   OTONAL, // on the otonal side only
@@ -43,6 +45,8 @@ struct GamutNote {
   std::size_t mirror;
   // A degree of the melodic scale of its side. False for a supporting note.
   bool degree = true;
+  // In the second-order diamond. False in a table that is no diamond.
+  bool reference = false;
 };
 
 namespace gamut {
@@ -59,8 +63,50 @@ constexpr std::array<Ratio, 7> core(GamutSide side) {
   return {tonic, divide(tonic, fourth), divide(tonic, fifth), fourth, fifth, divide(fourth, octave), divide(fifth, octave)};
 }
 
-// The odd identities of the extended diamond: those of the 7-limit diamond (1, 3, 5, 7), every product of two of them, and 27.
-inline constexpr std::array<int, 11> kIdentities = {1, 3, 5, 7, 9, 15, 21, 25, 27, 35, 49};
+// The odd primes the identities of the diamonds are made of.
+inline constexpr std::array<int, 3> kOddPrimes = {3, 5, 7};
+// The orders of the melodic reference and of the whole gamut.
+inline constexpr int kReferenceOrder = 2, kGamutOrder = 3;
+
+// The products of at most `Order` of the primes, one that is taken twice counted twice. Ascending.
+template <int Order>
+constexpr auto identities() {
+  std::array<int, static_cast<std::size_t>((Order + 1) * (Order + 2) * (Order + 3) / 6)> out{};
+  std::size_t size = 0;
+  auto power = [](int prime, int exponent) {
+    int product = 1;
+    while (exponent-- > 0) product *= prime;
+    return product;
+  };
+  for (int a = 0; a <= Order; a++) {
+    for (int b = 0; a + b <= Order; b++) {
+      for (int c = 0; a + b + c <= Order; c++) out[size++] = power(kOddPrimes[0], a) * power(kOddPrimes[1], b) * power(kOddPrimes[2], c);
+    }
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+inline constexpr auto kReferenceIdentities = identities<kReferenceOrder>();
+inline constexpr auto kIdentities = identities<kGamutOrder>();
+
+// How many of the primes the odd part of a number is a product of.
+constexpr int primeCount(int n) {
+  int count = 0;
+  for (int prime : kOddPrimes) {
+    for (; n % prime == 0; n /= prime) count++;
+  }
+  return count;
+}
+// Whether no odd part of the ratio is above 49, the greatest identity of the reference diamond.
+constexpr bool isSimple(Ratio ratio) {
+  auto odd = [](int n) {
+    while (n % 2 == 0) n /= 2;
+    return n;
+  };
+  return std::max(odd(ratio.num), odd(ratio.den)) <= kReferenceIdentities.back();
+}
+// Whether a ratio of the gamut is in the reference diamond. A divisor of an identity is one too, so the lowest terms tell.
+constexpr bool inReference(Ratio ratio) { return primeCount(ratio.num) <= kReferenceOrder && primeCount(ratio.den) <= kReferenceOrder; }
 
 namespace detail {
 struct SidedRatio {
@@ -68,33 +114,33 @@ struct SidedRatio {
   bool otonal = false, utonal = false;
 };
 
-// Every distinct quotient with the sides it is on, ascending; `size` of them.
-struct Quotients {
-  std::array<SidedRatio, kIdentities.size() * kIdentities.size()> notes{};
-  std::size_t size = 0;
-  constexpr void add(Ratio ratio, bool otonal, bool utonal) {
-    for (std::size_t i = 0; i < size; i++) {
-      if (notes[i].ratio != ratio) continue;
-      notes[i].otonal |= otonal;
-      notes[i].utonal |= utonal;
-      return;
-    }
-    notes[size++] = {ratio, otonal, utonal};
-  }
-};
-
-constexpr Quotients quotients() {
-  Quotients out;
+// Every pair of identities with no common factor is one ratio of its own, and the others repeat these.
+constexpr std::size_t countQuotients() {
+  std::size_t count = 0;
   for (int a : kIdentities) {
-    for (int b : kIdentities) out.add(Ratio{a, b}.reduced(), a >= b, a <= b);
+    for (int b : kIdentities) count += std::gcd(a, b) == 1;
   }
-  // The fourth and the fifth are in both cores, so on both sides.
-  for (auto ratio : {Ratio{4, 3}, Ratio{3, 2}}) out.add(ratio, true, true);
-  std::sort(out.notes.begin(), out.notes.begin() + static_cast<std::ptrdiff_t>(out.size), [](const SidedRatio & a, const SidedRatio & b) { return a.ratio < b.ratio; });
+  return count;
+}
+
+// The quotients with the sides they are on, ascending.
+constexpr auto quotients() {
+  std::array<SidedRatio, countQuotients()> out{};
+  std::size_t size = 0;
+  for (int a : kIdentities) {
+    for (int b : kIdentities) {
+      if (std::gcd(a, b) != 1) continue;
+      const Ratio ratio = Ratio{a, b}.reduced();
+      // The fourth and the fifth are in both cores, so on both sides.
+      const bool both = ratio == Ratio{4, 3} || ratio == Ratio{3, 2};
+      out[size++] = {ratio, a >= b || both, a <= b || both};
+    }
+  }
+  std::sort(out.begin(), out.end(), [](const SidedRatio & a, const SidedRatio & b) { return a.ratio < b.ratio; });
   return out;
 }
 
-// Every pitch the melodic degrees are chosen from: the notes of the two cores together, and the two means of each pair of them
+// Every pitch the melodic degrees are chosen from, by the reference diamond: the notes of the two cores together, and the two means of each pair of them
 // within one octave, both ends included. Made once: a compiler's limit on constant evaluation leaves no room to make them for each
 // ratio of the gamut.
 constexpr auto coreMeans() {
@@ -140,23 +186,18 @@ constexpr std::string_view spelling(int step, bool otonal) {
   return kNames[static_cast<std::size_t>(step)];
 }
 
-inline constexpr Quotients kQuotients = quotients();
-inline constexpr std::size_t kExtendedDiamondSize = kQuotients.size;
-
-constexpr std::array<GamutNote, kExtendedDiamondSize> extendedDiamond() {
-  std::array<GamutNote, kExtendedDiamondSize> out{};
-  const auto & made = kQuotients;
+constexpr auto extendedDiamond() {
+  constexpr auto made = quotients();
+  std::array<GamutNote, made.size()> out{};
   for (std::size_t i = 0; i < out.size(); i++) {
-    const auto & note = made.notes[i];
+    const auto & note = made[i];
     out[i].ratio = note.ratio;
     out[i].side = !note.utonal ? GamutSide::OTONAL : !note.otonal ? GamutSide::UTONAL
                                                                   : GamutSide::BOTH;
     out[i].spelling = spelling(stepIn53(note.ratio), note.otonal);
-    out[i].degree = std::find(kCoreMeans.begin(), kCoreMeans.end(), note.ratio) != kCoreMeans.end();
-    const Ratio mirror = note.ratio.mirror();
-    for (std::size_t j = 0; j < out.size(); j++) {
-      if (made.notes[j].ratio == mirror) out[i].mirror = j;
-    }
+    out[i].reference = inReference(note.ratio);
+    out[i].degree = out[i].reference && std::find(kCoreMeans.begin(), kCoreMeans.end(), note.ratio) != kCoreMeans.end();
+    out[i].mirror = (out.size() - i) % out.size(); // ascending and closed; mirrorsAreConsistent() checks it
   }
   return out;
 }
@@ -231,9 +272,10 @@ constexpr bool hasDistinctNormalizedRatios(std::span<const GamutNote> table) {
   }
   return true;
 }
-static_assert(kExtendedDiamond.size() == 67);
-static_assert(countIn(kExtendedDiamond, GamutSide::OTONAL, false) == 35 && countIn(kExtendedDiamond, GamutSide::UTONAL, false) == 35);
-static_assert(countIn(kExtendedDiamond, GamutSide::OTONAL, true) == 17 && countIn(kExtendedDiamond, GamutSide::UTONAL, true) == 17);
+static_assert(kReferenceIdentities.size() == 10 && kIdentities.size() == 20);
+static_assert(kExtendedDiamond.size() == 147);
+static_assert(countIn(kExtendedDiamond, GamutSide::OTONAL, false) == 75 && countIn(kExtendedDiamond, GamutSide::UTONAL, false) == 75);
+static_assert(countIn(kExtendedDiamond, GamutSide::OTONAL, true) == 16 && countIn(kExtendedDiamond, GamutSide::UTONAL, true) == 16);
 static_assert(hasDistinctNormalizedRatios(kExtendedDiamond));
 static_assert(hasDistinctNormalizedRatios(kPythagorean));
 static_assert(hasDistinctNormalizedRatios(kDuodene));

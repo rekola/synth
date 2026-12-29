@@ -183,12 +183,12 @@ static inline Scale scaleFromString(const std::string & text) {
 // and minor the duodene, otonal and utonal the extended diamond, the seven
 // Babylonian modes the Pythagorean gamut. The maqamat and NONE have none: they
 // are tempered and get no tuning corrections. The scale itself is a selection
-// from its gamut. Otonal is the seventeen melodic degrees on the extended diamond's otonal side
-// (JustScale::contains()), which has seventeen supporting notes more (JustScale::isNative()):
-// 1/1 15/14 9/8 7/6 49/40 5/4 21/16 4/3 27/20 7/5 35/24 3/2 49/30 5/3 7/4 9/5 15/8
-// (C D♭↓ D D♯ D𝄪 E F↓ F F↑ F♯↑ F𝄪 G G𝄪 A A♯↑ B♭ B); utonal is its mirror image,
-// 1/1 16/15 10/9 8/7 6/5 60/49 4/3 48/35 10/7 40/27 3/2 32/21 8/5 80/49 12/7 16/9 28/15
-// (C D♭↓ D↓ E𝄫 E♭ F𝄫 F G𝄫 G♭↓ G↓ G A𝄫 A♭ A♭↑ B𝄫 B♭↓ B).
+// from its gamut. Otonal is the sixteen melodic degrees on the extended diamond's otonal side
+// (JustScale::contains()), which has 59 supporting notes more (JustScale::isNative()):
+// 1/1 15/14 9/8 7/6 49/40 5/4 21/16 4/3 7/5 35/24 3/2 49/30 5/3 7/4 9/5 15/8
+// (C D♭↓ D D♯ D𝄪 E F↓ F F♯↑ F𝄪 G G𝄪 A A♯↑ B♭ B); utonal is its mirror image,
+// 1/1 16/15 10/9 8/7 6/5 60/49 4/3 48/35 10/7 3/2 32/21 8/5 80/49 12/7 16/9 28/15
+// (C D♭↓ D↓ E𝄫 E♭ F𝄫 F G𝄫 G♭↓ G A𝄫 A♭ A♭↑ B𝄫 B♭↓ B).
 // The terms are Partch's, though his otonalities
 // are chords, not these scales. Each Babylonian mode is seven notes of the
 // Pythagorean gamut, 3-limit and meant for 53-EDO only (scaleSupportsTuning());
@@ -289,11 +289,12 @@ struct JustScale {
   // its own notes only.
   constexpr bool isNative(const GamutNote & note) const { return side ? onSide(note.side, *side) : contains(note); }
   // Which of the gamut's notes on one key a note there is by default, the lowest first: a degree of the scale, one of another
-  // scale, a supporting note of the scale's side, any other. Of two alike the one nearer to the key.
+  // scale, a supporting note of the scale's side, any other. Of two alike the one nearer to the key. A scale that has no side
+  // (the diamond) has its simpler supporting ratios before the others.
   constexpr int keyPriority(const GamutNote & note) const {
-    return contains(note) ? 0 : note.degree          ? 1
-                            : side && isNative(note) ? 2
-                                                     : 3;
+    if (contains(note)) return 0;
+    if (note.degree) return 1;
+    return (side ? isNative(note) : gamut::isSimple(note.ratio)) ? 2 : 3;
   }
 };
 
@@ -346,32 +347,6 @@ constexpr std::optional<JustScale> justScale(Scale scale) {
   }
   return std::nullopt;
 }
-
-// Of the gamut's notes on one key, the one a written correction means: the nearest. A correction too large to be stored in
-// fractions of a cent is a whole number of them, which two ratios 2401/2400 (0.7 cents) apart can share: then the one a note
-// on the key is by default (JustScale::keyPriority()).
-class CorrectedNote {
- public:
-  explicit CorrectedNote(double cents) : cents_(cents), whole_(cents == std::round(cents)) {}
-  // Whether this note is a better answer than those offered before it.
-  bool offer(double correction_cents, int priority) {
-    // Finer than a comma, wider than a correction written in whole cents.
-    constexpr double kTolerance = 1.0;
-    const double off = std::fabs(correction_cents - cents_);
-    if (off > kTolerance) return false;
-    const Rank rank{whole_ && off <= 0.5 ? priority : kFar, off};
-    if (best_ && !(rank < *best_)) return false;
-    best_ = rank;
-    return true;
-  }
-
- private:
-  using Rank = std::pair<int, double>;
-  static constexpr int kFar = 4; // after every priority
-  double cents_;
-  bool whole_;
-  std::optional<Rank> best_;
-};
 
 // Exact scale identities must occupy distinct pitch-class keys for a tuning
 // to represent the complete scale with one fixed ratio on each key.
