@@ -67,27 +67,13 @@ there, or a supporting note (palest), which plays alone. A key with several rati
 
 The model keeps a tempered key and a correction. A correction within 1 cent of a gamut ratio on that key names
 the ratio, the nearest one (`CorrectedNote`). 34 pairs are 2401/2400 (0.72 cents) apart. In 53, 31 and 24-EDO every ratio is written differently from the others on its key. A correction above 15.9 cents is in whole cents, and there
-eight pairs in 19-EDO and four in 12-EDO are written alike: then the one the key has by itself is read (`docs/extended-diamond.md` lists them). To tell them apart a stored note would need finer large corrections or its ratio. Everything
+four pairs in 12-EDO are written alike: then the one the key has by itself is read (`docs/extended-diamond.md` lists them). Everything
 that used to look up the ratio from the key alone now takes the correction as well.
 
 - Transposing moves the key and leaves the correction as written, so a block moved up and down again is what it was. Where a note
   came from cannot be read off its correction: 28/15 and 7/5 are stored 1/16 cent apart in 53-EDO.
 - Changing the scale or the key changes no note.
 - *Apply Just Intonation* leaves a note that is already at a ratio of the gamut, and is the only one of these that retunes.
-
-### Telling 2401/2400 apart in 19-EDO
-
-Undecided. What is lost now is in `docs/extended-diamond.md` ("What a correction can tell apart"): the other scale's chords in 19-EDO, and some of the song's own after a conversion from it. A coarse unit of half a cent or
-less writes all 147 ratios differently in every tuning, and with a quarter of a cent every chord also survives a conversion between any two. The ways to get there:
-
-1. **A third range of correction**, a sign of its own with two digits of a quarter cent (up to 63 3/4 cents, where no tuning needs more than 50). Old files read as they did; a file with the new sign loses that correction in an older
-   version. The change is in `Note`'s reading and writing of the fx, the typing of the cell and the documentation. The whole-cent form stays for what is typed by hand. Notes already written in whole cents stay ambiguous.
-2. **A quarter cent for the coarse form itself.** No new sign, but `>15` in an old file means another pitch, so the file needs a version and a conversion, and corrections above 63 3/4 cents have no form.
-3. **The ratio stored with the note.** Exact in any tuning. Every edit that changes a pitch or a correction has to keep it right or drop it (typing in the cell, transposing, converting, retuning, copying between songs), the note grows, the file gets an attribute,
-   and it has to say what a ratio means after the key or the scale changes.
-4. **Reading the ratio from the notes around it.** No change of the format, and a guess: the same notes would be read differently in different company, where a note is now read alike everywhere.
-
-The first is the smallest that mends both. It moves a new correction in 19-EDO by up to half a cent, so golden renders in that tuning change.
 
 A note moved by steps of the tuning may sound a few cents from the ratio of its new key, and then no longer names a ratio of the gamut. The ratio modulation command takes
 such a note at its key's own ratio.

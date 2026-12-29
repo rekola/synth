@@ -10,20 +10,19 @@
 enum class Tuning {
   PERCUSSION = 0,
   EDO12,
-  EDO19,
-  EDO31,
-  EDO53,
-  EDO24
+  EDO31 = 3, // 2 is unused
+  EDO53 = 4,
+  EDO24 = 5
 };
 
 // The pitched tunings, by steps per octave.
-inline constexpr std::array<Tuning, 5> kPitchedTunings = {Tuning::EDO12, Tuning::EDO19, Tuning::EDO24, Tuning::EDO31, Tuning::EDO53};
+inline constexpr std::array<Tuning, 4> kPitchedTunings = {Tuning::EDO12, Tuning::EDO24, Tuning::EDO31, Tuning::EDO53};
 
 static inline std::string to_string(Tuning tuning) {
   switch (tuning) {
   case Tuning::PERCUSSION: return "percussion";
-  case Tuning::EDO12: return "12edo";
-  case Tuning::EDO19: return "19edo";
+  case Tuning::EDO12:
+    return "12edo";
   case Tuning::EDO31: return "31edo";
   case Tuning::EDO53: return "53edo";
   case Tuning::EDO24:
@@ -40,13 +39,16 @@ static inline std::string to_string(Tuning tuning) {
 // must never drift apart.
 constexpr int edoStepsFor(Tuning tuning) {
   switch (tuning) {
-  case Tuning::EDO12: return 12;
-  case Tuning::EDO19: return 19;
-  case Tuning::EDO24:
-    return 24;
-  case Tuning::EDO31: return 31;
-  case Tuning::EDO53: return 53;
-  case Tuning::PERCUSSION: return 0;
+    case Tuning::EDO12:
+      return 12;
+    case Tuning::EDO24:
+      return 24;
+    case Tuning::EDO31:
+      return 31;
+    case Tuning::EDO53:
+      return 53;
+    case Tuning::PERCUSSION:
+      return 0;
   }
   return 0;
 }
@@ -63,7 +65,7 @@ inline constexpr float kNominalStandardPitchHz = 440.0f;
 // needed at all, is MIDI's).
 inline int referenceNoteFor(Tuning tuning) {
   const int steps = edoStepsFor(tuning == Tuning::PERCUSSION ? Tuning::EDO12 : tuning);
-  return 5 * steps + (9 * steps + 6) / 12; // 69, 109, 138, 178, 305
+  return 5 * steps + (9 * steps + 6) / 12; // 69, 138, 178, 305
 }
 
 // The one note-to-frequency formula, at the nominal standard pitch:

@@ -151,7 +151,7 @@ std::vector<int> degreeSteps(Tuning tuning, Scale scale) {
 } // namespace
 
 TEST(scale_corrections_give_each_degree_its_exact_ratio_in_every_tuning) {
-  for (auto tuning : {Tuning::EDO12, Tuning::EDO19, Tuning::EDO31, Tuning::EDO53}) {
+  for (auto tuning : {Tuning::EDO12, Tuning::EDO31, Tuning::EDO53}) {
     const int edo = edoStepsFor(tuning);
     for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
       auto corrections = scaleCorrectionsFor(tuning, scale, 0);
@@ -211,7 +211,7 @@ std::optional<GamutNote> noteOf(std::span<const GamutNote> table, Ratio ratio) {
 
 TEST(the_duodene_has_one_note_per_12_edo_key_and_none_share_a_key_elsewhere) {
   CHECK(gamut::kDuodene.size() == 12);
-  for (auto tuning : {Tuning::EDO12, Tuning::EDO19, Tuning::EDO31, Tuning::EDO53}) {
+  for (auto tuning : {Tuning::EDO12, Tuning::EDO31, Tuning::EDO53}) {
     int edo = edoStepsFor(tuning);
     std::set<int> keys, spelled;
     for (auto & note : gamut::kDuodene) {
@@ -255,7 +255,7 @@ TEST(the_gamut_of_each_scale) {
 }
 
 TEST(b_d_flat_d_and_b_flat_are_15_8_16_15_9_8_and_9_5_in_all_four_tunings) {
-  for (auto tuning : {Tuning::EDO12, Tuning::EDO19, Tuning::EDO31, Tuning::EDO53}) {
+  for (auto tuning : {Tuning::EDO12, Tuning::EDO31, Tuning::EDO53}) {
     int edo = edoStepsFor(tuning);
     for (auto scale : {Scale::MAJOR, Scale::MINOR}) {
       auto corrections = scaleCorrectionsFor(tuning, scale, 0);
@@ -302,7 +302,7 @@ TEST(a_shared_key_goes_to_the_scales_note_else_the_closer) {
 
 TEST(every_correction_is_a_gamut_ratios_cents_minus_its_steps) {
   for (auto scale : {Scale::MAJOR, Scale::MINOR, Scale::OTONAL, Scale::UTONAL}) {
-    for (auto tuning : {Tuning::EDO12, Tuning::EDO19, Tuning::EDO31, Tuning::EDO53}) {
+    for (auto tuning : {Tuning::EDO12, Tuning::EDO31, Tuning::EDO53}) {
       int edo = edoStepsFor(tuning);
       auto corrections = scaleCorrectionsFor(tuning, scale, 0);
       for (int step = 0; step < edo; step++) {

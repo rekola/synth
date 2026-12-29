@@ -1,6 +1,6 @@
 # synth — microtonal tracker / synthesizer
 
-Tracker-style music production system with microtonal notes (12/19/31/53-EDO).
+Tracker-style music production system with microtonal notes (12/24/31/53-EDO).
 Terminal UI on cellui's own terminal backend (`rekola/cellui`), an optional GTK
 window, ALSA/PipeWire audio output, songs stored as XML. Formerly the `syna/`
 subdirectory of the private `personal` repo; full history was preserved when

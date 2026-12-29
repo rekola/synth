@@ -1,6 +1,6 @@
 # Just intonation: the Launchpad keyboard
 
-Every pitched note in 12/19/31/53-EDO can carry a cent correction toward just
+Every pitched note in 12/24/31/53-EDO can carry a cent correction toward just
 intonation, stored in its local fx (`+hh`/`-hh`). Adaptive just intonation
 (tuning against what is sounding) is dropped: each note gets one fixed ratio to
 the key from its scale's gamut (`scaleCorrectionsFor()`), written by

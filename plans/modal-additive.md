@@ -253,7 +253,7 @@ at most `ε·f_A` while the interval's tuning error `qk(p/q - r)` is small
 fundamental is never stretched.
 
 I checked offline that the grid itself is consistent: for every EDO in
-{12, 19, 31, 53} and every interval in {7:6, 8:7, 7:4, 12:7, 3:2, 5:4},
+{12, 31, 53} and every interval in {7:6, 8:7, 7:4, 12:7, 3:2, 5:4},
 `round(E·log2(p·k)) = round(E·log2(p/q)) + round(E·log2(q·k))` for all
 shared partials up to n = 32, so shared partials land on the same step with
 no residual. That is an input to the test, not a proof: the test enumerates
@@ -288,14 +288,14 @@ In this stage the spectrum is still the tilt, which is **not** deleted
 until Stage 2, so each stage can be heard on its own.
 
 **Tests (`tests/AdditiveTests.cpp`).**
-- `additive_every_partial_is_on_a_tuning_step`: E ∈ {12,19,31,53}, n =
+- `additive_every_partial_is_on_a_tuning_step`: E ∈ {12,31,53}, n =
   1..partials, `stretch = 0`: `ratio_n = 2^(round(E·log2 n)/E)`.
-- `additive_partial_n_is_never_far_below_the_harmonic`: n up to 64, all four
+- `additive_partial_n_is_never_far_below_the_harmonic`: n up to 64, all three
   EDOs, `stretch` ∈ {0, 0.001, 0.01}: `ratio_n ≥ n - 0.5`. This is the
   regression for Finding A.
 - `additive_stretch_is_bounded`: at most `1200·log2(1+ε)` cents above the
   grid, and partial 1 is exactly 1.
-- `additive_septimal_shared_partials_meet`: 4 EDOs × {7:6, 8:7, 7:4, 12:7},
+- `additive_septimal_shared_partials_meet`: 3 EDOs × {7:6, 8:7, 7:4, 12:7},
   f0 = 261.63, every shared pair up to n = 24: difference equals the closed
   form above; with `stretch = 0` it is below 1e-3 cents (float `powf`); with
   `stretch = 0.001` it is at most `2·ε·f_A` for shared partials up to n =

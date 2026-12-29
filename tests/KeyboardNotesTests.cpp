@@ -212,7 +212,7 @@ TEST(keyboard_notes_every_note_is_a_root) {
 
 // Where two roots share a tempered key, each key of the keyboard still gives its own ratio, which its correction names.
 TEST(keyboard_notes_keep_the_exact_ratio_of_roots_that_share_a_key) {
-  for (auto tuning : {Tuning::EDO12, Tuning::EDO19, Tuning::EDO24, Tuning::EDO31, Tuning::EDO53}) {
+  for (auto tuning : {Tuning::EDO12, Tuning::EDO24, Tuning::EDO31, Tuning::EDO53}) {
     for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
       const chords::ScaleChords chords(scale, tuning, 0);
       std::set<std::size_t> entered;

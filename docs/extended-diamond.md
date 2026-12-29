@@ -451,12 +451,9 @@ cent where the correction is stored in whole cents.
 | 53-EDO | 16 | 27 | 53 | 4.8 cents | 11.0 cents | 11.1 cents |
 | 31-EDO | 16 | 23 | 31 | 6.0 cents | 11.1 cents | 17.9 cents |
 | 24-EDO | 16 | 20 | 24 | 18.8 cents | 20.8 cents | 24.6 cents |
-| 19-EDO | 15 | 17 | 19 | 21.5 cents | 28.7 cents | 29.0 cents |
 | 12-EDO | 12 | 12 | 12 | 33.1 cents | 49.4 cents | 49.4 cents |
 
-In 53 and 31-EDO every root of a scale has a key of its own. In 19-EDO two roots of a
-scale share one (otonal E and D𝄪, utonal A♭ and A♭↑), and the note keyboard still gives each its own ratio. The scales are offered in 19, 31 and
-53-EDO.
+In 53 and 31-EDO every root of a scale has a key of its own, and the scales are offered in these two.
 
 ### Two ratios on a key
 
@@ -504,23 +501,17 @@ The nearest any two ratios of the gamut come is 2401/2400, 0.72 cents, and 34 pa
 | 53-EDO | none |
 | 31-EDO | none |
 | 24-EDO | none |
-| 19-EDO | 360/343 and 21/20; 8/7 and 343/300; 60/49 and 49/40; 200/147 and 49/36; 72/49 and 147/100; 80/49 and 49/30; 600/343 and 7/4; 40/21 and 343/180 |
 | 12-EDO | 160/147 and 49/45; 60/49 and 49/40; 80/49 and 49/30; 90/49 and 147/80 |
 
-**This is a known limit** of songs in 19-EDO, and in 12-EDO, where the scales are not offered. Such a note sounds within half a cent of either ratio, and when it is read again it is the one its key would have by the rule above. Each of these pairs
-has one ratio of each side, and the song's side is the one read. So a chord of the song's own scale keeps its ratios, and a chord of the other scale may not. In 19-EDO these are misread when their notes are read again:
+In 31 and 53-EDO, where the scales are offered, every ratio is therefore read again as the one that was written, through recording, saving, transposing up and down again
+and *Apply Just Intonation*. Converting a song from either to the other, any number of times, keeps them all as well. A correction that was rounded to a whole cent keeps that rounding
+in the new tuning, up to a third of a cent from the ratio; *Apply Just Intonation* writes the exact one again.
 
-| Song | Sevenths of the other scale, as a key plays them | The other direction |
-|---|---|---|
-| otonal | utonal F𝄫, G♭↓, A𝄫, A♭↑ | A♭↑ subharmonic |
-| utonal | otonal D𝄪, F↓, F♯↑, G𝄪 | D𝄪 harmonic |
+**Known limits** remain in the tunings where the scales are not offered. The sound stays within a cent of the ratio, but a note may be read as the ratio 2401/2400 away, and *Apply Just Intonation* then tunes it to that one:
 
-In utonal A𝄫, for example, the third is 40/21 and is read as the otonal 343/180. The notes and their corrections stay as they were entered, through recording, saving, transposing and
-*Apply Just Intonation*. What is lost is the name: the palette does not recognise the chord, or takes a Tenor for the one of the other side that is written alike (F𝄫 for D𝄪, A♭↑ for G𝄪), and the live degree graph may
-show a degree of the song. In 31 and 53-EDO, where every correction differs, none of this happens.
-
-**Converting a song from 19-EDO** to 31 or 53-EDO carries the rounded correction over, where it may be nearer to the other ratio of the pair. That reaches chords of the song's own scale as well: 14 of the 32 that the keys play, seven in each scale,
-among them that of the tonic (its 7/4 is read as 600/343). They sound as they did, and *Apply Just Intonation* then settles on the ratio that is read. From 24, 31 and 53-EDO nothing of a scale's own is lost.
+- In 12-EDO each pair above is read as the ratio its key would have by the rule above. Converting the song to a finer tuning does not bring the other one back, and to 24-EDO also misreads 128/75.
+- Converting a song from 53-EDO to 12 or 24-EDO also reads 7/5 as 480/343 and 10/7 as 343/240.
+- Converting a song from 24-EDO to 31 or 53-EDO keeps every ratio, but two of them are misread after converting it back.
 
 ## Background
 

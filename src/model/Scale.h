@@ -364,11 +364,11 @@ inline bool hasDistinctScaleSteps(const JustScale & scale, int edo) {
 
 // The historic modes specifically require 53-EDO's Pythagorean notation.
 // Other rational scales require distinct keys; the gamut itself may collide.
-// Otonal and utonal are the exception: two of their degrees share a key in every
-// tuning but 53-EDO, and are entered with a correction each.
+// Otonal and utonal are for 31 and 53-EDO, where a correction names each ratio of
+// their gamut.
 static inline bool scaleSupportsTuning(Scale scale, Tuning tuning) {
   if (isBabylonianMode(scale) && tuning != Tuning::EDO53) return false;
-  if (scale == Scale::OTONAL || scale == Scale::UTONAL) return tuning == Tuning::EDO19 || tuning == Tuning::EDO31 || tuning == Tuning::EDO53;
+  if (scale == Scale::OTONAL || scale == Scale::UTONAL) return tuning == Tuning::EDO31 || tuning == Tuning::EDO53;
   if (auto just = justScale(scale)) return hasDistinctScaleSteps(*just, edoStepsFor(tuning));
   return true;
 }

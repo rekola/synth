@@ -35,12 +35,12 @@ namespace LaunchpadLayout {
     int semitone = 0;      // S: 3N - 5F
     int major_third = 0;   // M3: best approximation of a 5/4 major third
     int minor_third = 0;   // m3: best approximation of a 6/5 minor third -
-                            // M3+m3 == fifth exactly for every EDO this
-                            // engine supports (12/19/31/53), which is what
-                            // lets computeConsonanceLevels() reuse the
-                            // M3:fifth proportion as a single, self-similar
-                            // splitting rule at every recursion depth (see
-                            // its own doc comment).
+                           // M3+m3 == fifth exactly for every EDO this
+                           // engine supports (12/24/31/53), which is what
+                           // lets computeConsonanceLevels() reuse the
+                           // M3:fifth proportion as a single, self-similar
+                           // splitting rule at every recursion depth (see
+                           // its own doc comment).
     bool degenerate = true; // true if T<=0 || S<=0 || T==S - callers should
                              // use the chromatic fallback instead of x*T + y*S
   };

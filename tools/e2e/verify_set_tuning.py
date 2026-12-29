@@ -58,7 +58,7 @@ def main():
     scr.send(b"set-song-tuning\r")
     scr.pump(0.6)
     d = scr.dump()
-    check("set-song-tuning lists the tunings", all(t in d for t in ("12-EDO", "19-EDO", "31-EDO", "53-EDO")), scr)
+    check("set-song-tuning lists the tunings", all(t in d for t in ("12-EDO", "24-EDO", "31-EDO", "53-EDO")), scr)
 
     # The list starts on the tuning in use, 31-EDO.
     scr.send(DOWN)
