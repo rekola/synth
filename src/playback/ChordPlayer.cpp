@@ -134,8 +134,8 @@ void ChordPlayer::glideNote(int track_id, int column, int note, int code, std::o
   send(std::move(event));
 }
 
-void ChordPlayer::playNote(int track_id, int column, int note, std::optional<double> correction) {
-  sendNote(track_id, column, note, constants::DEFAULT_NOTE_ON_VELOCITY, true, correction);
+void ChordPlayer::playNote(int track_id, int column, int note, std::optional<double> correction, int percent) {
+  sendNote(track_id, column, note, velocityOf(percent), true, correction);
 }
 
 void ChordPlayer::stopNote(int track_id, int column, bool recorded) {
@@ -373,7 +373,9 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     int column = freeColumn(track_id, first_column);
     // Shift moves a bass key up to its Tenor: the Bass itself does not sound.
     const bool tenor_key = root_only && shifted && chorded(track_id) && widthOf(track_id) >= chords::kTenorWidth;
-    if (!tenor_key) playNote(track_id, column, note, correctionForRatio(track_id, ratio));
+    // A Bass is humanized as the first note of a stack is.
+    const int percent = root_only && chorded(track_id) ? chords::humanize({chords::StackRole::FIRST}).front().percent : 100;
+    if (!tenor_key) playNote(track_id, column, note, correctionForRatio(track_id, ratio), percent);
     Held h{track_id, column};
     h.root = root_only;
     h.strikes = strikes;
@@ -425,7 +427,7 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
         return;
       }
     }
-    if (tenor_key) playNote(track_id, column, note, correctionForRatio(track_id, ratio)); // no Tenor: the Bass sounds
+    if (tenor_key) playNote(track_id, column, note, correctionForRatio(track_id, ratio), percent); // no Tenor: the Bass sounds
     if (root_only && chorded(track_id)) {
       chords::ScaleChords scale(song.getScale(), *tuning, song.getKey());
       if (auto at = ratio ? ratio : scale.noteAt(note)) {
@@ -436,11 +438,15 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     if (release_reported) held_[key] = h;
     return;
   }
+  chords::ScaleChords scale(song.getScale(), *tuning, song.getKey());
+  if (stack && !ratio && !scale.noteAt(note)) {
+    controller_.log("No note of the scale's gamut"); // nothing sounds in the place of what does
+    return;
+  }
   endAudition();
   auto ended = shifted ? std::vector<Ended>() : endBassTenors(track_id);
   for (auto & e : endChord(track_id)) ended.push_back(e);
   stopBody(); // one held on another track
-  chords::ScaleChords scale(song.getScale(), *tuning, song.getKey());
   // The lowest root held is the chord's bass; it has sounded and stays as it is.
   const Held * root = lowestRoot(track_id);
   std::map<int, std::size_t> known;
@@ -493,7 +499,16 @@ void ChordPlayer::press(int key, int track_id, int first_column, int note, std::
     sounds.push_back({stack ? freeColumn(track_id, voice.column) : -1, voice.value, spread ? velocityOf(voice.spread.percent) : constants::DEFAULT_NOTE_ON_VELOCITY, seconds, correctionForRatio(track_id, voice.ratio)});
   }
   if (stack) {
-    if (!listened) body_.take_step = controller_.recordTakeChord(track_id, sounds, !shifted);
+    // A note with no closing note moves no anchor of an Alto.
+    const bool lone = !shifted && !levels.closes();
+    if (!listened && lone) {
+      std::vector<int> columns;
+      for (auto & e : ended) {
+        if (e.step >= 0 && e.step == controller_.takeStep(track_id)) columns.push_back(e.column);
+      }
+      controller_.clearTakeForLoneNote(track_id, columns);
+    }
+    if (!listened) body_.take_step = controller_.recordTakeChord(track_id, sounds, !shifted && !lone);
     if (body_.take_step >= 0) {
       for (const auto & sound : sounds) body_.taken.push_back(sound.column);
     }

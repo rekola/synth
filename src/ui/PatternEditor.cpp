@@ -3397,6 +3397,7 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
             }
           } else {
             Note note(midi_note, pad_note_ ? static_cast<short>(velocity::from7(pad_note_->velocity)) : static_cast<short>(constants::DEFAULT_NOTE_ON_VELOCITY), current_delay);
+            if (bass_key && !shifted_bass) note.setVelocity(note.getVelocity() * chords::humanize({chords::StackRole::FIRST}).front().percent / 100);
             if (key_note) {
               note.setTuningCorrection(key_note->correction_cents); // the key's own ratio
             } else {
@@ -5473,7 +5474,8 @@ void PatternEditor::writeBassMid(ActiveKeyboardNote * held, int track_id, RowAdd
   std::vector<chords::Spread> spreads(levels.spread.size() > 1 ? levels.spread.begin() + 1 : levels.spread.end(), levels.spread.end());
   if (!closing) columns.pop_back();
   writeStack(track_id, row, bass_column + chords::kBassColumns, columns, spreads, delay, velocity, held);
-  if (!columns.empty() && columns.front()) chordEntered(track_id, columns.front()->value, columns.front()->ratio);
+  const chords::Column anchor = columns.empty() ? std::nullopt : columns.front();
+  if (anchor) chordEntered(track_id, anchor->value, anchor->ratio);
 }
 
 bool PatternEditor::altoSupplies(int track_id, const chords::Column & closing) const {
@@ -5554,8 +5556,32 @@ void PatternEditor::clearForAlto(int track_id, RowAddress row, int first_column,
   }
 }
 
+std::optional<int> PatternEditor::valueIn(int track_id, RowAddress row, int rows, int column) {
+  for (int d = 0; d < rows; d++) {
+    if (auto note = noteAt(track_id, RowAddress{row.block, row.row + d}, column); note.isNoteOn()) return note.getValue();
+  }
+  return std::nullopt;
+}
+
+std::vector<int> PatternEditor::altoUnderLoneNote(int track_id, RowAddress row, int rows, int first_column, const std::vector<int> & replaced) {
+  std::vector<int> columns;
+  std::vector<std::optional<int>> alto;
+  for (int column = first_column + chords::kAltoFirst; column < first_column + chords::kSopranoFirst; column++) {
+    alto.push_back(valueIn(track_id, row, rows, column));
+    if (std::find(replaced.begin(), replaced.end(), column) == replaced.end()) columns.push_back(column);
+  }
+  if (chords::onlyClosesTenor(valueIn(track_id, row, rows, first_column + chords::kBassColumns), alto, edoStepsFor(getController().getSong().getTuning()))) return {};
+  return columns;
+}
+
 void PatternEditor::clearForTenor(int track_id, RowAddress row, int rows, int first_column, const std::vector<int> & own) {
-  for (int column = first_column + chords::kBassColumns; column < first_column + chords::kSopranoFirst; column++) {
+  // The Alto's closing note goes with it.
+  std::vector<std::optional<int>> alto;
+  for (int column = first_column + chords::kAltoFirst; column < first_column + chords::kSopranoFirst; column++) alto.push_back(valueIn(track_id, row, rows, column));
+  const bool alto_goes = std::find(own.begin(), own.end(), first_column + chords::kAltoFirst) == own.end();
+  const int after = first_column + chords::kSopranoFirst;
+  const bool closed = alto_goes && chords::closesAlto(valueIn(track_id, row, rows, after), alto, edoStepsFor(getController().getSong().getTuning()));
+  for (int column = first_column + chords::kBassColumns; column < after + (closed ? 1 : 0); column++) {
     if (std::find(own.begin(), own.end(), column) == own.end()) clearColumn(track_id, row, rows, column);
   }
 }
@@ -5638,6 +5664,10 @@ int PatternEditor::freeVoiceColumn(int track_id, int from) const {
 bool PatternEditor::enterChordKey(const cellui::KeyDown & e, int key, bool shifted, int track_id, int midi_note, std::optional<std::size_t> ratio, int note_column, RowAddress point, int delay, bool transport_owns_row) {
   auto & controller = getController();
   auto & song = controller.getSong();
+  if (pad_note_ && !ratio && ChordStack::of(song, track_id)) {
+    controller.log("No note of the scale's gamut"); // nothing is written in the place of what is there
+    return true;
+  }
   endAudition();
   auto ended = shifted ? std::vector<Ended>() : endBassTenors(track_id);
   if (pad_note_ && hammer_chord_.active() && hammer_chord_.track_id == track_id) endChordHammer();
@@ -5645,6 +5675,11 @@ bool PatternEditor::enterChordKey(const cellui::KeyDown & e, int key, bool shift
   if (chord_entry_.open && (chord_entry_.track_id != track_id || chord_entry_.hold != e.release_reported || (chord_entry_.row != point && !transport_owns_row))) finishChordEntry();
   auto & s = chord_entry_;
   const auto columns = chords::cursorColumns(chordKeyWidth(track_id, shifted));
+  std::vector<int> replaced;
+  for (int i = 0; s.open && s.row == point && i < s.written; i++) replaced.push_back(s.first_abs + i);
+  for (auto & end : ended) {
+    if (end.row == point.row) replaced.push_back(end.column);
+  }
   // A key that does not hammer (a pad, or a key over one), pressed once the transport has moved on, is a chord on the row reached.
   if (s.open && s.row != point) {
     for (auto & end : endHeldChord(track_id)) ended.push_back(end);
@@ -5679,6 +5714,7 @@ bool PatternEditor::enterChordKey(const cellui::KeyDown & e, int key, bool shift
     }
   }
 
+  s.replaced = std::move(replaced);
   // The lowest root held is the chord's bass; it has sounded and stays as it is.
   s.bass = -1;
   s.ratios.clear();
@@ -5752,7 +5788,8 @@ void PatternEditor::applyChordCompletion(bool released) {
   std::optional<Song::Edit> whole_entry;
   if (!s.shifted) {
     whole_entry.emplace(song, "enter chord", Song::Edit::Kind::CONTENT);
-    clearForTenor(s.track_id, s.row, cursorRows(s.row), s.bass_column);
+    const int cleared_rows = cursorRows(s.row);
+    clearForTenor(s.track_id, s.row, cleared_rows, s.bass_column, levels.closes() ? std::vector<int>() : altoUnderLoneNote(s.track_id, s.row, cleared_rows, s.bass_column, s.replaced));
   } else if (!s.applied && !(controller.getPlaybackInfo().isPlaying() && source_->cursorFollowsTransport())) {
     whole_entry.emplace(song, "enter chord", Song::Edit::Kind::CONTENT);
     std::vector<int> kept;
@@ -5803,7 +5840,7 @@ void PatternEditor::applyChordCompletion(bool released) {
         continue;
       }
       auto note = chordNote(song, column->value);
-      // At a width of three the Tenor's two notes are spread by the same rule as a bass key's, the lower one first on the row.
+      // On one row a register's notes are spread as a bass key's stack is, the lowest one first on the row.
       const bool spread = rows <= 1 && static_cast<size_t>(i) < levels.spread.size();
       if (spread) {
         note.setDelay(s.delay + delayTicks(song, levels.spread[static_cast<size_t>(i)].seconds));

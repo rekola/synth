@@ -627,10 +627,10 @@ Over C otonal:
 A triad leaves the Alto's fourth column empty: the closing note does not move to fill it. A key whose chord ends at the Tenor has no Alto: with Shift it
 writes its own note alone, and the status line says so ("D𝄪 has no Alto: its chord ends at the Tenor"). Only a bass key writes the Bass, and a chord key alone leaves it empty (no default bass).
 
-**What is already on the row.** A Tenor, from a chord key or from a bass key with Shift, replaces the Tenor of the row, clears the whole Alto and writes its closing note as the Alto's new anchor; the Bass and the last column stay. This is the same while the transport runs and in a recording, and for a Launchpad's pads (`launchpad.md`). Only an Alto still held under a bass key's Tenor can stay, and only where its anchor is the closing note itself, the same pitch in the same octave at the same ratio; any other Alto is replaced. That note is then the Alto's: letting go of the Alto first ends it, and the Tenor held on is left without its closing note. A bass key without Shift replaces the Bass and nothing else. In step entry an Alto clears the Tenor and keeps the Bass; while the transport runs it clears nothing. Notes written by keys held together are left as they are. The clearing and the entry are one undo step. With a multi-row cursor, a Tenor clears its registers in every row and an Alto the entire note rectangle, before the arpeggio is written. OFFs on the row stay under a Tenor, except in the columns it writes.
+**What is already on the row.** A Tenor, from a chord key or from a bass key with Shift, replaces the Tenor of the row, clears the whole Alto with the Alto's own closing note and writes its closing note as the Alto's new anchor; the Bass and any other note in the last column stay. This is the same while the transport runs and in a recording, and for a Launchpad's pads (`launchpad.md`). Only an Alto still held under a bass key's Tenor can stay, and only where its anchor is the closing note itself, the same pitch in the same octave at the same ratio; any other Alto is replaced. That note is then the Alto's: letting go of the Alto first ends it, and the Tenor held on is left without its closing note. A bass key without Shift replaces the Bass and nothing else. In step entry an Alto clears the Tenor and keeps the Bass; while the transport runs it clears nothing. Notes written by keys held together are left as they are. The clearing and the entry are one undo step. With a multi-row cursor, a Tenor clears its registers in every row and an Alto the entire note rectangle, before the arpeggio is written. OFFs on the row stay under a Tenor, except in the columns it writes.
 
 **Letting go.** While the transport runs, letting go of a key writes an OFF on the row reached, but never over a note that is already there: that note ends the one before it anyway. One Tenor sounds at a time, whether a chord key, a bass key with Shift or a pad entered it: a new one ends the one before it. A key whose chord another has replaced plays and writes nothing more, however long it is held. A Bass held under them goes on until its own key is let go.
-A Launchpad pad's Tenor has a rule of its own: it replaces the Tenor and the whole Alto and leaves the Bass and the Soprano, also while recording (`launchpad.md`).
+A Launchpad pad's Tenor has a rule of its own: it replaces the Tenor and the whole Alto and leaves the Bass and the Soprano, also while recording (`launchpad.md`). A pad of a supporting note has no closing note and leaves an Alto that is on the row.
 
 Shift is the key itself held, with no command and no mode. It is read from the key's place, not the character it makes,
 wherever the display says which key that is: in the GTK window (on any layout) and in a terminal that reports keys by the
@@ -647,12 +647,12 @@ The status line says it once the keys have settled: a bass key and a chord key p
 other (nobody presses two keys at the same instant) give the one name, the chord over the bass ("C harmonic seventh / F"),
 whichever key came first, and not the bass's name and then the chord's. A key alone is said after the same moment.
 
-**Humanizing.** The notes of a Shift bass key's stack, and a plain chord key's Tenor and closing note, start in
-turn from the lowest, each a random 4 to 10 ms after the one before it. The velocities get a random offset: the first note
-±3% of the velocity played, the Tenor's lower note 85% ±5%, its higher note (and the closing note) 75% ±5%. The values are
+**Humanizing.** The notes of a Tenor or an Alto, with the closing note, start in
+turn from the lowest, each a random 4 to 10 ms after the one before it. The velocities get a random offset: a Bass and the lowest note of an Alto
+±3% of the velocity played, the Alto's other notes ±5%, the Tenor's lower note 85% ±5%, its higher note (and the closing note) 75% ±5%. The values are
 drawn once, when the entry is made, and written in the delay and velocity columns, so playback repeats what is written and
 undo restores it. Notes that are only played are spread alike. A downward Tenor starts with the fifth below the anchor,
-then the anchor. The Alto is not spread by this.
+then the anchor. A cursor of several rows writes a chord as an arpeggio, which is not humanized.
 
 **The bass and the chord.** Each key gives the chord of its own note, and neither changes the other's: a bass held under a chord key does not choose
 the chord, and a chord held over a bass key does not choose its Tenor. In C otonal, Shift and the bass key C give C3 G3 with the closing C4, and Shift and the bass key B give B3 E3 with the
