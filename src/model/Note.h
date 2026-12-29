@@ -113,6 +113,15 @@ class Note {
   // mnemonic but the sign of a fine tuning correction, and '>' or '<' the sign
   // of a coarse one (see below).
   std::string_view getFx() const { return std::string_view(fx, 3); }
+  // Independent of the one local FX slot (which may carry JI correction).
+  int getPitchGlideCode() const { return isNoteOn() ? glide_code_ : -1; }
+  bool hasPitchGlide() const { return getPitchGlideCode() >= 0; }
+  bool setPitchGlideCode(int code) {
+    if (code == -1) { glide_code_ = -1; return true; }
+    if (!isNoteOn() || code < 0 || code > 255) return false;
+    glide_code_ = static_cast<short>(code);
+    return true;
+  }
   bool hasFx() const { return fx[0] != kFxEmpty || fx[1] != kFxEmpty || fx[2] != kFxEmpty; }
   void clearFx() { std::fill(fx, fx + 3, kFxEmpty); }
   // The placeholder for an unset fx character; shown as a middle dot.
@@ -235,6 +244,7 @@ class Note {
   void clear() {
     packed_ = pack(kUndefined, constants::NEUTRAL_VELOCITY);
     delay_ = 0;
+    glide_code_ = -1;
     clearFx();
   }
 
@@ -649,11 +659,13 @@ class Note {
     return -1;
   }
 
+  short glide_code_ = -1;
   char fx[3] = { kFxEmpty, kFxEmpty, kFxEmpty };
 };
 
-// Notes are copied around by value, in registers; keep one at 8 bytes.
-static_assert(sizeof(Note) == 8, "Note must stay 8 bytes");
+// Notes remain small value objects: the independent duration code costs
+// one short plus padding, with no allocation or change to the original FX.
+static_assert(sizeof(Note) <= 12, "Note must stay compact");
 
 // The Note-taking overload of getFrequencyFor() (Tuning.h) lives here
 // rather than there, since Tuning.h is included by Note.h and can't

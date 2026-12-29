@@ -1,6 +1,7 @@
 #include "TestFramework.h"
 
 #include "../src/model/Song.h"
+#include "../src/model/PitchGlideDuration.h"
 #include "../src/model/InstrumentTrack.h"
 #include "../src/state/SongState.h"
 #include "../src/instruments/Additive.h"
@@ -122,4 +123,39 @@ TEST(a_glide_after_the_note_was_let_go_strikes_the_note) {
   });
   CHECK(struck.power(2.1, 2.9, target) > 0.0);
   CHECK(glided.power(2.1, 2.9, target) > 0.9 * struck.power(2.1, 2.9, target));
+}
+
+
+// A duration crosses the row boundary without a continuation command, and
+// neither the old rate command nor the new note velocity changes it.
+TEST(a_duration_glide_crosses_rows_and_lands_on_the_corrected_pitch) {
+  const int target = kNote + 13;
+  for (int velocity : {40, 200}) {
+    auto r = render(sine(), [&](auto & a, int id) {
+      Note note(target, velocity, 230);
+      note.setTuningCorrection(30.0);
+      CHECK(note.setPitchGlideCode(pitch_glide::encode(160)));
+      a.setNote(1, id, 0, note);
+      a.setCommand(2, id, Command("0G00"));
+    });
+    const double corrected = hzOf(target) * std::exp2(30.0 / 1200.0);
+    const double power = powerAt(r.out, static_cast<int>(3.4 * r.row), static_cast<int>(3.9 * r.row), corrected);
+    CHECK(power > 10 * r.power(3.4, 3.9, kNote));
+    CHECK(power > 10 * r.power(3.4, 3.9, target));
+  }
+}
+
+TEST(a_zero_duration_glide_lands_on_a_same_step_ratio_change) {
+  auto r = render(sine(), [&](auto & a, int id) {
+    Note note(kNote + 5, 100);
+    CHECK(note.setPitchGlideCode(pitch_glide::encode(160)));
+    a.setNote(1, id, 0, note);
+    Note target(kNote + 5, 100);
+    target.setTuningCorrection(-49.0);
+    CHECK(target.setPitchGlideCode(0));
+    a.setNote(2, id, 0, target);
+  });
+  const double corrected = hzOf(kNote + 5) * std::exp2(-49.0 / 1200.0);
+  const double landed = powerAt(r.out, static_cast<int>(2.05 * r.row), static_cast<int>(2.55 * r.row), corrected);
+  CHECK(landed > 10 * r.power(2.05, 2.55, kNote + 5));
 }

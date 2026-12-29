@@ -1,3 +1,4 @@
+#include "model/PitchGlideDuration.h"
 #include <cstdio>
 #include "Player.h"
 #include "CallbackStats.h"
@@ -33,8 +34,6 @@
 using namespace std;
 
 namespace {
-// A glide heard live takes its rate for as many rows as it needs to land; a recorded one is carried on by `G00` rows.
-constexpr int kLiveGlideRows = 64;
 
 // Self-contained (not TreeNode::decibelsToGain(), only reachable from
 // TreeNode<Derived> subclasses - VoiceState/TrackState, neither of which
@@ -299,20 +298,15 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     return;
 
   case PlaybackControlEvent::PREVIEW_COLUMN_GLIDE: {
-    // Same voice-owned target, rate and landing boundary as a track's Gxx.
+    // Same voice-owned duration and landing boundary as a live track.
     std::string instrument_name = ev.getBufferName();
     if (auto it = preview_columns_.find(ev.getParameter1()); it != preview_columns_.end()) {
       auto & column = it->second;
       if (instrument_name.empty()) instrument_name = column.instrument_name;
-      const int code = ev.getParameter3();
       auto * song = songNamed(activeBufferName());
-      const int edo = edoStepsFor(column.tuning);
-      const int row_samples = song ? channel_config_.getSampleInterval(song->readContent()->scalars.tempo) : 0;
       const double correction = song ? liveCorrection(song->readContent()->scalars.scale_corrections, ev.getParameter2(), ev.getTuningCorrection()).value_or(0.0) : 0.0;
-      if (code > 0 && edo > 0 && row_samples > 0 &&
-          column.voice->retargetPitchGlide(getFrequencyFor(column.tuning, ev.getParameter2()), correction, ev.getParameter2(),
-                                          static_cast<double>(code) / 16.0 * 1200.0 / edo / row_samples,
-                                          row_samples * kLiveGlideRows, code == 0xFF)) return;
+      const int frames = pitch_glide::frames(ev.getParameter3(), channel_config_.getAudioOutSampleRate());
+      if (column.voice->retargetPitchGlideDuration(getFrequencyFor(column.tuning, ev.getParameter2()), correction, ev.getParameter2(), frames)) return;
     }
     // No held voice or it cannot bend: use the same ordinary note-on path.
     PlaybackControlEvent strike(PlaybackControlEvent::PREVIEW_COLUMN_NOTE, std::move(instrument_name), ev.getParameter2(),
@@ -573,7 +567,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
       auto track_id = ev.getParameter1();
       auto column = ev.getParameter2();
       auto midi_note = ev.getParameter3();
-      auto code = ev.getParameter4();
+      auto duration_code = ev.getParameter4();
       auto midi_velocity = ev.getParameter5();
       auto content = song.readContent();
       auto track = content->tracks->master->getChildByInternalId(track_id);
@@ -587,21 +581,13 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
           note_override.detune_cents = static_cast<float>(*written);
         }
         NoteOverride glide = note_override;
-        const int edo = edoStepsFor(tuning);
-        const int row_samples = state.rowSamples();
-        if (code > 0 && edo > 0 && row_samples > 0) {
-          // The rate of a 0Gxx row, kept for the row the command would have had.
-          glide.has_glide = true;
-          glide.glide_cents_per_frame = static_cast<float>(code) / 16.0f * 1200.0f / static_cast<float>(edo) / static_cast<float>(row_samples);
-          // Held until it lands: a glide of several rows takes the rate for as long as it needs.
-          glide.glide_frames = row_samples * kLiveGlideRows;
-          glide.glide_instant = code == 0xFF;
-        }
+        glide.has_duration_glide = true;
+        glide.duration_glide_frames = pitch_glide::frames(duration_code, channel_config_.getAudioOutSampleRate());
         state.noteLiveInput(track->getInternalId());
         NoteCoordinate coordinate(state.getSongStructure().getOrdinalFor(*track), live_note_counter_++, column);
         state.onTrack<InstrumentTrackState>(track->getInternalId(), &*content->tracks->pool,
                                             [=](InstrumentTrackState & track_state, const InstrumentPool * pool) {
-                                              if (glide.has_glide && track_state.glideNote(column, tuning, note.getValue(), glide)) return;
+                                              if (track_state.glideNote(column, tuning, note.getValue(), glide)) return;
                                               auto instrument = track_state.getInstrumentSource(*pool);
                                               if (!instrument) return;
                                               track_state.noteOn(column, *instrument, tuning, note.getVelocityAsFloat(), note.getValue(), coordinate, note_override);

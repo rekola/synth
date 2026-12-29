@@ -308,23 +308,28 @@ class VoiceState : public TreeNode<VoiceState> {
   }
 
   bool retargetPitchGlide(double hz, double correction, int note_value, double rate, int frames, bool instant) {
-    if (released_ || !isActive() || glide_base_hz_ <= 0.0 || hz <= 0.0 || !supportsPitchGlide()) return false;
-    setPitchGlideTarget(1200.0 * std::log2(hz / glide_base_hz_) + correction - glide_base_correction_);
-    glide_note_ = note_value;
-    glide_engaged_ = true;
-    // A waiting attack has not yet sounded; start at the newly requested
-    // pitch, not partway through an inaudible bend. Keep its scheduled onset.
+    if (!aimPitchGlide(hz, correction, note_value)) return false;
+    duration_glide_ = false;
     setPitchGlideRate(rate, frames, instant || isWaiting());
     return true;
   }
+  // A duration is independent of distance and of EDO. The leaves start at
+  // their true current offset, including an interrupted earlier glide.
+  bool retargetPitchGlideDuration(double hz, double correction, int note_value, int frames) {
+    if (!aimPitchGlide(hz, correction, note_value)) return false;
+    duration_glide_ = true;
+    glide_rate_ = 0.0;
+    glide_frames_left_ = isWaiting() ? 0 : std::max(0, frames);
+    if (glide_frames_left_ == 0) landPitchGlide();
+    return true;
+  }
+  bool hasDurationPitchGlide() const { return duration_glide_; }
   void setPitchGlideRate(double rate, int frames, bool instant) {
-    if (!glide_engaged_ || released_) return;
+    // A row's legacy G00 cannot cut short an autonomous live/duration glide.
+    if (!glide_engaged_ || released_ || duration_glide_) return;
     glide_rate_ = instant ? 0.0 : rate;
     glide_frames_left_ = instant ? 0 : std::max(0, frames);
-    if (instant) {
-      jumpPitchGlide();
-      advancePitchGlide(0.0, 0); // refresh the render endpoints before the next sample
-    }
+    if (instant) landPitchGlide();
   }
   void stopPitchGlide() {
     glide_frames_left_ = 0;
@@ -333,12 +338,15 @@ class VoiceState : public TreeNode<VoiceState> {
   // Split a render chunk at either the row/command boundary or the exact
   // sample where the voice lands, not at the end of the audio callback.
   int pitchGlideChunkSize(int limit) const {
-    if (!glide_engaged_ || isWaiting() || glide_frames_left_ <= 0 || glide_rate_ <= 0.0) return limit;
+    if (!glide_engaged_ || isWaiting() || glide_frames_left_ <= 0) return limit;
+    if (duration_glide_) return std::min(limit, glide_frames_left_);
+    if (glide_rate_ <= 0.0) return limit;
     return pitchGlideLandingFrames(glide_rate_, std::min(limit, glide_frames_left_));
   }
   void advanceOwnedPitchGlide(int frames) {
     if (!glide_engaged_ || isWaiting()) return;
-    advancePitchGlide(glide_frames_left_ > 0 ? glide_rate_ : 0.0, frames);
+    if (duration_glide_ && glide_frames_left_ > 0) advancePitchGlideDuration(frames, glide_frames_left_);
+    else advancePitchGlide(glide_frames_left_ > 0 ? glide_rate_ : 0.0, frames);
     glide_frames_left_ = std::max(0, glide_frames_left_ - frames);
   }
   virtual int pitchGlideLandingFrames(double rate, int limit) const {
@@ -360,6 +368,9 @@ class VoiceState : public TreeNode<VoiceState> {
     for (auto & [id, child] : getChildren()) {
       child->advancePitchGlide(cents_per_frame, frames);
     }
+  }
+  virtual void advancePitchGlideDuration(int frames, int remaining) {
+    for (auto & [id, child] : getChildren()) child->advancePitchGlideDuration(frames, remaining);
   }
   virtual void jumpPitchGlide() {
     for (auto & [id, child] : getChildren()) {
@@ -480,7 +491,19 @@ class VoiceState : public TreeNode<VoiceState> {
   // State on the owned note chain, distinct from each leaf's pitch offsets.
   double glide_base_hz_ = 0.0, glide_base_correction_ = 0.0, glide_rate_ = 0.0;
   int glide_note_ = -1, glide_frames_left_ = 0;
-  bool glide_engaged_ = false, released_ = false;
+  bool glide_engaged_ = false, released_ = false, duration_glide_ = false;
+
+  bool aimPitchGlide(double hz, double correction, int note_value) {
+    if (released_ || !isActive() || glide_base_hz_ <= 0.0 || hz <= 0.0 || !supportsPitchGlide()) return false;
+    setPitchGlideTarget(1200.0 * std::log2(hz / glide_base_hz_) + correction - glide_base_correction_);
+    glide_note_ = note_value;
+    glide_engaged_ = true;
+    return true;
+  }
+  void landPitchGlide() {
+    jumpPitchGlide();
+    advancePitchGlide(0.0, 0); // refresh render endpoints before the next sample
+  }
 };
 
 #endif

@@ -333,6 +333,7 @@ protected:
   // rather than recomputed here, so the two can never disagree about
   // where the locator actually sits on screen. A no-op if the editor
   // is already open.
+  void startNoteGlideEdit();
   void startLocatorEdit();
 
   // Opens the in-place track-name editor for whatever track the cursor's

@@ -120,7 +120,7 @@ class ChordPlayer {
   // It starts `delay` seconds after the audio thread takes it; stopNote() before then forgets it.
   void sendNote(int track_id, int column, int note, int velocity, bool recorded = true, std::optional<double> correction = std::nullopt, double delay = 0.0);
   void stopNote(int track_id, int column, bool recorded = true);
-  void glideNote(int track_id, int column, int note, int code, std::optional<double> correction = std::nullopt);
+  void glideNote(int track_id, int column, int note, int duration_code, std::optional<double> correction = std::nullopt);
   // Whether the track is a group with a chord stack.
   bool isStack(int track_id) const;
   // Whether the player sounds a note sent to the track: an instrument, percussion, or a group through its chord stack.

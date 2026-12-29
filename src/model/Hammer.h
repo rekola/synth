@@ -13,20 +13,6 @@
 // back to the one before it. These are the parts that need no editor or player.
 namespace hammer {
 
-// The part of a row in which the note with the furthest to go arrives, where the glide command can say a rate that high.
-constexpr double kArrivalFraction = 0.35;
-
-// The highest rate the command can say: FF is instant, not a rate.
-constexpr int kMaxGlideCode = 0xFE;
-
-// The glide command's code (sixteenths of a step a row) that brings a note `furthest_steps` scale steps in the arrival
-// fraction of a row, never zero (which would repeat the last rate) and never above what the command can say.
-inline int glideCode(double furthest_steps) {
-  const double needed = std::ceil(furthest_steps * 16.0 / kArrivalFraction);
-  if (needed >= kMaxGlideCode) return kMaxGlideCode;
-  return needed < 1.0 ? 1 : static_cast<int>(needed);
-}
-
 // Keys let go within this time of each other are let go together: no hammer-off is made for the newest of them.
 constexpr std::chrono::milliseconds kReleaseTogether{40};
 
@@ -145,20 +131,15 @@ inline std::optional<int> furthest(const std::vector<Move> & moves) {
   return best;
 }
 
-// The code of the glide command a hammer's row carries. With nothing gliding there is no command.
-inline std::optional<int> rowGlideCode(const std::vector<Move> & moves) {
-  auto distance = furthest(moves);
-  if (!distance) return std::nullopt;
-  return glideCode(*distance);
-}
-
-// The rows a hammer's glide takes to land its furthest note: the first carries the rate, each next one `G00`, which goes
-// on at that rate. At least one.
-inline int landingRows(const std::vector<Move> & moves) {
-  auto distance = furthest(moves);
-  if (!distance) return 1;
-  const int code = glideCode(*distance);
-  return std::max(1, (*distance * 16 + code - 1) / code);
+// The same placement is used by live and step entry. Leave the Bass
+// columns belonging to another register alone.
+inline std::vector<Move> planTransition(const std::vector<std::optional<int>> & sounding,
+                                        std::vector<std::optional<int>> aimed,
+                                        std::ptrdiff_t own, bool voice_leading, int shift) {
+  const std::vector<std::optional<int>> own_sounding(sounding.begin() + own, sounding.end()), own_aimed(aimed.begin() + own, aimed.end());
+  const auto placed = voice_leading ? voiceLead(own_sounding, own_aimed) : retarget(own_sounding, own_aimed, shift);
+  std::copy(placed.begin(), placed.end(), aimed.begin() + own);
+  return plan(sounding, aimed);
 }
 
 } // namespace hammer

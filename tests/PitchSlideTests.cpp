@@ -107,6 +107,29 @@ TEST(pitch_ramp_end_is_the_offset_at_the_chunk_end) {
   CHECK_NEAR(voice.endHz(), 880.0f, 1e-2f);
 }
 
+// A new duration retarget begins at the actual current pitch, not the
+// previous destination, and lands at the same sample regardless of block size.
+TEST(a_duration_glide_retargets_from_current_pitch_and_lands_exactly) {
+  ChannelConfiguration config(44100);
+  ProbeVoice voice(config, SphericalPosition{0.0f, 1.0f, 0}, 1.0f, WaveformType::SINE, 1.0f, 0.5f);
+  voice.playNote(440.0f, 0.6f, 42);
+  voice.setPitchGlideBase(440.0, 0.0);
+  CHECK(voice.retargetPitchGlideDuration(880.0, 0.0, 54, 1000));
+  voice.advanceOwnedPitchGlide(250);
+  const float current = voice.endHz();
+  CHECK_NEAR(current, 440.0 * std::exp2(0.25), 0.01);
+  CHECK(voice.retargetPitchGlideDuration(330.0, 10.0, 37, 137));
+  CHECK(voice.pitchGlideChunkSize(1000) == 137);
+  voice.advanceOwnedPitchGlide(37);
+  CHECK_NEAR(voice.startHz(), current, 0.01);
+  CHECK(voice.pitchGlideChunkSize(1000) == 100);
+  voice.advanceOwnedPitchGlide(100);
+  CHECK_NEAR(voice.endHz(), 330.0 * std::exp2(10.0 / 1200.0), 0.01);
+  CHECK(voice.pitchGlideChunkSize(1000) == 1000);
+  voice.advanceOwnedPitchGlide(1000);
+  CHECK_NEAR(voice.startHz(), voice.endHz(), 0.01);
+}
+
 // UFF/DFF over a single chunk spanning the row (so any stepping would be one
 // jump): the local frequency follows the glide and ends where it should.
 TEST(pitch_slide_is_smooth_within_one_chunk) {

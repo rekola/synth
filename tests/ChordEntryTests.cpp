@@ -1,3 +1,4 @@
+#include "../src/model/PitchGlideDuration.h"
 #include "../src/launchpad/PressureFloor.h"
 #include "TestFramework.h"
 
@@ -2286,13 +2287,19 @@ TEST(a_bass_and_a_chord_key_pressed_together_say_one_status) {
 // ---- Hammering on and off ----
 
 namespace {
-// The glide command a row carries: its code, or -1 for none.
+// A note's per-target duration, or -1 for no legato. All default
+// coordinated targets in this fixture use the same code.
 int glideAt(ChordFixture & f, int r) {
   auto target = resolveEditTarget(f.controller->getSong(), f.track_id, r);
-  for (auto & command : target.pattern->getCommandsAt(target.effective_row)) {
-    if (command.isPitchGlide()) return command.getPitchGlideCode();
+  int code = -1;
+  for (auto & note : target.pattern->getNotes(target.effective_row)) {
+    if (!note.hasPitchGlide()) continue;
+    if (code >= 0) CHECK(code == note.getPitchGlideCode());
+    code = note.getPitchGlideCode();
   }
-  return -1;
+  for (auto & command : target.pattern->getCommandsAt(target.effective_row))
+    CHECK(!command.isPitchGlide()); // automatic entry never writes row-wide Gxx
+  return code;
 }
 bool offAt(ChordFixture & f, int r, int column) {
   auto target = resolveEditTarget(f.controller->getSong(), f.track_id, r);
@@ -2318,19 +2325,9 @@ Heard heard(ChordFixture & f) {
   }
   return out;
 }
-// The code a hammer's row should carry: the furthest any column goes, in steps.
-int rateOf(const V & from, const V & to) {
-  int furthest = 0;
-  for (size_t i = 0; i < from.size() && i < to.size(); i++) furthest = std::max(furthest, std::abs(to[i] - from[i]));
-  return hammer::glideCode(furthest);
-}
-// The rows a glide from one set of notes to the other takes: the hammer's row and the G00 rows after it.
-int landing(const V & from, const V & to) {
-  std::vector<std::optional<int>> a, b;
-  for (int v : from) a.push_back(v);
-  for (int v : to) b.push_back(v);
-  return hammer::landingRows(hammer::plan(a, b));
-}
+// Each gesture writes exactly one row (even for an octave).
+int rateOf(const V &, const V &) { return pitch_glide::defaultCode(); }
+int landing(const V &, const V &) { return 1; }
 const V kChordC = {C, E, G, Asu, 53 + C};
 const V kChordF = {F, A, 53 + C, 53 + Ds, 53 + F};
 } // namespace
@@ -2357,8 +2354,8 @@ TEST(a_chord_key_hammered_on_and_off_writes_a_row_for_each_and_glides) {
   const int span = landing(kChordC, kChordF);
   CHECK(f.chordRow(1 + span) == kChordC);
   CHECK(glideAt(f, 1 + span) == rateOf(kChordF, kChordC));
-  // The glide goes on in the rows after the one that carries its rate, until the furthest note has landed.
-  for (int r = 2; r < 1 + span; r++) CHECK(glideAt(f, r) == 0);
+  // No continuation row is needed; releasing the key writes the next target.
+  CHECK(span == 1);
   auto off = heard(f);
   CHECK(off.struck.empty() && off.glided.size() == 5);
   f.up('q');

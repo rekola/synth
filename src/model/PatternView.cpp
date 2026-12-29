@@ -60,6 +60,7 @@ Note
 PatternView::noteOf(doc::NodeId child) const {
   auto note = Note::fromCode(doc::get(*doc_, child, kNoteValue), doc::get(*doc_, child, kNoteVelocity), doc::get(*doc_, child, kNoteDelay));
   note.setFx(doc::getRef(*doc_, child, kNoteFx));
+  note.setPitchGlideCode(doc::get(*doc_, child, kNoteGlide));
   return note;
 }
 
@@ -125,6 +126,7 @@ PatternView::setNote(int row, int note_column, Note note) {
     doc::set(*doc_, node, kNoteVelocity, static_cast<int>(note.getVelocity()));
     doc::set(*doc_, node, kNoteDelay, static_cast<int>(note.getDelay()));
     doc::set(*doc_, node, kNoteFx, std::string(note.getFx()));
+    doc::set(*doc_, node, kNoteGlide, note.getPitchGlideCode());
     return;
   }
   std::vector<std::pair<std::string, doc::Value> > props;
@@ -134,6 +136,7 @@ PatternView::setNote(int row, int note_column, Note note) {
   addProp(props, kNoteVelocity, static_cast<int>(note.getVelocity()));
   addProp(props, kNoteDelay, note.getDelay());
   addProp(props, kNoteFx, std::string(note.getFx()));
+  if (note.hasPitchGlide()) addProp(props, kNoteGlide, note.getPitchGlideCode());
   doc_->insertChild(node_, kNotesSlot, index, doc_->create("note", std::move(props)));
 }
 

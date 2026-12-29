@@ -56,7 +56,8 @@
                         if (context.getTransportEpoch() != slide_epoch_) {
                           slide_epoch_ = context.getTransportEpoch();
                           for (auto & [column, voices] : voices_)
-                            for (auto & voice : voices) voice->stopPitchGlide(); // hold the pitch they have
+                            for (auto & voice : voices)
+                              if (!voice->isLive() || !voice->hasDurationPitchGlide()) voice->stopPitchGlide(); // live legato is independent of the transport
                           for (auto & [column, rate] : overtone_rates_) rate.frames_left = 0; // and the profile
                           vibrato_.stop();
                           tremolo_.stop();
@@ -128,7 +129,7 @@
                                     if (note_override_.has_overtone_glide) {
                                       if (!startOvertoneGlide(ev.getId(), ev.getTuning(), ev.getNoteValue(), context.getScaleCorrections()))
                                         noteOn(ev.getId(), *instrument, ev.getTuning(), ev.getVelocity(), ev.getNoteValue(), ev.getNoteCoordinate());
-                                    } else if (!(note_override_.has_glide && startGlide(ev.getId(), ev.getTuning(), ev.getNoteValue()))) {
+                                    } else if (!((note_override_.has_glide || note_override_.has_duration_glide) && startGlide(ev.getId(), ev.getTuning(), ev.getNoteValue()))) {
                                       noteOn(ev.getId(), *instrument, ev.getTuning(), ev.getVelocity(), ev.getNoteValue(), ev.getNoteCoordinate());
                                     }
                                     note_override_ = {};
@@ -648,9 +649,13 @@
                         VoiceState * target = nullptr;
                         for (auto & voice : voices->second)
                           if (voice->isActive() && !voice->isReleased()) target = voice.get();
-                        if (!target || !target->retargetPitchGlide(getFrequencyFor(tuning, note_value), ownCorrection().value_or(0.0), note_value,
-                                                                  note_override_.glide_cents_per_frame, note_override_.glide_frames,
-                                                                  note_override_.glide_instant)) return false;
+                        if (!target) return false;
+                        const double hz = getFrequencyFor(tuning, note_value), correction = ownCorrection().value_or(0.0);
+                        const bool success = note_override_.has_duration_glide
+                            ? target->retargetPitchGlideDuration(hz, correction, note_value, note_override_.duration_glide_frames)
+                            : target->retargetPitchGlide(hz, correction, note_value, note_override_.glide_cents_per_frame,
+                                                        note_override_.glide_frames, note_override_.glide_instant);
+                        if (!success) return false;
                         sounding_notes_[column] = {note_value, ownCorrection()};
                         return true;
                       }

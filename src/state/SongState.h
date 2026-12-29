@@ -1,6 +1,7 @@
 #ifndef _SONGSTATE_H_
 #define _SONGSTATE_H_
 
+#include "model/PitchGlideDuration.h"
 #include "../util/Retire.h"
 #include "../model/Song.h"
 #include "../model/ArrangementOps.h"
@@ -1081,7 +1082,10 @@ class SongState : public TrackState {
                 int own_glide = fx.isPitchGlide() ? fx.getPitchGlideCode() : -1;
                 int own_overtone = fx.isOvertoneGlide() ? fx.getOvertoneGlideCode() : -1;
                 const bool overtone_target = own_overtone >= 0 || (own_glide < 0 && row_overtone_raw >= 0);
-                if (note.isNoteOn() && overtone_target) {
+                if (note.hasPitchGlide()) {
+                  event_override.has_duration_glide = true;
+                  event_override.duration_glide_frames = pitch_glide::frames(note.getPitchGlideCode(), getChannelConfiguration().getAudioOutSampleRate());
+                } else if (note.isNoteOn() && overtone_target) {
                   int raw = own_overtone >= 0 ? own_overtone : row_overtone_raw;
                   int code = raw > 0 ? raw : rememberedCode(last_overtone_codes_, track_id, int(j));
                   if (own_overtone > 0) last_overtone_codes_[track_id][int(j)] = own_overtone;

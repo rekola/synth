@@ -167,3 +167,25 @@ it makes its sound:
 | `-Axy` | Arpeggio | Renoise (`-Axy`) |
 | `-Ixx` | Fade in | Renoise (`-Ixx`) |
 | `-Oxx` | Fade out | Renoise (`-Oxx`) |
+
+
+### Per-note duration legato: YGxx
+
+Intelligent chord entry writes a duration on each continuing target note
+instead of generating a track-wide rate and G00 continuation rows. The
+independent note attribute is `glide="YGxx"`; it does not occupy the local
+three-character FX (e.g. a just-intonation correction). Use **Edit Note Glide
+(YGxx)** from the pattern-cell context menu to inspect or edit the value;
+clear the text to remove it.
+
+- `YG00`: instant legato, not rate memory.
+- `YG01`–`YGFF`: duration in milliseconds, `0.5 * 2^((code - 1) / 20)`
+  (approximately 0.5 ms–3.3 s, 3.53% per increment). `YG83` is about 45 ms.
+- The glide starts at the delayed note event and continues across rows without
+  another command. The new note's corrected pitch is the target; a new target
+  starts from the actual current pitch.
+- The duration is independent of tempo and velocity. If no held bend-capable
+  voice exists in that note column, the note strikes normally.
+- The command is only valid on note-on cells and takes precedence over a
+  local or track-wide G/H target for that note; existing independent pitch
+  offsets and vibrato still apply. Legacy Gxx continues to use its row rate.
