@@ -17,7 +17,7 @@ To edit cellui alongside synth, configure with
 `-DFETCHCONTENT_SOURCE_DIR_CELLUI=/path/to/cellui`. `libmysofa-dev` (binaural
 decoding), `libpipewire-0.3-dev` (PipeWire device lists) and `libgtk-4-dev` (GTK 4.10 or later: the window UI,
 `--ui window`) are optional. `libsdl3-dev` (Ubuntu 25.04 or later; SDL3 is never built from source) adds the Vulkan
-window (`--ui vulkan`), which needs a Vulkan device at run time; `SYNTH_ENABLE_VULKAN` is on
+window (`--ui vulkan`), the default where the machine has a GPU for it; `SYNTH_ENABLE_VULKAN` is on
 where SDL3 is found.
 
 Where `ccache` is installed, CMake compiles through it (`-DCMAKE_CXX_COMPILER_LAUNCHER=` turns that off).

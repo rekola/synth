@@ -89,7 +89,7 @@ the rules files above.
 ./build/synth --render out.wav songs/demo3.xml   # headless render to WAV
 ```
 
-- `--ui auto|terminal|window|vulkan|line|headless`. `auto` (default) tries the GTK window
+- `--ui auto|terminal|window|vulkan|line|headless`. `auto` (default) tries the Vulkan window, then the GTK window
   when the build has it and a display is there, else the terminal, or line where
   the terminal cannot be addressed; the choice is made once at start
   (`cellui/BackendChoice.h`; `CELLUI_PLATFORM` names one too). The e2e scripts
