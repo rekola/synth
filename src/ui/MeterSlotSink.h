@@ -37,7 +37,7 @@ class MeterSlotSink : public MeterSink {
   bool takesMeter() const override { return (writer_.open() && writer_.snapshot()->geometry.cell_width > 0) || (charts_ && cells_.open()); }
 
   // Visualization thread.
-  void levels(const std::vector<float> & rms, const std::string & label) override;
+  void levels(const std::vector<float> & rms, const std::string & label, float block_duration_seconds) override;
 
   // For tests: pictures published, and a call made just before each publish (to close the slot's door in the
   // gap between wanted() and publish() that a real UI thread can hit).
