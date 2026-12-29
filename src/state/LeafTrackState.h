@@ -197,6 +197,7 @@ public:
       dropWaiting(it->second);
       for (auto & voice : it->second) {
         if (!voice->isActive()) continue;
+        voice->markReleased();
         voice->setReleaseVelocity(lift);
         voice->stopNote();
       }
@@ -213,7 +214,10 @@ public:
   virtual void stopAllVoices() {
     for (auto & [ column, voices ] : voices_) {
       dropWaiting(voices);
-      for (auto & voice : voices) if (voice->isActive()) voice->stopNote();
+      for (auto & voice : voices) if (voice->isActive()) {
+        voice->markReleased();
+        voice->stopNote();
+      }
     }
   }
 
@@ -255,7 +259,7 @@ public:
     std::vector<ActiveVoiceInfo> own;
     for (auto & [ column, voices ] : voices_) {
       for (auto & voice : voices) {
-	if (voice->isActive()) own.push_back({ voice->getNoteValue(), voice->getLoudness() });
+	if (voice->isActive()) own.push_back({ voice->getSoundingNoteValue(), voice->getLoudness() });
       }
     }
     if (!own.empty()) out[track_id_] = std::move(own);

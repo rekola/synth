@@ -1,3 +1,4 @@
+#include "model/PitchGlideDuration.h"
 #include "ChordPlayer.h"
 
 #include "../Controller.h"
@@ -61,7 +62,9 @@ std::optional<double> ChordPlayer::correctionForRatio(int track_id, std::optiona
   return gamut[*ratio].ratio.correctionCents(edoStepsFor(*tuning));
 }
 
-ChordPlayer::Together::Together(ChordPlayer & player) : player_(player) { player_.gathering_++; }
+ChordPlayer::Together::Together(ChordPlayer & player) : player_(player) {
+  if (player_.gathering_++ == 0) player_.controller_.beginTakeGesture();
+}
 ChordPlayer::Together::~Together() { player_.sendGathered(); }
 
 void ChordPlayer::send(std::unique_ptr<PlaybackControlEvent> event) {
@@ -73,6 +76,7 @@ void ChordPlayer::send(std::unique_ptr<PlaybackControlEvent> event) {
 
 void ChordPlayer::sendGathered() {
   if (--gathering_ > 0) return;
+  controller_.endTakeGesture();
   if (gathered_.empty()) {
     gathered_degree_.reset();
     return;
@@ -118,18 +122,18 @@ void ChordPlayer::sendNote(int track_id, int column, int note, int velocity, boo
   send(std::move(event));
 }
 
-void ChordPlayer::glideNote(int track_id, int column, int note, int code, std::optional<double> correction) {
+void ChordPlayer::glideNote(int track_id, int column, int note, int duration_code, std::optional<double> correction) {
   if (track_id == kPreviewTrack) {
-    auto event = make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_COLUMN_GLIDE, "", column, note, code);
+    auto event = make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_COLUMN_GLIDE, preview_instrument_, column, note, duration_code);
     if (correction) event->setTuningCorrection(*correction);
     send(std::move(event));
     return;
   }
   const auto cell = noteColumnOf(controller_.getSong(), track_id, column);
-  // A take has no glide: a hammered note is recorded as a new one.
-  if (track_id != listening_ && cell.first != track_id) controller_.recordTakeNote(cell.first, cell.second, note, constants::DEFAULT_NOTE_ON_VELOCITY, correction);
+  // The recorder and the audio thread receive the very same duration code.
+  if (track_id != listening_ && cell.first != track_id) controller_.recordTakeNote(cell.first, cell.second, note, constants::DEFAULT_NOTE_ON_VELOCITY, correction, duration_code);
   if (silencedChild(track_id, cell.first)) return; // the player would strike a silent column's glide as a note
-  auto event = make_unique<PlaybackControlEvent>(PlaybackControlEvent::GLIDE_NOTE, controller_.getCurrentSongName(), cell.first, cell.second, note, code, constants::DEFAULT_NOTE_ON_VELOCITY);
+  auto event = make_unique<PlaybackControlEvent>(PlaybackControlEvent::GLIDE_NOTE, controller_.getCurrentSongName(), cell.first, cell.second, note, duration_code, constants::DEFAULT_NOTE_ON_VELOCITY);
   if (correction) event->setTuningCorrection(*correction);
   send(std::move(event));
 }
@@ -919,13 +923,13 @@ void ChordPlayer::hammerTo(Line & line, bool bass, const LineKey & target) {
   line.root = target.note;
   // The Bass column of a Tenor's line is not its own: no note is placed there.
   const std::ptrdiff_t own = bass && line.shifted ? chords::kBassColumns : 0;
-  const std::vector<std::optional<int>> own_sounding(sounding.begin() + own, sounding.end()), own_aimed(aimed.begin() + own, aimed.end());
-  const auto placed = voice_leading_ ? hammer::voiceLead(own_sounding, own_aimed) : hammer::retarget(own_sounding, own_aimed, shift);
-  std::copy(placed.begin(), placed.end(), aimed.begin() + own);
-  auto moves = hammer::plan(sounding, aimed);
-  const int code = hammer::rowGlideCode(moves).value_or(1);
+  auto moves = hammer::planTransition(sounding, aimed, own, voice_leading_, shift);
   // Every note of the line is recorded anew: a line of Tenors (chord keys without Shift, bass keys with it) replaces as a Tenor does.
-  if (isStack(line.track_id) && line.track_id != listening_ && bass == line.shifted) controller_.clearTakeTenor(line.track_id, bass ? altoTakenNow(line.track_id) : std::vector<int>());
+  if (isStack(line.track_id) && line.track_id != listening_ && bass == line.shifted) {
+    auto keep = bass ? altoTakenNow(line.track_id) : std::vector<int>();
+    for (auto & slot : line.slots) if (slot.value) keep.push_back(slot.column);
+    controller_.clearTakeTenor(line.track_id, keep);
+  }
   auto ratioAt = [&](int value) -> std::optional<std::size_t> {
     for (const auto & aim : result.columns)
       if (aim && aim->value == value) return aim->ratio;
@@ -939,7 +943,7 @@ void ChordPlayer::hammerTo(Line & line, bool bass, const LineKey & target) {
     auto & slot = line.slots[i];
     const int to = moves[i].to.value_or(0);
     if (moves[i].glides()) {
-      glideNote(line.track_id, slot.column, to, code, correctionAt(to));
+      glideNote(line.track_id, slot.column, to, pitch_glide::defaultCode(), correctionAt(to));
       slot.value = moves[i].to;
       slot.ratio = ratioAt(to);
     } else if (moves[i].ends()) {

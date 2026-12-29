@@ -1698,7 +1698,7 @@ void InteractiveUI::updateDegreePanel() {
     const auto clip = clips[static_cast<size_t>(index)];
     const int length = std::max(clip.getLength(), 1);
     if (clip.hasSample() || (row >= length && !clip.isLooping())) return;
-    places.push_back({track_id, clip.getLeafPattern(), row % length});
+    places.push_back({track_id, {clip.getLeafPattern(), row % length, length, clip.isLooping()}});
   };
   if (degree_source_.kind == DegreeSource::Kind::STRUCK) {
     const auto & live = getController().liveNotes();
@@ -1725,7 +1725,7 @@ void InteractiveUI::updateDegreePanel() {
       // A placed clip has a playhead, and a placed stop silences the track's own notes.
       if (resolveInstanceAt(song, track_id, row).clip_index != ArrangementView::kNoInstance) continue;
       const auto target = resolveReadTarget(song, track_id, row);
-      if (target.pattern) places.push_back({track_id, target.pattern, target.effective_row});
+      if (target.pattern) places.push_back({track_id, {target.pattern, target.effective_row}});
     }
   }
   degree_panel_->show(song, places);

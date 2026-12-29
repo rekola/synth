@@ -518,7 +518,9 @@ class Controller {
   std::optional<int> getTakeGroup() const;
   // A note (or an off) a track of a group take has just played, into its clip where the live clock is.
   // `column` is the one it sounds in (ChordStack::locate()); a voice past the last note column is not recorded.
-  void recordTakeNote(int track_id, int column, int value, int velocity, std::optional<double> correction = std::nullopt);
+  void beginTakeGesture();
+  void endTakeGesture() { take_gesture_clock_.reset(); }
+  void recordTakeNote(int track_id, int column, int value, int velocity, std::optional<double> correction = std::nullopt, int glide_code = -1);
   void recordTakeOff(int track_id, int column);
   // A note of a chord entered on a group while a take runs there. `column` is the stack's, as it sounds; `seconds` is how long
   // after the key it starts.
@@ -1661,8 +1663,9 @@ class Controller {
   void trimGroupTakes(int group_id);
   void trimTakenClip(int track_id, const ClipRecordingTake & take);
   std::unordered_map<int, ClipRecordingTake> clip_recording_takes_;
+  std::optional<ClipPlayer::Step> take_gesture_clock_;
   ClipPlayer::Step takeClock() const;
-  void writeTakeNote(int track_id, int column, const ClipPlayer::Step & at, int value, int velocity, std::optional<double> correction);
+  void writeTakeNote(int track_id, int column, const ClipPlayer::Step & at, int value, int velocity, std::optional<double> correction, int glide_code = -1);
   NoteOwner last_note_owner_ = 0;
   std::map<std::pair<int, int>, NoteOwner> note_owners_; // by (track, note column)
   // takeCompletedClipRecording()'s own backing queue - see its shared

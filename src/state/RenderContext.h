@@ -39,6 +39,9 @@ struct NoteOverride {
   // `glide_cents_per_frame` for the `glide_frames` left of the row (instantly
   // when `glide_instant`).
   bool has_glide = false;
+  // Uninterrupted duration-based pitch transition, including instant (zero).
+  bool has_duration_glide = false;
+  int duration_glide_frames = 0;
   float glide_cents_per_frame = 0;
   int glide_frames = 0;
   bool glide_instant = false;

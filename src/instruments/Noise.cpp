@@ -46,6 +46,7 @@ public:
       noise_(seedFromCoord(note_coord)) {
   }
 
+  bool supportsPitchGlide() const override { return false; }
   AudioBuffer render(int frames) override {
     // No getDistanceGain() here - encodePosition() applies distance
     // attenuation itself now (see its own doc comment in InstrumentVoice.h).
