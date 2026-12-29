@@ -114,7 +114,8 @@ inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale)
     // alone (rootKeyName()). The q row has the seven notes of the core with the principal tritone
     // (otonal F♯↑, utonal G♭↓) between F and G on q w e r t y u i, then the tonic and the next
     // note of the row an octave up on o p. The number row has the other eight in rising order on
-    // 1 to 8. The gamut's supporting notes have no key.
+    // 1 to 8, then the first two of them an octave up on 9 and 0. + has no note: with Shift it is ?, a
+    // command's key, and Shift raises a held note. The gamut's supporting notes have no key.
     const bool otonal = scale == Scale::OTONAL;
     switch (key) {
       case 'q':
@@ -153,6 +154,10 @@ inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale)
         return otonal ? "B♭" : "B♭↓";
       case '8':
         return "B";
+      case '9':
+        return "D♭↓'";
+      case '0':
+        return otonal ? "D'" : "D↓'";
     }
   } else {
     // A scale with no layout of its own plays this one (the layout the earlier
@@ -217,14 +222,15 @@ inline bool keyboardGivesRatios(Scale scale) {
 // The bottom row and the home row of an otonal or utonal layout play roots alone: never completed
 // to a chord on a group track, so a left hand can play the root and a right hand the chord. The
 // bottom row z x c v b n m , . - is the roots of the q row's q w e r t y u i o p, and the home row
-// a s d f g h j k the roots of the number row's 1 2 3 4 5 6 7 8. Returns the note's name,
+// a s d f g h j k l ö the roots of the number row's 1 2 3 4 5 6 7 8 9 0. Returns the note's name,
 // or empty for a key that is no root.
 inline const std::string_view rootKeyName(int key, Scale scale) {
   if (scale != Scale::OTONAL && scale != Scale::UTONAL) return "";
   static constexpr std::string_view kBottom = "zxcvbnm,.-";
   static constexpr std::string_view kQ = "qwertyuiop";
-  static constexpr std::string_view kHome = "asdfghjk";
-  static constexpr std::string_view kNumber = "12345678";
+  static constexpr std::string_view kHome = "asdfghjkl";
+  static constexpr std::string_view kNumber = "123456789";
+  if (key == 0xF6) return keyToMidiNote('0', Tuning::EDO53, scale); // ö
   if (key <= 0 || key >= 128) return "";
   if (auto at = kBottom.find(static_cast<char>(key)); at != std::string_view::npos) return keyToMidiNote(kQ[at], Tuning::EDO53, scale);
   if (auto at = kHome.find(static_cast<char>(key)); at != std::string_view::npos) return keyToMidiNote(kNumber[at], Tuning::EDO53, scale);
