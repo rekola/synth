@@ -1,7 +1,7 @@
 # Reliable legato and instrument-specific pitch transitions
 
-**Status:** revised after independent review (request changes, addressed below). Plan only; implementation will use separate PRs.
-**Review baseline:** main `81ecc5d`; initial inspection at `663ccf62`. Recheck current main before each implementation PR.
+**Status:** revised after independent review (request changes, addressed below). The plan and its implementation share one pull request; the reproducing tests are in, the fixes are not yet.
+**Review baseline:** main `81ecc5d`; initial inspection at `663ccf62`. Recheck current main before each phase.
 
 ## Goal
 
@@ -15,7 +15,7 @@ Keep three distinct layers:
 
 ## 1. Diagnosis and review evidence
 
-The reviewing agent produced these failing regression tests against main `81ecc5d` (not rerun by this author yet):
+The reviewing agent produced these failing regression tests against main `81ecc5d` (the first is in `tests/ChordEntryTests.cpp`, the others in `tests/LegatoTests.cpp`; each fails until its fix is in):
 
 | Failure | Test |
 | --- | --- |
@@ -73,13 +73,13 @@ Existing Gxx, local Gxx, G00, GFF and U/D/H are preserved. No migration of old G
 
 ### 1 — Correct the engine, no format change
 
-First reproduce the review's four engine failures with deterministic tests; locate or recreate their tests and add regression coverage. Keep the existing manual Gxx language.
+First reproduce the review's four engine failures with deterministic tests; their tests are in `tests/LegatoTests.cpp`; add further regression coverage. Keep the existing manual Gxx language.
 
 - Move pitch-glide state/anchor and effective held/released tracking to the actual voice in `InstrumentTrackState`, `InstrumentVoice` and `VoiceState`. Only bend the eligible held voice, freeze released voice motion, and use current logical target identity for future note matching. Distinguish original sample/note-on metadata where still required.
 - Add a voice-owned supports-pitch-glide contract and honest note-on fallback (also in preview). Verify wrapper/composite forwarding. Correct the misleading Additive known-bug entry.
 - Compute the exact landing frame for the legacy rate and split render chunks accordingly, including a chunk longer than the remaining glide.
 - Preserve G00, GFF, row-gated rate, existing pitch/overtones offsets, pressure and exclusive-class semantics. Target pitch includes original/source and destination JI detune correctly. Audit waiting/staggered starts, and add tests.
-- This is a narrowly scoped correctness PR: no pattern-format change, chord planner change or instrument profiles.
+- This is a narrowly scoped correctness phase: no pattern-format change, chord planner change or instrument profiles.
 
 ### 2 — Fixed-duration live and preview hammers
 
@@ -87,7 +87,7 @@ First reproduce the review's four engine failures with deterministic tests; loca
 - Carry typed duration/target in playback control, using `ChordPlayer::Together` and existing batch scheduling so voices across children/workers start on the same event sample. Maintain separate pitch glide, U/D, vibrato and song offsets.
 - Preserve live voice ownership through transport jumps. Keep legacy pattern voice reset behavior. Determine how old G00 can alter a live note; new duration state must not be overwritten by unrelated legacy row continuation.
 - Share the mostly duplicated hammer move planning of `ChordPlayer::hammerTo()` and `PatternEditor::hammerTo()`, separating side effects. Leave harmony intact; retain symbolic assignment, but calculate audio motion from the actual corrected current pitch. Avoid speculative allocation changes. Test rapid hammer-on/off and simultaneous release, same-step ratio changes, common tones, Shift/bass, and different chord types. Replace tests that assert automatic rate caps or G00 behavior at the point where their call sites migrate; keep legacy manual G tests.
-- During the intermediate PRs, document any temporary disparity between audition and recorded/step playback until phase 3/4; do not claim the feature fully fixed yet.
+- During the intermediate phases, document any temporary disparity between audition and recorded/step playback until phase 3/4; do not claim the feature fully fixed yet.
 
 ### 3 — Per-note YGxx command, step entry and pattern transport recording
 
@@ -123,4 +123,4 @@ Listening and real-time overhead measurement belong in PR evidence, not pass/fai
 
 Accepted: the missing late-row failure, four engine regressions, Additive documentation correction, reduced first-phase scope, per-voice state and capability, no row-wide new commands, one-cell recording policy, shared planner without speculative harmony changes, and phased duration-before-speed approach. Decisions: OFF makes the old voice ineligible even for Gxx; live duration transitions continue across unrelated transport jumps. The user approved YGxx; the range and code-only default remain provisional until tested. The fixed-speed extension and asymmetric return are deferred, not discarded.
 
-Implementation proceeds in separate narrow PRs from current main. Preserve this document as the design record. No unrelated synthesis or harmony changes.
+Implementation proceeds in this pull request, one phase after another in small commits. Preserve this document as the design record. No unrelated synthesis or harmony changes.
