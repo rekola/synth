@@ -10,6 +10,7 @@
 namespace {
 constexpr int kOctave = 4;        // the octave a degree is first sounded in
 constexpr float kFaintMix = 0.5f; // of the background in a degree that is not used
+constexpr float kAccidentalMix = 0.4f; // of white in an accidental, over its letter's colour
 } // namespace
 
 std::string degreeNames(const chords::ScaleChords & scale, const std::vector<std::size_t> & notes) {
@@ -56,15 +57,20 @@ class DegreeGraphModel : public cellui::GraphModel {
 
   std::shared_ptr<const cellui::GraphTopology> topology() const override { return topology_; }
   std::string label(uint32_t node) const override { return labels_[node]; }
-  // The comma arrows in their hues, as faint as the name; a dimmed name has none.
-  cellui::TextEmphasis labelEmphasis(uint32_t node) const override {
+  // The comma arrows in their hues, as faint as the name, the other accidentals whiter than its letter; a dimmed name is all one colour.
+  cellui::StyledLine styledLabel(uint32_t node) const override {
     const uint8_t color = (*colors_)[node];
     if (color == kDimmed) return {};
-    auto emphasis = commaEmphasis(labels_[node], synthStyles(plane_));
-    if (color >= kFaint) {
-      for (auto & hue : emphasis.colors) hue = hue.blend(kFaintMix, plane_.getStyles().window_bg_color);
+    const auto & styles = synthStyles(plane_);
+    const auto paint = palette()[color];
+    const auto * role = std::get_if<cellui::Color cellui::StyleProvider::*>(&paint);
+    const cellui::Color letter = role ? styles.**role : std::get<cellui::Color>(paint);
+    const auto accidental = letter.blend(kAccidentalMix, cellui::Color(255, 255, 255));
+    auto line = styledNoteText(labels_[node], styles, accidental);
+    for (auto & span : line.spans) {
+      if (color >= kFaint && span.color && *span.color != accidental) span.color = span.color->blend(kFaintMix, styles.window_bg_color);
     }
-    return emphasis;
+    return line;
   }
   std::optional<uint64_t> nodeKey(uint32_t node) const override { return keys_[node]; }
   std::shared_ptr<const std::vector<uint8_t>> nodeColors() const override { return colors_; }

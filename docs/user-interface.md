@@ -838,7 +838,7 @@ to elaborate the harmony is to change the *register*, and to modulate is to chan
 - **A node is a degree**: one for each note of the scale, with its exact ratio ("G 3/2"). It is not a chord, so its other
   chords and their inversions are in the chord palette and not here. Every degree is shown, whether or not it has an Alto. The color
   says whether its Tenor is harmonic, built up from the root, or subharmonic, hanging down from it. A comma arrow, alone or in a
-  sharp or flat, has its own color, as in the pattern editor.
+  sharp or flat, has its own color, as in the pattern editor, and the other accidentals are a little whiter than their letter.
 - **An edge joins two degrees that are near each other** by the exact interval between them: a fifth or a fourth is nearest (affinity 1),
   then the third 5/4 and its inversion (0.68), then 7/4 and its inversion (0.56), then 9/8 and its inversion (0.50). The stronger it is drawn the nearer they are. Degrees a
   fifth, a 5/4, a 7/4 or a 9/8 (or the inversion of one) apart are always joined, each degree at least to its two nearest,

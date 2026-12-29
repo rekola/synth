@@ -4,7 +4,7 @@
 #include "StyleProvider.h"
 
 #include <cellui/StyledText.h>
-#include <cellui/TextStyle.h>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -17,9 +17,17 @@ inline const cellui::Color * commaHue(std::string_view glyph, const StyleProvide
   return nullptr;
 }
 
+// Whether the glyph is a sharp or flat, single, double or quarter-tone, with no arrow in it.
+inline bool isPlainAccidental(std::string_view glyph) {
+  for (auto accidental : {"♯", "♭", "\U0001D12A", "\U0001D12B", "\U0001D132", "\U0001D133"})
+    if (glyph == accidental) return true;
+  return false;
+}
+
 // Text that names notes (a note's name, a chord's) as the pattern editor shows
-// them: in the normal text colour, a comma arrow in its own hue.
-inline cellui::StyledLine styledNoteText(const std::string & text, const StyleProvider & styles) {
+// them: in the normal text colour, a comma arrow in its own hue. With
+// `accidental`, the accidentals without an arrow are in that colour.
+inline cellui::StyledLine styledNoteText(const std::string & text, const StyleProvider & styles, const std::optional<cellui::Color> & accidental = std::nullopt) {
   cellui::StyledLine line;
   std::string run;
   auto flush = [&] {
@@ -33,6 +41,9 @@ inline cellui::StyledLine styledNoteText(const std::string & text, const StylePr
     if (auto hue = commaHue(piece, styles)) {
       flush();
       line.add(std::move(piece), cellui::TextRole::PLAIN, *hue);
+    } else if (accidental && isPlainAccidental(piece)) {
+      flush();
+      line.add(std::move(piece), cellui::TextRole::PLAIN, accidental);
     } else {
       run += piece;
     }
@@ -40,22 +51,6 @@ inline cellui::StyledLine styledNoteText(const std::string & text, const StylePr
   }
   flush();
   return line;
-}
-
-// The same comma arrows as parts of `text`, for what the display lays out as one text.
-inline cellui::TextEmphasis commaEmphasis(const std::string & text, const StyleProvider & styles) {
-  cellui::TextEmphasis emphasis;
-  emphasis.bold = false;
-  int at = 0;
-  for (auto & span : styledNoteText(text, styles).spans) {
-    const int end = at + static_cast<int>(span.text.size());
-    if (span.color) {
-      emphasis.ranges.push_back({at, end});
-      emphasis.colors.push_back(*span.color);
-    }
-    at = end;
-  }
-  return emphasis;
 }
 
 #endif

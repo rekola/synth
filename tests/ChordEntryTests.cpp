@@ -5718,17 +5718,28 @@ TEST(the_live_degree_graph_leaves_the_auditioned_chord_when_the_transport_starts
   CHECK(f.degree() == "G");
 }
 
-// A comma arrow has its hue by itself and in a sharp or flat, and nothing else in the text does.
-TEST(comma_emphasis_marks_each_arrow_by_itself_or_in_an_accidental) {
+// A comma arrow has its hue by itself and in a sharp or flat, the other accidentals the colour asked for, and nothing else one.
+TEST(note_text_styles_arrows_and_plain_accidentals) {
   const ::StyleProvider styles;
-  for (auto [arrow, up] : {std::pair{"↑", true}, {"\U0001D130", true}, {"\U0001D12C", true}, {"↓", false}, {"\U0001D131", false}, {"\U0001D12D", false}}) {
-    const auto emphasis = commaEmphasis("A" + std::string(arrow) + " 7/4", styles);
-    CHECK(emphasis.ranges.size() == 1 && emphasis.colors.size() == 1 && !emphasis.bold);
-    if (emphasis.ranges.size() != 1 || emphasis.colors.size() != 1) continue;
-    CHECK(emphasis.ranges[0] == std::pair(1, 1 + static_cast<int>(std::strlen(arrow))));
-    CHECK(emphasis.colors[0] == (up ? styles.comma_up_color : styles.comma_down_color));
+  const cellui::Color ink(1, 2, 3);
+  const auto colorOf = [&](const std::string & glyph, std::optional<cellui::Color> accidental) {
+    const auto line = styledNoteText("A" + glyph + " 7/4", styles, accidental);
+    CHECK(line.plain() == "A" + glyph + " 7/4");
+    std::optional<cellui::Color> color;
+    for (auto & span : line.spans) {
+      if (span.text == glyph)
+        color = span.color;
+      else
+        CHECK(!span.color);
+    }
+    return color;
+  };
+  for (auto up : {"↑", "\U0001D130", "\U0001D12C"}) CHECK(colorOf(up, ink) == styles.comma_up_color);
+  for (auto down : {"↓", "\U0001D131", "\U0001D12D"}) CHECK(colorOf(down, ink) == styles.comma_down_color);
+  for (auto plain : {"♯", "♭", "\U0001D12A", "\U0001D12B", "\U0001D132", "\U0001D133"}) {
+    CHECK(colorOf(plain, ink) == ink);
+    CHECK(!colorOf(plain, std::nullopt));
   }
-  CHECK(commaEmphasis("A♯ 5/3", styles).empty());
 }
 
 // A press in the panel sounds the degree's Tenor while the button is down, with Shift its Alto, and the stopped song's
