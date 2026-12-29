@@ -3466,6 +3466,18 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
   return false;
 }
 
+std::pair<int, int> PatternEditor::cursorTrackSpan(const std::vector<int> & track_ids) const {
+  int first = -1, last = -1;
+  if (auto stack = ChordStack::of(getController().getSong(), group_id_)) {
+    for (int i = 0; i < static_cast<int>(track_ids.size()); i++) {
+      if (stack->columnsOf(track_ids[static_cast<size_t>(i)]) == 0) continue;
+      if (first < 0) first = i;
+      last = i;
+    }
+  }
+  return {first, last};
+}
+
 void PatternEditor::updateCursorBands(const StyleProvider & styles, const std::vector<int> & track_ids, int heading_height, int rows, RowAddress top, bool focused) {
   // The cursor and the playheads are translucent strips over planes that hold
   // still while the rows scroll under them.
@@ -3487,6 +3499,13 @@ void PatternEditor::updateCursorBands(const StyleProvider & styles, const std::v
   std::optional<double> cursor_line;
   double cursor_phase = 0.0;
   if (smooth_cursor_ && columns_planes_in_use_) {
+    auto [span_first, span_last] = cursorTrackSpan(track_ids);
+    // Where a column's line is on the screen, if it shows one. A view the wheel scrolled carries the lines with its rows.
+    auto lineOf = [&](size_t i) -> std::optional<std::pair<int, double>> {
+      int id = track_ids[i];
+      if (!((styles.window_focused && focused) || source_->trackHasPlayhead(id))) return std::nullopt;
+      return std::pair{source_->rowsBetween(top, source_->trackCursor(id)), view_detached_ ? -column_scroll_[id].offset : column_scroll_[id].band_phase};
+    };
     for (size_t i = 0; i < column_planes_.size(); i++) {
       auto & plane = column_planes_[i];
       if (i >= track_ids.size() || i >= column_starts_.size() || column_starts_[i] < 0) {
@@ -3512,7 +3531,9 @@ void PatternEditor::updateCursorBands(const StyleProvider & styles, const std::v
         plane->clearBand();
         continue;
       }
-      strip(*plane, line + phase, start, end - 1 - start, rowTintColor(styles), StyleProvider::kRowTintAlpha);
+      // The line goes on over the divider between two tracks of the cursor's group that are on the same line.
+      bool joined = static_cast<int>(i) >= span_first && static_cast<int>(i) < span_last && lineOf(i) == lineOf(i + 1);
+      strip(*plane, line + phase, start, end - (joined ? 0 : 1) - start, rowTintColor(styles), StyleProvider::kRowTintAlpha);
     }
     getPlane().clearBand();
   } else if (smooth_cursor_) {
@@ -4157,6 +4178,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
   auto & song = getController().getSong();
   const auto cursor_stack = ChordStack::of(song, group_id_);
   const int cursor_width = cursorWidth();
+  const auto cursor_span = cursorTrackSpan(track_ids);
   auto point = source_->cursor();
   auto address = source_->normalize(view_block_, display_row + draw_row0_);
   auto pattern_idx = address.block, pattern_row = address.row;
@@ -4252,9 +4274,12 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
     return track_dim <= 0.0f && highlight && !smooth_cursor_ && (show_cursor || playing_now) ? rowTint(styles, base) : base;
   };
   // The divider between two tracks belongs to neither, so it takes only
-  // the row's own tint, never one track's playhead - none in session
-  // mode, where tracks mark their own rows.
+  // the row's own tint, never one track's playhead. In session mode, where
+  // tracks mark their own rows, that is only between two tracks of the
+  // cursor's group that both mark this one (divider_marked, set per track).
+  bool divider_marked = false;
   auto tintForRow = [&](Color base) -> Color {
+    if (divider_marked) return rowTint(styles, base);
     return highlight && !isLiveMode() && !smooth_cursor_ && (show_cursor || playing_now) ? rowTint(styles, base) : base;
   };
 
@@ -4322,10 +4347,16 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
     }
     // The column's own line, at the row it shows here.
     track_marked.reset();
+    divider_marked = false;
     if (isLiveMode()) {
-      auto own_row = i >= 0 ? source_->positionRow(track_ids[static_cast<size_t>(i)], pattern_idx) : std::nullopt;
+      auto marksRow = [&](int track) {
+        auto id = track_ids[static_cast<size_t>(track)];
+        auto own_row = source_->positionRow(id, pattern_idx);
+        return own_row && *own_row == pattern_row && (show_cursor || source_->trackHasPlayhead(id));
+      };
       // The columns' own lines are bands over their planes, not tints in the rows.
-      track_marked = !columns_planes_in_use_ && own_row && *own_row == pattern_row && (show_cursor || source_->trackHasPlayhead(track_ids[static_cast<size_t>(i)]));
+      track_marked = !columns_planes_in_use_ && i >= 0 && marksRow(i);
+      divider_marked = *track_marked && i >= cursor_span.first && i < cursor_span.second && marksRow(i + 1);
     }
     struct ColumnPlane {
       PatternEditor & editor;
@@ -4980,7 +5011,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
       // between selected cells, so a selection never reaches it.
       bool divider_selected = in_selection && i + 1 < static_cast<int>(track_ids.size());
       bool right_is_instance = false;
-      Color right_bg = divider_selected ? bg : tintForRow(divider_base_bg);
+      Color right_bg = divider_selected ? bg : divider_base_bg;
       if (i + 1 < static_cast<int>(track_ids.size())) {
 	auto next_track_id = track_ids[static_cast<size_t>(i + 1)];
 	right_is_instance = source_->hasInstance(next_track_id, address);
@@ -4989,6 +5020,7 @@ PatternEditor::renderRow(const StyleProvider & styles, int heading_height, const
 	  if (next_it != all_track_info.end()) right_bg = right_bg.blend(0.2f, next_it->second.getColor(styles.tracks));
 	}
       }
+      if (!divider_selected) right_bg = tintForRow(right_bg); // over the instance's colour, as in the cells beside it
 
       // A collapsed track has no identifier cell/ear of its own (see
       // above) - its trailing divider stays the plain "│" always, the

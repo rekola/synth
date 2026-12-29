@@ -2783,6 +2783,68 @@ TEST(chord_stack_cursor_extent) {
   CHECK(first[2] - first[1] < 20);
 }
 
+// In Live View each track marks its own row; with the group selected the line runs on over the divider between its tracks,
+// while they are on the same row.
+TEST(chord_stack_row_line_in_live_view_covers_the_divider_between_its_tracks) {
+  for (bool smooth : {false, true}) {
+    cellui::DisplayInfo display;
+    display.smooth_scroll = smooth;
+    display.cell_borders = true; // the cursor's box is a border, so what fills a row is its line
+    StackFixtureOn<TerminalHost> f(2, false, Scale::OTONAL, false, display);
+    auto & song = f.controller->getSong();
+    {
+      Song::Edit edit(song, "clips");
+      for (auto id : f.parts) {
+        Clip clip(id);
+        clip.setLength(16);
+        song.addClip(std::move(clip));
+      }
+    }
+    f.execute("live-view");
+    for (int i = 0; i < 6 && f.focused() != "pattern-editor"; i++) f.otherWindow();
+    CHECK(f.focused() == "pattern-editor");
+    auto go = [&](int id, int key) {
+      for (int i = 0; i < 8 && song.getCurrentTrackId() != id; i++) f.press(key, kModCtrl);
+      CHECK(song.getCurrentTrackId() == id);
+    };
+    // A track shows its rows once the cursor has moved on it.
+    for (auto id : f.parts) {
+      go(f.parts[0], cellui::Key::Left);
+      go(id, cellui::Key::Right);
+      f.press(cellui::Key::Down);
+    }
+    go(f.stack_id, cellui::Key::Left);
+    for (int i = 0; i < 20; i++) f.elapse(std::chrono::milliseconds(20));
+    // How many dividers the lines cover: where one track's band meets the next's, or the tinted ones where the cells are.
+    auto covered = [&]() {
+      int dividers = 0;
+      if (smooth) {
+        std::set<double> starts, ends;
+        for (const auto & layer : f.terminal.info().backdrops) {
+          if (!layer.scroll || layer.scroll->cols <= 60 || !layer.scroll->band) continue;
+          starts.insert(layer.scroll->band->col);
+          ends.insert(layer.scroll->band->col + layer.scroll->band->cols);
+        }
+        CHECK(starts.size() >= 2);
+        for (double end : ends) dividers += static_cast<int>(starts.count(end));
+        return dividers;
+      }
+      const auto tint = StyleProvider().window_bg_color.blend(StyleProvider::kRowTintAlpha, StyleProvider().cursor_row_tint_color);
+      const auto & frame = f.terminal.frame();
+      for (int r = 0; r < frame.rows(); r++) {
+        for (int c = 0; c < frame.cols(); c++) {
+          if (frame.at(r, c).text == "│" && frame.at(r, c).bg && *frame.at(r, c).bg == tint) dividers++;
+        }
+      }
+      return dividers;
+    };
+    CHECK(covered() == 1);
+    go(f.parts[0], cellui::Key::Right);
+    for (int i = 0; i < 20; i++) f.elapse(std::chrono::milliseconds(20));
+    CHECK(covered() == 0);
+  }
+}
+
 TEST(chord_stack_armed_midi_note_goes_to_the_first_instrument_and_sounds) {
   for (const char * layout : {"II", "DII", "INI"}) {
     auto f = StackFixture::withLayout(layout);

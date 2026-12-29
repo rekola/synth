@@ -299,6 +299,8 @@ protected:
   // still while the rows scroll (smooth displays only); the selection stays in
   // the rows.
   void updateCursorBands(const StyleProvider & styles, const std::vector<int> & track_ids, int heading_height, int rows, RowAddress top, bool focused);
+  // The first and last of the tracks a group's cursor is drawn over, as indexes; -1 with no group selected.
+  std::pair<int, int> cursorTrackSpan(const std::vector<int> & track_ids) const;
   bool smoothCursor() const { return smooth_cursor_; }
   bool smooth_cursor_ = false;
   // Where a playing view's line is between two rows, 0 to 1 (Arrangement view).
