@@ -92,6 +92,12 @@ class InstrumentVoice : public PositionedVoice {
 
   // 0Gxx glide: the glide offset is separate from the slide offset and the
   // two add. It moves a chunk at a time, linearly across the chunk.
+  bool supportsPitchGlide() const override { return true; }
+  int pitchGlideLandingFrames(double rate, int limit) const override {
+    const double distance = std::fabs(glide_target_ - glide_now_);
+    if (rate <= 0.0 || distance == 0.0 || distance > rate * limit) return limit;
+    return std::min(limit, std::max(1, static_cast<int>(std::ceil(distance / rate))));
+  }
   void setPitchGlideTarget(double cents) override {
     VoiceState::setPitchGlideTarget(cents);
     glide_target_ = cents;

@@ -55,7 +55,8 @@
                         // no later note inherits a half-done glide.
                         if (context.getTransportEpoch() != slide_epoch_) {
                           slide_epoch_ = context.getTransportEpoch();
-                          for (auto & [column, rate] : glide_rates_) rate.frames_left = 0; // voices hold the pitch they have
+                          for (auto & [column, voices] : voices_)
+                            for (auto & voice : voices) voice->stopPitchGlide(); // hold the pitch they have
                           for (auto & [column, rate] : overtone_rates_) rate.frames_left = 0; // and the profile
                           vibrato_.stop();
                           tremolo_.stop();
@@ -201,9 +202,11 @@
                               }
                               if (it != pending_wobbles.end() && it->first - i < render_size) render_size = it->first - i;
                             }
-                            for (auto * rates : {&glide_rates_, &overtone_rates_})
-                              for (auto & [column, rate] : *rates)
-                                if (rate.frames_left > 0) render_size = std::min(render_size, rate.frames_left);
+                            for (auto & [column, rate] : overtone_rates_)
+                              if (rate.frames_left > 0) render_size = std::min(render_size, rate.frames_left);
+                            for (auto & [column, voices] : voices_)
+                              for (auto & voice : voices)
+                                render_size = voice->pitchGlideChunkSize(render_size);
 
                             // A running slide ends exactly where its row does, so cut the chunk
                             // there: the voices interpolate over a whole chunk.
@@ -427,9 +430,9 @@
                         voice->setPitchRamp(origin, origin);
                         voice->setLive(note_override_.live);
                         voice->setFramesToStart(delay);
+                        // A later glide of this voice is measured from its own original note.
+                        voice->setPitchGlideBase(getFrequencyFor(tuning, note_value), note_override_.has_detune ? note_override_.detune_cents : 0.0f);
                         addVoice(column, move(voice));
-                        // A later glide in this column is measured from this note.
-                        glide_anchors_[column] = {static_cast<double>(getFrequencyFor(tuning, note_value)), note_override_.has_detune ? note_override_.detune_cents : 0.0f};
                         sounding_notes_[column] = {note_value, ownCorrection()};
                       }
 
@@ -555,12 +558,14 @@
                       // more than one voice - every match is handled, not just the first.
                       void retriggerVoices(int column, int note_value) {
                         for (auto & [col, voices] : voices_) {
-                          std::erase_if(voices, [&, here = col == column](const auto & voice) { return voice->isWaiting() && (here || voice->getNoteValue() == note_value); });
+                          std::erase_if(voices, [&, here = col == column](const auto & voice) { return voice->isWaiting() && (here || voice->getSoundingNoteValue() == note_value); });
                           for (auto & voice : voices) {
                             if (!voice->isActive()) continue;
-                            if (voice->getNoteValue() == note_value) {
+                            if (voice->getSoundingNoteValue() == note_value) {
+                              voice->markReleased();
                               voice->fastRelease();
                             } else if (col == column) {
+                              voice->markReleased();
                               voice->stopNote();
                             }
                           }
@@ -605,7 +610,10 @@
                             bool shares_class = std::any_of(classes.begin(), classes.end(), [&](int c) {
                               return std::find(voice_classes.begin(), voice_classes.end(), c) != voice_classes.end();
                             });
-                            if (shares_class) voice->fastRelease();
+                            if (shares_class) {
+                              voice->markReleased();
+                              voice->fastRelease();
+                            }
                           }
                         }
                       }
@@ -632,54 +640,34 @@
                       }
 
                      private:
-                      // 0Gxx: points the column's newest sounding voice at the note's pitch, in
-                      // cents from the pitch that voice started at. False when none sounds.
+                      // 0Gxx: only the held voice belongs to the legato line. A still
+                      // sounding release tail, or a backend unable to bend, must strike instead.
                       bool startGlide(int column, Tuning tuning, int note_value) {
-                        auto anchor = glide_anchors_.find(column);
                         auto voices = voices_.find(column);
-                        if (anchor == glide_anchors_.end() || voices == voices_.end()) return false;
+                        if (voices == voices_.end()) return false;
                         VoiceState * target = nullptr;
                         for (auto & voice : voices->second)
-                          if (voice->isActive()) target = voice.get();
-                        if (!target) return false;
-                        const float fine = note_override_.has_detune ? note_override_.detune_cents : 0.0f;
-                        const double cents = 1200.0 * std::log2(static_cast<double>(getFrequencyFor(tuning, note_value)) / anchor->second.hz) + static_cast<double>(fine - anchor->second.fine_cents);
-                        target->setPitchGlideTarget(cents);
-                        sounding_notes_[column] = {note_value, ownCorrection()}; // the pitch it is going to
-                        glide_in_use_ = true;
-                        setGlideRate(column, {column, note_override_.glide_cents_per_frame, note_override_.glide_frames, note_override_.glide_instant});
+                          if (voice->isActive() && !voice->isReleased()) target = voice.get();
+                        if (!target || !target->retargetPitchGlide(getFrequencyFor(tuning, note_value), ownCorrection().value_or(0.0), note_value,
+                                                                  note_override_.glide_cents_per_frame, note_override_.glide_frames,
+                                                                  note_override_.glide_instant)) return false;
+                        sounding_notes_[column] = {note_value, ownCorrection()};
                         return true;
                       }
 
-                      // A column's glide rate from now on; an instant one lands the column's
-                      // voices on their targets at once.
+                      // Legacy G00 continuation applies to the held voice only.
                       void setGlideRate(int column, const RenderContext::PitchGlide & glide) {
-                        glide_rates_[column] = {glide.cents_per_frame, glide.frames, glide.instant};
-                        if (!glide.instant) return;
                         auto voices = voices_.find(column);
                         if (voices == voices_.end()) return;
                         for (auto & voice : voices->second)
-                          if (voice->isActive()) voice->jumpPitchGlide();
+                          if (voice->isActive() && !voice->isReleased())
+                            voice->setPitchGlideRate(glide.cents_per_frame, glide.frames, glide.instant);
                       }
 
-                      // Moves every voice toward its glide target for the coming chunk (the row's
-                      // rate while a 0Gxx row runs, else holding), and ends the bookkeeping once
-                      // nothing sounds.
                       void advancePitchGlides(int frames) {
-                        if (!glide_in_use_) return;
-                        bool any = false;
-                        for (auto & [column, voices] : voices_) {
-                          auto found = glide_rates_.find(column);
-                          const bool running = found != glide_rates_.end() && found->second.frames_left > 0 && !found->second.instant;
-                          const double rate = running ? static_cast<double>(found->second.cents_per_frame) : 0.0;
-                          for (auto & voice : voices) {
-                            if (!voice->isActive()) continue;
-                            voice->advancePitchGlide(rate, frames);
-                            any = true;
-                          }
-                        }
-                        for (auto & [column, rate] : glide_rates_) rate.frames_left = std::max(0, rate.frames_left - frames);
-                        if (!any) glide_in_use_ = false;
+                        for (auto & [column, voices] : voices_)
+                          for (auto & voice : voices)
+                            if (voice->isActive()) voice->advanceOwnedPitchGlide(frames);
                       }
 
                       // The column's newest sounding voice, or none.
@@ -736,17 +724,11 @@
                         if (!any) overtone_in_use_ = false;
                       }
 
-                      struct GlideAnchor {
-                        double hz;
-                        float fine_cents;
-                      };
-                      std::unordered_map<int, GlideAnchor> glide_anchors_; // per column: the note its newest voice began on
                       struct GlideRate {
                         float cents_per_frame = 0.0f;
                         int frames_left = 0;
                         bool instant = false;
                       };
-                      std::unordered_map<int, GlideRate> glide_rates_; // per column: how its glide moves, while its row lasts
                       // 0Hxx's the same way; cents_per_frame holds the share of the whole change.
                       std::unordered_map<int, GlideRate> overtone_rates_;
                       bool overtone_in_use_ = false;
@@ -758,7 +740,6 @@
                       // The correction the note being started is written with.
                       std::optional<double> ownCorrection() const { return note_override_.has_detune ? std::optional<double>(note_override_.detune_cents) : std::nullopt; }
                       std::unordered_map<int, SoundingNote> sounding_notes_;
-                      bool glide_in_use_ = false;
 
                       // The slide position (cents) `extra` frames into the coming chunk: the
                       // finished slides' amounts plus each running one's share by its absolute

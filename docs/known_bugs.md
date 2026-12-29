@@ -127,7 +127,8 @@ Found 2026-07-11, not yet fixed.
   from the note's frequency (`AdditiveVoice::trigger()`), so the slide offset
   (`InstrumentVoice::setPitchRamp()`) and the glide
   (`InstrumentVoice::advancePitchGlide()`) never reach it and a held note keeps
-  its pitch; a glide row's note starts its own voice. Not fixed - would need
+  its pitch during an up/down slide. A glide target instead starts its own
+  voice, because Additive cannot bend. Continuous pitch motion would need
   the bank rebuilt or its partials scaled as the pitch changes.
 
 - **A terminal whose 256-colour palette was changed with OSC 4 shows wrong

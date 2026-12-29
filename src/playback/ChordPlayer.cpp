@@ -120,7 +120,7 @@ void ChordPlayer::sendNote(int track_id, int column, int note, int velocity, boo
 
 void ChordPlayer::glideNote(int track_id, int column, int note, int code, std::optional<double> correction) {
   if (track_id == kPreviewTrack) {
-    auto event = make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_COLUMN_GLIDE, "", column, note, code);
+    auto event = make_unique<PlaybackControlEvent>(PlaybackControlEvent::PREVIEW_COLUMN_GLIDE, preview_instrument_, column, note, code);
     if (correction) event->setTuningCorrection(*correction);
     send(std::move(event));
     return;

@@ -409,11 +409,8 @@ private:
   // The voices of PREVIEW_COLUMN_NOTE, by column: a chord's notes each end alone. One that ends moves to preview_voices_ to finish its release.
   struct PreviewColumn {
     std::unique_ptr<VoiceState> voice;
-    int note = 0;                 // the note it started at: a glide's target is in cents from it
     Tuning tuning = Tuning::EDO31;
-    double correction_cents = 0.0; // the correction of the attack, not of its latest glide target
-    double cents_per_frame = 0.0; // the glide's rate while frames_left lasts
-    int frames_left = 0;
+    std::string instrument_name; // for an ordinary strike if this voice cannot bend
   };
   std::map<int, PreviewColumn> preview_columns_;
 };

@@ -275,6 +275,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
       if (!instrument || !song) return;
       // A note already in the column ends by its own release.
       if (auto it = preview_columns_.find(ev.getParameter3()); it != preview_columns_.end()) {
+        it->second.voice->markReleased();
         it->second.voice->stopNote();
         if (!it->second.voice->isWaiting()) preview_voices_.push_back(std::move(it->second.voice));
         preview_columns_.erase(it);
@@ -288,38 +289,42 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
       if (voice) {
         voice->setFramesToStart(delayFrames(ev, channel_config_));
         PreviewColumn column;
+        voice->setPitchGlideBase(getFrequencyFor(tuning, note.getValue()), cents);
         column.voice = std::move(voice);
-        column.note = note.getValue();
         column.tuning = tuning;
-        column.correction_cents = cents;
+        column.instrument_name = ev.getBufferName();
         preview_columns_[ev.getParameter3()] = std::move(column);
       }
     }
     return;
 
-  case PlaybackControlEvent::PREVIEW_COLUMN_GLIDE:
-    // The column's sounding note glides to a note as a 0Gxx row would (parameter3 the rate code, 0xFF at once), a note hammered on.
+  case PlaybackControlEvent::PREVIEW_COLUMN_GLIDE: {
+    // Same voice-owned target, rate and landing boundary as a track's Gxx.
+    std::string instrument_name = ev.getBufferName();
     if (auto it = preview_columns_.find(ev.getParameter1()); it != preview_columns_.end()) {
       auto & column = it->second;
+      if (instrument_name.empty()) instrument_name = column.instrument_name;
       const int code = ev.getParameter3();
       auto * song = songNamed(activeBufferName());
       const int edo = edoStepsFor(column.tuning);
       const int row_samples = song ? channel_config_.getSampleInterval(song->readContent()->scalars.tempo) : 0;
-      const double target_correction = song ? liveCorrection(song->readContent()->scalars.scale_corrections, ev.getParameter2(), ev.getTuningCorrection()).value_or(0.0) : 0.0;
-      const double cents = 1200.0 * std::log2(static_cast<double>(getFrequencyFor(column.tuning, ev.getParameter2())) / static_cast<double>(getFrequencyFor(column.tuning, column.note))) +
-                           target_correction - column.correction_cents;
-      column.voice->setPitchGlideTarget(cents);
-      if (code == 0xFF) {
-        column.voice->jumpPitchGlide();
-      } else if (edo > 0 && row_samples > 0) {
-        column.cents_per_frame = static_cast<double>(code) / 16.0 * 1200.0 / edo / row_samples;
-        column.frames_left = row_samples * kLiveGlideRows;
-      }
+      const double correction = song ? liveCorrection(song->readContent()->scalars.scale_corrections, ev.getParameter2(), ev.getTuningCorrection()).value_or(0.0) : 0.0;
+      if (code > 0 && edo > 0 && row_samples > 0 &&
+          column.voice->retargetPitchGlide(getFrequencyFor(column.tuning, ev.getParameter2()), correction, ev.getParameter2(),
+                                          static_cast<double>(code) / 16.0 * 1200.0 / edo / row_samples,
+                                          row_samples * kLiveGlideRows, code == 0xFF)) return;
     }
+    // No held voice or it cannot bend: use the same ordinary note-on path.
+    PlaybackControlEvent strike(PlaybackControlEvent::PREVIEW_COLUMN_NOTE, std::move(instrument_name), ev.getParameter2(),
+                                constants::DEFAULT_NOTE_ON_VELOCITY, ev.getParameter1());
+    if (auto correction = ev.getTuningCorrection()) strike.setTuningCorrection(*correction);
+    handlePlaybackControlEvent(strike);
     return;
+  }
 
   case PlaybackControlEvent::PREVIEW_COLUMN_STOP:
     if (auto it = preview_columns_.find(ev.getParameter1()); it != preview_columns_.end()) {
+      it->second.voice->markReleased();
       it->second.voice->stopNote();
       if (!it->second.voice->isWaiting()) preview_voices_.push_back(std::move(it->second.voice));
       preview_columns_.erase(it);
@@ -382,6 +387,7 @@ Player::handlePlaybackControlEvent(PlaybackControlEvent & ev) {
     preview_rhythm_pattern_ = nullptr;
     for (auto & voice : preview_voices_) voice->stopNote();
     for (auto & [column, sounding] : preview_columns_) {
+      sounding.voice->markReleased();
       sounding.voice->stopNote();
       if (!sounding.voice->isWaiting()) preview_voices_.push_back(std::move(sounding.voice));
     }
@@ -900,22 +906,32 @@ Player::renderPreview(int frames) {
 
   for (auto it = preview_columns_.begin(); it != preview_columns_.end(); ) {
     auto & column = it->second;
-    if (const int wait = column.voice->framesToStart(); wait > 0) {
-      column.voice->setFramesToStart(wait - frames);
-      if (wait < frames) {
-        auto sound = column.voice->render(frames - wait);
-        AudioBuffer late(sound.hasChannel(Channel::Main) ? channel_config_.numberOfChannels() : 0, sound.metadata(), frames);
-        late.zero();
-        late.assignNamed(sound, wait);
-        rendered.push_back(std::move(late));
-      }
-      ++it;
-      continue;
+    const int wait = std::min(frames, column.voice->framesToStart());
+    column.voice->setFramesToStart(column.voice->framesToStart() - wait);
+    // A landing inside this callback must hold the target for its remainder.
+    // Assemble the chunks at their real offsets, including a delayed attack.
+    std::vector<std::pair<int, AudioBuffer>> chunks;
+    for (int pos = wait; pos < frames && column.voice->isActive();) {
+      const int count = column.voice->pitchGlideChunkSize(frames - pos);
+      column.voice->advanceOwnedPitchGlide(count);
+      chunks.emplace_back(pos, column.voice->render(count));
+      pos += count;
     }
-    column.voice->advancePitchGlide(column.frames_left > 0 ? column.cents_per_frame : 0.0, frames);
-    column.frames_left = std::max(0, column.frames_left - frames);
-    rendered.push_back(column.voice->render(frames));
-    if (column.voice->isActive()) ++it;
+    if (chunks.size() == 1 && wait == 0 && chunks.front().second.numberOfFrames() == frames) {
+      rendered.push_back(std::move(chunks.front().second));
+    } else if (!chunks.empty()) {
+      AudioFlags metadata;
+      bool has_main = false;
+      for (auto & [pos, sound] : chunks) {
+        metadata |= sound.metadata();
+        has_main = has_main || sound.hasChannel(Channel::Main);
+      }
+      AudioBuffer block(has_main ? channel_config_.numberOfChannels() : 0, metadata, frames);
+      block.zero();
+      for (auto & [pos, sound] : chunks) block.assignNamed(sound, pos);
+      rendered.push_back(std::move(block));
+    }
+    if (column.voice->isActive() || column.voice->isWaiting()) ++it;
     else it = preview_columns_.erase(it);
   }
 

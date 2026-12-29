@@ -33,6 +33,7 @@ class AdditiveVoice : public InstrumentVoice {
 
   // The bank is built once at note-on, so a pitch slide or glide cannot
   // move it.
+  bool supportsPitchGlide() const override { return false; }
   void setPitchRamp(double, double) override {}
   void setPitchGlideTarget(double) override {}
   void setPitchOffset(double, double) override {}

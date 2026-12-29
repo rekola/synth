@@ -155,7 +155,8 @@ class PlaybackControlEvent {
   // buffer_name the library instrument's name as for PREVIEW_NOTE, parameter1 the
   // note, parameter2 the velocity, parameter3 the column; a note already in that
   // column ends first. PREVIEW_COLUMN_STOP: parameter1 the column. PREVIEW_COLUMN_GLIDE:
-  // the column's note glides to parameter2 at the rate code parameter3 (as GLIDE_NOTE), parameter1 the column. PREVIEW_STOP
+  // the column's note glides to parameter2 at the rate code parameter3 (as GLIDE_NOTE), parameter1 the column.
+  // buffer_name is the library instrument for a fallback strike when no held voice can bend. PREVIEW_STOP
   // ends them all.
 
   // buffer_name says which open buffer this event targets - required for

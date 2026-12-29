@@ -7,6 +7,7 @@
 #include "../ambisonic/ChannelConfiguration.h"
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 #include <memory>
 
@@ -283,6 +284,69 @@ class VoiceState : public TreeNode<VoiceState> {
     }
   }
 
+  // A note chain can glide only if all of its sound-producing children can.
+  // Pitched leaves opt in; an effect wrapper or SF2 region group delegates.
+  virtual bool supportsPitchGlide() const {
+    if (getChildren().empty()) return false;
+    for (const auto & [id, child] : getChildren())
+      if (!child->supportsPitchGlide()) return false;
+    return true;
+  }
+
+  // The actual voice owns its original pitch, the current target identity and
+  // rate. A column can also contain old release tails, which must never inherit
+  // the newest voice's pitch anchor or continuation commands.
+  void setPitchGlideBase(double hz, double correction) {
+    glide_base_hz_ = hz;
+    glide_base_correction_ = correction;
+  }
+  int getSoundingNoteValue() const { return glide_note_ >= 0 ? glide_note_ : getNoteValue(); }
+  bool isReleased() const { return released_; }
+  void markReleased() {
+    released_ = true;
+    stopPitchGlide();
+  }
+
+  bool retargetPitchGlide(double hz, double correction, int note_value, double rate, int frames, bool instant) {
+    if (released_ || !isActive() || glide_base_hz_ <= 0.0 || hz <= 0.0 || !supportsPitchGlide()) return false;
+    setPitchGlideTarget(1200.0 * std::log2(hz / glide_base_hz_) + correction - glide_base_correction_);
+    glide_note_ = note_value;
+    glide_engaged_ = true;
+    // A waiting attack has not yet sounded; start at the newly requested
+    // pitch, not partway through an inaudible bend. Keep its scheduled onset.
+    setPitchGlideRate(rate, frames, instant || isWaiting());
+    return true;
+  }
+  void setPitchGlideRate(double rate, int frames, bool instant) {
+    if (!glide_engaged_ || released_) return;
+    glide_rate_ = instant ? 0.0 : rate;
+    glide_frames_left_ = instant ? 0 : std::max(0, frames);
+    if (instant) {
+      jumpPitchGlide();
+      advancePitchGlide(0.0, 0); // refresh the render endpoints before the next sample
+    }
+  }
+  void stopPitchGlide() {
+    glide_frames_left_ = 0;
+    if (glide_engaged_) advancePitchGlide(0.0, 0);
+  }
+  // Split a render chunk at either the row/command boundary or the exact
+  // sample where the voice lands, not at the end of the audio callback.
+  int pitchGlideChunkSize(int limit) const {
+    if (!glide_engaged_ || isWaiting() || glide_frames_left_ <= 0 || glide_rate_ <= 0.0) return limit;
+    return pitchGlideLandingFrames(glide_rate_, std::min(limit, glide_frames_left_));
+  }
+  void advanceOwnedPitchGlide(int frames) {
+    if (!glide_engaged_ || isWaiting()) return;
+    advancePitchGlide(glide_frames_left_ > 0 ? glide_rate_ : 0.0, frames);
+    glide_frames_left_ = std::max(0, glide_frames_left_ - frames);
+  }
+  virtual int pitchGlideLandingFrames(double rate, int limit) const {
+    for (const auto & [id, child] : getChildren())
+      limit = child->pitchGlideLandingFrames(rate, limit);
+    return limit;
+  }
+
   // 0Gxx glide (InstrumentVoice overrides; groups recurse to their leaves).
   // The target is in cents from the pitch the voice started at; each chunk
   // the voice moves toward it by `cents_per_frame` (0 holds), and a jump
@@ -413,6 +477,10 @@ class VoiceState : public TreeNode<VoiceState> {
   float aftertouch_ = 1.0f;
   bool live_ = false;
   int frames_to_start_ = 0;
+  // State on the owned note chain, distinct from each leaf's pitch offsets.
+  double glide_base_hz_ = 0.0, glide_base_correction_ = 0.0, glide_rate_ = 0.0;
+  int glide_note_ = -1, glide_frames_left_ = 0;
+  bool glide_engaged_ = false, released_ = false;
 };
 
 #endif
