@@ -575,7 +575,12 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   waveform_cell_slot_ = cellui::CellSlot(waveform_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   waveform_sink_ = std::make_shared<WaveformSlotSink>(waveform_slot_.writer(), waveform_cell_slot_.writer(), backend_.createCharts());
   for (auto * panel : {waveform_panel_.get(), spectrum_panel_.get(), heatmap_panel_.get(), level_panel_.get()}) panel->setVisible(false);
-  degree_panel_ = std::make_shared<DegreeGraphPanel>(getPlane(), charts_);
+  degree_panel_ = std::make_shared<DegreeGraphPanel>(getPlane(), charts_, getController());
+  degree_struck_ = degree_panel_->struck.connect([this] {
+    // Heard, not written, also on an armed track that a chord was just written on.
+    degree_source_.kind = DegreeSource::Kind::STRUCK;
+    degree_source_.strikes = getController().liveNotes().strikes();
+  });
   degree_panel_->attach(*this);
   degree_panel_->setVisible(false);
 

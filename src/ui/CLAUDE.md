@@ -139,8 +139,8 @@ page (`InteractiveUI::showSongSettings()`, a cellui `FormModal` with drop-down f
 the check of them together and `apply()`, which does what differs in one edit, tuning first, then scale, then key); the
 commands above still set each alone (`set-song-key` through the same check and apply). `UI::showEffectSettings(effect id)` shows an effect in the
 rack by its internal id, from wherever the effect was picked (`edit-equalizer` finds the current track's, the outline's `outline-effect-settings` its row's). `degree-graph` (`UI::showDegreeGraph()`, `DegreeGraphDialog`) shows the
-scale's degrees in a cellui `Graph`, one node to an exact ratio. The edges and the layout are `degreeEdges()` (`model/DegreeGraph.h`): the simplicity of the interval alone (always an edge up to `kEdgeOddProduct`), never the chords, whose comparison (`transition()`) is only
-shown. The voicing is `voicedAfter()` from `heard_`, which the note keys' reports set too, and `ChordPlayer::soundChord()` plays it in the columns of its register, all its notes in one turn. `go()` moves and sounds: a degree's Tenor, or with Shift its Alto, a degree without one being no destination (`isDestination()`; `setShifted()` dims
+scale's degrees in a `DegreeGraphView` (a cellui `Graph` with the model, the colours, the voicing and what a press plays, shared with Live View's `DegreeGraphPanel`; the dialog adds the keys and the details), one node to an exact ratio. The edges and the layout are `degreeEdges()` (`model/DegreeGraph.h`): the simplicity of the interval alone (always an edge up to `kEdgeOddProduct`), never the chords, whose comparison (`transition()`) is only
+shown. The voicing is `voicedAfter()` from `heard_`, which the note keys' reports set too, and `ChordPlayer::soundChord()` plays it in the columns of its register, all its notes in one turn. `go()` moves and sounds: a degree's Tenor, or with Shift its Alto, a degree without one being no destination (`DegreeGraphView::isDestination()`; `setShifted()` dims
 those and touches nothing else, from the Shift key itself where the display sends it, else from an event's modifiers). The mouse button sounds on `Graph::pressed` and lets go on `released`; note keys go through `ChordPlayer::press()` with the current track listened to (`listenOn()`: completed as the library preview is, never recorded), and its `Sounding` reports move the cursor and say what was played (hammer-offs arrive from `tick()`), so the cursor's degree and what sounds are two things; note keys win over the dialog's plain keys.
 The dialog hands its keys and pointer to the graph (`postDirect()`), which is attached to the UI only for its frames. What needs a cursor
 (`set-tempo-change`, `set-signature-change`) or the display (`set-quality`, `set-cadence-divisor`) is not here.
@@ -391,7 +391,7 @@ covers a command, a key, a pad and autoplay alike.
   `OutlineView` as a narrow panel on its left (`toggle-outline`; a button
   bar in three fixed rows under its tree, a panel on a plane of its own on the tree's own surface, with a rounded border (windows and kitty) and a diagonal hatch in the cells no key hint is written to (every display with pictures); details in a `?` popup) above
   `PatternEditor`; no scope row. At the clip grid's right, where there is room and the scale has chords, `DegreeGraphPanel`
-  (a `ScopePanel` holding a cellui `Graph`): its edges are the degree graph dialog's; `model/SongDegrees.h` gives
+  (a `ScopePanel` holding the dialog's `DegreeGraphView`, whose `struck` makes the stopped cursor follow a press): `model/SongDegrees.h` gives
   the degrees the song uses (`degreesUsed()`) and the one it is on (`degreeOf()`, ordered rules and no
   score); `InteractiveUI::updateDegreePanel()` collects each track's pattern and row. While the transport is
   stopped `updateDegreeSource()` picks what it follows: the chord last struck (`Controller::liveNotes()`; send note events with

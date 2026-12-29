@@ -1,47 +1,42 @@
 #include "DegreeGraphPanel.h"
 
-#include "../model/DegreeGraph.h"
+#include "../Controller.h"
 #include "../model/Song.h"
 #include "../playback/LiveNotes.h"
 
-#include <algorithm>
+#include <cellui/InputEvents.h>
+
 #include <cmath>
-#include <set>
 
-class DegreePanelModel : public cellui::GraphModel {
- public:
-  DegreePanelModel(const chords::ScaleChords & scale, const std::vector<std::size_t> & degrees) {
-    for (auto degree : degrees) labels_.push_back(scale.noteName(degree));
-    std::vector<cellui::GraphEdge> edges;
-    std::vector<float> weights;
-    for (auto & edge : chords::degreeEdges(degrees, chords::kNearestOfEach)) {
-      edges.push_back({static_cast<uint32_t>(edge.a), static_cast<uint32_t>(edge.b)});
-      weights.push_back(static_cast<float>(edge.affinity));
-    }
-    topology_ = cellui::GraphTopology::make(static_cast<uint32_t>(degrees.size()), std::move(edges), std::move(weights));
-  }
-  void setUsed(const std::vector<std::size_t> & degrees, const std::set<std::size_t> & used) {
-    std::vector<uint8_t> colors;
-    for (auto degree : degrees) colors.push_back(used.contains(degree) ? 0 : 1);
-    colors_ = std::make_shared<const std::vector<uint8_t>>(std::move(colors));
-  }
-  std::shared_ptr<const cellui::GraphTopology> topology() const override { return topology_; }
-  std::string label(uint32_t node) const override { return labels_[node]; }
-  std::shared_ptr<const std::vector<uint8_t>> nodeColors() const override { return colors_; }
-  std::vector<Paint> palette() const override { return {&cellui::StyleProvider::window_accent_fg_color, &cellui::StyleProvider::window_fg_color}; }
-
- private:
-  std::vector<std::string> labels_;
-  std::shared_ptr<const std::vector<uint8_t>> colors_;
-  std::shared_ptr<const cellui::GraphTopology> topology_;
-};
-
-DegreeGraphPanel::DegreeGraphPanel(cellui::Plane & parent, const cellui::Charts & charts) : ScopePanel(parent, "Degrees"), graph_(contentPlane(), charts) {
+DegreeGraphPanel::DegreeGraphPanel(cellui::Plane & parent, const cellui::Charts & charts, Controller & controller)
+    : ScopePanel(parent, "Degrees"), graph_(contentPlane(), charts, controller, DegreeGraphView::Labels::NAME) {
   graph_.attach(*this); // for its frames
   graph_.setFocusable(false);
-  graph_.setAccessibleName("Degrees");
   graph_.setBorder({.radius = 0}); // square, to meet the title bar
   clicked_ = graph_.clicked.connect([this](uint32_t) { moveCursor(); });
+  sounded_ = graph_.sounded.connect([this, &controller](bool sounds) {
+    if (sounds)
+      struck.emit();
+    else
+      controller.log(graph_.played());
+  });
+  // The panel has no keys, so the pointer's events tell Shift, before the graph has them.
+  handle<cellui::MouseDown>(
+      [this](const cellui::MouseDown & e, cellui::EventContext &) {
+        graph_.setShifted(e.mods.shift);
+        return cellui::Handled::no;
+      },
+      cellui::Phase::capture);
+  handle<cellui::MouseMove>(
+      [this](const cellui::MouseMove & e, cellui::EventContext &) {
+        if (e.buttons == 0) graph_.setShifted(e.mods.shift);
+        return cellui::Handled::no;
+      },
+      cellui::Phase::capture);
+  left_ = graph_.on<cellui::Leave>([this](const cellui::Leave &, cellui::EventContext &) {
+    graph_.setShifted(false);
+    return cellui::Handled::no;
+  });
   fit(graph_);
 }
 
@@ -54,7 +49,7 @@ int DegreeGraphPanel::squareCols(int rows) const {
 
 void DegreeGraphPanel::show(const Song & song, const std::vector<TrackRow> & places, const LiveNotes * live, std::optional<std::size_t> degree) {
   const bool other_song = song_ != &song;
-  const bool other_scale = other_song || !model_ || scale_ != song.getScale() || tuning_ != song.getTuning() || key_ != song.getKey();
+  const bool other_scale = other_song || !version_ || scale_ != song.getScale() || tuning_ != song.getTuning() || key_ != song.getKey();
   const bool edited = other_scale || version_ != song.getVersion();
   std::vector<std::pair<doc::NodeId, int>> at;
   for (auto & place : places) at.push_back({place.pattern.node(), place.row});
@@ -70,29 +65,18 @@ void DegreeGraphPanel::show(const Song & song, const std::vector<TrackRow> & pla
   tuning_ = song.getTuning();
   key_ = song.getKey();
 
-  const chords::ScaleChords scale(scale_, tuning_, key_);
   if (other_scale) {
-    degrees_ = scale.hasChords() ? scaleGamutIndices(scale.lists()) : std::vector<std::size_t>();
-    model_ = std::make_shared<DegreePanelModel>(scale, degrees_);
+    graph_.setScale(chords::ScaleChords(scale_, tuning_, key_));
     position_.reset();
   }
-  if (edited) {
-    auto used = chords::degreesUsed(song, scale);
-    if (other_scale || used != used_) {
-      used_ = std::move(used);
-      model_->setUsed(degrees_, used_);
-      if (other_scale)
-        graph_.setModel(model_);
-      else
-        graph_.modelChanged();
-    }
-  }
+  const auto & scale = graph_.scale();
+  if (edited) graph_.setUsed(chords::degreesUsed(song, scale));
   std::vector<chords::SoundingNote> sounding;
   if (live) {
     if (!live_before || other_scale || live->chords() != live_chord_) before_chord_ = position_;
     live_chord_ = live->chords();
   }
-  if (degree && std::find(degrees_.begin(), degrees_.end(), *degree) != degrees_.end()) {
+  if (degree && graph_.nodeOf(*degree)) {
     position_ = degree;
     moveCursor();
     return;
@@ -116,9 +100,6 @@ void DegreeGraphPanel::show(const Song & song, const std::vector<TrackRow> & pla
 }
 
 void DegreeGraphPanel::moveCursor() {
-  std::optional<uint32_t> node;
-  for (std::size_t i = 0; i < degrees_.size(); i++) {
-    if (degrees_[i] == position_) node = static_cast<uint32_t>(i);
-  }
+  const auto node = position_ ? graph_.nodeOf(*position_) : std::nullopt;
   if (node != graph_.cursor()) graph_.setCursor(node);
 }
