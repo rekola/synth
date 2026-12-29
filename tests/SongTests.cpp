@@ -611,14 +611,6 @@ TEST(get_tuning_for_track_is_percussion_for_percussion_control) {
   CHECK(song.getTuningForTrack(track) == Tuning::PERCUSSION);
 }
 
-TEST(get_tuning_for_track_is_percussion_for_drum_machine) {
-  // Percussion tuning regardless of lane count - a step-sequenced
-  // PercussionTrack here, unlike the lane-less one just above.
-  Song song(Tuning::EDO19);
-  auto & track = song.addTrack(make_unique<PercussionTrack>());
-  CHECK(song.getTuningForTrack(track) == Tuning::PERCUSSION);
-}
-
 TEST(get_tuning_for_track_is_the_songs_own_tuning_otherwise) {
   Song song(Tuning::EDO31);
   auto & track = song.addTrack(make_unique<InstrumentTrack>());

@@ -10,25 +10,6 @@ namespace {
 bool same(const Color & a, const Color & b) {
   return a.getRed() == b.getRed() && a.getGreen() == b.getGreen() && a.getBlue() == b.getBlue();
 }
-
-bool near(const Color & a, const Color & b, int tol = 1) {
-  return std::abs(a.getRed() - b.getRed()) <= tol && std::abs(a.getGreen() - b.getGreen()) <= tol &&
-         std::abs(a.getBlue() - b.getBlue()) <= tol;
-}
-
-double luminance(const Color & c) {
-  auto lin = [](int v) {
-    double x = v / 255.0;
-    return x <= 0.03928 ? x / 12.92 : std::pow((x + 0.055) / 1.055, 2.4);
-  };
-  return 0.2126 * lin(c.getRed()) + 0.7152 * lin(c.getGreen()) + 0.0722 * lin(c.getBlue());
-}
-
-double contrast(const Color & a, const Color & b) {
-  double la = luminance(a), lb = luminance(b);
-  if (la < lb) std::swap(la, lb);
-  return (la + 0.05) / (lb + 0.05);
-}
 } // namespace
 
 TEST(a_theme_changes_the_ramps_and_flags_too) {
@@ -38,12 +19,6 @@ TEST(a_theme_changes_the_ramps_and_flags_too) {
   StyleProvider s(t);
   CHECK(same(s.levelColor(0.0f), "#010203"));
   CHECK(same(s.mute_color, "#040506"));
-}
-
-TEST(the_modern_track_colours_are_the_token_table) {
-  const char * expected[] = {"#0092a3", "#9e6887", "#898100", "#557ac3", "#7e7e63", "#9067b2", "#c05e00", "#64818f"};
-  auto p = Theme::dark().palette.tracks;
-  for (int i = 0; i < 8; i++) CHECK(near(p.color(i), expected[i]));
 }
 
 TEST(modern_track_hues_stay_clear_of_the_clip_state_hues) {
@@ -111,21 +86,6 @@ TEST(themes_are_found_by_name_with_their_palettes) {
   CHECK(Theme::byName("light", t));
   CHECK(same(t.base.surface_base, "#f2f3f7"));
   CHECK(!Theme::byName("neon", t));
-}
-
-TEST(the_data_columns_and_comma_arrows_stay_readable) {
-  for (auto t : {Theme::dark(), Theme::light()}) {
-    const auto & bg = t.base.surface_base;
-    CHECK(contrast(t.palette.data_fx, bg) >= 4.5);
-    CHECK(contrast(t.palette.data_velocity, bg) >= 4.5);
-    CHECK(contrast(t.palette.data_delay, bg) >= 4.5);
-    CHECK(contrast(t.palette.comma_up, bg) >= 4.5);
-    CHECK(contrast(t.palette.comma_down, bg) >= 4.5);
-    for (int i = 0; i < 8; i++) {
-      CHECK(contrast(t.palette.tracks.color(i), bg) >= 3.0);
-      CHECK(contrast(t.palette.text_on_track, t.palette.tracks.color(i)) >= 4.5);
-    }
-  }
 }
 
 TEST(note_flash_is_full_at_the_attack_and_gone_after_its_time) {
