@@ -2,27 +2,25 @@
 
 #include "../model/SongDegrees.h"
 #include "../model/Version.h"
+#include "DegreeGraphView.h"
 #include "ScopePanel.h"
 
 #include <cellui/Charts.h>
-#include <cellui/Graph.h>
 
-#include <memory>
 #include <optional>
-#include <set>
 #include <utility>
 #include <vector>
 
-class DegreePanelModel;
+class Controller;
 class LiveNotes;
 class Song;
 
-// The degrees of the song's scale as a small map, the same graph as the degree graph dialog's: the ones the song goes through in the accent colour, the others
-// quiet, and the cursor on the degree of what sounds at the song's position. It only shows: a click does not move
-// the cursor, and it never has the keys.
+// The degrees of the song's scale as a small map, the degree graph dialog's own view: the ones the song goes through in full
+// colour, the others faint, and the cursor on the degree of what sounds at the song's position. A press sounds a degree, with Shift
+// its Alto; the cursor is the song's, so a click does not move it by itself, and the panel never has the keys.
 class DegreeGraphPanel : public ScopePanel {
  public:
-  DegreeGraphPanel(cellui::Plane & parent, const cellui::Charts & charts);
+  DegreeGraphPanel(cellui::Plane & parent, const cellui::Charts & charts, Controller & controller);
 
   // Where a track is: the pattern it plays and the row of that.
   struct TrackRow {
@@ -39,13 +37,14 @@ class DegreeGraphPanel : public ScopePanel {
   // The degree the cursor is on (gamut index), kept while nothing sounds.
   std::optional<std::size_t> position() const { return position_; }
 
+  // A press has sounded a degree.
+  cellui::Signal<> struck;
+
  private:
   void moveCursor();
 
-  cellui::Graph graph_;
-  cellui::Connection clicked_;
-  std::shared_ptr<DegreePanelModel> model_;
-  std::vector<std::size_t> degrees_;
+  DegreeGraphView graph_;
+  cellui::Connection clicked_, sounded_, left_;
   std::optional<std::size_t> position_;
   // What is shown.
   const Song * song_ = nullptr;
@@ -59,5 +58,4 @@ class DegreeGraphPanel : public ScopePanel {
   // The live chord shown, and the position before it: the notes of one chord begin one by one, and those before the last decide nothing.
   unsigned long long live_chord_ = 0;
   std::optional<std::size_t> before_chord_;
-  std::set<std::size_t> used_;
 };

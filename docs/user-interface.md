@@ -875,7 +875,7 @@ to elaborate the harmony is to change the *register*, and to modulate is to chan
 
 Live View has a small copy of the graph at the right of the clip grid, which follows the song. It is
 square, as high as the grid, and shows where the grid keeps at least 80 columns beside it and is at least 14 rows high.
-`toggle-scopes` hides it with the scopes. The dialog above is separate: it knows nothing of the song.
+`toggle-scopes` hides it with the scopes. It is the dialog's graph with the dialog's colors, without the keys and the details.
 
 - **The cursor is the song's position**: the degree whose chord, harmonic or subharmonic, best accounts for the notes that sound
   in all the tracks together. A bass note that is a degree itself decides between chords that fit equally well, and a melody
@@ -884,11 +884,15 @@ square, as high as the grid, and shows where the grid keeps at least 80 columns 
   track, of the chord last written, whether or not it sounds. A chord played by one key shows that key's degree: B's subharmonic fifth and E's
   harmonic fifth are the same two notes. Over a held bass note the notes decide, as in the song. It stays there after the release and when entry steps the cursor on. Once a track's
   position in the pattern editor is moved it is the degree at the tracks' positions.
-- **The degrees the song goes through** stand out from the rest: those of each scene, its clips
-  played together from their start, and of the arrangement's own notes.
+- **The degrees the song goes through** have their full color and the rest are faint: those of each scene, its clips
+  played together from their start, and of the arrangement's own notes. While there are none every degree has its full color.
+- **A press on a degree plays its Tenor** on the current track until the button comes up, with Shift its Alto, as in the dialog:
+  degrees without an Alto are dimmed while the pointer is over the graph with Shift, and the status line says why one does not
+  sound. Nothing is written or recorded. While the transport is stopped the cursor goes to the degree played; over a running
+  song it stays with the song. Each is voiced after the one pressed before it in the panel.
 
 It is a guess from the written notes: percussion, audio and tracks in a tuning of their own are left out, and so is what is played over a
-running transport without being recorded. A click neither moves the cursor nor plays; the wheel and a drag move the map.
+running transport without being recorded. The wheel and a drag move the map.
 
 ## Just intonation
 

@@ -5288,6 +5288,70 @@ TEST(the_live_degree_graph_leaves_the_auditioned_chord_when_the_transport_starts
   CHECK(f.degree() == "G");
 }
 
+// A press in the panel sounds the degree's Tenor while the button is down, with Shift its Alto, and the stopped song's
+// cursor follows it, also after a chord written on an armed track.
+TEST(the_live_degree_graph_plays_the_degree_pressed) {
+  for (bool armed : {false, true}) {
+    DegreeGraphFixture f(armed);
+    cellui::Graph * graph = nullptr;
+    std::function<void(cellui::Widget *)> look = [&](cellui::Widget * widget) {
+      if (auto found = dynamic_cast<cellui::Graph *>(widget)) graph = found;
+      for (auto child : widget->children()) look(child);
+    };
+    look(f.ui.get());
+    CHECK(graph != nullptr);
+    if (!graph) return;
+    if (armed) f.play('r');
+    for (int i = 0; i < 200; i++) f.advance(std::chrono::milliseconds(20)); // the graph finds its places
+    auto & queue = f.controller->getPlaybackEventQueue();
+    int on = 0, off = 0;
+    const auto count = [&] {
+      on = off = 0;
+      while (queue.hasEvents()) {
+        const auto type = queue.pop()->getType();
+        on += type == PlaybackControlEvent::PLAY_NOTE;
+        off += type == PlaybackControlEvent::STOP_NOTE;
+      }
+    };
+    const auto version = f.controller->getSong().getVersion();
+    const auto nodeNamed = [&](const std::string & name) {
+      uint32_t node = 0;
+      while (graph->model()->label(node) != name) node++;
+      return node;
+    };
+    const auto mouse = [&](const std::string & name, unsigned mods, cellui::Input::Kind kind) {
+      const auto cell = graph->cellOf(nodeNamed(name));
+      CHECK(cell.has_value());
+      if (cell) f.send(cellui::Input(cellui::Key::Button1, cell->first, cell->second, false, mods & cellui::kModShift, false, false, kind));
+      f.ui->step();
+      count();
+    };
+    // The clip has a G alone: the others are faint.
+    const auto colors = graph->model()->nodeColors();
+    if (!armed) CHECK(colors && (*colors)[nodeNamed("G")] != (*colors)[nodeNamed("E")]);
+    count();
+    mouse("G", 0, cellui::Input::Kind::PRESS);
+    CHECK(on == 2 && off == 0);
+    CHECK(f.degree() == "G");
+    mouse("G", 0, cellui::Input::Kind::RELEASE);
+    CHECK(on == 0 && off == 2);
+    CHECK(f.degree() == "G");
+    mouse("C", cellui::kModShift, cellui::Input::Kind::PRESS);
+    CHECK(on == 4);
+    mouse("C", cellui::kModShift, cellui::Input::Kind::RELEASE);
+    CHECK(off == 4);
+    CHECK(f.degree() == "C");
+    // One with no Alto says so, and the cursor stays.
+    mouse("D𝄪", cellui::kModShift, cellui::Input::Kind::PRESS);
+    CHECK(on == 0);
+    mouse("D𝄪", cellui::kModShift, cellui::Input::Kind::RELEASE);
+    CHECK(f.degree() == "C");
+    CHECK(f.shows("has no Alto"));
+    CHECK(f.controller->getSong().getVersion() == version);
+    CHECK(f.focused() == "pattern-editor");
+  }
+}
+
 // The harmonic fifth of E and the subharmonic one of B are the same two notes: the key tells them apart.
 TEST(the_live_degree_graph_shows_the_degree_whose_key_played_a_fifth) {
   for (bool armed : {false, true}) {
