@@ -650,9 +650,8 @@ TEST(interval_meter_preserves_the_highest_reading_and_clipping_between_frames) {
 TEST(channel_meter_direct_readings_keep_transients_until_presented) {
   ChannelLevels levels;
   levels.setDirect(true);
-  auto now = std::chrono::steady_clock::now();
-  levels.feed({0.8f, 0.1f}, now);
-  levels.feed({0.0f, 0.2f}, now);
+  levels.feed({0.8f, 0.1f}, 0.01f);
+  levels.feed({0.0f, 0.2f}, 0.01f);
   levels.present();
   auto readings = levels.readings(2);
   CHECK(readings[0].fraction == 0.0f);
@@ -666,11 +665,10 @@ TEST(channel_meter_direct_readings_keep_transients_until_presented) {
 TEST(channel_meter_retains_a_pending_peak_across_a_measurement_mode_change) {
   ChannelLevels levels;
   levels.setDirect(true);
-  auto now = std::chrono::steady_clock::now();
-  levels.feed({1.0f}, now);
-  levels.feed({0.0f}, now);
+  levels.feed({1.0f}, 0.01f);
+  levels.feed({0.0f}, 0.01f);
   levels.setDirect(false);
-  levels.feed({0.0f}, now);
+  levels.feed({0.0f}, 0.01f);
   levels.present();
   CHECK(levels.readings(1)[0].peak == 1.0f);
 }
