@@ -2258,6 +2258,8 @@ PatternEditor::handleBufferChanged() {
   audition_ = Audition();
   arpeggio_ = Arpeggio();
   raised_ = RaisedTenor();
+  raised_chord_ = -1;
+  lower_due_.reset();
   if (chord_entry_.open) {
     chord_entry_ = ChordEntry();
     getController().setNoteHeld(false);
@@ -2591,6 +2593,7 @@ bool PatternEditor::wheel(const cellui::Wheel & e) {
 bool PatternEditor::keyUp(const cellui::KeyUp & e) {
   // The release of the key that opened the editor must not reach the notes; a held note key's release stops its note.
   if (inline_editor_.keyUp()) return true;
+  if (cellui::isShiftKey(e.key)) return lowerHeldKeys();
   auto & song = getController().getSong();
   auto & info = getController().getPlaybackInfo();
   bool transport_owns_row = info.isPlaying() && source_->cursorFollowsTransport();
@@ -2605,6 +2608,10 @@ bool PatternEditor::keyUp(const cellui::KeyUp & e) {
   if (it == active_keyboard_notes_.end()) return false;
   auto held = it->second;
   active_keyboard_notes_.erase(it);
+  if (note_key == raised_chord_) {
+    raised_chord_ = -1;
+    lower_due_.reset();
+  }
   if (note_key == raised_.key) {
     for (auto & end : endRaisedTenor()) {
       if (transport_owns_row && info.getAbsolutePosition() != end.row) writeReleaseOff(info.getAbsolutePosition(), held.track_id, end.column, info.getCurrentDelay(), end.owner);
@@ -5544,46 +5551,96 @@ std::vector<PatternEditor::Ended> PatternEditor::endRaisedTenor() {
   return ended;
 }
 
+bool PatternEditor::moveHeldChord(const cellui::KeyDown & e, bool shifted) {
+  auto & controller = getController();
+  auto & info = controller.getPlaybackInfo();
+  const bool transport_owns_row = info.isPlaying() && source_->cursorFollowsTransport();
+  const int delay = source_->cursorFollowsTransport() || source_->cursorLocked() ? info.getCurrentDelay() : 0;
+  auto point = source_->cursor();
+  auto & s = chord_entry_;
+  if (!s.open || s.shifted == shifted || s.given.empty()) return false;
+  HammerKey key{-1, s.given[0], std::nullopt};
+  if (auto ratio = s.ratios.find(s.given[0]); ratio != s.ratios.end()) key.ratio = ratio->second;
+  for (auto & [id, held] : active_keyboard_notes_) {
+    if (held.body_key && held.chord && !held.pad) key.key = id;
+  }
+  if (hammer_chord_.active()) key = hammer_chord_.keys.back();
+  if (key.key < 0 || (!shifted && key.key != raised_chord_)) return false;
+  const ChordPlayer::Together together(controller.chordPlayer());
+  const int track_id = s.track_id, bass_column = s.bass_column;
+  std::vector<Ended> ended;
+  Song::Edit edit(controller.getSong(), "enter chord", Song::Edit::Kind::CONTENT);
+  if (!transport_owns_row) {
+    // What is there stays, and the chord goes on the next row; hammering has moved the cursor on already.
+    const bool on_row = !hammer_chord_.active() && s.row == point;
+    endHeldChord(track_id);
+    if (on_row) {
+      stepFromEntry(std::max({1, edit_step_size, cursorRows(point)}));
+      pending_step_ = 0;
+      point = source_->cursor();
+    }
+  } else if (hammer_chord_.active()) {
+    ended = endHeldChord(track_id);
+  } else if (s.row == point) {
+    // On one row of the transport's the one register takes the other's place.
+    for (int column = s.first_abs; column < s.first_abs + s.written; column++) {
+      if (ownsColumn(track_id, column, s.owner)) clearColumn(track_id, point, cursorRows(point), column);
+    }
+  }
+  enterChordKey(e, key.key, shifted, track_id, key.note, key.ratio, bass_column, point, delay, transport_owns_row);
+  if (transport_owns_row) writeEnds(track_id, point.row, delay, ended);
+  if (shifted) raised_chord_ = key.key;
+  return true;
+}
+
+bool PatternEditor::lowerHeldKeys() {
+  auto & controller = getController();
+  if (controller.chordPlayer().lower()) return true;
+  if (raised_.key >= 0) {
+    auto & info = controller.getPlaybackInfo();
+    const bool transport_owns_row = info.isPlaying() && source_->cursorFollowsTransport();
+    const int track_id = raised_.note.track_id;
+    const ChordPlayer::Together together(controller.chordPlayer());
+    for (auto & end : endRaisedTenor()) {
+      if (transport_owns_row && info.getAbsolutePosition() != end.row) writeReleaseOff(info.getAbsolutePosition(), track_id, end.column, info.getCurrentDelay(), end.owner);
+    }
+    return true;
+  }
+  if (raised_chord_ < 0) return false;
+  // Shift let go together with the key writes nothing more.
+  if (!lower_due_) lower_due_ = controller.now() + hammer::kReleaseTogether;
+  return true;
+}
+
+void PatternEditor::lowerChordDue(bool force) {
+  if (!lower_due_ || (!force && getController().now() < *lower_due_)) return;
+  lower_due_.reset();
+  hammerBackDue(getController().now(), true);
+  cellui::KeyDown again;
+  again.release_reported = true;
+  again.timestamp = getController().now();
+  moveHeldChord(again, false);
+}
+
 bool PatternEditor::raiseHeldKeys(const cellui::KeyDown & e) {
   auto & controller = getController();
   if (controller.chordPlayer().raise()) return true;
+  if (lower_due_) {
+    lower_due_.reset(); // still up
+    return true;
+  }
   if (!e.release_reported || !writesNotes()) return false;
   tickChordEntry();
   hammerBackDue(controller.now(), true);
+  // A held chord key is the one that moves, and a pad has no Shift.
+  if (chord_entry_.open) return moveHeldChord(e, true);
+
   auto & song = controller.getSong();
   auto & info = controller.getPlaybackInfo();
   const bool transport_owns_row = info.isPlaying() && source_->cursorFollowsTransport();
   const int delay = source_->cursorFollowsTransport() || source_->cursorLocked() ? info.getCurrentDelay() : 0;
   const auto point = source_->cursor();
   const ChordPlayer::Together together(controller.chordPlayer());
-
-  // A held chord key is the one that moves, and a pad has no Shift.
-  auto & s = chord_entry_;
-  if (s.open) {
-    if (s.shifted || s.given.empty()) return false;
-    HammerKey key{-1, s.given[0], std::nullopt};
-    if (auto ratio = s.ratios.find(s.given[0]); ratio != s.ratios.end()) key.ratio = ratio->second;
-    for (auto & [id, held] : active_keyboard_notes_) {
-      if (held.body_key && held.chord && !held.pad) key.key = id;
-    }
-    if (hammer_chord_.active()) key = hammer_chord_.keys.back();
-    if (key.key < 0) return false;
-    const int track_id = s.track_id, bass_column = s.bass_column;
-    std::vector<Ended> ended;
-    Song::Edit edit(song, "enter chord", Song::Edit::Kind::CONTENT);
-    if (hammer_chord_.active()) {
-      ended = endHeldChord(track_id);
-    } else if (s.row == point) {
-      // On one row the Alto takes the Tenor's place.
-      for (int column = s.first_abs; column < s.first_abs + s.written; column++) {
-        if (ownsColumn(track_id, column, s.owner)) clearColumn(track_id, point, cursorRows(point), column);
-      }
-    }
-    enterChordKey(e, key.key, true, track_id, key.note, key.ratio, bass_column, point, delay, transport_owns_row);
-    if (transport_owns_row) writeEnds(track_id, point.row, delay, ended);
-    return true;
-  }
-
   const ActiveKeyboardNote * bass = nullptr;
   int bass_key = -1;
   for (auto & [id, held] : active_keyboard_notes_) {
@@ -5758,6 +5815,8 @@ bool PatternEditor::enterChordKey(const cellui::KeyDown & e, int key, bool shift
     controller.log("No note of the scale's gamut"); // nothing is written in the place of what is there
     return true;
   }
+  raised_chord_ = -1;
+  lower_due_.reset();
   endAudition();
   auto ended = shifted ? std::vector<Ended>() : endBassTenors(track_id);
   for (auto & end : endRaisedTenor()) {
@@ -6147,6 +6206,7 @@ bool PatternEditor::startHammerLine(HammerLine & line, bool bass, int track_id, 
 bool PatternEditor::hammerOn(int key, int track_id, int note, std::optional<std::size_t> ratio, bool bass, bool shifted, bool transport_owns_row) {
   HammerLine & line = bass ? hammer_bass_ : hammer_chord_;
   hammerBackDue(getController().now(), true);
+  lowerChordDue(true);
   if (!startHammerLine(line, bass, track_id, shifted)) return false;
   endAudition();
   ActiveKeyboardNote held{-1, getController().getPlaybackInfo().getAbsolutePosition(), track_id};
@@ -6438,6 +6498,7 @@ void PatternEditor::tickChordEntry() {
   auto now = getController().now();
   playArpeggio(now);
   hammerBackDue(now, false);
+  lowerChordDue(false);
   if (audition_.active && now >= audition_.until) endAudition();
 }
 

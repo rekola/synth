@@ -254,6 +254,7 @@ EffectsRack::EffectsRack(cellui::Plane & parent, const cellui::Charts & charts)
   connections_.push_back(on<cellui::KeyUp>([this](const cellui::KeyUp & e, EventContext &) {
     const int key = e.base_key > 0 ? e.base_key : e.key;
     auto & player = getController().chordPlayer();
+    if (cellui::isShiftKey(e.key)) return player.lower() ? Handled::yes : Handled::no;
     if (!player.holds(key)) return Handled::no;
     player.release(key);
     return Handled::yes;

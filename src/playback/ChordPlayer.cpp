@@ -357,11 +357,16 @@ std::string ChordPlayer::chordStatus(int track_id, int note, std::optional<std::
 }
 
 void ChordPlayer::press(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, bool shifted, bool strikes) {
+  if (lower_due_) lowerChord();
   strike(key, track_id, first_column, note, ratio, release_reported, root_only, shifted, strikes, !strikes);
 }
 
 bool ChordPlayer::raise() {
   const Together together(*this);
+  if (lower_due_) {
+    lower_due_.reset(); // still up
+    return true;
+  }
   // A held chord key is the one that moves, and a pad has no Shift.
   int key = chord_line_.active() ? chord_line_.keys.back().key : body_.key;
   if (auto it = held_.find(key); key >= 0 && it != held_.end()) {
@@ -371,6 +376,7 @@ bool ChordPlayer::raise() {
     // On the step the Tenor was recorded at, the Alto takes its place.
     if (body_.take_step >= 0 && body_.take_step == controller_.takeStep(held.track_id)) controller_.clearTakeTenor(held.track_id);
     strike(key, held.track_id, held.first_column, held.note, ratio, true, false, true, false, false);
+    if (body_.key == key && body_.shifted) raised_chord_ = key;
     return true;
   }
   const Held * bass = nullptr;
@@ -401,6 +407,28 @@ bool ChordPlayer::raise() {
   gathered_degree_ = degree;
   recordEnds(track_id, ended);
   return true;
+}
+
+bool ChordPlayer::lower() {
+  const Together together(*this);
+  if (raised_key_ >= 0) {
+    endRaised();
+    return true;
+  }
+  if (raised_chord_ < 0) return false;
+  if (!lower_due_) lower_due_ = controller_.now() + hammer::kReleaseTogether;
+  return true;
+}
+
+void ChordPlayer::lowerChord() {
+  const Together together(*this);
+  lower_due_.reset();
+  const int key = chord_line_.active() ? chord_line_.keys.back().key : body_.key;
+  auto it = held_.find(key);
+  if (key < 0 || key != raised_chord_ || it == held_.end()) return;
+  const auto ratio = chord_line_.active() ? chord_line_.keys.back().ratio : body_.ratio;
+  const Held held = it->second;
+  strike(key, held.track_id, held.first_column, held.note, ratio, true, false, false, false, false);
 }
 
 void ChordPlayer::strike(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, bool shifted, bool strikes, bool hammers) {
@@ -506,6 +534,8 @@ void ChordPlayer::strike(int key, int track_id, int first_column, int note, std:
     return;
   }
   chords::ScaleChords scale(song.getScale(), *tuning, song.getKey());
+  raised_chord_ = -1;
+  lower_due_.reset();
   endAudition();
   auto ended = shifted ? std::vector<Ended>() : endBassTenors(track_id);
   ended.insert(ended.end(), raised.begin(), raised.end());
@@ -621,6 +651,10 @@ std::vector<std::pair<int, int>> ChordPlayer::soundingCells(int key) const {
 void ChordPlayer::release(int key) {
   const Together together(*this);
   if (key == raised_key_) endRaised();
+  if (key == raised_chord_) {
+    raised_chord_ = -1;
+    lower_due_.reset();
+  }
   if (releaseLine(key)) return;
   auto it = held_.find(key);
   if (it == held_.end()) return;
@@ -651,6 +685,7 @@ void ChordPlayer::tick() {
     release(it->first);
     it = timed_.erase(it);
   }
+  if (lower_due_ && now >= *lower_due_) lowerChord();
   for (bool bass : {true, false}) {
     Line & line = bass ? bass_line_ : chord_line_;
     if (!line.back || now < line.back_due) continue;
@@ -738,6 +773,8 @@ void ChordPlayer::stopAll() {
   said_.reset();
   timed_.clear();
   endRaised();
+  raised_chord_ = -1;
+  lower_due_.reset();
   // The notes hammering has moved to or started are in no held key's columns.
   for (auto * line : {&bass_line_, &chord_line_}) {
     for (auto & slot : line->slots) {

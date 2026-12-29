@@ -70,6 +70,10 @@ class ChordPlayer {
   // or, with no chord key down, the newest bass key's Tenor over its Bass. That Tenor ends with the key, or when another key is
   // pressed, so a chord key pressed with the same Shift has the bass alone under it. Whether something was raised.
   bool raise();
+  // Shift went up: what raise() moved goes back. The chord key plays its Tenor again, a bass key is left with its Bass alone.
+  // Keys pressed with Shift already down stay where they are. The chord key waits a moment: Shift let go together with it plays
+  // nothing more. Whether something was raised.
+  bool lower();
   // The (track, note column) pairs a held key sounds in.
   std::vector<std::pair<int, int>> soundingCells(int key) const;
   void release(int key);
@@ -192,6 +196,7 @@ class ChordPlayer {
     std::vector<int> columns;
     std::chrono::steady_clock::time_point until;
   };
+  void lowerChord();
   // press(), hammering on only where `hammers`.
   void strike(int key, int track_id, int first_column, int note, std::optional<std::size_t> ratio, bool release_reported, bool root_only, bool shifted, bool strikes, bool hammers);
   int freeColumn(int track_id, int from) const;
@@ -255,6 +260,8 @@ class ChordPlayer {
   std::map<int, Held> held_; // by key, for those whose release is reported
   int raised_key_ = -1;      // the bass key whose Tenor raise() sounds, -1 for none
   Held raised_{};            // that Tenor
+  int raised_chord_ = -1;    // the chord key raise() moved to its Alto, -1 for none
+  std::optional<std::chrono::steady_clock::time_point> lower_due_; // when it moves back, once Shift is up
   Body body_;
   Audition audition_;
   int gathering_ = 0; // the Togethers alive

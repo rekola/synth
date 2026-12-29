@@ -607,12 +607,15 @@ The last column holds only a closing note: the first column of the next register
 | bass key | Bass | Tenor and its closing note (no Bass) |
 | chord key | Tenor and its closing note | Alto and its closing note |
 
-**Shift after the key.** Shift pressed while a note key is held plays the key's note again a register up. A chord key's Alto
-takes the place of its Tenor. A bass key's Tenor is added over its Bass, which goes on; the Tenor ends with the key, or when
-another note key is pressed, so that a bass key and then Shift and a chord key still give the Bass and the Alto alone. With a
-chord key held only the chord moves, and of several keys held the newest does. In step entry it is written on the row of the
-entry (after a hammer-on, on the cursor's row), while the transport runs on the row reached. Letting Shift go changes nothing. It needs a display that
-reports the Shift key itself: a window, or a terminal with the kitty protocol. Pads and MIDI keys do not move.
+**Shift after the key.** Shift pressed while a note key is held plays the key's note again a register up, and letting Shift go
+while the key is still held brings it back down. A chord key's Alto follows its Tenor. A bass key's Tenor is added over its Bass,
+which goes on; the Tenor ends with the key, or when another note key is pressed, so that a bass key and then Shift and a chord key
+still give the Bass and the Alto alone. With a chord key held only the chord moves, and of several keys held the newest does. In
+step entry the chord key's Alto goes on a new row one edit step below its Tenor, as a hammer-on does, and the Tenor it goes back
+to on another; a bass key's Tenor goes beside its Bass, and stays written when Shift is let go. While the transport runs it is all
+written on the row reached; on the row the key itself wrote, the new notes replace the old. A key and Shift let go together write
+nothing more. A key pressed with Shift already down keeps its register when Shift goes. It needs a display that reports the Shift
+key itself: a window, or a terminal with the kitty protocol. Pads and MIDI keys do not move.
 
 Existing notes are
 replaced according to the register clearing rules below. The Tenor of a chord key is on the key's note at K − 1, with the fifth above it for a harmonic chord and the
