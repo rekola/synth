@@ -2434,8 +2434,9 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   // only marks it as woken by the program's own input.
   string waiting_stderr;
   auto & loop = backend_.eventLoop();
+  std::vector<cellui::Connection> sources;
   auto add_source = [&](WaitSet::Group group, cellui::EventLoop::Handler handler) {
-    addWaitGroup(loop, waits, group, std::move(handler));
+    sources.push_back(addWaitGroup(loop, waits, group, std::move(handler)));
   };
   add_source(stderr_group, [&] {
     statCount("fd" + std::to_string(stderr_group));
