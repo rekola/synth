@@ -137,9 +137,9 @@ TEST(transposing_keeps_every_written_correction) {
 
 // 28/15 and 7/5 are written with corrections 1/16 cent apart in 53-EDO: a note that passes the other's key is not taken for it.
 TEST(near_equal_corrections_say_nothing_of_where_a_note_came_from) {
-  const Ratio borrowed{28, 15}, native{7, 5};
-  Note a(5 * 53 + borrowed.steps(53), 100), b(5 * 53 + native.steps(53), 100);
-  a.setTuningCorrection(borrowed.correctionCents(53));
+  const Ratio other{28, 15}, native{7, 5};
+  Note a(5 * 53 + other.steps(53), 100), b(5 * 53 + native.steps(53), 100);
+  a.setTuningCorrection(other.correctionCents(53));
   b.setTuningCorrection(native.correctionCents(53));
   CHECK_NEAR(a.getTuningCorrectionCents(), b.getTuningCorrectionCents(), 1.0 / 16 + 1e-9);
   Song song(Tuning::EDO53, 5 * 53);
@@ -148,7 +148,7 @@ TEST(near_equal_corrections_say_nothing_of_where_a_note_came_from) {
   ArrangementBackgroundGrid grid(arrangement);
   vector<int> track_ids = {10};
   arrangement.setNote(0, 10, 0, a);
-  const int apart = borrowed.steps(53) - native.steps(53);
+  const int apart = other.steps(53) - native.steps(53);
   for (int i = 0; i < apart; i++) transposePatternBlock(grid, 0, 0, track_ids, 0, 0, false, never);
   for (int i = 0; i < 3; i++) transposePatternBlock(grid, 0, 0, track_ids, 0, 0, false, never); // past 7/5
   for (int i = 0; i < apart + 3; i++) transposePatternBlock(grid, 0, 0, track_ids, 0, 0, true, never);
@@ -174,7 +174,7 @@ TEST(a_transposed_note_is_retuned_when_asked) {
 }
 
 // 28/15 on the key of the otonal 15/8: a chord's note, whose ratio nothing but the note says.
-TEST(a_borrowed_ratio_survives_transposing_and_applying) {
+TEST(a_ratio_of_the_other_side_survives_transposing_and_applying) {
   for (auto tuning : {Tuning::EDO19, Tuning::EDO31, Tuning::EDO53}) {
     const int edo = edoStepsFor(tuning), key = 5 * edo;
     Song song(tuning, key);
@@ -182,10 +182,10 @@ TEST(a_borrowed_ratio_survives_transposing_and_applying) {
     auto arrangement = song.getArrangement();
     ArrangementBackgroundGrid grid(arrangement);
     vector<int> track_ids = {10};
-    const Ratio borrowed{28, 15}, native{15, 8};
-    CHECK(borrowed.steps(edo) == native.steps(edo));
-    Note chord_note(key + borrowed.steps(edo), 100), scale_note(key + native.steps(edo), 100);
-    chord_note.setTuningCorrection(borrowed.correctionCents(edo));
+    const Ratio other{28, 15}, native{15, 8};
+    CHECK(other.steps(edo) == native.steps(edo));
+    Note chord_note(key + other.steps(edo), 100), scale_note(key + native.steps(edo), 100);
+    chord_note.setTuningCorrection(other.correctionCents(edo));
     scale_note.setTuningCorrection(native.correctionCents(edo));
     const string chord_fx(chord_note.getFx()), scale_fx(scale_note.getFx());
     CHECK(chord_fx != scale_fx);
@@ -407,7 +407,7 @@ TEST(in_a_just_scale_every_note_gets_its_scale_ratio_whatever_its_chord) {
   CHECK(notes[3].getFx() == "-0D"); // 5/4
 }
 
-TEST(a_borrowed_gamut_note_is_tuned_in_a_song_of_the_other_scale) {
+TEST(a_note_of_the_other_scale_is_tuned_in_a_song_of_the_other_scale) {
   Song song(Tuning::EDO31, kKey);
   song.setScale(Scale::OTONAL);
   auto track_id = song.addTrack(make_unique<InstrumentTrack>(0)).getInternalId();
@@ -448,7 +448,7 @@ TEST(a_new_note_of_a_just_scale_is_written_with_its_correction) {
   CHECK(note.getFx() == "-42"); // 7/6
   Note utonal(kKey + 8, 100);
   tuneNewNote(song, pitched, utonal);
-  CHECK(utonal.getFx() == "+5F"); // 6/5, borrowed from the utonal side of the gamut
+  CHECK(utonal.getFx() == "+5F"); // 6/5, on the utonal side of the gamut
   Note drum(kKey + 7, 100);
   tuneNewNote(song, drums, drum);
   CHECK(!drum.hasFx());
@@ -683,7 +683,7 @@ TEST(every_note_of_the_otonal_and_utonal_scales_sounds_within_a_32nd_of_a_cent_o
         steps.push_back(((gamut[i].ratio.steps(edo) % edo) + edo) % edo);
         ratios.push_back(gamut[i].ratio.cents());
       }
-      CHECK(steps.size() == 17);
+      CHECK(steps.size() == 16);
       TunedSong s(tuning, scale, edo * 5, steps);
       auto notes = s.notes();
       CHECK(notes.size() == steps.size());

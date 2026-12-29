@@ -82,7 +82,7 @@ Ratio ratioOf(std::size_t index) { return gamut::kExtendedDiamond[index].ratio; 
 } // namespace
 
 // Every chord of the library is named after a note of its scale, has the note it is listed for as its first and no note twice,
-// and in otonal and utonal any other note may be borrowed.
+// and in otonal and utonal any other note of the same side beside.
 TEST(chords_the_library_is_rooted_in_the_scale) {
   for (auto scale : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
     const ScaleChords chords(scale, Tuning::EDO53, 0);
@@ -91,7 +91,7 @@ TEST(chords_the_library_is_rooted_in_the_scale) {
         for (auto & entry : degreeChords(scale, i, size)) {
           CHECK(entry.notes[0] == i);
           CHECK(chords.contains(entry.root));
-          for (auto note : entry.notes) CHECK(chords.offers(note));
+          for (auto note : entry.notes) CHECK(chords.offers(note) && (scale == Scale::DIAMOND || onSide(gamut::kExtendedDiamond[note].side, scale == Scale::OTONAL ? GamutSide::OTONAL : GamutSide::UTONAL)));
           CHECK(std::set<std::size_t>(entry.notes.begin(), entry.notes.end()).size() == entry.notes.size());
           CHECK(size == 4 ? entry.notes.size() == 3 || entry.notes.size() == 4 : entry.notes.size() == static_cast<std::size_t>(size));
         }
@@ -128,17 +128,6 @@ TEST(chords_the_utonal_library_mirrors_the_otonal_one) {
   for (int size : {5, 6}) CHECK(sets(Scale::OTONAL, size, true) == sets(Scale::UTONAL, size, false));
 }
 
-TEST(chords_with_no_borrowed_note_come_first_in_a_notes_list) {
-  for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
-    const ScaleChords chords(scale, Tuning::EDO53, 0);
-    for (auto i : scaleGamutIndices(scale)) {
-      auto & list = degreeChords(scale, i);
-      CHECK(!list.empty());
-      CHECK(std::is_partitioned(list.begin(), list.end(), [&](const Entry & entry) { return std::none_of(entry.notes.begin(), entry.notes.end(), [&](std::size_t n) { return chords.isBorrowed(n); }); }));
-    }
-  }
-}
-
 TEST(chords_are_named_after_their_root) {
   // A harmonic seventh by its lowest note, a subharmonic seventh by its top note.
   auto has = [](Scale scale, const char * degree, const char * name) {
@@ -161,10 +150,8 @@ TEST(chords_one_note_is_completed_to_the_chord_it_anchors) {
   CHECK(four.status == Status::OK);
   CHECK(four.chords[0].notes == notes({C, E, G, Asu}));
   CHECK(four.chords[0].name == "C harmonic seventh");
-  // The other direction, which is borrowed, then the library.
-  CHECK(four.chords[1].notes == notes(lowered({53 + C, Ab, F, Ebb})));
-  CHECK(four.chords[1].name == "C subharmonic seventh (borrowed)");
-  CHECK(four.chords[2].name == "F harmonic seventh from C");
+  // The other direction has a fifth alone, so the library is next.
+  CHECK(four.chords[1].name == "F harmonic seventh from C");
   CHECK(offers(four, "C 7♯9", {C, Ds, E, Asu}));
 
   // Fewer notes: the seventh goes first, then the third, so two notes are the Tenor's.
@@ -227,27 +214,28 @@ TEST(chords_nothing_is_added_without_a_chord) {
   CHECK(completeIn(Scale::OTONAL, {C, E, G}, 3).status == Status::NOTHING_TO_ADD);
   CHECK(completeIn(Scale::OTONAL, {C, E, G}, 2).status == Status::NOTHING_TO_ADD);
   CHECK(completeIn(Scale::OTONAL, {C}, 1).status == Status::NOTHING_TO_ADD);
-  CHECK(completeIn(Scale::OTONAL, {1}, 4).status == Status::NOT_A_DEGREE); // C↑ is no note of the scale
+  CHECK(completeIn(Scale::DIAMOND, {1}, 4).status == Status::NOT_A_DEGREE); // C↑ is no note of the scale
   CHECK(completeIn(Scale::OTONAL, {C, 1}, 4).status == Status::NO_CHORD);
   CHECK(completeIn(Scale::MAJOR, {C}, 4).status == Status::NO_SCALE);
   CHECK(completeIn(Scale::NONE, {C}, 4).status == Status::NO_SCALE);
   CHECK(completeIn(Scale::OTONAL, {C}, 4, Tuning::PERCUSSION).status == Status::NO_SCALE);
 }
 
-// A note the scale lacks has the library chords that borrow it, whichever side they are of.
-TEST(chords_a_note_the_scale_lacks_has_the_chords_that_borrow_it) {
+// A note the scale lacks has the chords of the other scale, which say whose they are.
+TEST(chords_a_note_the_scale_lacks_has_the_chords_of_the_other_scale) {
   ScaleChords scale(Scale::OTONAL, Tuning::EDO53, 0);
   auto ab = completeIn(Scale::OTONAL, {Ab}, 4);
   CHECK(ab.status == Status::OK);
-  CHECK(offers(ab, "C subharmonic seventh from A♭ (borrowed)", {Ab, F, Ebb, C}));
-  // A pad gives its gamut note: the scale's own, else the borrowed one.
+  CHECK(offers(ab, "C subharmonic seventh from A♭ (utonal)", {Ab, F, Ebb, C}));
+  // A pad gives its gamut note: the scale's own, else the other one's.
   auto pad = scale.noteAt(kC + Ab);
   CHECK(pad && ratioOf(*pad) == Ratio(8, 5));
   CHECK(scale.noteAt(kC + E) == scale.degreeOf(kC + E));
   CHECK(!scale.degreeOf(kC + Ab));
-  CHECK(!scale.noteAt(kC + 1));
-  // A note of neither has none.
-  CHECK(completeIn(Scale::OTONAL, {1}, 4).status == Status::NOT_A_DEGREE);
+  // Every key has a note of the gamut.
+  for (int step = 0; step < 53; step++) CHECK(scale.noteAt(kC + step).has_value());
+  // Notes of both sides together are in no chord.
+  CHECK(completeIn(Scale::OTONAL, {E, Ab}, 4).status == Status::NO_CHORD);
 }
 
 TEST(chords_follow_the_tonic_and_the_tuning) {
@@ -255,7 +243,7 @@ TEST(chords_follow_the_tonic_and_the_tuning) {
   auto on_d = completeIn(Scale::OTONAL, {9}, 4, Tuning::EDO53, 9);
   CHECK(on_d.chords[0].notes == notes({9, 9 + E, 9 + G, 9 + Asu}));
   CHECK(on_d.chords[0].name == "D harmonic seventh");
-  CHECK(completeIn(Scale::OTONAL, {C}, 4, Tuning::EDO53, 9).status == Status::OK); // C is 16/9 above D, which otonal borrows
+  CHECK(completeIn(Scale::OTONAL, {C}, 4, Tuning::EDO53, 9).status == Status::OK); // C is 16/9 above D, a root of utonal
 
   // 31-EDO holds the whole scale: C E G A♯↑ are steps 0, 10, 18, 25.
   ScaleChords edo31(Scale::OTONAL, Tuning::EDO31, 0);
@@ -451,16 +439,17 @@ TEST(rational_scale_validation_distinguishes_membership_from_key_collisions) {
   CHECK((o.contains(Ratio{15, 8}) && !o.contains(Ratio{28, 15})));
   CHECK((u.contains(Ratio{28, 15}) && !u.contains(Ratio{15, 8})));
   CHECK((o.contains(Ratio{21, 16}) && !u.contains(Ratio{21, 16})));
-  CHECK((!o.contains(Ratio{21, 20}) && !o.contains(Ratio{27, 16}) && !o.contains(Ratio{27, 14})));
+  CHECK((!o.contains(Ratio{21, 20}) && !o.contains(Ratio{27, 20}) && !o.contains(Ratio{27, 16}) && !o.contains(Ratio{27, 14})));
   CHECK((Ratio{15, 8} / Ratio{28, 15} == Ratio{225, 224}));
   CHECK((Ratio{15, 8}.steps(53) == Ratio{28, 15}.steps(53)));
   CHECK((Ratio{15, 14} / Ratio{16, 15} == Ratio{225, 224}));
   CHECK((Ratio{15, 14}.steps(53) == Ratio{16, 15}.steps(53)));
   CHECK(hasDistinctScaleSteps(o, 53) && hasDistinctScaleSteps(u, 53));
-  CHECK(!hasDistinctScaleSteps(o, 31) && !hasDistinctScaleSteps(u, 31));
+  CHECK(hasDistinctScaleSteps(o, 31) && hasDistinctScaleSteps(u, 31));
+  CHECK(!hasDistinctScaleSteps(o, 19) && !hasDistinctScaleSteps(u, 19));
   CHECK(!hasDistinctScaleSteps(o, 12) && !hasDistinctScaleSteps(u, 12));
-  CHECK(scaleSupportsTuning(Scale::OTONAL, Tuning::EDO31)); // its degrees there have corrections each
-  CHECK(scaleSupportsTuning(Scale::OTONAL, Tuning::EDO19));
+  CHECK(scaleSupportsTuning(Scale::OTONAL, Tuning::EDO31));
+  CHECK(scaleSupportsTuning(Scale::OTONAL, Tuning::EDO19)); // its degrees there have corrections each
   CHECK(!scaleSupportsTuning(Scale::DIAMOND, Tuning::EDO24));
   CHECK(scaleSupportsTuning(Scale::DIAMOND, Tuning::EDO31));
 }

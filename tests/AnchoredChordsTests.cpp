@@ -16,34 +16,35 @@ using namespace ratio_literals;
 
 namespace {
 
-// The preferred chord of each degree of the otonal scale: its direction, its fifth, third and seventh as far as it goes, and the
-// ninth above it that the gamut has. The utonal table is this one's mirror.
+constexpr auto H = Direction::UPWARD, S = Direction::DOWNWARD;
+
+// The chords of each degree of the otonal scale both ways: the fifth, the third, the seventh and the ninth as far as the otonal side
+// has them, and the preferred one. The utonal table is this one's mirror.
 struct Anchor {
   Ratio root;
   Direction direction;
-  std::vector<Ratio> members;
-  std::optional<Ratio> ninth;
+  std::vector<Ratio> harmonic, subharmonic;
+
+  const std::vector<Ratio> & preferred() const { return direction == H ? harmonic : subharmonic; }
 };
 
-constexpr auto H = Direction::UPWARD, S = Direction::DOWNWARD;
 const std::vector<Anchor> kOtonal = {
-    {1 / 1_r, H, {3 / 2_r, 5 / 4_r, 7 / 4_r}, 9 / 8_r},            // C
-    {15 / 14_r, S, {10 / 7_r, 12 / 7_r, 60 / 49_r}, 40 / 21_r},    // D♭↓
-    {9 / 8_r, S, {3 / 2_r, 9 / 5_r, 9 / 7_r}, 1 / 1_r},            // D
-    {7 / 6_r, H, {7 / 4_r, 35 / 24_r, 49 / 48_r}, 21 / 16_r},      // D♯
-    {49 / 40_r, S, {49 / 30_r, 49 / 25_r, 7 / 5_r}, std::nullopt}, // D𝄪
-    {5 / 4_r, H, {15 / 8_r, 25 / 16_r, 35 / 32_r}, std::nullopt},  // E
-    {21 / 16_r, S, {7 / 4_r, 21 / 20_r, 3 / 2_r}, 7 / 6_r},        // F↓
-    {4 / 3_r, H, {1 / 1_r, 5 / 3_r, 7 / 6_r}, 3 / 2_r},            // F
-    {27 / 20_r, S, {9 / 5_r, 27 / 25_r, 54 / 35_r}, 6 / 5_r},      // F↑
-    {7 / 5_r, H, {21 / 20_r, 7 / 4_r, 49 / 40_r}, std::nullopt},   // F♯↑
-    {35 / 24_r, S, {35 / 18_r, 7 / 6_r, 5 / 3_r}, 35 / 27_r},      // F𝄪
-    {3 / 2_r, H, {9 / 8_r, 15 / 8_r, 21 / 16_r}, 27 / 16_r},       // G
-    {49 / 30_r, H, {49 / 40_r, 49 / 48_r}, std::nullopt},          // G𝄪
-    {5 / 3_r, H, {5 / 4_r, 25 / 24_r, 35 / 24_r}, 15 / 8_r},       // A
-    {7 / 4_r, H, {21 / 16_r, 35 / 32_r, 49 / 32_r}, std::nullopt}, // A♯↑
-    {9 / 5_r, H, {27 / 20_r, 9 / 8_r}, std::nullopt},              // B♭
-    {15 / 8_r, S, {5 / 4_r, 3 / 2_r, 15 / 14_r}, 5 / 3_r},         // B
+    {1 / 1_r, H, {3 / 2_r, 5 / 4_r, 7 / 4_r, 9 / 8_r}, {4 / 3_r}},                                              // C
+    {15 / 14_r, H, {45 / 28_r, 75 / 56_r, 15 / 8_r}, {}},                                                       // D♭↓
+    {9 / 8_r, S, {27 / 16_r, 45 / 32_r, 63 / 32_r}, {3 / 2_r, 9 / 5_r, 9 / 7_r, 1 / 1_r}},                      // D
+    {7 / 6_r, H, {7 / 4_r, 35 / 24_r, 49 / 48_r, 21 / 16_r}, {}},                                               // D♯
+    {49 / 40_r, S, {147 / 80_r, 49 / 32_r, 343 / 320_r}, {49 / 30_r, 49 / 25_r, 7 / 5_r, 49 / 45_r}},           // D𝄪
+    {5 / 4_r, H, {15 / 8_r, 25 / 16_r, 35 / 32_r, 45 / 32_r}, {5 / 3_r, 1 / 1_r}},                              // E
+    {21 / 16_r, S, {63 / 32_r, 105 / 64_r, 147 / 128_r}, {7 / 4_r, 21 / 20_r, 3 / 2_r, 7 / 6_r}},               // F↓
+    {4 / 3_r, H, {1 / 1_r, 5 / 3_r, 7 / 6_r, 3 / 2_r}, {}},                                                     // F
+    {7 / 5_r, H, {21 / 20_r, 7 / 4_r, 49 / 40_r, 63 / 40_r}, {}},                                               // F♯↑
+    {35 / 24_r, S, {35 / 32_r, 175 / 96_r, 245 / 192_r, 105 / 64_r}, {35 / 18_r, 7 / 6_r, 5 / 3_r, 35 / 27_r}}, // F𝄪
+    {3 / 2_r, H, {9 / 8_r, 15 / 8_r, 21 / 16_r, 27 / 16_r}, {1 / 1_r}},                                         // G
+    {49 / 30_r, H, {49 / 40_r, 49 / 48_r, 343 / 240_r, 147 / 80_r}, {49 / 45_r}},                               // G𝄪
+    {5 / 3_r, H, {5 / 4_r, 25 / 24_r, 35 / 24_r, 15 / 8_r}, {}},                                                // A
+    {7 / 4_r, H, {21 / 16_r, 35 / 32_r, 49 / 32_r, 63 / 32_r}, {7 / 6_r, 7 / 5_r, 1 / 1_r}},                    // A♯↑
+    {9 / 5_r, H, {27 / 20_r, 9 / 8_r, 63 / 40_r}, {}},                                                          // B♭
+    {15 / 8_r, S, {45 / 32_r, 75 / 64_r, 105 / 64_r}, {5 / 4_r, 3 / 2_r, 15 / 14_r, 5 / 3_r}},                  // B
 };
 
 std::vector<Anchor> tableOf(Scale scale) {
@@ -52,8 +53,10 @@ std::vector<Anchor> tableOf(Scale scale) {
   for (auto & row : out) {
     row.root = row.root.mirror();
     row.direction = row.direction == H ? S : H;
-    for (auto & note : row.members) note = note.mirror();
-    if (row.ninth) row.ninth = row.ninth->mirror();
+    std::swap(row.harmonic, row.subharmonic);
+    for (auto * members : {&row.harmonic, &row.subharmonic}) {
+      for (auto & note : *members) note = note.mirror();
+    }
   }
   return out;
 }
@@ -88,99 +91,122 @@ constexpr auto kBothScales = {Scale::OTONAL, Scale::UTONAL};
 
 } // namespace
 
-TEST(the_preferred_chords_are_the_table_of_both_scales) {
+TEST(the_chords_of_every_root_are_the_table_of_both_scales) {
   for (auto scale : kBothScales) {
     const auto table = tableOf(scale);
-    CHECK(table.size() == 17);
+    CHECK(table.size() == 16 && scaleGamutIndices(scale).size() == 16);
     for (auto & row : table) {
-      auto chords = anchoredChords(scale, indexOf(row.root));
-      CHECK(!chords.empty());
+      const auto root = indexOf(row.root);
+      CHECK(isRoot(scale, root));
+      const auto chords = anchoredChords(scale, root);
+      CHECK(chords.size() == static_cast<std::size_t>(!row.harmonic.empty()) + static_cast<std::size_t>(!row.subharmonic.empty()));
       if (chords.empty()) continue;
       CHECK(chords[0].direction == row.direction);
-      CHECK(ratioOf(chords[0].notes[0]) == row.root);
-      CHECK(membersOf(chords[0]) == row.members);
-      // The ninth takes no part in the chord, and is there only over a seventh.
-      const auto ninth = (row.direction == H ? row.root * Ratio{9, 4} : row.root / Ratio{9, 4}).reduced();
-      const bool complete_ninth = row.members.size() == 3 && inGamut(ninth);
-      CHECK(complete_ninth == row.ninth.has_value());
-      if (row.ninth) CHECK(ninth == *row.ninth);
-    }
-  }
-}
-
-// What the tables hold, from the intervals alone.
-TEST(anchored_chords_are_cumulative_exact_intervals_of_the_gamut) {
-  const std::vector<Ratio> intervals = {3 / 2_r, 5 / 4_r, 7 / 4_r};
-  for (auto scale : kBothScales) {
-    for (auto root : scaleGamutIndices(scale)) {
-      for (auto & chord : anchoredChords(scale, root)) {
-        CHECK(chord.notes.size() >= 2 && chord.notes.size() <= 4);
-        for (std::size_t i = 1; i < chord.notes.size(); i++) {
-          const auto up = chord.direction == Direction::UPWARD;
-          CHECK((up ? ratioOf(root) * intervals[i - 1] : ratioOf(root) / intervals[i - 1]).reduced() == ratioOf(chord.notes[i]));
-        }
-        if (chord.notes.size() == 4) continue;
-        const auto next = intervals[chord.notes.size() - 1];
-        const auto missing = (chord.direction == Direction::UPWARD ? ratioOf(root) * next : ratioOf(root) / next).reduced();
-        CHECK(std::none_of(gamut::kExtendedDiamond.begin(), gamut::kExtendedDiamond.end(), [&](auto & note) { return note.ratio == missing; }));
+      for (auto & chord : chords) {
+        CHECK(ratioOf(chord.notes[0]) == row.root);
+        // The ninth takes no part in the chord, and the table has it only over a seventh.
+        const auto & all = chord.direction == H ? row.harmonic : row.subharmonic;
+        CHECK(membersOf(chord) == std::vector<Ratio>(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(all.size(), 3))));
+        const auto ninth = (chord.direction == H ? row.root * Ratio{9, 4} : row.root / Ratio{9, 4}).reduced();
+        CHECK((all.size() == 4) == (chord.notes.size() == 4 && inGamut(ninth) && native(scale, ninth)));
+        if (all.size() == 4) CHECK(all[3] == ninth);
       }
     }
   }
 }
 
-TEST(the_preferred_chords_have_the_same_coverage_in_both_scales) {
+// What the tables hold, from the intervals alone: a chord ends before the first member its side lacks.
+TEST(anchored_chords_are_cumulative_exact_intervals_of_one_side) {
+  const std::vector<Ratio> intervals = {3 / 2_r, 5 / 4_r, 7 / 4_r};
   for (auto scale : kBothScales) {
-    std::map<std::size_t, int> preferred; // by the number of notes
-    std::set<Ratio> borrowing;
-    int ninths = 0, native_ninths = 0;
-    for (auto & row : tableOf(scale)) {
-      const auto chords = anchoredChords(scale, indexOf(row.root));
-      CHECK(!chords.empty()); // every root has a Tenor
-      if (chords.empty()) continue;
-      preferred[chords[0].notes.size()]++;
-      auto members = membersOf(chords[0]);
-      const auto borrows = [&] { return std::any_of(members.begin(), members.end(), [&](Ratio r) { return !native(scale, r); }); };
-      if (borrows()) borrowing.insert(row.root);
-      if (!row.ninth) continue;
-      members.push_back(*row.ninth);
-      ninths++;
-      native_ninths += !borrows();
+    for (auto root : scaleGamutIndices(scale)) {
+      std::set<Direction> built;
+      const auto at = [&](Direction direction, Ratio interval) { return (direction == H ? ratioOf(root) * interval : ratioOf(root) / interval).reduced(); };
+      for (auto & chord : anchoredChords(scale, root)) {
+        built.insert(chord.direction);
+        CHECK(chord.notes.size() >= 2 && chord.notes.size() <= 4);
+        for (std::size_t i = 1; i < chord.notes.size(); i++) {
+          CHECK(at(chord.direction, intervals[i - 1]) == ratioOf(chord.notes[i]));
+          CHECK(native(scale, ratioOf(chord.notes[i])));
+        }
+        if (chord.notes.size() == 4) continue;
+        const auto missing = at(chord.direction, intervals[chord.notes.size() - 1]);
+        CHECK(!inGamut(missing) || !native(scale, missing));
+      }
+      for (auto direction : {H, S}) {
+        const auto fifth = at(direction, 3 / 2_r);
+        CHECK(built.count(direction) == static_cast<std::size_t>(inGamut(fifth) && native(scale, fifth)));
+      }
     }
-    CHECK(preferred[2] == 0 && preferred[3] == 2 && preferred[4] == 15);
-    CHECK(ninths == 11 && native_ninths == 9);
-    CHECK(borrowing == (scale == Scale::OTONAL ? std::set<Ratio>{15 / 14_r, 27 / 20_r} : std::set<Ratio>{28 / 15_r, 40 / 27_r}));
   }
 }
 
-// The preferred direction is the one with more notes of the scale's side, then the one that borrows less, then the scale's own.
-TEST(anchored_chords_prefer_the_scales_own_side) {
+TEST(the_chords_have_the_same_coverage_in_both_scales) {
+  for (auto scale : kBothScales) {
+    const auto named_for = scale == Scale::OTONAL ? H : S;
+    int preferred_sevenths = 0, own_direction = 0, own_sevenths = 0, other_sevenths = 0, ninths = 0;
+    for (auto & row : tableOf(scale)) {
+      const auto chords = anchoredChords(scale, indexOf(row.root));
+      CHECK(!chords.empty());
+      if (chords.empty()) continue;
+      preferred_sevenths += chords[0].notes.size() == 4;
+      own_direction += chords[0].direction == named_for;
+      ninths += row.preferred().size() == 4;
+      for (auto & chord : chords) {
+        if (chord.notes.size() == 4) (chord.direction == named_for ? own_sevenths : other_sevenths)++;
+      }
+    }
+    CHECK(preferred_sevenths == 16 && ninths == 14);
+    CHECK(own_direction == 11);
+    CHECK(own_sevenths == 16 && other_sevenths == 6);
+  }
+}
+
+// The preferred direction is the one with more notes, then the one whose notes are all in the reference diamond, then the one the
+// scale is named for.
+TEST(anchored_chords_prefer_the_larger_then_the_one_of_the_reference_diamond) {
+  int by_size = 0, by_reference = 0, by_scale = 0;
   for (auto scale : {Scale::OTONAL, Scale::UTONAL, Scale::DIAMOND}) {
     for (auto root : scaleGamutIndices(scale)) {
       auto chords = anchoredChords(scale, root);
       if (chords.size() < 2) continue;
-      const auto rank = [&](const AnchoredChord & chord) {
-        const auto members = membersOf(chord);
-        const auto own = std::count_if(members.begin(), members.end(), [&](Ratio r) { return native(scale, r); });
-        return std::pair(own, own - static_cast<std::ptrdiff_t>(members.size()));
-      };
-      CHECK(rank(chords[0]) >= rank(chords[1]));
-      if (rank(chords[0]) == rank(chords[1])) CHECK(chords[0].direction == (scale == Scale::UTONAL ? S : H));
+      const auto within = [](const AnchoredChord & chord) { return std::all_of(chord.notes.begin(), chord.notes.end(), [](std::size_t note) { return gamut::kExtendedDiamond[note].reference; }); };
+      CHECK(chords[0].notes.size() >= chords[1].notes.size());
+      if (chords[0].notes.size() != chords[1].notes.size()) {
+        by_size++;
+        continue;
+      }
+      CHECK(within(chords[0]) >= within(chords[1]));
+      if (within(chords[0]) != within(chords[1])) {
+        by_reference++;
+        continue;
+      }
+      by_scale++;
+      CHECK(chords[0].direction == (scale == Scale::UTONAL ? S : H));
     }
     if (scale == Scale::DIAMOND) continue;
     const auto named_for = scale == Scale::OTONAL ? H : S;
     for (auto ratio : gamut::core(scale == Scale::OTONAL ? GamutSide::OTONAL : GamutSide::UTONAL)) CHECK(anchoredChords(scale, indexOf(ratio))[0].direction == named_for);
     CHECK(anchoredChords(scale, indexOf(scale == Scale::OTONAL ? 7 / 5_r : 10 / 7_r))[0].direction == named_for);
   }
+  CHECK(by_size > 0 && by_reference > 0 && by_scale > 0);
 }
 
-// A note of the scale's own side that is no degree is not borrowed: G's harmonic seventh in otonal has 21/16, which is one, and
-// D♯'s has 49/48, which is not.
-TEST(a_supporting_note_is_native_to_a_chord_and_no_root) {
+// The gamut's other notes are for chords: G's harmonic seventh in otonal has 21/16, which is a root, and D♯'s has 49/48, which is not.
+TEST(a_supporting_note_is_in_chords_and_is_no_root) {
   for (auto scale : kBothScales) {
     const ScaleChords chords(scale, Tuning::EDO53, 0);
     int supporting = 0;
+    std::set<std::size_t> used; // third-order notes in the scale's own chords
+    for (auto root : scaleGamutIndices(scale)) {
+      for (auto & chord : anchoredChords(scale, root)) {
+        for (auto note : chord.notes) {
+          if (!gamut::kExtendedDiamond[note].reference) used.insert(note);
+        }
+      }
+    }
+    CHECK(!used.empty());
     for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
-      CHECK(chords.isBorrowed(i) == !native(scale, ratioOf(i)));
       if (gamut::kExtendedDiamond[i].degree) continue;
       supporting++;
       CHECK(!isRoot(scale, i) && anchoredChords(scale, i).empty());
@@ -195,16 +221,27 @@ TEST(a_supporting_note_is_native_to_a_chord_and_no_root) {
       const auto offered = complete(chords, {value}, 4, {{value, i}});
       for (auto & chord : offered.chords) CHECK(!chord.preferred && !chord.anchored);
     }
-    CHECK(supporting == 36);
+    CHECK(supporting == 147 - 29);
   }
-  const ScaleChords chords(Scale::OTONAL, Tuning::EDO53, 0);
-  auto name = [&](Ratio ratio) {
-    const auto root = indexOf(ratio);
-    const int value = 5 * 53 + chords.stepOf(root);
-    return chordLevels(chords, std::nullopt, value, kAltoWidth, {{value, root}}).chord.name;
-  };
-  CHECK(name(7 / 6_r) == "D♯ harmonic seventh");
-  CHECK(name(27 / 20_r) == "F↑ subharmonic seventh (borrowed)");
+}
+
+// No chord mixes the sides: the keys', the palette's and the library's are each of one collection, which the name says where it is not
+// the song's.
+TEST(no_chord_has_notes_of_both_sides) {
+  for (auto scale : kBothScales) {
+    const auto other = scale == Scale::OTONAL ? Scale::UTONAL : Scale::OTONAL;
+    const ScaleChords chords(scale, Tuning::EDO53, 0);
+    for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
+      const auto home = native(scale, ratioOf(i)) ? scale : other;
+      const int value = 5 * 53 + chords.stepOf(i);
+      for (int size : {2, 3, 4, 5, 6}) {
+        for (auto & chord : complete(chords, {value}, size, {{value, i}}).chords) {
+          for (auto note : chord.whole) CHECK(native(home, ratioOf(note)));
+          CHECK((chord.name.find("(" + to_string(other) + ")") != std::string::npos) == (home == other));
+        }
+      }
+    }
+  }
 }
 
 // A root of the other scale has that scale's chords, whichever is the song's; the song's own roots have the song's.
@@ -212,7 +249,7 @@ TEST(every_root_of_the_gamut_has_the_chords_of_its_scale) {
   for (auto scale : kBothScales) {
     const auto other = scale == Scale::OTONAL ? Scale::UTONAL : Scale::OTONAL;
     const ScaleChords chords(scale, Tuning::EDO53, 0), others(other, Tuning::EDO53, 0);
-    int borrowed = 0;
+    int others_roots = 0;
     for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) {
       CHECK(chords.offers(i));
       if (!gamut::kExtendedDiamond[i].degree) continue;
@@ -220,7 +257,7 @@ TEST(every_root_of_the_gamut_has_the_chords_of_its_scale) {
       const auto anchored = anchoredChords(scale, i);
       CHECK(!anchored.empty()); // a Tenor at the least
       if (chords.contains(i)) continue;
-      borrowed++;
+      others_roots++;
       const auto native_chords = anchoredChords(other, i);
       CHECK(anchored.size() == native_chords.size());
       for (std::size_t n = 0; n < std::min(anchored.size(), native_chords.size()); n++) CHECK(anchored[n].notes == native_chords[n].notes && anchored[n].direction == native_chords[n].direction);
@@ -240,7 +277,7 @@ TEST(every_root_of_the_gamut_has_the_chords_of_its_scale) {
       const auto tenor = bassTenor(chords, value, {{value, i}});
       CHECK(tenor.columns.size() == 2 && tenor.columns[1].has_value());
     }
-    CHECK(borrowed == 14);
+    CHECK(others_roots == 13);
   }
 }
 
@@ -274,7 +311,7 @@ TEST(a_power_chord_is_offered_as_a_tenor_only) {
   for (std::size_t i = alto.from + 1; i < alto.to; i++) CHECK(!alto.upper[i]);
 }
 
-// The diamond has the same construction over its own thirteen notes, and borrows none.
+// The diamond has the same construction over its own thirteen notes.
 TEST(the_diamond_anchors_chords_of_its_own_notes_only) {
   int sevenths = 0;
   for (auto root : scaleGamutIndices(Scale::DIAMOND)) {
@@ -284,51 +321,34 @@ TEST(the_diamond_anchors_chords_of_its_own_notes_only) {
     }
   }
   CHECK(sevenths == 8);
-  const ScaleChords chords(Scale::DIAMOND, Tuning::EDO53, 0);
-  for (std::size_t i = 0; i < gamut::kExtendedDiamond.size(); i++) CHECK(!chords.isBorrowed(i));
 }
 
-// 50/49 is on the 53-EDO key of 49/48 and 36/35, and 49/25 on that of 96/49 and 35/18. The key alone gives what it gave without them;
-// a chord has the exact note, whose correction tells it from the others.
+// D𝄪's third, 49/25, and A♭↑'s, 50/49, lie on keys with several other ratios. A chord has the exact note, and its correction, as it is
+// written, tells it from the others.
 TEST(the_reciprocal_pair_shares_its_keys_and_keeps_its_ratio) {
-  const std::vector<std::pair<std::vector<Ratio>, Ratio>> keys = {{{50 / 49_r, 49 / 48_r, 36 / 35_r}, 50 / 49_r}, {{49 / 25_r, 96 / 49_r, 35 / 18_r}, 49 / 25_r}};
-  const std::vector<int> steps = {2, 51};
-  for (std::size_t k = 0; k < keys.size(); k++) {
-    std::vector<Ratio> on;
-    for (auto & note : gamut::kExtendedDiamond) {
-      if (note.ratio.steps(53) == steps[k]) on.push_back(note.ratio);
-    }
-    auto expected = keys[k].first;
-    std::sort(on.begin(), on.end());
-    std::sort(expected.begin(), expected.end());
-    CHECK(on == expected);
-  }
   for (auto scale : kBothScales) {
     const bool otonal = scale == Scale::OTONAL;
     const auto root = indexOf(otonal ? 49 / 40_r : 80 / 49_r);
     const auto third = otonal ? 49 / 25_r : 50 / 49_r;
+    std::set<std::string> written;
+    std::size_t on_the_key = 0;
+    for (auto & note : gamut::kExtendedDiamond) {
+      if (note.ratio.steps(53) != third.steps(53)) continue;
+      on_the_key++;
+      Note cell(5 * 53, 100);
+      cell.setTuningCorrection(note.ratio.correctionCents(53));
+      written.insert(std::string(cell.getFx()));
+    }
+    CHECK(on_the_key > 2 && written.size() == on_the_key);
     for (int key : {0, 9, 31}) {
       const ScaleChords chords(scale, Tuning::EDO53, key);
-      const auto by_key = [&](Ratio ratio) { return chords.noteAt(5 * 53 + key + ratio.steps(53)); };
-      CHECK(by_key(50 / 49_r) == indexOf(otonal ? 49 / 48_r : 36 / 35_r));
-      CHECK(by_key(49 / 25_r) == indexOf(otonal ? 35 / 18_r : 96 / 49_r));
       const int value = 5 * 53 + key + chords.stepOf(root);
       const auto alto = chordLevels(chords, std::nullopt, value, kAltoWidth, {{value, root}});
       CHECK(alto.status == Status::OK);
       CHECK(alto.chord.name.find(otonal ? "D𝄪 subharmonic seventh" : "A♭↑ harmonic seventh") != std::string::npos || key != 0);
       CHECK(std::any_of(alto.upper.begin(), alto.upper.end(), [&](auto & c) { return c && ratioOf(c->ratio) == third; }));
-      for (auto & column : alto.upper) CHECK(!column || !chords.isBorrowed(column->ratio));
+      for (auto & column : alto.upper) CHECK(!column || native(scale, ratioOf(column->ratio)));
     }
-  }
-  // The corrections of the three on a key, as they are written, are of three notes.
-  for (auto & [ratios, ratio] : keys) {
-    std::set<std::string> written;
-    for (auto r : ratios) {
-      Note note(5 * 53, 100);
-      note.setTuningCorrection(r.correctionCents(53));
-      written.insert(std::string(note.getFx()));
-    }
-    CHECK(written.size() == 3);
   }
 }
 
@@ -341,7 +361,7 @@ TEST(the_tenor_and_the_alto_of_a_key_are_one_structure) {
         for (auto & row : tableOf(scale)) {
           const auto root = indexOf(row.root);
           const int value = 5 * chords.edo() + chords.stepOf(root) + key;
-          const auto & members = row.members;
+          const std::vector<Ratio> members(row.preferred().begin(), row.preferred().begin() + 3);
           const auto tenor = bassTenor(chords, value, {{value, root}});
           CHECK(tenor.columns.size() == 2);
           const auto second = tenor.columns.size() == 2 ? tenor.columns[1] : std::nullopt;
@@ -384,44 +404,36 @@ TEST(the_other_direction_is_offered_after_the_preferred_one) {
         std::sort(notes.begin(), notes.end());
         std::sort(expected.begin(), expected.end());
         CHECK(notes == expected);
-        const bool borrows = std::any_of(expected.begin(), expected.end(), [&](std::size_t n) { return chords.isBorrowed(n); });
-        CHECK(result.chords[i].borrowed == borrows);
-        CHECK((result.chords[i].name.find("(borrowed)") != std::string::npos) == borrows);
       }
       for (std::size_t i = anchored.size(); i < result.chords.size(); i++) CHECK(!result.chords[i].anchored);
     }
   }
 }
 
-// Two ratios on one key of 53-EDO: a chord has the exact one, whichever the key's own is, and the correction tells them apart.
-TEST(a_chord_has_the_exact_ratio_of_a_key_that_carries_two) {
-  struct Case {
-    Scale scale;
-    Ratio root;
-    Direction direction;
-    Ratio member;
-    int step;
-  };
-  for (auto & c : {
-           Case{Scale::OTONAL, 7 / 6_r, S, 28 / 15_r, 48}, // D♯'s other third, not 15/8
-           Case{Scale::OTONAL, 7 / 5_r, S, 28 / 15_r, 48}, // F♯↑'s other fifth
-           Case{Scale::OTONAL, 4 / 3_r, S, 16 / 15_r, 5},  // not 15/14
-           Case{Scale::UTONAL, 12 / 7_r, H, 15 / 14_r, 5}, // B𝄫's other third, not 16/15
-           Case{Scale::UTONAL, 10 / 7_r, H, 15 / 14_r, 5},
-           Case{Scale::UTONAL, 3 / 2_r, H, 15 / 8_r, 48}}) {
-    const ScaleChords chords(c.scale, Tuning::EDO53, 0);
-    const auto member = indexOf(c.member);
-    CHECK(chords.isBorrowed(member));
-    CHECK(chords.stepOf(member) == c.step);
-    // The key by itself is the scale's own note; the correction names the other.
-    CHECK(chords.noteAt(5 * 53 + c.step) != member);
-    CHECK(chords.contains(chords.noteAt(5 * 53 + c.step).value_or(member)));
-    CHECK(chords.noteAt(5 * 53 + c.step, c.member.correctionCents(53)) == member);
-    CHECK(chords.noteAt(5 * 53 + c.step, std::round(c.member.correctionCents(53) * 16.0) / 16.0) == member); // as a cell holds it
-    bool found = false;
-    for (auto & chord : anchoredChords(c.scale, indexOf(c.root))) {
-      if (chord.direction == c.direction) found = std::find(chord.notes.begin(), chord.notes.end(), member) != chord.notes.end();
+// Several ratios on one key of 53-EDO: a chord has the exact one, whichever the key's own is, and the correction as a cell holds it
+// tells it from the others.
+TEST(a_chord_has_the_exact_ratio_of_a_key_that_carries_several) {
+  for (auto scale : kBothScales) {
+    const ScaleChords chords(scale, Tuning::EDO53, 0);
+    int not_the_keys_own = 0, under_a_root = 0;
+    for (auto root : scaleGamutIndices(scale)) {
+      for (auto & chord : anchoredChords(scale, root)) {
+        for (auto note : chord.notes) {
+          const int value = 5 * 53 + chords.stepOf(note);
+          CHECK(chords.noteAt(value, ratioOf(note).correctionCents(53)) == note);
+          CHECK(chords.noteAt(value, Note::quantizeTuningCorrection(ratioOf(note).correctionCents(53))) == note);
+          const auto own = chords.noteAt(value);
+          if (own == note) continue;
+          not_the_keys_own++;
+          under_a_root += own && gamut::kExtendedDiamond[*own].degree;
+        }
+      }
     }
-    CHECK(found);
+    CHECK(not_the_keys_own > 0 && under_a_root > 0);
   }
+  // D♭↓'s fifth is 45/28, on the key of the utonal root 8/5.
+  const ScaleChords chords(Scale::OTONAL, Tuning::EDO53, 0);
+  CHECK((45 / 28_r).steps(53) == (8 / 5_r).steps(53));
+  CHECK(chords.noteAt(5 * 53 + (8 / 5_r).steps(53)) == indexOf(8 / 5_r));
+  CHECK(membersOf(anchoredChords(Scale::OTONAL, indexOf(15 / 14_r))[0])[0] == 45 / 28_r);
 }

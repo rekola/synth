@@ -157,7 +157,7 @@ TEST(scale_corrections_give_each_degree_its_exact_ratio_in_every_tuning) {
       auto corrections = scaleCorrectionsFor(tuning, scale, 0);
       auto steps = degreeSteps(tuning, scale);
       auto degrees = scaleGamutIndices(scale);
-      CHECK(steps.size() == 17);
+      CHECK(steps.size() == 16);
       // Every degree has a step of its own in 53-EDO; elsewhere the closer of two takes it.
       if (edo == 53) CHECK(std::set<int>(steps.begin(), steps.end()).size() == steps.size());
       for (size_t i = 0; i < steps.size() && i < degrees.size(); i++) {
@@ -175,8 +175,8 @@ TEST(scale_corrections_give_each_degree_its_exact_ratio_in_every_tuning) {
 }
 
 TEST(otonal_and_utonal_are_tuned_together) {
-  // The keys of the whole gamut are tuned in either scale: 47 in 53-EDO, all of them in 31.
-  for (auto [tuning, expected] : {std::pair{Tuning::EDO31, 31}, std::pair{Tuning::EDO53, 47}}) {
+  // The keys of the whole gamut are tuned in either scale: they lie on every key.
+  for (auto [tuning, expected] : {std::pair{Tuning::EDO31, 31}, std::pair{Tuning::EDO53, 53}}) {
     for (auto scale : {Scale::OTONAL, Scale::UTONAL}) {
       auto corrections = scaleCorrectionsFor(tuning, scale, 0);
       int present = 0;
@@ -272,7 +272,6 @@ TEST(scale_corrections_follow_the_key_and_ignore_octaves) {
   auto corrections = scaleCorrectionsFor(Tuning::EDO31, Scale::OTONAL, key);
   CHECK(wholeCents(corrections.forNote(key + 25)) == std::optional<int>(1)); // 7/4 above F
   CHECK(wholeCents(corrections.forNote(key + 25 - 31 * 2)) == std::optional<int>(1));
-  CHECK(!scaleCorrectionsFor(Tuning::EDO53, Scale::OTONAL, 53 * 4 + 22).forNote(53 * 4 + 22 + 1)); // no gamut note has this key
   // No key reads as C.
   CHECK(scaleCorrectionsFor(Tuning::EDO31, Scale::OTONAL, -1) == scaleCorrectionsFor(Tuning::EDO31, Scale::OTONAL, 0));
 }

@@ -684,25 +684,25 @@ seventh (7/4), so the seventh chord is 4:5:6:7. A **subharmonic** (downward) cho
 intervals below, 1/4:1/5:1/6:1/7; what is usually called a minor triad is one: C F A♭ hangs from C.
 A line of subharmonic chords follows the melody by their top notes.
 
-Each step needs the one before it and its own exact ratio in the gamut. So a note's chord is a power chord (the Tenor), a triad or a seventh
+Each step needs the one before it and its own exact ratio on the scale's side of the gamut. So a note's chord is a power chord (the Tenor), a triad or a seventh
 chord, and nothing is put in the place of a step that is missing: a note whose chord ends at the Tenor has no Alto, and with Shift its key
-writes its note alone. The gamut has 35 notes on the side of each scale, its 17 and 18 more that support its chords, and a chord may
-also borrow notes of the other side. A supporting note is no root: a pad plays it alone. The keys of the computer keyboard are roots of the song's scale; a pad may play a root of the
-other scale too, with that scale's chord ([Native, supporting and borrowed notes](extended-diamond.md#native-supporting-and-borrowed-notes)).
+writes its note alone. In otonal and utonal every key has a seventh chord. The gamut has 75 notes on the side of each scale, its 16 and 59 more that support its chords, and a chord has
+notes of one side only. A supporting note is no root: a pad plays it alone. The keys of the computer keyboard are roots of the song's scale; a pad may play a root of the
+other scale too, with that scale's chord ([Roots and supporting notes](extended-diamond.md#roots-and-supporting-notes)). A note you write yourself may be any note.
 
-Where a note has a chord in both directions, the key plays the one with more notes of the scale's own side; if they
-are equal the one that borrows fewer, and if they are still equal the harmonic one in otonal and the diamond and the subharmonic one in
+Where a note has a chord in both directions, the key plays the larger one; if they
+are equal the one whose notes are all in the second-order diamond, from which the scales are made, and if they are still equal the harmonic one in otonal and the diamond and the subharmonic one in
 utonal. It is the same chord in every register, so a Tenor is always the beginning of its Alto. No other chord replaces it because
 it has more notes or fills more columns. Every note's chords are tabled in [extended-diamond.md](extended-diamond.md#chords).
 
 The key's note is the chord's first column. A harmonic chord rises from it left to right, a subharmonic one falls: otonal C gives
 C4 E4 G4 A♯↑4, utonal C gives C4 A♭3 F3 E𝄫3. A chord that would need a note below the lowest the track can hold is not offered. The added notes have the
 velocity and delay of the played one, every column of the register is rewritten, and one the chord does not use is emptied.
-The status line shows its name, with "(borrowed)" if it has a borrowed note ("F↑ subharmonic seventh (borrowed)"), which a supporting note is not, and the name of the scale if its root is of the other one ("E𝄫 subharmonic seventh (utonal)"). One entry is one undo step.
+The status line shows its name, with the name of the scale if its root is of the other one ("E𝄫 subharmonic seventh (utonal)"). One entry is one undo step.
 
-**A chord's notes sound at the chord's ratios.** Two ratios of the gamut can be on one key
+**A chord's notes sound at the chord's ratios.** Several ratios of the gamut can be on one key
 ([Two ratios on a key](extended-diamond.md#two-ratios-on-a-key)). A key you play is the ratio of the scale, and a note of a chord is the
-ratio of the chord, which is written in the note's tuning correction: the B in the subharmonic seventh of an otonal D♯ is 28/15, although the key B plays 15/8.
+ratio of the chord, which is written in the note's tuning correction: the F in the harmonic seventh of an otonal D♭↓ is 75/56, although the key F plays 4/3.
 
 **Several notes played** without a root are completed from the library of chord forms
 ([The chord library](extended-diamond.md#the-chord-library)): a harmonic chord is found from the lowest note and a subharmonic
@@ -813,8 +813,8 @@ window in Japanese text input: each move writes the chord it lands on.
   `widen-cursor` and `narrow-cursor` change the size of an Alto.
 - **Lines.** One line per chord, no chord twice: its name, then its notes. For one given note the chords anchored on
   it come first, the preferred one (what its key plays) and then the other direction, each cut to the size; then the other chords of the
-  library that have the note, those without a borrowed note first. For several notes they are the chords of the library that have
-  them all. A chord with a borrowed note is marked "(borrowed)", as in the status line.
+  library that have the note. For several notes they are the chords of the library that have
+  them all. They are chords of the song's scale, or of the other one where the notes are only on its side, which the names then say.
 - **Opening** selects the chord now in the pattern, if it is in the list, and
   plays it. If it is not (two notes written one by one, say), the
   first chord is selected and written.
@@ -928,7 +928,7 @@ nothing else:
 | Scale | Gamut |
 | --- | --- |
 | major, minor | duodene (Ellis's 12 notes: 1/1 16/15 9/8 6/5 5/4 4/3 45/32 3/2 8/5 5/3 9/5 15/8) |
-| otonal, utonal, diamond | the extended diamond (67 ratios; [extended-diamond.md](extended-diamond.md)) |
+| otonal, utonal, diamond | the extended diamond (147 ratios; [extended-diamond.md](extended-diamond.md)) |
 | the seven Babylonian modes (nīš tuḫrim, išartum, embūbum, nīd qablim, qablītum, kitmum, pītum) and Phrygian tonos | Pythagorean (53-EDO only) |
 | none, the maqamat | no gamut: tempered, no corrections |
 
@@ -941,7 +941,7 @@ that way as it is played too - pads, MIDI and keyboard notes - with the same
 rounded correction a recorded or typed note is written with.
 
 A note that already sounds at a ratio of the gamut, to within a cent, is in tune and keeps its correction. Chord entry writes such notes on
-keys that have two ratios: a chord may borrow the one that the scale does not have there. To tune every note to its key's own ratio, clear the corrections first.
+keys that have several ratios: a chord may have another one there than the scale. To tune every note to its key's own ratio, clear the corrections first.
 
 The price is that some triads are a comma off. The duodene has one note for
 each of its twelve keys, so in C major the D is 9/8, the pure fifth G-D and
@@ -1112,32 +1112,32 @@ See `launchpad.md` for the gestures.
 
 The laptop/PC keyboard plays notes on the row `q w e r t y u i o p` and the
 rows around it; the layout is made for a Finnish keyboard, and a US one lacks
-the keys `ö` and `ä`. In an otonal or utonal song all seventeen notes of the scale
+the keys `ö` and `ä`. In an otonal or utonal song all sixteen notes of the scale
 are on keys, in two layouts that run in parallel: each key holds a note of otonal and one of utonal (neither is the other reversed; spellings as in
 [extended-diamond.md](extended-diamond.md)). The keys of the `q` row and the number row play a note with its
 chord on a group track; the bottom row and the home row play roots alone (below). The number row is
 staggered, so a key on it sits between two keys of the `q` row. The `q` row has the seven notes of the scale's core with
 its principal tritone between F and G on `q w e r t y u i`, then
-the tonic and the next note of the row an octave up on `o p`. The number row has the other nine notes in rising
-order, then the first two of them an octave up on `0` and `+`.
+the tonic and the next note of the row an octave up on `o p`. The number row has the other eight notes in rising
+order on `1` to `8`; `9`, `0` and `+` play nothing.
 
 | Key | `q` | `w` | `e` | `r` | `t` | `y` | `u` | `i` | `o` | `p` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | otonal | C | D♯ | E | F | F♯↑ | G | A | A♯↑ | C′ | D♯′ |
 | utonal | C | E𝄫 | E♭ | F | G♭↓ | G | A♭ | B𝄫 | C′ | E𝄫′ |
 
-| Key | `1` | `2` | `3` | `4` | `5` | `6` | `7` | `8` | `9` | `0` | `+` |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| otonal | D♭↓ | D | D𝄪 | F↓ | F↑ | F𝄪 | G𝄪 | B♭ | B | D♭↓′ | D′ |
-| utonal | D♭↓ | D↓ | F𝄫 | G𝄫 | G↓ | A𝄫 | A♭↑ | B♭↓ | B | D♭↓′ | D↓′ |
+| Key | `1` | `2` | `3` | `4` | `5` | `6` | `7` | `8` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| otonal | D♭↓ | D | D𝄪 | F↓ | F𝄪 | G𝄪 | B♭ | B |
+| utonal | D♭↓ | D↓ | F𝄫 | G𝄫 | A𝄫 | A♭↑ | B♭↓ | B |
 
 The number row is in order of pitch, so its keys are not always between the notes beside them on the `q` row. The dead key `´` plays nothing.
-D♭↓ and B (`1` and `9`) are the same names and the same 53-EDO keys in both scales, and stand for a different ratio in each: D♭↓ is 15/14 in otonal and 16/15 in utonal.
-The supporting notes of the scale and the notes that chords borrow from the other one have no key. Where two notes of a scale share a key of a coarser tuning,
+D♭↓ and B (`1` and `8`) are the same names and the same 53-EDO keys in both scales, and stand for a different ratio in each: D♭↓ is 15/14 in otonal and 16/15 in utonal.
+The supporting notes have no key. Where two notes of a scale share a key of a coarser tuning,
 each keyboard key still plays its own ratio.
 
 **Root keys.** The bottom row `z x c v b n m , . -` plays the roots of `q w e r t y u i o p`, and the home row
-`a s d f g h j k l ö ä` the roots of `1 2 3 4 5 6 7 8 9 0 +`, each the note of the chord key it lies under. A root is never completed to a chord, so a left hand can play the root and a
+`a s d f g h j k` the roots of `1 2 3 4 5 6 7 8`, each the note of the chord key it lies under. A root is never completed to a chord, so a left hand can play the root and a
 right hand the chord. The root keys, the bass keys, sound two octaves below the chord keys (a harmonic seventh is the overtones 4 to 7 of the note two octaves
 below its root, so the root key plays the chord's fundamental), whatever the keyboard's octave. A root held under a chord key is not turned
 over or merged into the chord: the chord stays as the key gives it.
@@ -1178,7 +1178,7 @@ octave up where keys remain; Phrygian tonos has ten degrees and fills the row.
 A song with any other scale (or none) keeps the layout that does not follow
 the scale. The layouts of the Pythagorean scales, Rāst and the layout for no scale
 give fixed notes named from C, so in a key other than C they are not transposed. The Launchpad's step view steps through
-all seventeen notes of the scale.
+all sixteen notes of the scale.
 
 ## Terminal
 

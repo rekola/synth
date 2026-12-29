@@ -109,13 +109,12 @@ inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale)
         return "C'";
     }
   } else if (scale == Scale::OTONAL || scale == Scale::UTONAL) {
-    // The scale's seventeen degrees, on a Finnish keyboard. The keys of the q row and the number
+    // The scale's sixteen degrees, on a Finnish keyboard. The keys of the q row and the number
     // row play a note's chord on a group track; the bottom row and the home row play roots
     // alone (rootKeyName()). The q row has the seven notes of the core with the principal tritone
     // (otonal F♯↑, utonal G♭↓) between F and G on q w e r t y u i, then the tonic and the next
-    // note of the row an octave up on o p. The number row has the other nine in rising order on
-    // 1 to 9, then the first two of them an octave up on 0 and +. The gamut's supporting notes
-    // have no key.
+    // note of the row an octave up on o p. The number row has the other eight in rising order on
+    // 1 to 8. The gamut's supporting notes have no key.
     const bool otonal = scale == Scale::OTONAL;
     switch (key) {
       case 'q':
@@ -147,19 +146,13 @@ inline const std::string_view keyToMidiNote(int key, Tuning tuning, Scale scale)
       case '4':
         return otonal ? "F↓" : "G𝄫";
       case '5':
-        return otonal ? "F↑" : "G↓";
-      case '6':
         return otonal ? "F𝄪" : "A𝄫";
-      case '7':
+      case '6':
         return otonal ? "G𝄪" : "A♭↑";
-      case '8':
+      case '7':
         return otonal ? "B♭" : "B♭↓";
-      case '9':
+      case '8':
         return "B";
-      case '0':
-        return "D♭↓'";
-      case '+':
-        return otonal ? "D'" : "D↓'";
     }
   } else {
     // A scale with no layout of its own plays this one (the layout the earlier
@@ -224,24 +217,18 @@ inline bool keyboardGivesRatios(Scale scale) {
 // The bottom row and the home row of an otonal or utonal layout play roots alone: never completed
 // to a chord on a group track, so a left hand can play the root and a right hand the chord. The
 // bottom row z x c v b n m , . - is the roots of the q row's q w e r t y u i o p, and the home row
-// a s d f g h j k l ö ä the roots of the number row's 1 2 3 4 5 6 7 8 9 0 +. Returns the note's name,
+// a s d f g h j k the roots of the number row's 1 2 3 4 5 6 7 8. Returns the note's name,
 // or empty for a key that is no root.
 inline const std::string_view rootKeyName(int key, Scale scale) {
   if (scale != Scale::OTONAL && scale != Scale::UTONAL) return "";
   static constexpr std::string_view kBottom = "zxcvbnm,.-";
   static constexpr std::string_view kQ = "qwertyuiop";
-  static constexpr std::string_view kHome = "asdfghjkl";
-  static constexpr std::string_view kNumber = "123456789";
-  auto at = key > 0 && key < 128 ? kBottom.find(static_cast<char>(key)) : std::string_view::npos;
-  if (at != std::string_view::npos) return keyToMidiNote(kQ[at], Tuning::EDO53, scale);
-  at = key > 0 && key < 128 ? kHome.find(static_cast<char>(key)) : std::string_view::npos;
-  int chord_key = 0;
-  if (at != std::string_view::npos)
-    chord_key = static_cast<unsigned char>(kNumber[at]);
-  else if (key == 0xF6) chord_key = '0'; // ö
-  else if (key == 0xE4) chord_key = '+'; // ä
-  if (chord_key == 0) return "";
-  return keyToMidiNote(chord_key, Tuning::EDO53, scale);
+  static constexpr std::string_view kHome = "asdfghjk";
+  static constexpr std::string_view kNumber = "12345678";
+  if (key <= 0 || key >= 128) return "";
+  if (auto at = kBottom.find(static_cast<char>(key)); at != std::string_view::npos) return keyToMidiNote(kQ[at], Tuning::EDO53, scale);
+  if (auto at = kHome.find(static_cast<char>(key)); at != std::string_view::npos) return keyToMidiNote(kNumber[at], Tuning::EDO53, scale);
+  return "";
 }
 
 inline bool isRootKey(int key, Scale scale) {

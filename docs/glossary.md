@@ -72,17 +72,8 @@ structure, and is shown beside it.
 
 **Anchor, anchored chord**
 The note a chord is built from, its root, and the chord a note has of its own: the fifth, then the third, then the seventh, in one direction from the
-anchor (3/2, 5/4 and 7/4 above it, or the same below it), each only where the gamut has its exact ratio and the one before is
+anchor (3/2, 5/4 and 7/4 above it, or the same below it), each only where the note's harmonic side has its exact ratio and the one before is
 there. The *preferred* one of a note's two directions is what its key plays (extended-diamond.md, Chords).
-
-**Borrowed chord, borrowed note**
-A borrowed note is one that only the other harmonic side has, in a chord whose root is of the song's scale, otonal or utonal; the chord is a borrowed chord. A supporting note of the
-scale's own side is not borrowed. It is written "(borrowed)" in names,
-and the scale does not change (extended-diamond.md, Native, supporting and borrowed notes).
-
-**Native root, borrowed root**
-A root that the song's scale has, and one that only the other scale has. A chord on a borrowed root is the other scale's, and its name says so:
-"(otonal)" or "(utonal)". The Launchpad plays both, the computer keyboard native ones.
 
 **Hammer-on, hammer-off**
 A note key pressed while another key of the same kind is held (hammer-on), or the newest of two held keys let go (hammer-off). The sounding notes glide to the other key's notes and a row with a glide command is written. See `user-interface.md`, "Hammer-on and hammer-off".
@@ -134,11 +125,12 @@ each slot triggered on the next bar. On a Launchpad it is the pad grid in the
 Live mode (the device's Session button). See launchpad.md and scenes.md.
 
 **Extended Diamond**
-The gamut of the otonal and utonal scales: 67 just ratios of the 7-limit, closed under the mirror r → 2/r. They are the ratios between
-the *identities* 1, 3, 5, 7, 9, 15, 21, 25, 27, 35 and 49, octave-reduced. Thirteen are the
+The gamut of the otonal and utonal scales: 147 just ratios of the 7-limit, closed under the mirror r → 2/r. They are the ratios between
+the twenty *identities* that are products of at most three of 3, 5 and 7 (1, 3, 5, 7, 9, 15 ... 245, 343), octave-reduced: a diamond of the third *order*. The
+second-order one inside it, of products of at most two, has 55 ratios and is the *melodic reference*, from which the roots are chosen. Thirteen are the
 **Diamond**, the 7-limit tonality diamond (every ratio between two of 1, 3,
 5 and 7: 1/1 8/7 7/6 6/5 5/4 4/3 7/5 10/7 3/2 8/5 5/3 12/7
-7/4). In 53-EDO they lie on 47 keys. Its notes are the degrees of the two scales and the supporting notes of their chords. The diamond is Max Meyer's (1929),
+7/4). In 53-EDO they lie on all 53 keys. Its notes are the roots of the two scales and the supporting notes of their chords. The diamond is Max Meyer's (1929),
 and Harry Partch's is its 11-limit form; the extension is the author's own.
 See extended-diamond.md.
 
@@ -204,7 +196,7 @@ fifth. No tuning of a fixed set of notes avoids a comma somewhere.
 
 The otonal and utonal scales (below) are different. The chord a key plays there is built
 from its note by exact intervals, and only from notes the gamut has at those ratios, so no chord asks a note to be two
-pitches. Where the scale lacks the ratio, a supporting note of its side has it, or the chord borrows it from the other side or ends before it. One fixed pitch per note
+pitches. Where the scale lacks the ratio, a supporting note of its side has it, or the chord ends before it. One fixed pitch per note
 therefore serves, whatever the chord, and a song in either
 scale is tuned with the whole Extended Diamond.
 
@@ -308,9 +300,9 @@ the author’s own; the chords have no settled name in the
 just-intonation literature. See otonal and utonal.
 
 **Otonal and utonal**
-Two scales of 17 notes that mirror each other around the tonic (r → 2/r), drawn
+Two scales of 16 notes that mirror each other around the tonic (r → 2/r), drawn
 from the Extended Diamond. A scale is the notes to play and to build chords on; the chords take their notes from the scale's whole
-**harmonic side** of the gamut, 35 ratios. Each grows from a core of seven notes, the
+**harmonic side** of the gamut, 75 ratios, and never from the other side. Each grows from a core of seven notes, the
 **Otonal Core** and the **Utonal Core**. On C the otonal one is the chords
 C E G A♯↑ and F A C D♯ put together, 1/1 7/6 5/4 4/3 3/2 5/3
 7/4, all harmonics (12, 14, 15, 16, 18, 20,
@@ -480,8 +472,8 @@ Where a hammer or pluck meets the string, as a fraction of its length. Modes
 with a node there are not excited: at 1/8, the 8th, 16th and 24th partials.
 
 **Supporting note**
-A note of the Extended Diamond that is on a scale's harmonic side and no degree of the scale. The chords of the scale have it as their own, it is not
-borrowed, and no chord is built on it. Each of otonal and utonal has 18 (extended-diamond.md, The gamut).
+A note of the Extended Diamond that is on a scale's harmonic side and no degree of the scale. The chords of the scale have it as their own,
+and no chord is built on it. Each of otonal and utonal has 59 (extended-diamond.md, The two diamonds).
 
 **Superparticular and superpartient**
 Two classes of ratio in ancient and medieval theory. A superparticular

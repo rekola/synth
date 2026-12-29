@@ -434,8 +434,7 @@ TEST(terminal_ui_outline_info_popup_swallows_the_wheel_and_closes_on_a_click) {
   CHECK(f.text().find("Play note keys to preview") == std::string::npos);
 }
 
-// ? comes with the Shift it is typed with, and with the key without it, where the display reports them: it is the popup's key and no
-// note key, though + plays one.
+// ? comes with the Shift it is typed with, and with the key without it, where the display reports them.
 TEST(terminal_ui_outline_info_opens_with_a_reported_shift) {
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
   f.controller->getSong().setScale(Scale::OTONAL);

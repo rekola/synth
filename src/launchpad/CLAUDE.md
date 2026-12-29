@@ -136,8 +136,8 @@ entry. Defaults to `LIVE`.
   the one kit. A pitched track gets the isomorphic keyboard
   (`LaunchpadLayout::noteForPad()`): the song's key at the anchor pad at this
   device's octave. In 53-EDO the keyboard is the Extended Diamond lattice
-  (`LaunchpadLayout::kGamutLattice`: x = 5 steps, y = 9, tonic at pad (4,2), the same for both scales and provisional; every pitch class
-  of the gamut and every root has a pad) and the pads are coloured over the whole gamut (`latticeNote()`, `latticeColor()`): hue
+  (`LaunchpadLayout::kGamutLattice`: x = 5 steps, y = 9, tonic at pad (4,2), the same for both scales and provisional; every root has a pad, and every step of 53-EDO but the
+  11th above the tonic) and the pads are coloured over the whole gamut (`latticeNote()`, `latticeColor()`): hue
   is the side (otonal magenta, utonal blue, the three shared notes yellow/orange),
   saturation whether it is a root, the song's own and in its core (`LatticeNote::tier`), and a key with several ratios takes the first by `JustScale::keyPriority()`: a degree of the song's scale, one of the other, a supporting note of the song's side, any other. Every pad on a degree is a chord root, one of the other scale with that scale's chord (`chords::scaleOfRoot()`); a supporting note (`!chords::isRoot()`) plays alone, with no closing note, so it clears no written Alto (`chords::Levels::closes()`); on a stack a pad outside the gamut does nothing.
   Which register a chord pad plays is `LaunchpadManager::chordRegister()` alone (the Tenor, provisionally), passed on to the editor and to `ChordPlayer::press()`: neither the pitch of a pad nor a degree without that register changes it. A pad's Tenor replaces the Tenor and the Alto of its row(s) and keeps the Bass and the Soprano: as a key's does (`src/ui/CLAUDE.md`). A pad strikes and never hammers (`ChordPlayer::press()`'s `strikes`, `ActiveKeyboardNote::pad`), and ends a chord line that is under way. Any other tuning keeps the
