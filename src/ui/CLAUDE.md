@@ -371,7 +371,7 @@ covers a command, a key, a pad and autoplay alike.
 ## Arrangement view, Live View, clip grid
 
 - `next-view`/`previous-view` (Tab, Shift+Tab) go round live, arrangement and rack; `arrangement-view`/`live-view`/
-  `rack-view`/`outline-view` select one. `PatternEditor` reads and writes through a
+  `rack-view`/`outline-view` select one. The rack and the messages give the focus back to what had it (`covered_element_`): the clip grid has no note keys. `PatternEditor` reads and writes through a
   `PatternSource`: `ArrangementPatternSource` (the one timeline and placed
   clips, the transport as cursor row) or `ScenePatternSource` (clips directly,
   no locators).

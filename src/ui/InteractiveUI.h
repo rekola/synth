@@ -347,6 +347,8 @@ class InteractiveUI : public UI {
   // Finds the widget under the pointer from the last frame's hit areas.
   cellui::InputDispatcher & dispatcher_;
   std::weak_ptr<cellui::Widget> active_element_;
+  // What had the focus before the rack or the messages took the screen: it gets it back where the next view shows it.
+  std::weak_ptr<cellui::Widget> covered_element_;
   // The *Messages* buffer's view, shown in place of the song's views while that buffer is in front.
   std::shared_ptr<MessagesView> messages_view_;
   bool messages_were_shown_ = false;

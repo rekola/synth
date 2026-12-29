@@ -1787,3 +1787,44 @@ TEST(terminal_ui_a_source_is_routed_from_the_rack_and_shows_under_its_track) {
   CHECK(song.getRoutings(id).empty());
   CHECK(f.text().find("its 1 routing") != std::string::npos);
 }
+// The note keys play the selected group in every view, and still do once the views have gone round: the rack gives the focus
+// back to the pattern editor.
+TEST(terminal_ui_a_selected_group_is_heard_in_every_view) {
+  HeadingFixture h(UI::View::LIVE);
+  const auto parts = h.song.getPlayableTrackIdsUnder(h.stack);
+  const auto plays = [&] {
+    auto & queue = h.f.controller->getPlaybackEventQueue();
+    while (queue.hasEvents()) queue.pop();
+    h.f.press('q');
+    for (int i = 0; i < 10; i++) {
+      h.f.pass(std::chrono::milliseconds(100));
+      h.f.ui->step();
+    }
+    bool heard = false;
+    while (queue.hasEvents()) {
+      auto event = queue.pop();
+      auto * e = dynamic_cast<PlaybackControlEvent *>(event.get());
+      heard |= e && e->getType() == PlaybackControlEvent::PLAY_NOTE && std::find(parts.begin(), parts.end(), e->getParameter1()) != parts.end();
+    }
+    return heard;
+  };
+  const auto group = h.find("◂ group");
+  h.mouse(group, true);
+  h.mouse(group, false);
+  CHECK(h.song.getCurrentTrackId() == h.stack);
+  CHECK(plays());
+  for (const char * way : {"next-view", "previous-view"}) {
+    for (int i = 0; i < 4; i++) {
+      h.f.controller->sendCommand(way);
+      for (int k = 0; k < 3; k++) h.f.ui->step();
+      CHECK(plays());
+    }
+  }
+  h.f.controller->sendCommand("live-view");
+  h.f.controller->sendCommand("view-echo-area-messages");
+  h.f.ui->step();
+  h.f.press('q');
+  h.f.ui->step();
+  CHECK(h.f.terminal.info().focus == "pattern-editor");
+  CHECK(plays());
+}
