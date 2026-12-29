@@ -434,6 +434,35 @@ TEST(terminal_ui_outline_info_popup_swallows_the_wheel_and_closes_on_a_click) {
   CHECK(f.text().find("Play note keys to preview") == std::string::npos);
 }
 
+// ? comes with the Shift it is typed with, and with the key without it, where the display reports them: it is the popup's key and no
+// note key, though + plays one.
+TEST(terminal_ui_outline_info_opens_with_a_reported_shift) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
+  f.controller->getSong().setScale(Scale::OTONAL);
+  for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();
+  f.press(Key::Down);
+  f.press(Key::Down);
+  auto & queue = f.controller->getPlaybackEventQueue();
+  while (queue.hasEvents()) queue.pop();
+  auto send = [&](cellui::Input::Kind kind) {
+    cellui::Input input('?', 0, 0, false, true, false, false, kind);
+    f.terminal.push(cellui::BackendEvent::makeInput(input.withBaseId('+')));
+    f.ui->step();
+  };
+  const auto open = [&] { return f.text().find("Play note keys to preview") != std::string::npos; };
+  send(cellui::Input::Kind::PRESS);
+  CHECK(open());
+  send(cellui::Input::Kind::REPEAT);
+  CHECK(open());
+  send(cellui::Input::Kind::RELEASE);
+  CHECK(open());
+  send(cellui::Input::Kind::PRESS);
+  send(cellui::Input::Kind::REPEAT);
+  send(cellui::Input::Kind::RELEASE);
+  CHECK(!open());
+  while (queue.hasEvents()) CHECK(dynamic_cast<PlaybackControlEvent *>(queue.pop().get()) == nullptr);
+}
+
 // A display that reports key releases (a window, a kitty-protocol terminal)
 // holds a note while its key is down and steps a row per note. One that only
 // reports presses cannot tell a chord from quick taps, so keys arriving
