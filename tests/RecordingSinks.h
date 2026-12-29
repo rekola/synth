@@ -10,9 +10,10 @@ struct RecordingSinks : MeterSink, SpectrumSink, DiracSink, WaveformSink {
   bool takesMeter() const override { return true; }
   bool takesSpectrum() const override { return true; }
   bool takesGrid() const override { return true; }
-  void levels(const std::vector<float> & rms, const std::string & text) override {
+  void levels(const std::vector<float> & rms, const std::string & text, float block_duration_seconds) override {
     last_levels = rms;
     label = text;
+    last_meter_block_duration = block_duration_seconds;
     level_calls++;
   }
   void fft(const std::vector<float> & db, float) override {
@@ -29,5 +30,6 @@ struct RecordingSinks : MeterSink, SpectrumSink, DiracSink, WaveformSink {
 
   std::vector<float> last_levels, last_fft, last_grid, last_samples;
   std::string label;
+  float last_meter_block_duration = 0.0f;
   int level_calls = 0, fft_calls = 0, grid_calls = 0;
 };
