@@ -61,7 +61,7 @@ TEST(level_meter_peak_hold_rises_at_once_holds_then_falls_faster_and_faster) {
   level_meter::PeakHold peak;
   CHECK(peak.update(0.8f, 0.02f) == 0.8f);
   CHECK(peak.update(0.2f, 0.2f) == 0.8f); // holding
-  CHECK(peak.update(0.2f, 0.2f) == 0.8f); // hold runs out during this step
+  CHECK_NEAR(peak.update(0.2f, 0.1f), 0.8f, 1e-5f); // hold runs out
   float first = peak.update(0.2f, 0.1f);
   float second = peak.update(0.2f, 0.1f);
   float third = peak.update(0.2f, 0.1f);
@@ -72,4 +72,48 @@ TEST(level_meter_peak_hold_rises_at_once_holds_then_falls_faster_and_faster) {
   for (int i = 0; i < 20; i++) falling = peak.update(0.2f, 0.5f);
   CHECK_NEAR(falling, 0.2f, 1e-5f);
   CHECK(peak.update(0.9f, 0.01f) == 0.9f);
+}
+
+TEST(level_meter_peak_stays_above_the_bar_during_a_silent_release) {
+  // Exercise both the track and the faster channel-meter bar, at different cadences.
+  for (float release : {level_meter::Ballistics::kReleaseDbPerSecond, 140.0f}) {
+    for (int rate : {30, 60, 120, 200}) {
+      level_meter::Ballistics bar(release);
+      level_meter::PeakHold peak;
+      const float dt = 1.0f / rate;
+      for (int i = 0; i < 2 * rate; ++i) peak.update(level_meter::fraction(bar.update(1.0f, dt)), dt);
+      for (int i = 0; i < 3 * rate; ++i) {
+        float level = level_meter::fraction(bar.update(0.0f, dt));
+        float cap = peak.update(level, dt);
+        CHECK(cap >= level);
+        if (i >= rate / 3 && level > 0.0f) CHECK(cap - level > 0.05f);
+      }
+      CHECK(peak.update(0.0f, dt) == 0.0f);
+    }
+  }
+}
+
+TEST(level_meter_peak_release_is_independent_of_update_partition) {
+  // Cross both the hold expiry and the point where acceleration ends.
+  level_meter::PeakHold coarse, fine;
+  coarse.update(1.0f, 0.0f);
+  fine.update(1.0f, 0.0f);
+  float small = 1.0f;
+  for (int i = 1; i <= 8; ++i) {
+    for (int j = 0; j < 20; ++j) small = fine.update(0.0f, 0.005f);
+    CHECK_NEAR(coarse.update(0.0f, 0.1f), small, 1e-5f);
+  }
+  CHECK(small > 0.0f);
+}
+
+TEST(level_meter_peak_resets_falling_speed_on_capture_and_contact) {
+  level_meter::PeakHold peak;
+  peak.update(1.0f, 0.0f);
+  peak.update(0.0f, 0.8f);
+  CHECK(peak.update(0.95f, 0.01f) == 0.95f); // new peak
+  CHECK(peak.update(0.0f, 0.2f) == 0.95f);
+  peak.update(0.0f, 0.4f);
+  CHECK(peak.update(0.7f, 0.5f) == 0.7f); // fall lands on bar
+  // It can start falling again, but must start from rest.
+  CHECK(peak.update(0.0f, 0.05f) > 0.69f);
 }

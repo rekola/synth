@@ -101,25 +101,35 @@ class Ballistics {
 };
 
 // A peak marker: follows a rising level at once, holds still for a moment, then
-// falls like a dropped weight: the speed starts at nothing and grows, so it
-// leaves the held level gently and is never slower than a bar for long. It
-// lands on the bar and then follows it. Works on a meter's 0..1 fraction, so it
-// doesn't depend on the meter's size.
+// falls gently under gravity up to a terminal speed. In silence the bar's
+// power integration gives a release of about 54 dB/s (before the release-rate
+// limit); the marker must fall more slowly, or it catches the bar on every
+// release. The marker may still land on a sustained or rising bar. Works on
+// the meter's 0..1 fraction, independently of its size.
 class PeakHold {
  public:
   static constexpr float kHoldSeconds = 0.3f;
-  static constexpr float kFallAcceleration = 6.0f; // fractions per second squared
+  static constexpr float kFallAcceleration = 2.0f; // fractions per second squared
+  static constexpr float kMaxFallSpeed = 0.6f; // fractions per second (36 dB/s)
 
   float update(float fraction, float dt_seconds) {
     if (fraction >= held_) {
       held_ = fraction;
       hold_left_ = kHoldSeconds;
       speed_ = 0.0f;
-    } else if (hold_left_ > 0.0f) {
-      hold_left_ -= dt_seconds;
     } else {
-      speed_ += kFallAcceleration * dt_seconds;
-      held_ = std::max(fraction, held_ - speed_ * dt_seconds);
+      // Only the time beyond the hold contributes to the fall (including a
+      // step that crosses its end). Integrate acceleration exactly, splitting
+      // at terminal speed, so the decay does not depend on update cadence.
+      float dt = std::max(0.0f, dt_seconds);
+      float hold = std::min(dt, hold_left_);
+      hold_left_ -= hold;
+      dt -= hold;
+      float accelerating = std::min(dt, (kMaxFallSpeed - speed_) / kFallAcceleration);
+      float next_speed = std::min(kMaxFallSpeed, speed_ + kFallAcceleration * accelerating);
+      float drop = (speed_ + next_speed) * 0.5f * accelerating + next_speed * (dt - accelerating);
+      speed_ = next_speed;
+      held_ = std::max(fraction, held_ - drop);
       if (held_ <= fraction) speed_ = 0.0f;
     }
     return held_;

@@ -81,7 +81,7 @@ printUsage() {
       "\n"
       "User interface:\n"
       "  --ui MODE              auto, terminal, window, vulkan, line or headless (default auto);\n"
-      "                         vulkan is a window on a Vulkan device, in builds with it;\n"
+      "                         auto tries vulkan (a window on a GPU, in builds with it), window, terminal;\n"
       "                         line is a command prompt, edited where it stands on a\n"
       "                         terminal that can be addressed and plain elsewhere\n"
       "                         (TERM=dumb, a teleprinter, a pipe); terminal is any\n"
@@ -486,6 +486,7 @@ int main(int argc, char *argv[]) {
     return 1;
   }
   cellui::Backend * backend = &app->backend();
+  if (const std::string what = backend->description(); !what.empty()) fmt::print(stderr, "Display: {}\n", what);
   if (cadence_pin && backend->linkStatus().cadence.kind != cellui::PresentationKind::GRAPHICAL) {
     fmt::print(stderr, "--cadence-divisor requires a graphical display\n");
     return 1;
