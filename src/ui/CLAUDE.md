@@ -464,9 +464,9 @@ covers a command, a key, a pad and autoplay alike.
   greens, shaded by height via `StyleProvider::levelColor()` like the spectrum's and the heatmap's, its loud
   end lit past white in a picture (`levelLitColor()`) so the window blooms it in the bar's own green, a
   `PeakHold` marker). Clipping is not the bar's to show: a meter has a clip lamp (a `cellui::Lamp`,
-  `cellui/Lamp.h`, which knows nothing of clipping), a large circle one cell wide: grey while the track is not
-  clipping, and when it is the alarm colour lit well past white, which the window blooms like any cell colour past
-  white. A clip is one audio block's and a snapshot is taken every several blocks, so the audio side remembers
+  `cellui/Lamp.h`, which knows nothing of clipping), one cell wide, a round glass in a grey border where the
+  display has pictures and a dot where it has none: grey while the track is not clipping, and when it is the alarm
+  colour lit well past white, which a display that blooms light shows as a glow. A clip is one audio block's and a snapshot is taken every several blocks, so the audio side remembers
   a clip until a snapshot has reported it (`TrackState::snapshotTrackInfo()`, `SongState::takeMasterClipping()`),
   and whoever owns a meter's state holds the lamp lit for `ClipHold::kHoldSeconds` after the last clip it was
   told of. The clip grid draws it in the meter's own column, in the Sends group's last row, above the meter's
