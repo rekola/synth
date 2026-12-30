@@ -10,13 +10,7 @@ no way to make one placement of a reused clip play softer or louder than
 another without editing the clip's own shared content, which would change
 every other placement too.
 
-`ArrangementOps.cpp`'s `mixIntoSampleBackground()` already has a `gain`
-parameter for exactly this reason, with an explicit comment that every
-call site passes `1.0` because "a real per-instance loudness/velocity
-concept doesn't exist yet." This plan adds that concept: a `velocity`
-carried on the instance event itself (`Scene`'s row -> clip placement
-map), not on the `Clip`, so it varies per placement the same way position/
-loop/length already do at the clip level but this deliberately doesn't.
+Store velocity alongside the clip ID in the arrangement’s row-to-instance map so each placement can have its own gain.
 
 Scope: both clip kinds placed via `ArrangementOps::placeClipInstance()`
 and resolved via `resolveInstanceAt()`/`resolveInstanceForBar()` - a note
@@ -33,7 +27,7 @@ persisted instance's does.
 
 Explicitly out of scope: a scene's own inline (non-clip) `Pattern` content
 has no instance to attach this to and isn't touched; `SampleTrack`'s
-always-on background bed (`Scene::getSampleBackgroundContent()`) is a
+always-on background bed (`Arrangement::getSampleBackgroundContent()`) is a
 different concept from a real clip instance and stays at the neutral,
 no-adjustment value.
 
@@ -124,14 +118,7 @@ inline float instanceVelocityToGain(short raw_velocity) {
   quieter than however it was recorded, not just attenuated down from a
   fixed ceiling.
 
-No upper clamp is applied - any resulting boost is subject to whatever
-downstream headroom/clipping protection the mixer already provides for
-any other gain knob in this codebase, the same as `mixIntoSampleBackground()`'s
-own pre-existing `gain` parameter. `±12 dB` (this plan's own chosen
-constant, not derived from anything - a moderate, clearly audible range
-without risking heavy clipping when an already-hot note gets the full
-`+12dB` on top) is easy to retune later; nothing else in this design
-depends on the specific number.
+Check mixer headroom at the proposed +12 dB maximum. Retune the range if necessary.
 
 **A real tracker-style velocity column in `ArrangementGrid`
 (`src/ui/tui/ArrangementGrid.h`/`.cpp`), not a special-purpose nudge
@@ -160,9 +147,9 @@ tint below for continuation). Editing on any bar within an active
 instance's span (not just its leading one) still targets that one
 placement's own underlying event, resolved the same way Backspace/Del
 already locate it today (`active.start_row`) - writes back via
-`Scene::setInstance()` with the resolved clip id unchanged, just the new
+`Arrangement::setInstance()` with the resolved clip id unchanged, just the new
 velocity. A no-op when the cursor's bar has no real instance active
-(`Scene::kStopInstance`/`kNoInstance`), same gating `PatternEditor`'s own
+(`Arrangement::kStopInstance`/`kNoInstance`), same gating `PatternEditor`'s own
 VELOCITY column already has for an undefined note.
 
 This fully replaces any separate nudge-command idea - direct nibble entry
@@ -228,7 +215,7 @@ its own authored level, alongside the new column's exact hex readout.
 - **`ArrangementOps.h`**: new free function `instanceVelocityToGain(short)`
   as above - the one place this conversion is implemented; every other
   site below calls it rather than reimplementing the curve.
-- **`Scene.h`**: `instances_by_track_id_` value type `string` ->
+- **`Arrangement.h`**: `instances_by_track_id_` value type `string` ->
   `ClipInstance{string clip_id; short velocity =
   constants::DEFAULT_VELOCITY;}`. `setInstance()` gains a `velocity =
   constants::DEFAULT_VELOCITY` parameter; `getInstance()`/
@@ -240,10 +227,8 @@ its own authored level, alongside the new column's exact hex readout.
   `ClipInstance` (irrelevant/left default for `kStopInstance`/
   `kNoInstance`). `placeClipInstance()` gains a trailing `short velocity =
   constants::DEFAULT_VELOCITY` parameter, forwarded to
-  `scene.setInstance()` - every existing call site (`Controller.cpp`,
-  tests) keeps compiling unchanged. `mixIntoSampleBackground()`'s callers
-  pass `instanceVelocityToGain(active.velocity)` instead of the hardcoded
-  `1.0f`.
+  `arrangement.setInstance()` - every existing call site (`Controller.cpp`,
+  tests) keeps compiling unchanged. In `mergeClipToBackground()`, pass the placement gain to `mixIntoSampleContent()` on each lap.
 - **`Song.cpp`**: `<instance row="..." velocity="...">clip_id</instance>` -
   reader parses an optional `velocity` attribute (default
   `constants::DEFAULT_VELOCITY`) alongside the existing row/text-content
@@ -302,7 +287,7 @@ its own authored level, alongside the new column's exact hex readout.
   branch. Input: typed hex digits when the cursor is on the velocity
   subcolumn write into the resolved instance's own event (located via
   `active.start_row`, same as Backspace/Del already do) through
-  `Scene::setInstance()`.
+  `Arrangement::setInstance()`.
 
 ## Verification
 

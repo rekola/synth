@@ -1,4 +1,6 @@
-# Commands that still need a screen
+# UI follow-ups
+
+## Commands that still need a screen
 
 The dumb and line prompts run every command `M-x` lists. These do not yet have
 a meaningful textual form:
@@ -16,3 +18,9 @@ a meaningful textual form:
 - Pattern editing (notes, selection, regions, chords) and the clip and arrangement
   grids' cursor movement are presentation-bound.
 - `about` and the outline's details put their text on the status line only.
+
+## Other UI follow-ups
+
+- Explore editing an instrument inside its rack unit.
+- Review tracker separators and icons, high-contrast theme support and reduced-motion behavior for flag, panel and undo transitions.
+- Check modifier reporting across focus and modal changes, especially with both Shift keys held. Decide whether cellui needs to advertise standalone modifier support for the degree graph hint.
