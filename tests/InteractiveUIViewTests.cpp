@@ -3649,7 +3649,7 @@ TEST(musical_control_and_input_do_not_wait_for_a_slow_graphical_cadence) {
   cellui::LinkStatus status;
   status.cadence = cellui::graphicalCadence(50, cellui::RefreshSource::MODE, 100);
   f.terminal.setLinkStatus(status);
-  f.app->settle();
+  f.settleLink();
 
   using Clock = std::chrono::steady_clock;
   // Turns of the application's loop, in real time, until `done` or three seconds have gone.
@@ -3699,6 +3699,7 @@ TEST(the_real_loop_obeys_graphical_divisor_for_three_writers_fed_flat_out) {
   status.cadence = cellui::graphicalCadence(240, cellui::RefreshSource::MODE, 16);
   f.terminal.setLinkStatus(status);
   f.terminal.setQualityPin(cellui::QualityLevel::FULL);
+  f.settleLink();
   auto & meter = static_cast<MeterSlotSink &>(*f.ui->meterSink());
   auto & spectrum = static_cast<SpectrumSlotSink &>(*f.ui->spectrumSink());
   auto & heatmap = static_cast<HeatmapSlotSink &>(*f.ui->diracSink());

@@ -476,10 +476,10 @@ InteractiveUI::~InteractiveUI() {
 void
 InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   // Both independent policies are shown in the info line.
-  backend_.setLinkHandler([this](const cellui::LinkStatus &) {
+  display_connections_.push_back(app_.link_changed.connect([this](const cellui::LinkStatus &) {
     applyProfile();
-    backend_.requestFrame();
-  });
+    app_.requestFrame();
+  }));
   applyProfile();
   // The root plane is the application's; this widget draws on a plane of its own over all of it.
   app_.uiContext()->setAppContext(controller);
