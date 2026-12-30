@@ -2240,6 +2240,7 @@ TEST(the_channel_meter_redraws_after_a_refused_publish_once_the_slot_resumes) {
   root.setCellPixelSize(16, 8);
   cellui::ImageSlot slot(root, 0, 0, 2, 9);
   slot.setAllowed(true);
+  root.refresh(); // the slot takes pictures from the frame after it was opened
   MeterSlotSink sink(slot.writer());
   sink.setLive(true);
   auto shown = [&] {
@@ -2282,6 +2283,7 @@ TEST(graphical_meter_direct_mode_retains_transient_until_the_next_picture) {
   root.setCellPixelSize(16, 8);
   cellui::ImageSlot slot(root, 0, 0, 5, 9);
   slot.setAllowed(true);
+  root.refresh(); // the slot takes pictures from the frame after it was opened
   MeterSlotSink sink(slot.writer());
   sink.setLive(true);
   sink.setDirect(true);
@@ -2308,6 +2310,7 @@ TEST(the_channel_meter_redraws_in_the_new_colours_after_a_theme_change) {
   root.setCellPixelSize(16, 8);
   cellui::ImageSlot slot(root, 0, 0, 2, 9);
   slot.setAllowed(true);
+  root.refresh(); // the slot takes pictures from the frame after it was opened
   MeterSlotSink sink(slot.writer());
   sink.setLive(true);
   sink.levels({0.6f, 0.6f}, "MA");
@@ -2317,12 +2320,14 @@ TEST(the_channel_meter_redraws_in_the_new_colours_after_a_theme_change) {
   uint64_t drawn = sink.drawn();
   styles.applyTheme(cellui::Theme::light());
   root.restyleSlots();
+  root.refresh();
   sink.levels({0.6f, 0.6f}, "MA");
   CHECK(sink.drawn() > drawn);
   root.refresh();
   CHECK(root.images()[0].image->pixels[0] != background);
   drawn = sink.drawn();
   slot.setRect(0, 0, 2, 7);  // a new size, too
+  root.refresh();
   sink.levels({0.6f, 0.6f}, "MA");
   CHECK(sink.drawn() > drawn);
   root.refresh();

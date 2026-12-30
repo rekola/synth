@@ -487,6 +487,11 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   controller->setClock([this] { return app_.now(); });
   setPlane(root_plane_.createChild());
   resize(app_.rows(), app_.cols());
+  // A toolkit widget that changed by itself: a menu closing on a key it took, a tree's last step of scrolling.
+  invalidated_ = app_.widgets().on<cellui::Invalidated>([this](const cellui::Invalidated &, cellui::EventContext &) {
+    redraw_requested_ = true;
+    return cellui::Handled::no;
+  });
   app_.setInputHook([this](const cellui::Input & input) {
     input_arrived_ = true;
     redraw_requested_ = true;
@@ -641,8 +646,8 @@ InteractiveUI::step() {
   readInput();
   tickControls();
   // A frame only when something asked for one, as the frame hook does.
-  bool pending = redraw_requested_ || audio_redraw_requested_;
-  pending |= renderComponents();
+  bool pending = renderComponents();
+  pending |= redraw_requested_ || audio_redraw_requested_;
   pending |= scopePictureFresh();
   pending |= animating();
   if (pending || !stepped_once_) render();
@@ -2434,8 +2439,9 @@ InteractiveUI::startUI(AudioAPI &, MidiInput & midi, LaunchpadIO & launchpad_io)
   // only marks it as woken by the program's own input.
   string waiting_stderr;
   auto & loop = backend_.eventLoop();
+  std::vector<cellui::Connection> sources;
   auto add_source = [&](WaitSet::Group group, cellui::EventLoop::Handler handler) {
-    addWaitGroup(loop, waits, group, std::move(handler));
+    sources.push_back(addWaitGroup(loop, waits, group, std::move(handler)));
   };
   add_source(stderr_group, [&] {
     statCount("fd" + std::to_string(stderr_group));
@@ -2536,14 +2542,14 @@ void InteractiveUI::installTurnHooks() {
   // frame only when something did.
   app_.setFrameHook([this, stats_path]() {
     turn_->last_frame = Clock::now();
-    bool render_pending = redraw_requested_ || audio_redraw_requested_;
-    redraw_requested_ = audio_redraw_requested_ = false;
     auto t2 = std::chrono::steady_clock::now();
     bool components = renderComponents();
     if (stats_path) g_ui_stats["us:renderComponents"] += static_cast<int>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t2).count());
     statCount("frame");
     if (components) statCount("frame:components-asked-redraw");
-    render_pending |= components;
+    // Drawing the components can ask as well.
+    bool render_pending = components || redraw_requested_ || audio_redraw_requested_;
+    redraw_requested_ = audio_redraw_requested_ = false;
     // The meter's picture published since the last frame.
     render_pending |= scopePictureFresh();
     if (animating()) app_.requestAutonomousFrame();
