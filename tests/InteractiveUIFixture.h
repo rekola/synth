@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <sstream>
+#include <thread>
 
 namespace terminal_ui_test {
 
@@ -32,6 +33,13 @@ struct UIFixture {
   std::function<void()> modal_body;
   cellui::Connection modal_turns;
   std::shared_ptr<cellui::ManualClock> manual_clock;
+
+  // Lets a changed link arrive and the frame it asks for go by, which waits for the display's next refresh.
+  void settleLink() {
+    app->settle();
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    app->settle();
+  }
 
   // One turn of the loop `time` later by the UI's own clock, without waiting: frames ease by the clock they are given.
   void pass(std::chrono::milliseconds time) {
