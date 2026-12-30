@@ -54,6 +54,9 @@ placed as instances, stops and scene tempo and signature changes written, fader 
 armed track's notes written at the playhead. It needs the one armed track, and ends with it. Not a clip take, which
 records into one clip of the armed track.
 
+**Articulation profile**
+What a hammer-on does on an instrument: glide for a set time, glide at a set speed, or strike the new note. It belongs to the instrument's definition, not to the song, and only picks the duration that is written; a typed `YGxx` means the same on every instrument.
+
 **Chord**
 Three or more notes sounding together, such as a triad (a root with its third
 and fifth, like C E G). Not to be confused with a keyboard
@@ -76,7 +79,7 @@ anchor (3/2, 5/4 and 7/4 above it, or the same below it), each only where the no
 there. The *preferred* one of a note's two directions is what its key plays (extended-diamond.md, Chords).
 
 **Hammer-on, hammer-off**
-A note key pressed while another key of the same kind is held (hammer-on), or the newest of two held keys let go (hammer-off). The sounding notes glide to the other key's notes and a row with a glide command is written. See `user-interface.md`, "Hammer-on and hammer-off".
+A note key pressed while another key of the same kind is held (hammer-on), or the newest of two held keys let go (hammer-off). The sounding notes glide to the other key's notes, or are struck anew on an instrument whose articulation profile says so, and a row is written, with the glide's duration (`YGxx`) where there is one. See `user-interface.md`, "Hammer-on and hammer-off".
 
 **Harmonic fifteenth, subharmonic fifteenth**
 The six-note chord 8:9:10:12:14:15 (C D E G A♯↑ B on C): the harmonic seventh with the 9th and 15th harmonic that the next octave of the series adds. The subharmonic fifteenth is its mirror, 1/8:1/9:1/10:1/12:1/14:1/15, hanging from its first note. It is in the chord palette (extended-diamond.md, The chord library).
@@ -399,6 +402,9 @@ is an underrun (xrun): the device ran dry and the listener hears a gap. See
 How far ahead of the playhead the buffered tracks are rendered (`--render-lead`):
 the song is heard that much later than it is scheduled, and a track that is
 slow to render has that long to catch up before the listener hears a gap.
+
+**Legato**
+Going from one note to the next without a new attack: the sounding voice moves to the new pitch. `YGxx` and `-Gxx` write it (`commands.md`).
 
 **Rack, unit, panel**
 The effects rack is the view that shows the song's devices as its processing

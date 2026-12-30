@@ -1659,6 +1659,7 @@ class Controller {
     int origin_step = -1;
     bool is_overdub = false;
     std::vector<int> group_tracks = {};
+    std::map<int, int> strikes = {}; // by note column: the live clock's step of the last note the take struck there
   };
   void trimGroupTakes(int group_id);
   void trimTakenClip(int track_id, const ClipRecordingTake & take);

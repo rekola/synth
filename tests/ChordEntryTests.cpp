@@ -2637,6 +2637,79 @@ TEST(while_recording_a_hammer_is_written_on_the_transport_rows) {
   CHECK(f.blank(1) && f.blank(5));
 }
 
+// What the row held before the recording is no strike of it: the hammer's row gets its glide all the same.
+TEST(a_hammer_recorded_over_notes_keeps_its_glide) {
+  ChordFixture f;
+  f.group();
+  {
+    Song::Edit edit(f.controller->getSong(), "test");
+    auto target = resolveEditTarget(f.controller->getSong(), f.track_id, 4);
+    for (int column = 0; column < 8; column++) target.pattern->setNote(target.effective_row, column, Note(200 + column, 100));
+  }
+  f.press(' ');
+  transportAt(f, 0);
+  f.down('q');
+  f.wait();
+  transportAt(f, 4);
+  f.down('r');
+  f.wait();
+  CHECK(glideAt(f, 4) >= 0);
+  f.up('r');
+  f.up('q');
+}
+
+// Struck and glided on within a row, a note is a strike there; a lap later on the same row it glides.
+TEST(a_hammer_on_the_row_of_its_first_key_glides_only_a_lap_later) {
+  for (bool lap : {false, true}) {
+    ChordFixture f;
+    f.group();
+    f.press(' ');
+    transportAt(f, 4);
+    f.down('q');
+    f.wait();
+    if (lap) {
+      transportAt(f, 8);
+      f.advance(std::chrono::seconds(4));
+      transportAt(f, 4);
+    }
+    f.down('r');
+    f.wait();
+    CHECK((glideAt(f, 4) >= 0) == lap);
+    f.up('r');
+    f.up('q');
+  }
+}
+
+// A chord struck over a hammered row takes the glide with the notes it replaces; a note beside it keeps it.
+TEST(a_chord_struck_over_a_hammered_row_takes_its_glide_off) {
+  for (bool beside : {false, true}) {
+    ChordFixture f;
+    f.group();
+    f.press(' ');
+    transportAt(f, 0);
+    f.down('q');
+    f.wait();
+    transportAt(f, 4);
+    f.down('r');
+    f.wait();
+    transportAt(f, 6);
+    f.up('r');
+    f.up('q');
+    f.wait();
+    CHECK(glideAt(f, 4) >= 0);
+    if (beside) {
+      Song::Edit edit(f.controller->getSong(), "test");
+      auto target = resolveEditTarget(f.controller->getSong(), f.track_id, 4);
+      target.pattern->setNote(target.effective_row, 0, Note(kC - kBassOffset, 100));
+    }
+    transportAt(f, 4);
+    f.down('q');
+    f.wait();
+    CHECK((glideAt(f, 4) >= 0) == beside);
+    f.up('q');
+  }
+}
+
 // A key hammered on late in a row still brings its note all the way when the song is played: the recorded cells, played by a
 // sine, end on the note the key gave.
 TEST(a_hammer_recorded_late_in_a_row_reaches_its_note) {
@@ -4845,6 +4918,52 @@ TEST(a_group_take_resolves_one_duration_per_instrument_track) {
   if (codes.count(trombone)) CHECK(codes.at(trombone) == pitch_glide::defaultCode());
   f.upShift('r');
   f.upShift('q');
+}
+
+// Overdubbing a clip, a hammer over its old notes is recorded as the glide it sounds, and a chord struck over it as a strike.
+TEST(a_group_take_records_glides_and_strikes_over_old_notes) {
+  RegisterFixture f(Writing::TAKE);
+  f.fill({});
+  {
+    Song::Edit edit(f.controller->getSong(), "test");
+    f.controller->getSong().setRecordQuantize(false);
+  }
+  f.putChord(3);
+  f.at(1, 0.1);
+  f.downPlain('q');
+  f.wait();
+  f.events(PlaybackControlEvent::PLAY_NOTE);
+  f.at(3, 0.1);
+  f.downPlain('r');
+  f.wait();
+  std::set<int> tracks;
+  auto & queue = f.controller->getPlaybackEventQueue();
+  while (queue.hasEvents()) {
+    auto event = queue.pop();
+    if (!event || event->getType() != PlaybackControlEvent::GLIDE_NOTE) continue;
+    tracks.insert(event->getParameter1());
+    CHECK(pitch_glide::rowCode(f.patternOf(event->getParameter1()), 3) == event->getParameter4());
+  }
+  CHECK(!tracks.empty());
+  f.at(5, 0.1);
+  f.upPlain('r');
+  f.upPlain('q');
+  f.wait();
+  // Other notes of the row's tracks are not of the hammer.
+  for (int id : tracks) {
+    Song::Edit edit(f.controller->getSong(), "test");
+    auto pattern = f.patternOf(id);
+    const auto notes = pattern.getNotes(3);
+    for (int column = 0; column < static_cast<int>(notes.size()); column++) {
+      const auto value = notes[static_cast<std::size_t>(column)].getValue();
+      if (value >= 200) pattern.deleteNote(3, column);
+    }
+  }
+  f.at(3, 0.1);
+  f.downPlain('r');
+  f.wait();
+  for (int id : tracks) CHECK(pitch_glide::rowCode(f.patternOf(id), 3) < 0);
+  f.upPlain('r');
 }
 
 // In a row with room for them the notes keep their spread.

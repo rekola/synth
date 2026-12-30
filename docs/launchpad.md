@@ -297,7 +297,7 @@ track that sounds it; the clips loop at one length. Pressing the slot again stop
 already holds clips launches them. A scene button treats the group's tracks the same way, and picking one of them in the
 Record Arm picker disarms the group. A chord is recorded whole on the row its pad or
 key was pressed on, though its notes start a little apart: without quantizing, their delays say when, and a delay ends with its
-row. The glides of the computer keyboard's hammer-ons are recorded as new notes.
+row. The computer keyboard's hammer-ons are recorded with their glides (`YGxx` in `commands.md`).
 
 ### Session Record (98)
 

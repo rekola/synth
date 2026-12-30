@@ -284,14 +284,21 @@ class VoiceState : public TreeNode<VoiceState> {
     }
   }
 
-  // A note chain can glide only if all of its sound-producing children can.
-  // Pitched leaves opt in; an effect wrapper or SF2 region group delegates.
-  virtual bool supportsPitchGlide() const {
-    if (getChildren().empty()) return false;
-    for (const auto & [id, child] : getChildren())
-      if (!child->supportsPitchGlide()) return false;
-    return true;
+  // What a pitch glide does to the voice. A layer with no pitch has no say in what the others do.
+  enum class PitchBend { UNPITCHED,
+                         FIXED,
+                         BENDS };
+  // Of a group: it bends if a layer does and no pitched layer would stay behind.
+  virtual PitchBend pitchBend() const {
+    auto bend = PitchBend::UNPITCHED;
+    for (const auto & [id, child] : getChildren()) {
+      const auto own = child->pitchBend();
+      if (own == PitchBend::FIXED) return own;
+      if (own == PitchBend::BENDS) bend = own;
+    }
+    return bend;
   }
+  bool supportsPitchGlide() const { return pitchBend() == PitchBend::BENDS; }
 
   // The actual voice owns its original pitch, the current target identity and
   // rate. A column can also contain old release tails, which must never inherit

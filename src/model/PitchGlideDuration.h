@@ -57,4 +57,21 @@ void writeRow(PatternType & pattern, int row, int code) {
   else pattern.setCommand(row, column, command);
 }
 
+// Whether every note of a row is a new strike, `struck(column)` saying so of a column's. A YG left there from what the row had
+// before would glide them.
+template <typename PatternType, typename Struck>
+bool onlyStrikes(const PatternType & pattern, int row, Struck struck) {
+  const auto notes = pattern.getNotes(row);
+  for (size_t i = 0; i < notes.size(); ++i)
+    if (notes[i].isNoteOn() && !struck(static_cast<int>(i))) return false;
+  return true;
+}
+
+template <typename PatternType>
+void eraseRow(PatternType & pattern, int row) {
+  const auto commands = pattern.getCommandsAt(row);
+  for (size_t i = commands.size(); i > 0; --i)
+    if (commands[i - 1].isDurationPitchGlide()) pattern.deleteCommand(row, static_cast<int>(i - 1));
+}
+
 } // namespace pitch_glide

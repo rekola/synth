@@ -643,6 +643,18 @@ private:
   void writeReleaseOff(int row, int track_id, int column, int delay, NoteOwner owner);
   // Controller::claimNoteColumn() for a column of the track, or of the group's stack.
   void claimColumn(int track_id, int column, NoteOwner owner);
+  // The notes the held keys struck, by (track, note column): where they were written, and when.
+  struct Strike {
+    RowAddress row;
+    std::chrono::steady_clock::time_point time;
+  };
+  std::map<std::pair<int, int>, Strike> strikes_;
+  bool transportRuns() const; // and gives the rows of what is entered
+  void noteStruck(int track_id, RowAddress row, int column);
+  // Whether the note there is one of them, and not what the row held before, also a lap ago.
+  bool struckHere(int track_id, RowAddress row, int column) const;
+  // Takes a glide duration left on a row off the tracks of these columns whose notes are all new strikes.
+  void dropStaleGlides(int track_id, RowAddress row, const std::vector<int> & columns);
   bool ownsColumn(int track_id, int column, NoteOwner owner) const;
   // A chord key whose notes another entry has taken the place of: down as a key, it owns nothing.
   void supersedeChordKeys();
