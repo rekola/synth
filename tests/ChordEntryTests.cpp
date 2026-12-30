@@ -1,6 +1,7 @@
 #include "../src/model/PitchGlideDuration.h"
 #include "../src/launchpad/PressureFloor.h"
 #include "TestFramework.h"
+#include "Sf2Fixture.h"
 
 #include "DriverUIFixture.h"
 #include "InteractiveUIFixture.h"
@@ -34,6 +35,7 @@
 #include "../src/ambisonic/Mixer.h"
 #include "../src/ambisonic/MixerFactory.h"
 #include "../src/instruments/Oscillator.h"
+#include "../src/instruments/GenericInstrument.h"
 #include "../src/state/SongState.h"
 
 #include <cellui/Graph.h>
@@ -119,6 +121,13 @@ struct ChordFixtureOn : Host {
     controller->getSong().setScale(scale);
     ui->step();
     track_id = controller->getSong().getCurrentTrackId();
+    // These are chord-assignment and gesture tests, not piano articulation
+    // tests. Use a known bend-capable oscillator regardless of the host font.
+    auto & song = controller->getSong();
+    song.addInstrument(std::make_unique<Oscillator>(WaveformType::SINE));
+    song.editTrack(track_id, [](Track & track) { static_cast<InstrumentTrack &>(track).setInstrumentId(1); });
+    song.removeInstrument(0);
+    ui->step();
     if (armed) arm(); // notes are only written armed
   }
   int track_id = -1;
@@ -2325,6 +2334,78 @@ int landing(const V &, const V &) { return 1; }
 const V kChordC = {C, E, G, Asu, 53 + C};
 const V kChordF = {F, A, 53 + C, 53 + Ds, 53 + F};
 } // namespace
+
+// Instrument-owned profiles are resolved for the actual pool slot. Test
+// both step entry and its live monitor against synthetic GM presets.
+TEST(automatic_step_hammers_use_the_instruments_profile_and_record_the_same_code) {
+  const auto path = (std::filesystem::path(TESTS_SCRATCH_DIR) / "hammer_profile.sf2").string();
+  sf2fixture::writeMinimalSf2(path, {{"Keys", 0, {}, {}}, {"Strings", 25, {}, {}}, {"Trumpet", 56, {}, {}}, {"Brass", 57, {}, {}}});
+  InstrumentProvider provider;
+  provider.loadSoundFont(path);
+  for (const auto & [name, code] : std::vector<std::pair<std::string, int>>{
+         {"piano.acoustic.grand", -1},
+         {"guitar.acoustic.steel", pitch_glide::encode(120.0 * std::log2(4.0 / 3.0))},
+         {"brass.trumpet", pitch_glide::encode(PitchArticulation::brassSlur().value)},
+         {"brass.trombone", pitch_glide::defaultCode()}}) {
+    ChordFixture f;
+    auto & song = f.controller->getSong();
+    auto instrument = std::make_unique<GenericInstrument>();
+    instrument->setFrom(name);
+    instrument->prepare(provider);
+    song.addInstrument(std::move(instrument));
+    song.editTrack(f.track_id, [](Track & track) { static_cast<InstrumentTrack &>(track).setInstrumentId(1); });
+    f.group();
+    f.down('z'); // C
+    f.wait();
+    heard(f);
+    f.down('v'); // F, 4/3 above the first pitch (about 498 cents)
+    f.wait();
+    const auto on = heard(f);
+    CHECK(glideAt(f, 1) == code);
+    if (code < 0) CHECK(on.glided.empty() && on.struck.size() == 1);
+    else {
+      CHECK(on.struck.empty() && on.glided.size() == 1);
+      CHECK(on.rate == code);
+    }
+    f.up('v');
+    f.up('z');
+    f.wait();
+  }
+}
+
+TEST(speed_profile_uses_corrected_pitch_and_the_previous_dispatched_motion) {
+  const auto path = (std::filesystem::path(TESTS_SCRATCH_DIR) / "hammer_profile_ratios.sf2").string();
+  sf2fixture::writeMinimalSf2(path, {{"Strings", 25, {}, {}}});
+  InstrumentProvider provider;
+  provider.loadSoundFont(path);
+  ChordFixture f;
+  auto & song = f.controller->getSong();
+  song.setTuning(Tuning::EDO12);
+  auto instrument = std::make_unique<GenericInstrument>();
+  instrument->setFrom("guitar.acoustic.steel");
+  instrument->prepare(provider);
+  song.addInstrument(std::move(instrument));
+  song.editTrack(f.track_id, [](Track & track) { static_cast<InstrumentTrack &>(track).setInstrumentId(1); });
+
+  auto & player = f.controller->chordPlayer();
+  std::optional<hammer::PitchMotion> motion;
+  const auto start = hammer::PitchMotion::Time{};
+  const auto higher = ratioIndex(Ratio{9, 5}), lower = ratioIndex(Ratio{7, 4});
+  const int value = 70; // same 12-EDO step, different corrected pitches
+  const auto codes = player.hammerCodes(f.track_id, {{0, value, value, higher, lower, &motion}}, start);
+  const int code = codes.at(f.track_id);
+  CHECK(code == pitch_glide::encode(4.9)); // 49 cents at 10,000 cents/s
+  CHECK(motion.has_value());
+  if (!motion) return;
+  CHECK_NEAR(motion->from - motion->to, 49.0, 0.001);
+  const auto interrupted = start + std::chrono::milliseconds(2);
+  const double current = motion->at(interrupted), initial = motion->from;
+  const int back = player.hammerCodes(f.track_id, {{0, value, value, lower, higher, &motion}}, interrupted).at(f.track_id);
+  CHECK(back == pitch_glide::encode(std::abs(current - initial) / 10.0));
+  CHECK(back > 0 && back < code);
+  CHECK_NEAR(motion->to, initial, 1e-6);
+  CHECK_NEAR(motion->from, current, 1e-6);
+}
 
 // A chord key pressed while another is held bends the notes to its chord on a new row, and releasing it bends them back.
 TEST(a_chord_key_hammered_on_and_off_writes_a_row_for_each_and_glides) {
@@ -4711,6 +4792,59 @@ TEST(a_group_take_records_the_live_glide_code_and_preserves_a_same_row_strike) {
     f.upPlain('r');
     f.upPlain('q');
   }
+}
+
+TEST(a_group_take_resolves_one_duration_per_instrument_track) {
+  const auto path = (std::filesystem::path(TESTS_SCRATCH_DIR) / "take_profile.sf2").string();
+  sf2fixture::writeMinimalSf2(path, {{"Strings", 25, {}, {}}, {"Brass", 57, {}, {}}});
+  InstrumentProvider provider;
+  provider.loadSoundFont(path);
+  RegisterFixture f(Writing::TAKE);
+  auto & song = f.controller->getSong();
+  const int guitar = f.parts[2], trombone = f.parts[3];
+  for (const auto & [id, name] : std::vector<std::pair<int, std::string>>{
+         {guitar, "guitar.acoustic.steel"}, {trombone, "brass.trombone"}}) {
+    auto instrument = std::make_unique<GenericInstrument>();
+    instrument->setFrom(name);
+    instrument->prepare(provider);
+    const int index = static_cast<int>(song.getInstrumentPool().getInstruments().size());
+    song.addInstrument(std::move(instrument));
+    song.editTrack(id, [&](Track & track) { static_cast<InstrumentTrack &>(track).setInstrumentId(index); });
+  }
+  f.fill({});
+  song.setRecordQuantize(false);
+  f.at(1, 0.1);
+  f.downShift('q');
+  f.wait();
+  f.events(PlaybackControlEvent::PLAY_NOTE);
+  f.at(2, 0.1);
+  f.downShift('r');
+  f.wait();
+  std::map<int, double> furthest;
+  std::map<int, int> codes;
+  auto & queue = f.controller->getPlaybackEventQueue();
+  while (queue.hasEvents()) {
+    auto event = queue.pop();
+    if (!event || event->getType() != PlaybackControlEvent::GLIDE_NOTE) continue;
+    const int id = event->getParameter1();
+    auto pattern = f.patternOf(id);
+    const int column = ChordStack::writtenColumn(event->getParameter2());
+    const auto from = pattern.getNote(1, column);
+    const auto to = pattern.getNote(2, column);
+    CHECK(from.isNoteOn() && to.isNoteOn());
+    const double distance = std::abs((to.getValue() - from.getValue()) * 1200.0 / 53.0 +
+                                     to.getTuningCorrectionCents() - from.getTuningCorrectionCents());
+    furthest[id] = std::max(furthest[id], distance);
+    const int code = event->getParameter4();
+    if (codes.count(id)) CHECK(codes.at(id) == code);
+    codes[id] = code;
+    CHECK(pitch_glide::rowCode(pattern, 2) == code);
+  }
+  CHECK(codes.count(guitar) && codes.count(trombone));
+  if (codes.count(guitar)) CHECK(codes.at(guitar) == pitch_glide::encode(furthest.at(guitar) / 10.0));
+  if (codes.count(trombone)) CHECK(codes.at(trombone) == pitch_glide::defaultCode());
+  f.upShift('r');
+  f.upShift('q');
 }
 
 // In a row with room for them the notes keep their spread.

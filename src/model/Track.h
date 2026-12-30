@@ -12,11 +12,13 @@
 #include "ParameterDescriptor.h"
 #include "Routing.h"
 #include "Tuning.h"
+#include "PitchArticulation.h"
 
 #include <span>
 #include <string_view>
 #include <vector>
 #include <memory>
+#include <optional>
 
 class Track : public StatefulSongObject {
  public:
@@ -64,6 +66,19 @@ class Track : public StatefulSongObject {
   // sets an explicit extent on the track.
   virtual float getDefaultExtent() const {
     return getChildren().empty() ? 0.0f : getChildren()[0]->getDefaultExtent();
+  }
+
+  // Code-defined automatic legato of the sound. Library definitions may
+  // set a policy once, before registration; it is not a song parameter.
+  PitchArticulation pitchArticulation() const {
+    return articulation_ ? *articulation_ : defaultPitchArticulation();
+  }
+  void setPitchArticulation(PitchArticulation profile) { articulation_ = profile; }
+
+  // Wrappers forward the sound's default; an arbitrary multi-layer synth
+  // without a separate library profile keeps the common default.
+  virtual PitchArticulation defaultPitchArticulation() const {
+    return getChildren().size() == 1 ? getChildren()[0]->pitchArticulation() : PitchArticulation{};
   }
 
   // The string a UI should show for this node - never persisted, purely
@@ -233,6 +248,7 @@ class Track : public StatefulSongObject {
   bool defaultCollapsed() const { return type_ == TrackType::EFFECT || type_ == TrackType::MASTER; }
 
   TrackType type_;
+  std::optional<PitchArticulation> articulation_;
   bool collapsed_ = false;
   float defaultSendDb() const { return type_ == TrackType::MASTER ? 0.0f : -100.0f; }
   SendLevels sends_ = type_ == TrackType::MASTER ? SendLevels{ 1.0f, 1.0f, 1.0f } : SendLevels{};

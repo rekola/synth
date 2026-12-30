@@ -5615,6 +5615,7 @@ std::vector<PatternEditor::Ended> PatternEditor::endBassTenors(int track_id) {
     }
     held.mid_columns.clear();
     held.mid_values.clear();
+    held.mid_ratios.clear();
     held.root = false;
     held.owner = 0;
   }
@@ -5863,12 +5864,14 @@ void PatternEditor::writeStack(int track_id, RowAddress row, int first_column, c
   const ChordPlayer::Together together(controller.chordPlayer());
   held->mid_columns.resize(values.size());
   held->mid_values.resize(values.size(), -1);
+  held->mid_ratios.resize(values.size());
   for (size_t i = 0; i < values.size(); i++) {
     const int column = first_column + static_cast<int>(i);
     if (held->mid_values[i] == values[i] && held->mid_columns[i] == column) continue;
     if (monitoring && held->mid_values[i] >= 0) controller.chordPlayer().stopNote(track_id, held->mid_columns[i]);
     held->mid_columns[i] = column;
     held->mid_values[i] = values[i];
+    held->mid_ratios[i] = columns[i] ? std::optional<std::size_t>(columns[i]->ratio) : std::nullopt;
     if (const auto & placed = columns[i]; placed && monitoring) controller.chordPlayer().sendNote(track_id, column, values[i], velocity * used[i].percent / 100, false, ratioCorrectionCents(song.getTuning(), song.getScale(), placed->ratio), used[i].seconds);
   }
 }
@@ -6248,6 +6251,7 @@ bool PatternEditor::startHammerLine(HammerLine & line, bool bass, int track_id, 
       slot.written = base->mid_columns[i];
       if (base->mid_values[i] >= 0) {
         slot.value = base->mid_values[i];
+        if (i < base->mid_ratios.size()) slot.ratio = base->mid_ratios[i];
         slot.live = base->mid_columns[i];
       }
       line.slots.push_back(slot);
@@ -6366,10 +6370,35 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
   // The Bass column of a Tenor's line is not its own: no note is placed there.
   const std::ptrdiff_t own = bass && line.shifted ? chords::kBassColumns : 0;
   auto moves = hammer::planTransition(sounding, aimed, own, getController().chordPlayer().voiceLeading(), shift);
-  const int code = pitch_glide::defaultCode();
+  auto & player = controller.chordPlayer();
+  auto ratioAt = [&](int value) -> std::optional<std::size_t> {
+    for (const auto & aim : result.columns) {
+      if (aim && aim->value == value) return aim->ratio;
+    }
+    return std::nullopt;
+  };
+  if (line.motion_transport && *line.motion_transport != transport_owns_row) {
+    for (auto & slot : line.slots) slot.motion.reset();
+  }
+  line.motion_transport = transport_owns_row;
+  std::vector<ChordPlayer::HammerPitch> pitches;
+  for (size_t i = 0; i < moves.size(); ++i) {
+    auto & slot = line.slots[i];
+    if (moves[i].glides())
+      pitches.push_back({slot.written, *moves[i].from, *moves[i].to, slot.ratio, ratioAt(*moves[i].to), &slot.motion});
+  }
+  // Step entry has its own authored timeline, independently of how long
+  // the user waits between keys. Running transport uses the gesture clock.
+  // The one selected code is also used for monitoring the written entry.
+  const int step = std::max(1, edit_step_size);
+  std::optional<hammer::PitchMotion::Time> when;
+  if (!transport_owns_row) {
+    const double seconds = line.rows * step * 15.0 / std::max<int>(song.getTempo(), 1);
+    when = hammer::PitchMotion::Time{} + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
+  }
+  const auto codes = player.hammerCodes(line.track_id, pitches, when);
 
   // The row: the transport's, or one edit step below the last.
-  const int step = std::max(1, edit_step_size);
   const RowAddress row = transport_owns_row ? source_->cursor() : source_->advance(line.first_row, line.rows * step);
   const int delay = transport_owns_row ? info.getCurrentDelay() : 0;
   if (row.block < source_->blockCount() && row.row >= 0) {
@@ -6398,7 +6427,8 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
               const int leaf = noteColumnOf(song, line.track_id, line.slots[i].written).first;
               // With a track-wide command, a row of same-row strike
               // replacements alone must not become a glide.
-              gliding_tracks[leaf] |= !transport_owns_row || !previous[i].isNoteOn();
+              if (codes.at(leaf) >= 0)
+                gliding_tracks[leaf] |= !transport_owns_row || !previous[i].isNoteOn();
             }
             setNoteAt(line.track_id, row, line.slots[i].written, note);
             claimColumn(line.track_id, line.slots[i].written, line.owner);
@@ -6417,7 +6447,7 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
       int command_row = 0;
       if (auto pattern = grid->obtainCommands(leaf, row.row, command_row)) {
         if (new_target || pitch_glide::rowCode(pattern, command_row) >= 0)
-          pitch_glide::writeRow(pattern, command_row, code);
+          pitch_glide::writeRow(pattern, command_row, codes.at(leaf));
       }
     }
   }
@@ -6438,19 +6468,16 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
     }
     return std::nullopt;
   };
-  auto ratioAt = [&](int value) -> std::optional<std::size_t> {
-    for (const auto & aim : result.columns) {
-      if (aim && aim->value == value) return aim->ratio;
-    }
-    return std::nullopt;
-  };
   const bool monitoring = controller.isMonitoring(line.track_id);
-  auto & player = controller.chordPlayer();
   for (size_t i = 0; i < moves.size(); i++) {
     auto & slot = line.slots[i];
     const int to = moves[i].to.value_or(0);
     if (moves[i].glides()) {
-      if (monitoring && slot.live >= 0) player.glideNote(line.track_id, slot.live, to, pitch_glide::defaultCode(), correctionAt(to));
+      if (monitoring && slot.live >= 0) {
+        const int code = codes.at(player.hammerLeaf(line.track_id, slot.written));
+        if (code >= 0) player.glideNote(line.track_id, slot.live, to, code, correctionAt(to));
+        else player.sendNote(line.track_id, slot.live, to, constants::DEFAULT_NOTE_ON_VELOCITY, true, correctionAt(to));
+      }
       slot.value = moves[i].to;
       slot.ratio = ratioAt(to);
     } else if (moves[i].ends()) {
@@ -6458,6 +6485,7 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
         if (monitoring) player.stopNote(line.track_id, slot.live);
       }
       slot.value.reset();
+      slot.motion.reset();
       slot.live = -1;
     } else if (moves[i].starts()) {
       slot.value = moves[i].to;

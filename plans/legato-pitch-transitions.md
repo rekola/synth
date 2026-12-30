@@ -1,6 +1,6 @@
 # Reliable legato and instrument-specific pitch transitions
 
-**Status:** revised after independent review (request changes, addressed below). The plan and its implementation share one pull request; the reproducing tests are in, the fixes are not yet.
+**Status:** Phases 1–4 merged in #792. Phase 5 instrument defaults are a follow-up; listening and tuning the provisional defaults remain open.
 **Review baseline:** main `81ecc5d`; initial inspection at `663ccf62`. Recheck current main before each phase.
 
 ## Goal
@@ -106,6 +106,50 @@ First reproduce the review's four engine failures with deterministic tests; thei
 - After listening to phase 4, implement code-defined instrument profiles that derive a YGxx duration either directly or from pitch distance and predefined speed. Validate actual-pitch retargeting and resolved-duration recording for interrupted and uninterrupted bends. No new pattern command or row-gated continuation. Resolve the same policy for both gestures unless a code-only hammer-off override is justified. Tempo-linked defaults, if used, resolve to the explicit recorded wall-clock parameter.
 - Guitar hammer-on/slide tests should compare audible speeds over different intervals; trombone and Aahs/Oohs should reach together with no unwanted attack. Piano and unsupported instruments strike normally. Tune defaults by ear, not universal assumptions about an instrument family. No new profile editor/persistence or physical synthesis overhaul.
 
+#### Initial phase 5 implementation
+
+The resolved SoundFont bank/program and built-in instrument definition
+supply named, code-only presets (see `PitchArticulation.h`). Provisional
+values:
+
+| Profile | Value | Representative instrument |
+| --- | --- | --- |
+| Strike | new attack | acoustic/electric piano, organs, harp, pizzicato, percussion |
+| Keyed slur | 18 ms | clarinet, oboe, flute, accordion |
+| Brass/reed slur | 30 ms | trumpet (including muted), tuba, horn, saxophone |
+| Coordinated glide | 45 ms | trombone, brass/strings ensembles, choir Aahs/Oohs, synth voices/pads |
+| Fretted hammer | 10,000 cents/s | fretted guitar, finger/pick electric bass |
+| Bowed slide | 4,000 cents/s | solo violin, viola, cello, contrabass, fiddle |
+| Fretless slide | 2,400 cents/s | fretless and upright bass; example for continuous string slides |
+
+A valved trumpet's shorter slur approximates its articulation rather than
+pretending it has a trombone slide; the default is not a physical
+simulation or a limit on manual portamento. Each preset is adjustable in
+code. Unclassified instruments retain coordinated 45 ms. Non-GM banks and
+fonts loaded without GM mapping are not classified as GM; drum bank 128
+strikes. Built-in pianos (including modeled FM pianos), organ fallback
+and tinkle bell explicitly choose strike at library construction; generic
+synth oscillators and pads remain bend-capable. No song attribute, second
+command or runtime mutation of shared instrument instances.
+
+The one-child instrument wrapper and GenericInstrument forward the policy;
+a library definition can explicitly choose a preset for a layered sound.
+The voice capability check remains authoritative for all effects, including
+manual YG. For a multi-layer custom instrument without an explicit code
+profile, the default is coordinated 45 ms.
+
+The shared gesture resolver estimates pitch linearly in corrected cents
+using the previously dispatched, encoded duration. It selects a code
+for each actual leaf's farthest-moving note, and uses that code for the
+sound and the write. Step entry estimates along the authored row timeline
+(at the song tempo); a running transport, group take, or preview uses
+the gesture clock. A clock change starts from the previous target. These
+are duration estimates, not an audio-thread pitch read; an arpeggiated
+attack, buffering, swing or tempo automation and a separately timed
+step audition can differ from the estimate. The audio-side exact landing
+contract is unchanged. Hammer-off uses the same profile pending listening.
+No acoustic/physical accuracy or ear-tuned values are claimed.
+
 ## 4. Acceptance criteria and evidence
 
 Automated tests: add the review's five failing cases (before/after evidence), same-step JI transition, delayed/staggered attack, block-size independence and live versus take playback. Cover supported 12/24/31/53-EDO, fine/coarse corrections, note event at 90% of a row, duration zero, an octave and unequal intervals, an instant/rapid A→B→C retarget and A→B→A hammer-off, release/strike in different columns, release tails, common tones, child routing, supported/non-bending instruments, existing G00/GFF and U/D/H, transport jump with live held notes, seek/stop, clip loops, saved pattern/undo/redo, and tempo changes. Preserve existing Bass/Tenor/Alto/closing/Shift and parallel/voice-leading behavior (fix only proven failures).
@@ -123,4 +167,4 @@ Listening and real-time overhead measurement belong in PR evidence, not pass/fai
 
 Accepted: the missing late-row failure, four engine regressions, Additive documentation correction, reduced first-phase scope, per-voice state and capability, one-cell recording policy, shared planner without speculative harmony changes, and phased duration-before-speed approach. Decisions: OFF makes the old voice ineligible even for Gxx; live duration transitions continue across unrelated transport jumps. The user approved YGxx as the sole new command and subsequently requested track-wide scope because note FX are three characters and primarily retain JI; the logarithmic range is settled for the new format, while the code-only default remains provisional until tested by ear. Code-defined speed profiles and asymmetric return are deferred to phase 5, not a second command.
 
-Implementation proceeds in this pull request, one phase after another in small commits. Preserve this document as the design record. No unrelated synthesis or harmony changes.
+Phases 1–4 were implemented in #792; phase 5 is the follow-up #797. Preserve this document as the design record. No unrelated synthesis or harmony changes.

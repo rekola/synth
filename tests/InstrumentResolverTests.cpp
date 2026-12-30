@@ -4,6 +4,8 @@
 #include "../src/instruments/InstrumentProvider.h"
 #include "../src/instruments/SoundFont.h"
 #include "../src/instruments/Oscillator.h"
+#include "../src/instruments/GenericInstrument.h"
+#include "../src/effects/EnvelopeFilter.h"
 #include "../src/instruments/GmInstrumentTable.h"
 #include "../src/instruments/GmInstrumentDescriptions.h"
 
@@ -240,4 +242,33 @@ TEST(every_gm_taxonomy_path_has_exactly_one_description) {
   }
 
   CHECK(description_paths == table_paths);
+}
+
+
+TEST(soundfont_articulation_follows_program_identity_through_library_resolution) {
+  const auto path = (filesystem::path(TESTS_SCRATCH_DIR) / "articulation.sf2").string();
+  writeMinimalSf2(path, {{"Not piano", 0, {}, {}}, {"Not a guitar", 25, {}, {}}, {"Not brass", 57, {}, {}}});
+  InstrumentProvider provider;
+  provider.loadSoundFont(path);
+  GenericInstrument slot;
+  slot.setFrom("guitar.acoustic.steel");
+  slot.prepare(provider);
+  CHECK(slot.pitchArticulation().mode == PitchArticulation::Mode::SPEED);
+  slot.setFrom("brass.trombone");
+  slot.prepare(provider);
+  CHECK(slot.pitchArticulation().mode == PitchArticulation::Mode::DURATION);
+  slot.setFrom("piano.acoustic.grand");
+  slot.prepare(provider);
+  CHECK(slot.pitchArticulation().mode == PitchArticulation::Mode::STRIKE);
+  EnvelopeFilter wrapper;
+  auto child = make_unique<GenericInstrument>();
+  child->setFrom("native:Not a guitar");
+  child->prepare(provider);
+  wrapper.addChild(move(child));
+  CHECK(wrapper.pitchArticulation().mode == PitchArticulation::Mode::SPEED);
+  InstrumentProvider custom;
+  custom.loadSoundFont(path, false); // same numbers, no GM mapping
+  slot.setFrom("native:Not a guitar");
+  slot.prepare(custom);
+  CHECK(slot.pitchArticulation().mode == PitchArticulation::Mode::DURATION);
 }

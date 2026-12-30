@@ -196,3 +196,13 @@ three-character FX column, which can retain its JI correction.
   glide (unless the row is split or the notes use different tracks).
   Recording keeps the last target, preserves same-row note-ons over OFFs,
   and does not add YG merely for a strike replaced within its own row.
+
+
+Automatic keyboard hammers derive the recorded duration from a
+code-defined instrument articulation profile. Brass slurs (trumpet, tuba,
+horn) are shorter than the coordinated trombone/choir/ensemble glide.
+Fretted guitars and basses use a fast pitch-bend speed; bowed and fretless
+strings use slower slide speeds. Keyed winds use short slurs. Pianos,
+organs, percussion and other attack-oriented presets strike instead.
+These are automatic defaults only: explicit YG commands always mean
+the duration specified, regardless of the instrument's keyboard policy.

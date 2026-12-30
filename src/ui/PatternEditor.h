@@ -1,5 +1,6 @@
 #ifndef _PATTERNEDITOR_H_
 #define _PATTERNEDITOR_H_
+#include "../model/Hammer.h"
 
 #include "../model/ChordStack.h"
 #include "UIElement.h"
@@ -473,6 +474,7 @@ private:
     bool root = false;                // a root key's note: a chord key played with it joins it
     std::vector<int> mid_columns;     // a bass key's Tenor: the columns it writes and sounds in
     std::vector<int> mid_values;      // the note sounding in each of them, -1 for none
+    std::vector<std::optional<std::size_t>> mid_ratios; // tuning of the sounding Tenor slots
     NoteOwner owner = 0;              // of the note columns it wrote; 0 once another entry has taken its place
     bool pad = false;                 // a Launchpad pad: no key hammers from it
     int off_column = -1;              // a bass key: the bass column its release ends (-2: it wrote none), else the sounding column
@@ -601,6 +603,7 @@ private:
     int written = -1;         // the note column it is written in
     int live = -1;            // the column it sounds in
     std::optional<std::size_t> ratio; // of the value
+    std::optional<hammer::PitchMotion> motion = std::nullopt;
   };
   struct HammerKey {
     int key;
@@ -616,6 +619,7 @@ private:
     int rows = 1;                // rows written, the first included
     int last_position = -1;      // the transport's row at the last write
     int moved = 0;               // steps the cursor has gone down for the rows written
+    std::optional<bool> motion_transport; // reset estimates when changing the time basis
     std::optional<HammerKey> back; // the key the notes go back to once the release is known not to be a release of all
     std::chrono::steady_clock::time_point back_due;
     bool back_transport = false;

@@ -74,8 +74,10 @@ unique_ptr<Track> makeEnsemblePad(const string & padsynth_preset, int copies, fl
 // Registers `instrument` at `path` under a display name; library instruments
 // have none of their own, so the UI would otherwise show the path's last
 // segment.
-void registerNamed(InstrumentProvider & provider, const string & path, const string & name, unique_ptr<Track> instrument) {
+void registerNamed(InstrumentProvider & provider, const string & path, const string & name, unique_ptr<Track> instrument,
+                   std::optional<PitchArticulation> articulation = std::nullopt) {
   instrument->setName(name);
+  if (articulation) instrument->setPitchArticulation(*articulation);
   provider.registerPath(path, move(instrument));
 }
 
@@ -87,9 +89,11 @@ void registerNamed(InstrumentProvider & provider, const string & path, const str
 // even with no exact SF2 registration at this leaf, and that's a real,
 // intentional fallback of its own - this function only cares whether this
 // exact leaf is unclaimed.
-void registerFallbackPath(InstrumentProvider & provider, const string & path, const string & name, shared_ptr<Track> instrument) {
+void registerFallbackPath(InstrumentProvider & provider, const string & path, const string & name, shared_ptr<Track> instrument,
+                          std::optional<PitchArticulation> articulation = std::nullopt) {
   if (provider.getTaxonomyPaths().count(path)) return;
   instrument->setName(name);
+  if (articulation) instrument->setPitchArticulation(*articulation);
   provider.registerPath(path, move(instrument));
 }
 
@@ -255,7 +259,7 @@ void registerLibraryInstruments(InstrumentProvider & provider) {
   // the key/wind valve stays open, never decaying on its own the way a
   // struck/plucked/bowed instrument does), near-instant attack and a
   // quick release (no swell, no ring-on).
-  registerFallbackPath(provider, "organ.pipe", "Pipe Organ", makeEnvelopePad("church-organ", 0.015f, 0.0f, 0.05f, 1.0f, 0.08f));
+  registerFallbackPath(provider, "organ.pipe", "Pipe Organ", makeEnvelopePad("church-organ", 0.015f, 0.0f, 0.05f, 1.0f, 0.08f), PitchArticulation::strike());
 
   // Synth Strings 2 (string.synth.slow) - NOT String Ensemble 2
   // (string.bowed.ensemble.slow, under the string.bowed.* branch with
@@ -321,7 +325,7 @@ void registerLibraryInstruments(InstrumentProvider & provider) {
                                                                             {2.0f, 1.6f, 4.0f, 1.0f, 0.25f, 10.0f},
                                                                             {3.0f, 2.0f, 0.3f, 0.0f, 0.2f, 12.0f, 0.4f},
                                                                             {14.0f, 0.12f, 0.1f, 0.5f, 0.2f, 20.0f},
-                                                                        }));
+                                                                        }), PitchArticulation::strike());
   // Electric Piano 2 (piano.electric.fm), after E.PIANO 2: a long 1:1 body
   // whose modulator feeds back on itself, a brighter 1:1 pair that fades
   // faster, a clangy 0.51:1 strike gone within a tenth of a second and a
@@ -331,7 +335,7 @@ void registerLibraryInstruments(InstrumentProvider & provider) {
                                                                         {1.0f, 4.0f, 0.0f, 1.0f, 0.21f, 3.3f},
                                                                         {0.51f, 5.0f, 0.03f, 0.5f, 0.1f, 0.4f},
                                                                         {11.0f, 0.25f, 0.25f, 1.5f, 0.085f, 1.5f},
-                                                                    }));
+                                                                    }), PitchArticulation::strike());
   // Electric Grand Piano (piano.electric.grand), after E.GRAND 2: two 1:1
   // pairs, a 3:1 pair with feedback and a 5:1 pair, all fading together so
   // the bright attack settles into a plain tone.
@@ -340,7 +344,7 @@ void registerLibraryInstruments(InstrumentProvider & provider) {
                                                                               {1.002f, 2.0f, 0.9f, 1.0f, 0.25f, 8.0f},
                                                                               {3.0f, 1.2f, 0.9f, -1.0f, 0.15f, 8.0f, 0.25f},
                                                                               {5.0f, 0.6f, 0.9f, 0.5f, 0.08f, 8.0f},
-                                                                          }));
+                                                                          }), PitchArticulation::strike());
   // FX 3 (crystal), after SHIMMER: a held tone whose modulator runs a
   // little flat, a held 15.7:1 sparkle, and a decaying carrier a fifth up
   // with feedback. The voice's lowest carriers play the written note.
@@ -356,13 +360,13 @@ void registerLibraryInstruments(InstrumentProvider & provider) {
                                                                                      {1.0f, 0.0f, 0.0f, 0.0f, 0.26f, 16.0f},
                                                                                      {2.669f, 1.33f, 1.7f, 1486.3f, 0.22f, 16.0f, 0.3f},
                                                                                      {2.669f, 0.73f, 1.7f, 1483.0f, 0.13f, 25.0f},
-                                                                                 }));
+                                                                                 }), PitchArticulation::strike());
 
   // Only takes over piano.acoustic.grand itself when nothing already
   // claimed that exact leaf - the "fallback when the SoundFont has no
   // piano" role; a SoundFont's own grand piano always wins when one is
   // loaded. A song asks for this one directly with <additive preset="piano">.
-  registerFallbackPath(provider, "piano.acoustic.grand", "Additive Grand Piano", additive_piano_envelope());
+  registerFallbackPath(provider, "piano.acoustic.grand", "Additive Grand Piano", additive_piano_envelope(), PitchArticulation::strike());
 
   // Mellotron - tapeDegradation(preset="mellotron") wrapping
   // envelope+padsynth(preset="strings") - a Mellotron "strings" tape is a

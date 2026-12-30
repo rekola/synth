@@ -1850,7 +1850,7 @@ SphericalPosition applyPitchedArcOffset(const SphericalPosition & position, int 
 
 class SoundFontInstrument : public Instrument {
 public:
-  SoundFontInstrument(std::shared_ptr<SoundFontFile> sf, size_t preset) : sf_(sf), preset_(preset) { }
+  SoundFontInstrument(std::shared_ptr<SoundFontFile> sf, size_t preset, PitchArticulation profile) : sf_(sf), preset_(preset) { setPitchArticulation(profile); }
 
   const char * getElementName() const override { return "soundFontInstrument"; }
   std::span<const ParameterDescriptor> getModulatableParameters() const override {
@@ -1867,7 +1867,7 @@ public:
   // generator_overrides_ into SoundFontVoice, which is the only place any
   // of them are actually read (SoundFontVoice::effectiveInitialFilterFc()).
   std::unique_ptr<Instrument> cloneWithOverrides(const std::unordered_map<SF2Generator, float> & overrides) const override {
-    auto clone = std::make_unique<SoundFontInstrument>(sf_, preset_);
+    auto clone = std::make_unique<SoundFontInstrument>(sf_, preset_, pitchArticulation());
     clone->setName(getName());
     clone->generator_overrides_ = overrides;
     return clone;
@@ -2038,7 +2038,13 @@ private:
 
 std::unique_ptr<Instrument>
 SoundFont::createInstrument(size_t preset, const char * name) {
-  auto instrument = make_unique<SoundFontInstrument>(sf_, preset);
+  PitchArticulation profile;
+  if (preset < sf_->presets_.size()) {
+    const auto & identity = sf_->presets_[preset];
+    if (gm_articulation_ || identity.bank == 128)
+      profile = PitchArticulation::generalMidi(identity.bank, identity.preset);
+  }
+  auto instrument = make_unique<SoundFontInstrument>(sf_, preset, profile);
   instrument->setName(name ? name : sf_->getPresetName(preset));
   return instrument;
 }

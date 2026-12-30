@@ -67,6 +67,10 @@ class GenericInstrument : public Instrument {
     return concrete_instrument_ ? concrete_instrument_->getDefaultExtent() : 0.0f;
   }
 
+  PitchArticulation defaultPitchArticulation() const override {
+    return concrete_instrument_ ? concrete_instrument_->pitchArticulation() : PitchArticulation{};
+  }
+
   // Two-step resolution, per docs/instrument-paths.md: an exact literal
   // match (native names, or a not-yet-migrated literal string) first, since
   // that's a stronger signal than a taxonomy-path walk-up would be; only
