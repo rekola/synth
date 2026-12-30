@@ -108,16 +108,35 @@ First reproduce the review's four engine failures with deterministic tests; thei
 
 #### Initial phase 5 implementation
 
-The resolved SoundFont bank/program supplies provisional defaults: GM
-bank 0 piano/chromatic percussion (0–15) strike; fretted guitar (24–30)
-uses 10,000 cents/s; fretless bass (35) uses 2,400 cents/s. The latter is
-a continuous-slide example, not a dedicated slide-guitar patch. Trombone,
-choir Aahs/Oohs, synth voice, and unclassified sounds use 45 ms. Built-in
-FM/other synths without a dedicated profile retain the existing default;
-the voice capability check remains authoritative. Non-GM banks and fonts loaded without GM mapping are not
-classified as GM; drum bank 128 strikes. No note attribute or second
-command. The one-child instrument wrapper and GenericInstrument forward
-the policy. For mixed-layer custom instruments, the default is 45 ms.
+The resolved SoundFont bank/program and built-in instrument definition
+supply named, code-only presets (see `PitchArticulation.h`). Provisional
+values:
+
+| Profile | Value | Representative instrument |
+| --- | --- | --- |
+| Strike | new attack | acoustic/electric piano, organs, harp, pizzicato, percussion |
+| Keyed slur | 18 ms | clarinet, oboe, flute, accordion |
+| Brass/reed slur | 30 ms | trumpet (including muted), tuba, horn, saxophone |
+| Coordinated glide | 45 ms | trombone, brass/strings ensembles, choir Aahs/Oohs, synth voices/pads |
+| Fretted hammer | 10,000 cents/s | fretted guitar, finger/pick electric bass |
+| Bowed slide | 4,000 cents/s | solo violin, viola, cello, contrabass, fiddle |
+| Fretless slide | 2,400 cents/s | fretless and upright bass; example for continuous string slides |
+
+A valved trumpet's shorter slur approximates its articulation rather than
+pretending it has a trombone slide; the default is not a physical
+simulation or a limit on manual portamento. Each preset is adjustable in
+code. Unclassified instruments retain coordinated 45 ms. Non-GM banks and
+fonts loaded without GM mapping are not classified as GM; drum bank 128
+strikes. Built-in pianos (including modeled FM pianos), organ fallback
+and tinkle bell explicitly choose strike at library construction; generic
+synth oscillators and pads remain bend-capable. No song attribute, second
+command or runtime mutation of shared instrument instances.
+
+The one-child instrument wrapper and GenericInstrument forward the policy;
+a library definition can explicitly choose a preset for a layered sound.
+The voice capability check remains authoritative for all effects, including
+manual YG. For a multi-layer custom instrument without an explicit code
+profile, the default is coordinated 45 ms.
 
 The shared gesture resolver estimates pitch linearly in corrected cents
 using the previously dispatched, encoded duration. It selects a code
@@ -148,4 +167,4 @@ Listening and real-time overhead measurement belong in PR evidence, not pass/fai
 
 Accepted: the missing late-row failure, four engine regressions, Additive documentation correction, reduced first-phase scope, per-voice state and capability, one-cell recording policy, shared planner without speculative harmony changes, and phased duration-before-speed approach. Decisions: OFF makes the old voice ineligible even for Gxx; live duration transitions continue across unrelated transport jumps. The user approved YGxx as the sole new command and subsequently requested track-wide scope because note FX are three characters and primarily retain JI; the logarithmic range is settled for the new format, while the code-only default remains provisional until tested by ear. Code-defined speed profiles and asymmetric return are deferred to phase 5, not a second command.
 
-Implementation proceeds in this pull request, one phase after another in small commits. Preserve this document as the design record. No unrelated synthesis or harmony changes.
+Phases 1–4 were implemented in #792; phase 5 is the follow-up #797. Preserve this document as the design record. No unrelated synthesis or harmony changes.

@@ -1850,7 +1850,7 @@ SphericalPosition applyPitchedArcOffset(const SphericalPosition & position, int 
 
 class SoundFontInstrument : public Instrument {
 public:
-  SoundFontInstrument(std::shared_ptr<SoundFontFile> sf, size_t preset, PitchArticulation profile) : sf_(sf), preset_(preset), profile_(profile) { }
+  SoundFontInstrument(std::shared_ptr<SoundFontFile> sf, size_t preset, PitchArticulation profile) : sf_(sf), preset_(preset) { setPitchArticulation(profile); }
 
   const char * getElementName() const override { return "soundFontInstrument"; }
   std::span<const ParameterDescriptor> getModulatableParameters() const override {
@@ -1867,13 +1867,11 @@ public:
   // generator_overrides_ into SoundFontVoice, which is the only place any
   // of them are actually read (SoundFontVoice::effectiveInitialFilterFc()).
   std::unique_ptr<Instrument> cloneWithOverrides(const std::unordered_map<SF2Generator, float> & overrides) const override {
-    auto clone = std::make_unique<SoundFontInstrument>(sf_, preset_, profile_);
+    auto clone = std::make_unique<SoundFontInstrument>(sf_, preset_, pitchArticulation());
     clone->setName(getName());
     clone->generator_overrides_ = overrides;
     return clone;
   }
-
-  PitchArticulation pitchArticulation() const override { return profile_; }
 
   // Family default extents (meters, half-width) by GM bank/program - bank
   // 128 is the GM percussion-bank convention (a drum kit); every other
@@ -2033,7 +2031,6 @@ public:
 private:
   shared_ptr<SoundFontFile> sf_;
   size_t preset_;
-  PitchArticulation profile_;
   // Empty except on a cloneWithOverrides() copy - see that method's own
   // comment.
   std::unordered_map<SF2Generator, float> generator_overrides_;

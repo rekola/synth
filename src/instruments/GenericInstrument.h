@@ -67,7 +67,7 @@ class GenericInstrument : public Instrument {
     return concrete_instrument_ ? concrete_instrument_->getDefaultExtent() : 0.0f;
   }
 
-  PitchArticulation pitchArticulation() const override {
+  PitchArticulation defaultPitchArticulation() const override {
     return concrete_instrument_ ? concrete_instrument_->pitchArticulation() : PitchArticulation{};
   }
 

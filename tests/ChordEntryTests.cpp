@@ -2339,12 +2339,13 @@ const V kChordF = {F, A, 53 + C, 53 + Ds, 53 + F};
 // both step entry and its live monitor against synthetic GM presets.
 TEST(automatic_step_hammers_use_the_instruments_profile_and_record_the_same_code) {
   const auto path = (std::filesystem::path(TESTS_SCRATCH_DIR) / "hammer_profile.sf2").string();
-  sf2fixture::writeMinimalSf2(path, {{"Keys", 0, {}, {}}, {"Strings", 25, {}, {}}, {"Brass", 57, {}, {}}});
+  sf2fixture::writeMinimalSf2(path, {{"Keys", 0, {}, {}}, {"Strings", 25, {}, {}}, {"Trumpet", 56, {}, {}}, {"Brass", 57, {}, {}}});
   InstrumentProvider provider;
   provider.loadSoundFont(path);
   for (const auto & [name, code] : std::vector<std::pair<std::string, int>>{
          {"piano.acoustic.grand", -1},
          {"guitar.acoustic.steel", pitch_glide::encode(120.0 * std::log2(4.0 / 3.0))},
+         {"brass.trumpet", pitch_glide::encode(PitchArticulation::brassSlur().value)},
          {"brass.trombone", pitch_glide::defaultCode()}}) {
     ChordFixture f;
     auto & song = f.controller->getSong();
@@ -2370,6 +2371,40 @@ TEST(automatic_step_hammers_use_the_instruments_profile_and_record_the_same_code
     f.up('z');
     f.wait();
   }
+}
+
+TEST(speed_profile_uses_corrected_pitch_and_the_previous_dispatched_motion) {
+  const auto path = (std::filesystem::path(TESTS_SCRATCH_DIR) / "hammer_profile_ratios.sf2").string();
+  sf2fixture::writeMinimalSf2(path, {{"Strings", 25, {}, {}}});
+  InstrumentProvider provider;
+  provider.loadSoundFont(path);
+  ChordFixture f;
+  auto & song = f.controller->getSong();
+  song.setTuning(Tuning::EDO12);
+  auto instrument = std::make_unique<GenericInstrument>();
+  instrument->setFrom("guitar.acoustic.steel");
+  instrument->prepare(provider);
+  song.addInstrument(std::move(instrument));
+  song.editTrack(f.track_id, [](Track & track) { static_cast<InstrumentTrack &>(track).setInstrumentId(1); });
+
+  auto & player = f.controller->chordPlayer();
+  std::optional<hammer::PitchMotion> motion;
+  const auto start = hammer::PitchMotion::Time{};
+  const auto higher = ratioIndex(Ratio{9, 5}), lower = ratioIndex(Ratio{7, 4});
+  const int value = 70; // same 12-EDO step, different corrected pitches
+  const auto codes = player.hammerCodes(f.track_id, {{0, value, value, higher, lower, &motion}}, start);
+  const int code = codes.at(f.track_id);
+  CHECK(code == pitch_glide::encode(4.9)); // 49 cents at 10,000 cents/s
+  CHECK(motion.has_value());
+  if (!motion) return;
+  CHECK_NEAR(motion->from - motion->to, 49.0, 0.001);
+  const auto interrupted = start + std::chrono::milliseconds(2);
+  const double current = motion->at(interrupted), initial = motion->from;
+  const int back = player.hammerCodes(f.track_id, {{0, value, value, lower, higher, &motion}}, interrupted).at(f.track_id);
+  CHECK(back == pitch_glide::encode(std::abs(current - initial) / 10.0));
+  CHECK(back > 0 && back < code);
+  CHECK_NEAR(motion->to, initial, 1e-6);
+  CHECK_NEAR(motion->from, current, 1e-6);
 }
 
 // A chord key pressed while another is held bends the notes to its chord on a new row, and releasing it bends them back.

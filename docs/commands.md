@@ -198,10 +198,11 @@ three-character FX column, which can retain its JI correction.
   and does not add YG merely for a strike replaced within its own row.
 
 
-Automatic keyboard hammers derive the recorded duration from the sound's
-code-defined articulation profile. Sustained sounds (including trombone,
-choir and synth voice) use a common duration, while GM fretted guitars
-and fretless bass derive it from their largest corrected pitch distance
-on the track. Sampled GM piano and chromatic percussion strike instead.
+Automatic keyboard hammers derive the recorded duration from a
+code-defined instrument articulation profile. Brass slurs (trumpet, tuba,
+horn) are shorter than the coordinated trombone/choir/ensemble glide.
+Fretted guitars and basses use a fast pitch-bend speed; bowed and fretless
+strings use slower slide speeds. Keyed winds use short slurs. Pianos,
+organs, percussion and other attack-oriented presets strike instead.
 These are automatic defaults only: explicit YG commands always mean
 the duration specified, regardless of the instrument's keyboard policy.

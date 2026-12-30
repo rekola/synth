@@ -133,3 +133,28 @@ TEST(interrupted_speed_articulation_estimates_the_dispatched_pitch_not_the_old_t
   const hammer::PitchMotion immediate{0.0, 1000.0, start, 0};
   CHECK(immediate.at(start) == 1000.0);
 }
+
+TEST(automatic_articulation_presets_distinguish_brass_reeds_and_strings) {
+  using A = PitchArticulation;
+  // Representative zero-based GM programs. The instrument identities choose
+  // a profile, not a particular tracker command or voice capability.
+  const std::pair<int, A> presets[] = {
+    {19, A::strike()}, {25, A::frettedHammer()}, {32, A::fretlessSlide()},
+    {33, A::frettedHammer()}, {35, A::fretlessSlide()}, {36, A::strike()},
+    {40, A::bowedSlide()}, {45, A::strike()}, {46, A::strike()},
+    {48, A::coordinatedGlide()}, {56, A::brassSlur()},
+    {57, A::coordinatedGlide()}, {58, A::brassSlur()}, {59, A::brassSlur()},
+    {60, A::brassSlur()}, {61, A::coordinatedGlide()},
+    {65, A::brassSlur()}, {71, A::keyedSlur()}, {73, A::keyedSlur()},
+    {110, A::bowedSlide()}, {114, A::strike()}
+  };
+  for (const auto & [program, expected] : presets) {
+    const auto actual = A::generalMidi(0, program);
+    CHECK(actual.mode == expected.mode);
+    CHECK(actual.value == expected.value);
+  }
+  CHECK(A::keyedSlur().value < A::brassSlur().value);
+  CHECK(A::brassSlur().value < A::coordinatedGlide().value);
+  CHECK(A::generalMidi(128, 57).mode == A::Mode::STRIKE);
+  CHECK(A::generalMidi(1, 25).mode == A::Mode::DURATION);
+}

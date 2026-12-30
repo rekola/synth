@@ -3,6 +3,7 @@
 
 #include "../src/instruments/InstrumentProvider.h"
 #include "../src/instruments/InstrumentLibrary.h"
+#include "../src/instruments/GenericInstrument.h"
 #include "../src/effects/EnvelopeFilter.h"
 #include "../src/effects/TapeDegradation.h"
 #include "../src/instruments/GmInstrumentTable.h"
@@ -223,4 +224,21 @@ TEST(pad_sweep_gets_brighter_over_the_note) {
   CHECK(open > start * 1.5);
   CHECK(brightness(4.0f, 4.5f) > start * 1.5);
   CHECK(brightness(4.0f, 4.5f) > open * 0.8);
+}
+
+TEST(built_in_library_instruments_keep_their_automatic_articulation) {
+  InstrumentProvider provider;
+  registerLibraryInstruments(provider);
+  GenericInstrument slot;
+  for (auto path : {"piano.electric.fm", "piano.electric.tine", "piano.electric.grand",
+                    "piano.acoustic.grand", "organ.pipe", "percussion.pitched.metal.tinkle-bell"}) {
+    slot.setFrom(path);
+    slot.prepare(provider);
+    CHECK(slot.getConcreteInstrument() != nullptr);
+    CHECK(slot.pitchArticulation().mode == PitchArticulation::Mode::STRIKE);
+  }
+  slot.setFrom("pad.choir");
+  slot.prepare(provider);
+  CHECK(slot.pitchArticulation().mode == PitchArticulation::Mode::DURATION);
+  CHECK(slot.pitchArticulation().value == PitchArticulation::coordinatedGlide().value);
 }
