@@ -75,7 +75,7 @@ void WaveformSlotSink::draw(int sample_rate) {
   std::vector<float> light(values.size());
   std::transform(values.begin(), values.end(), light.begin(), [](float v) { return std::min(std::fabs(v), 1.0f); });
   const auto & style = *snapshot->style;
-  const auto trace = style.line_high_color.blend(0.2f, cellui::Color(80, 224, 112));
+  const auto trace = style.line_high_color.blend(0.6f, cellui::Color(80, 224, 112));
   cellui::TraceLook look{style.window_bg_color, trace, std::nullopt};
   look.range = std::pair<float, float>{-1.0f, 1.0f};
   look.light = light;
