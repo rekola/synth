@@ -15,8 +15,7 @@ rows = [('surface.base', 'The window and the quietest areas'), ('surface.panel',
         ('accent.dim', 'Unfocused cursor, selected row tone'), ('text.on-accent', 'Text on the accent')]
 md = '''# Modern look: colour tokens
 
-The values behind `plans/modern-look.md` step 2, mocked in
-`plans/modern-look-mock.html`. They come from `tools/modern_look/tokens.py`,
+Values from `tools/modern_look/tokens.py`,
 which holds the OKLCH source, converts to sRGB and checks the contrast rules;
 this file is written from its output by `tools/modern_look/tokens_doc.py`.
 Change the values in `tokens.py` and re-run both. `Theme::dark()` and
