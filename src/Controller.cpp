@@ -1205,9 +1205,24 @@ void Controller::writeTakeNote(int track_id, int column, const ClipPlayer::Step 
   auto pattern = clip.getLeafPattern();
   const int clip_row = row % std::max(1, clip.getLength());
   const auto previous = pattern.getNote(clip_row, column);
-  if (glide_code >= 0 && (!previous.isNoteOn() || pitch_glide::rowCode(pattern, clip_row) >= 0))
-    pitch_glide::writeRow(pattern, clip_row, glide_code);
+  // A note glided to on the row it was struck on is still a strike there. What the clip had before the take is neither.
+  auto & strikes = it->second.strikes;
+  auto struck = [&](int c) {
+    const auto at_column = strikes.find(c);
+    return at_column != strikes.end() && at_column->second == at.step;
+  };
+  const bool glides = glide_code >= 0 && !(previous.isNoteOn() && struck(column));
+  if (glides) {
+    strikes.erase(column);
+  } else {
+    strikes[column] = at.step;
+  }
   pattern.setNote(clip_row, column, note);
+  if (glides) {
+    pitch_glide::writeRow(pattern, clip_row, glide_code);
+  } else if (pitch_glide::onlyStrikes(pattern, clip_row, struck)) {
+    pitch_glide::eraseRow(pattern, clip_row);
+  }
 }
 
 int Controller::recordTakeChord(int group_id, const std::vector<TakeVoice> & voices, bool tenor, const std::vector<int> & keep) {

@@ -2103,6 +2103,35 @@ void PatternEditor::claimColumn(int track_id, int column, NoteOwner owner) {
   getController().claimNoteColumn(cell.first, cell.second, owner);
 }
 
+bool PatternEditor::transportRuns() const { return getController().getPlaybackInfo().isPlaying() && source_->cursorFollowsTransport(); }
+
+void PatternEditor::noteStruck(int track_id, RowAddress row, int column) {
+  strikes_[noteColumnOf(getController().getSong(), track_id, column)] = {row, getController().now()};
+}
+
+bool PatternEditor::struckHere(int track_id, RowAddress row, int column) const {
+  const auto & song = getController().getSong();
+  const auto it = strikes_.find(noteColumnOf(song, track_id, column));
+  if (it == strikes_.end() || it->second.row != row) return false;
+  if (!transportRuns()) return true;
+  // A loop comes back to the row: no row lasts as long as two, swing included.
+  return getController().now() - it->second.time < std::chrono::duration<double>(2 * 15.0 / std::max<int>(song.getTempo(), 1));
+}
+
+void PatternEditor::dropStaleGlides(int track_id, RowAddress row, const std::vector<int> & columns) {
+  std::set<int> leaves;
+  for (int column : columns) leaves.insert(noteColumnOf(getController().getSong(), track_id, column).first);
+  // Beside a placed clip's notes the arrangement has a command of its own.
+  auto grid = source_->editGrid(row, true);
+  for (int leaf : leaves) {
+    int note_row = 0, command_row = 0;
+    auto notes = grid->find(leaf, row.row, note_row);
+    if (!notes || !pitch_glide::onlyStrikes(notes, note_row, [&](int column) { return struckHere(leaf, row, column); })) continue;
+    pitch_glide::eraseRow(notes, note_row);
+    if (auto commands = grid->findCommands(leaf, row.row, command_row)) pitch_glide::eraseRow(commands, command_row);
+  }
+}
+
 bool PatternEditor::ownsColumn(int track_id, int column, NoteOwner owner) const {
   const auto cell = noteColumnOf(getController().getSong(), track_id, column);
   return getController().ownsNoteColumn(cell.first, cell.second, owner);
@@ -3424,6 +3453,8 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
           return true;
         }
 
+        if (midi_note >= 0 && active_keyboard_notes_.empty()) strikes_.clear();
+
         // A key pressed while one of its kind is held bends the notes sounding to its own.
         if (midi_note >= 0 && !pad_note_ && e.release_reported && cursorWidth() > 1 && entry_track && song.getTuningForTrack(*entry_track) != Tuning::PERCUSSION) {
           if (hammerOn(note_key, track_id, midi_note, entryRatio(key_note), root_only, shifted && cursorWidth() >= chords::kTenorWidth, transport_owns_row)) return true;
@@ -3555,7 +3586,11 @@ bool PatternEditor::keyDown(const cellui::KeyDown & e) {
               if (shifted_bass) clearForTenor(track_id, entry_row, 1, bass_column, alto_supplies ? heldAlto(track_id, entry_row) : std::vector<int>());
               if (!bass_key || (write_bass && !shifted_bass)) {
                 setNoteAt(track_id, entry_row, bass_key ? bass_column : note_column, note);
-                claimColumn(track_id, bass_key ? bass_column : note_column, owner);
+                const int written = bass_key ? bass_column : note_column;
+                claimColumn(track_id, written, owner);
+                noteStruck(track_id, entry_row, written);
+                // A key that could have hammered means a strike; another may be giving a typed glide its note.
+                if (transport_owns_row || (bass_key && has_hold_info)) dropStaleGlides(track_id, entry_row, {written});
               }
               note_owner = owner;
               if (bass_key) off_column = write_bass ? bass_column : -2;
@@ -5834,7 +5869,7 @@ void PatternEditor::clearColumn(int track_id, RowAddress row, int rows, int colu
 void PatternEditor::writeStack(int track_id, RowAddress row, int first_column, const std::vector<chords::Column> & columns, const std::vector<chords::Spread> & spreads, int delay, int velocity, ActiveKeyboardNote * held) {
   auto & controller = getController();
   auto & song = controller.getSong();
-  std::vector<int> values;
+  std::vector<int> values, written;
   std::vector<chords::Spread> used;
   const auto owner = held ? held->owner : controller.newNoteOwner();
   for (size_t i = 0; i < columns.size(); i++) {
@@ -5854,9 +5889,14 @@ void PatternEditor::writeStack(int track_id, RowAddress row, int first_column, c
       value = placed->value;
     }
     setNoteAt(track_id, row, first_column + static_cast<int>(i), note);
-    if (value >= 0) claimColumn(track_id, first_column + static_cast<int>(i), owner);
+    if (value >= 0) {
+      claimColumn(track_id, first_column + static_cast<int>(i), owner);
+      noteStruck(track_id, row, first_column + static_cast<int>(i));
+      written.push_back(first_column + static_cast<int>(i));
+    }
     values.push_back(value);
   }
+  if (held || transportRuns()) dropStaleGlides(track_id, row, written);
   ensureColumns(track_id, first_column + static_cast<int>(columns.size()));
   if (!held) return;
   // The notes sound with their key: what changed is stopped and played again.
@@ -6093,7 +6133,13 @@ void PatternEditor::applyChordCompletion(bool released) {
     }
     writeChordCells(s.track_id, s.row, s.column + first_column, std::max(count, s.written), notes);
     for (int i = 0; i < count; i++) {
-      if (upper[static_cast<size_t>(i)]) claimColumn(s.track_id, s.column + first_column + i, s.owner);
+      if (!upper[static_cast<size_t>(i)]) continue;
+      const int column = s.column + first_column + i;
+      claimColumn(s.track_id, column, s.owner);
+      // An arpeggio has note i in row i of the cursor.
+      const RowAddress row{s.row.block, s.row.row + (rows <= 1 ? 0 : std::min(i, rows - 1))};
+      noteStruck(s.track_id, row, column);
+      if (s.hold || transportRuns()) dropStaleGlides(s.track_id, row, {column});
     }
     const auto key_ratio = s.ratios.find(key_note);
     chordEntered(s.track_id, key_note, key_ratio == s.ratios.end() ? std::nullopt : std::optional<std::size_t>(key_ratio->second));
@@ -6406,15 +6452,19 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
     // A row can represent only one attack: replacing a strike by a later
     // target in that same row must still strike on playback.
     std::vector<Note> previous;
-    for (auto & slot : line.slots)
+    std::vector<bool> struck; // on this very row, by this line's keys
+    for (auto & slot : line.slots) {
       previous.push_back(slot.written < 0 ? Note() : noteAt(line.track_id, row, slot.written));
+      struck.push_back(previous.back().isNoteOn() && struckHere(line.track_id, row, slot.written));
+    }
     // Every note of the line is written anew: a line of Tenors (chord keys without Shift, bass keys with it) replaces as a Tenor does.
     if (bass == line.shifted) {
       auto keep = bass ? heldAlto(line.track_id, row) : std::vector<int>();
       for (auto & slot : line.slots) if (slot.value && slot.written >= 0) keep.push_back(slot.written);
       clearForTenor(line.track_id, row, 1, 0, keep);
     }
-    std::map<int, bool> gliding_tracks;
+    std::map<int, int> durations; // by track, of the ones with a note that glides
+    std::vector<int> strikes;
     for (size_t i = 0; i < moves.size(); i++) {
       if (line.slots[i].written < 0) continue;
       if (moves[i].ends()) {
@@ -6423,12 +6473,14 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
         for (const auto & aim : result.columns) {
           if (aim && aim->value == moves[i].to.value_or(-1)) {
             auto note = levelNote(song, line.track_id, *aim, delay);
-            if (moves[i].glides()) {
-              const int leaf = noteColumnOf(song, line.track_id, line.slots[i].written).first;
-              // With a track-wide command, a row of same-row strike
-              // replacements alone must not become a glide.
-              if (codes.at(leaf) >= 0)
-                gliding_tracks[leaf] |= !transport_owns_row || !previous[i].isNoteOn();
+            const int leaf = noteColumnOf(song, line.track_id, line.slots[i].written).first;
+            // A note struck on this row stays a strike when it glides on within it.
+            const bool glides = moves[i].glides() && codes.at(leaf) >= 0 && !struck[i];
+            if (glides) {
+              durations[leaf] = codes.at(leaf);
+            } else {
+              noteStruck(line.track_id, row, line.slots[i].written);
+              strikes.push_back(line.slots[i].written);
             }
             setNoteAt(line.track_id, row, line.slots[i].written, note);
             claimColumn(line.track_id, line.slots[i].written, line.owner);
@@ -6443,13 +6495,11 @@ void PatternEditor::hammerTo(HammerLine & line, bool bass, const HammerKey & tar
       if (Controller::takesOff(noteAt(line.track_id, row, end.column))) setNoteAt(line.track_id, row, end.column, Note::off(constants::NEUTRAL_VELOCITY, delay));
     }
     auto grid = source_->editGrid(row, true);
-    for (const auto & [leaf, new_target] : gliding_tracks) {
+    for (const auto & [leaf, code] : durations) {
       int command_row = 0;
-      if (auto pattern = grid->obtainCommands(leaf, row.row, command_row)) {
-        if (new_target || pitch_glide::rowCode(pattern, command_row) >= 0)
-          pitch_glide::writeRow(pattern, command_row, codes.at(leaf));
-      }
+      if (auto pattern = grid->obtainCommands(leaf, row.row, command_row)) pitch_glide::writeRow(pattern, command_row, code);
     }
+    dropStaleGlides(line.track_id, row, strikes);
   }
   line.rows++;
   line.last_position = info.getAbsolutePosition();

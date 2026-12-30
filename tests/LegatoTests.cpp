@@ -1,3 +1,4 @@
+#include "instruments/Noise.h"
 #include "TestFramework.h"
 
 #include "../src/model/Song.h"
@@ -96,6 +97,38 @@ TEST(a_glide_on_an_instrument_that_cannot_bend_strikes_the_note) {
   const int target = kNote + 13;
   auto r = render(std::make_unique<Additive>(), [&](auto & a, int id) { a.setNote(1, id, 0, withFx(target, "GFF")); });
   CHECK(r.power(1.1, 1.9, target) > r.power(1.1, 1.9, kNote));
+}
+
+// A layer with no pitch leaves the glide to the pitched one: the voice goes on, at the level its envelope has reached.
+TEST(a_noise_layer_does_not_keep_an_instrument_from_gliding) {
+  const int target = kNote + 13;
+  auto decaying = [](bool pitched, bool noise) {
+    auto envelope = std::make_unique<EnvelopeFilter>();
+    MemoryParameterSource params;
+    params.set("attack", 0.0f);
+    params.set("hold", 0.0f);
+    params.set("decay", 0.4f);
+    params.set("sustain", 0.05f);
+    params.set("release", 0.1f);
+    envelope->loadParameters(params);
+    if (pitched) envelope->addChild(sine());
+    if (noise) envelope->addChild(std::make_unique<Noise>());
+    return envelope;
+  };
+  auto glide = [&](auto & a, int id) { a.setNote(3, id, 0, withFx(target, "GFF")); };
+  auto strike = [&](auto & a, int id) { a.setNote(3, id, 0, Note(target, 100)); };
+  const double glided = render(decaying(true, true), glide).power(3.1, 3.9, target);
+  const double struck = render(decaying(true, true), strike).power(3.1, 3.9, target);
+  CHECK(glided < 0.2 * struck);
+  CHECK(glided > 0.5 * render(decaying(true, false), glide).power(3.1, 3.9, target));
+  // Noise alone has nothing to bend: the note is struck.
+  auto level = [](const Rendered & r) {
+    const float * left = r.out.getChannelData(0);
+    double sum = 0.0;
+    for (int i = static_cast<int>(3.1 * r.row); i < static_cast<int>(3.9 * r.row); i++) sum += static_cast<double>(left[i]) * static_cast<double>(left[i]);
+    return sum;
+  };
+  CHECK(level(render(decaying(false, true), glide)) > 0.5 * level(render(decaying(false, true), strike)));
 }
 
 // Once a note is let go a later glide has nothing held to move: it strikes its note, at its own level, over the tail.

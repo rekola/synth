@@ -196,6 +196,8 @@ three-character FX column, which can retain its JI correction.
   glide (unless the row is split or the notes use different tracks).
   Recording keeps the last target, preserves same-row note-ons over OFFs,
   and does not add YG merely for a strike replaced within its own row.
+- An instrument with a layer that has no pitch (noise) glides as its
+  pitched layers do.
 
 
 Automatic keyboard hammers derive the recorded duration from a
