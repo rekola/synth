@@ -202,6 +202,7 @@ class InteractiveUI : public UI {
   // A scope picture was published and no frame has loaded it yet.
   bool scopePictureFresh() const;
   bool redraw_requested_ = false;
+  cellui::Connection invalidated_; // sets it
   // Audio/visualization changes are coalesced until the autonomous frame is due.
   bool audio_redraw_requested_ = false;
   void requestAutonomousFrame();

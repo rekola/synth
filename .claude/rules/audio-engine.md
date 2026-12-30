@@ -70,6 +70,8 @@ paths:
   (`midi/MidiPorts.h`) are not part of `AudioAPI`. UI loops are cellui
   `EventLoop`s with `util/WaitSet.h` groups as sources (`ui/WaitSources.h`);
   each source adds itself (`addTo()`) and is read when its group is ready.
+  A group is watched while the `Connection` of its source lives, and is not
+  entered again by a dialog its own handler opened.
 
 ## Ambisonic bus and binaural decoding
 
