@@ -125,13 +125,13 @@ bool HeatmapSlotSink::draw(const cellui::WriterSnapshot & snapshot) {
       {1.0f, 0.5f, "+180", 1.0f, 0.5f},
   };
   const auto start = std::chrono::steady_clock::now();
-  auto picture = cellui::heatmap_image::renderPicture(brightness_, saturation_, DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins, {}, labels,
+  auto recording = cellui::heatmap_image::record(brightness_, saturation_, DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins, {}, labels,
                                                       static_cast<unsigned>(geometry.width), static_cast<unsigned>(geometry.height), *snapshot.style,
-                                                      static_cast<float>(geometry.cell_height) * 0.6f, geometry.hdr);
+                                                      static_cast<float>(geometry.cell_height) * 0.6f);
   const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
-  const uint64_t bytes = picture.hdr.size() * sizeof(float) + picture.pixels.size() * sizeof(uint32_t);
-  if (!writer_.publish(std::move(picture))) return false;
-  render_us_.store(static_cast<uint64_t>(micros), std::memory_order_relaxed);
+  const uint64_t bytes = brightness_.size() * 4 * sizeof(float);
+  if (!writer_.publish(std::move(recording))) return false;
+  record_us_.store(static_cast<uint64_t>(micros), std::memory_order_relaxed);
   bytes_.store(bytes, std::memory_order_relaxed);
   drawn_.fetch_add(1, std::memory_order_relaxed);
   return true;

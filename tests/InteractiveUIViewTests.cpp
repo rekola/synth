@@ -2746,7 +2746,7 @@ TEST(the_heatmap_is_drawn_by_the_visualization_thread_and_shown_without_a_result
   f.ui->step();
   CHECK(placedPictures(f) == before + 1);
   CHECK(slot_sink.drawn() == 1);
-  CHECK(slot_sink.lastPictureBytes() > 0);
+  CHECK(slot_sink.lastGridBytes() == static_cast<size_t>(DiracAnalyzer::kGridSize) * 4 * sizeof(float));
 
   // The same grid again: the reference only decays and no cell moved enough. A cell that moves is drawn.
   consumeFrame(f);
