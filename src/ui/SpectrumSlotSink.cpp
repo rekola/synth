@@ -79,10 +79,10 @@ bool SpectrumSlotSink::draw(const cellui::WriterSnapshot & snapshot) {
   cellui::TraceLook look{style->window_bg_color, style->line_high_color, style->line_high_color};
   look.range = std::pair<float, float>{0.0f, 1.0f};
   look.light_from = cellui::LightFrom::HEIGHT;
-  auto picture = cellui::trace_image::renderPicture(values, look, static_cast<unsigned>(geometry.width), static_cast<unsigned>(geometry.height),
-                                                    static_cast<float>(geometry.scale), geometry.hdr);
+  auto recording = cellui::trace_image::record(values, look, static_cast<unsigned>(geometry.width), static_cast<unsigned>(geometry.height),
+                                             static_cast<float>(geometry.scale));
   if (before_publish_) before_publish_();
-  if (!writer_.publish(std::move(picture))) return false;
+  if (!writer_.publish(std::move(recording))) return false;
   last_values_ = std::move(values);
   drawn_.fetch_add(1, std::memory_order_relaxed);
   return true;

@@ -83,10 +83,10 @@ bool MeterSlotSink::draw(const cellui::WriterSnapshot & snapshot, const std::str
   const unsigned width = static_cast<unsigned>(slots.size() / 2 * static_cast<size_t>(geometry.cell_width));
   const unsigned height = static_cast<unsigned>(geometry.height);
   cellui::SparklineLook look{style->window_bg_color, std::nullopt, label};
-  auto picture = cellui::sparkline_image::renderPicture(slots, look, width, height, *style, static_cast<float>(geometry.scale), geometry.hdr,
-                                                        static_cast<float>(geometry.cell_height));
+  auto recording = cellui::sparkline_image::record(slots, look, width, height, *style, static_cast<float>(geometry.scale),
+                                                 static_cast<float>(geometry.cell_height));
   if (before_publish_) before_publish_();
-  if (!writer_.publish(std::move(picture))) return false;
+  if (!writer_.publish(std::move(recording))) return false;
   drawn_.fetch_add(1, std::memory_order_relaxed);
   return true;
 }

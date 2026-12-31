@@ -83,9 +83,9 @@ void WaveformSlotSink::draw(int sample_rate) {
     charts_->drawTrace(*plane, 0, 0, rows, cols, values, look, 0, rows, 0);
     if (!canvas_.publish(cells_)) return;
   } else {
-    auto picture = cellui::trace_image::renderPicture(values, look, static_cast<unsigned>(geometry.width), static_cast<unsigned>(geometry.height),
-                                                      static_cast<float>(geometry.scale), geometry.hdr);
-    if (!writer_.publish(std::move(picture))) return;
+    auto recording = cellui::trace_image::record(values, look, static_cast<unsigned>(geometry.width), static_cast<unsigned>(geometry.height),
+                                               static_cast<float>(geometry.scale));
+    if (!writer_.publish(std::move(recording))) return;
   }
   last_values_ = std::move(values);
   blank_ = silent;

@@ -14,7 +14,7 @@
 #include <memory>
 #include <vector>
 
-// The waveform drawn on the visualization thread and published to its slot, as SpectrumSlotSink does the spectrum:
+// The waveform recorded on the visualization thread and published to its slot, as SpectrumSlotSink does the spectrum:
 // the image slot where the display has pictures, else the cell slot. Each picture is of the newest samples. A curve
 // no value of which moved by a pixel is not drawn again, and silence is painted once, never before a sound.
 class WaveformSlotSink : public WaveformSink {
