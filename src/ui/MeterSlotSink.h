@@ -15,11 +15,11 @@
 #include <functional>
 #include <memory>
 
-// The channel meter drawn on the visualization thread: it keeps the bars' smoothing itself, draws the picture with
-// its own canvas context and publishes it to the meter's image slot, which the compositor shows with no hop
-// through the UI thread. The UI thread decides whether it is worth drawing (setLive(), and the slot's allowed
-// flag); it draws once for each frame composed (wanted() is false while the last picture waits); where the display has no pictures the slot has no pixels, wanted() is
-// false and the meter goes to the cell slot instead, using an independent renderer from the backend.
+// The channel meter keeps the bars' smoothing on the visualization thread and publishes an immutable
+// Graphics recording to its image slot. The renderer rasterizes it with no hop through the UI thread.
+// The UI thread decides whether it is worth publishing (setLive() and the slot's allowed flag); the producer
+// publishes once for each frame composed (wanted() is false while the last recording waits).
+// On displays without pictures the meter goes to the cell slot instead, using the backend's cell renderer.
 // Measurement quality never controls the transport or renderer.
 class MeterSlotSink : public MeterSink {
  public:

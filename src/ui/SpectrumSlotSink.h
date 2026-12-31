@@ -13,7 +13,7 @@
 #include <functional>
 #include <memory>
 
-// The spectrum drawn on the visualization thread and published to its image slot, as MeterSlotSink does the meter:
+// The spectrum recorded on the visualization thread and published to its image slot, as MeterSlotSink does the meter:
 // the same curve LineChart draws (spectrum_curve::values() through the trace painter), from the slot's snapshot.
 // Skips what the UI path skips: an unchanged analysis, a curve no value of which moved a pixel, and a silent one
 // after the empty curve has been painted once.
