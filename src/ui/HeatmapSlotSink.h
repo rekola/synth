@@ -15,10 +15,10 @@
 #include <memory>
 #include <vector>
 
-// The DirAC heatmap drawn on the visualization thread and published to its image slot, as the meter and the spectrum
-// are. It keeps the UI path's brightness reference and skips (a grid no cell of which moved about two colour
-// levels, and the empty grid painted once). Each publish is a whole new picture: the grid enlarged to the slot's
-// size with the four axis labels over it.
+// The DirAC heatmap records its analysis-resolution pixel grid and four
+// labels on the visualization thread. The renderer enlarges and composites
+// them. Keep the UI path's brightness reference, skip insignificant grid
+// changes, and paint the empty grid only once.
 class HeatmapSlotSink : public DiracSink {
  public:
   // Where the display has no pictures the grid goes to the cell slot: the cell heatmap on a private plane, published as a grid of cells.
@@ -37,9 +37,9 @@ class HeatmapSlotSink : public DiracSink {
   void flush() override;
 
   uint64_t drawn() const { return drawn_.load(std::memory_order_relaxed); }
-  // What the last publish cost, for the figures: microseconds to make the picture, and its size in bytes.
-  uint64_t lastRenderMicros() const { return render_us_.load(std::memory_order_relaxed); }
-  uint64_t lastPictureBytes() const { return bytes_.load(std::memory_order_relaxed); }
+  // Producer cost: recording microseconds and source-grid pixel payload bytes (not a rasterized picture).
+  uint64_t lastRecordMicros() const { return record_us_.load(std::memory_order_relaxed); }
+  uint64_t lastGridBytes() const { return bytes_.load(std::memory_order_relaxed); }
   bool pendingForTest() const { return dirty_ || (has_drawn_ && (on_cells_ ? cells_.snapshot() : writer_.snapshot())->generation != drawn_generation_); }
 
  private:
@@ -54,7 +54,7 @@ class HeatmapSlotSink : public DiracSink {
   bool on_cells_ = false;  // which slot the last grid went to
   cellui::HeatmapChart * heatmap_ = nullptr;  // on the canvas's plane, which owns it
   std::atomic<bool> live_{false}, reset_{false};
-  std::atomic<uint64_t> drawn_{0}, render_us_{0}, bytes_{0};
+  std::atomic<uint64_t> drawn_{0}, record_us_{0}, bytes_{0};
 
   // The visualization thread's alone.
   std::vector<float> brightness_, saturation_;  // what is to be shown

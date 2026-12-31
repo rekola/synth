@@ -1,6 +1,7 @@
 #include "TestFramework.h"
 
 #include "../src/ui/MeterSlotSink.h"
+#include "../src/ui/HeatmapSlotSink.h"
 #include "../src/ui/SpectrumSlotSink.h"
 #include "../src/ui/WaveformSlotSink.h"
 #include "../src/ui/WaveformCurve.h"
@@ -63,4 +64,47 @@ TEST(scope_slots_publish_graphics_instead_of_rasterized_pictures) {
     CHECK(placed.row == 0 ? !placed.image->optional_feature : placed.image->optional_feature == OptionalFeature::PREVIEWS);
   }
   for (auto * slot : {&meter_slot, &spectrum_slot, &waveform_slot}) CHECK(slot->loads() == 1);
+}
+
+
+TEST(heatmap_slot_publishes_only_analysis_resolution_pixels_and_text_commands) {
+  StyleProvider styles;
+  CellBuffer cells(24, 72);
+  SurfacePlane root(cells, styles);
+  root.setCellPixelSize(16, 8);
+  ImageSlot slot(root, 0, 0, 12, 72);
+  slot.setAllowed(true);
+  root.setHdrPictures(true);
+  root.refresh();
+  HeatmapSlotSink sink(slot.writer(OptionalFeature::PREVIEWS));
+  sink.setLive(true);
+  std::array<float, DiracAnalyzer::kGridSize> grid{};
+  grid[100] = 50.0f;
+  sink.grid(grid, {});
+  CHECK(sink.drawn() == 1 && slot.published() == 1 && slot.loads() == 0);
+  CHECK(sink.lastGridBytes() == static_cast<size_t>(DiracAnalyzer::kGridSize) * 4 * sizeof(float));
+  bool found = false;
+  for (const auto & node : root.sceneOwner().describe()) {
+    if (const auto * content = std::get_if<scene::GraphicsContent>(&node.content)) {
+      found = true;
+      CHECK(content->optional_feature == OptionalFeature::PREVIEWS);
+      const auto & commands = content->recording->commands();
+      CHECK(commands.size() == 5);
+      if (commands.empty()) continue;
+      const auto * image = std::get_if<graphics::DrawImage>(&commands.front());
+      CHECK(image && !image->smoothing);
+      if (image) {
+        CHECK(image->image.width == DiracAnalyzer::kAzimuthBins && image->image.height == DiracAnalyzer::kElevationBins);
+        CHECK(image->image.hdr.size() == static_cast<size_t>(DiracAnalyzer::kGridSize) * 4);
+      }
+      for (size_t i = 1; i < commands.size(); ++i) CHECK(std::holds_alternative<graphics::FillText>(commands[i]));
+    }
+  }
+  CHECK(found && root.images().empty());
+  root.refresh();
+  CHECK(slot.loads() == 1 && root.images().size() == 1);
+  if (root.images().size() != 1) return;
+  const auto & image = *root.images().front().image;
+  CHECK(image.width == 576 && image.height == 192 && image.isHdr());
+  CHECK(image.optional_feature == OptionalFeature::PREVIEWS);
 }
