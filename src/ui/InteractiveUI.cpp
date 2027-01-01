@@ -575,7 +575,7 @@ InteractiveUI::initialize(std::shared_ptr<Controller> & controller) {
   heatmap_slot_ = cellui::ImageSlot(heatmap_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   heatmap_slot_.setPauseUnderBackdrop(true);
   heatmap_cell_slot_ = cellui::CellSlot(heatmap_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
-  heatmap_sink_ = std::make_shared<HeatmapSlotSink>(heatmap_slot_.writer(), heatmap_cell_slot_.writer(), backend_.createCharts());
+  heatmap_sink_ = std::make_shared<HeatmapSlotSink>(heatmap_slot_.writer(), heatmap_cell_slot_.writer());
   waveform_slot_ = cellui::ImageSlot(waveform_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
   waveform_slot_.setPauseUnderBackdrop(true);
   waveform_cell_slot_ = cellui::CellSlot(waveform_panel_->contentPlane(), ScopePanel::kContentRow, 0, kScopeHeight, 1, app_.frameRequester());
