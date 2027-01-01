@@ -1129,9 +1129,9 @@ bool ClipGrid::wheel(const cellui::Wheel & e) {
   if (!sideways && dialWheel(e.row, e.col, e.dy > 0, e.mods.shift)) return true;
   int direction = sideways ? (e.dx > 0 ? 1 : -1) : (e.dy > 0 ? -1 : 1);
   if (sideways || e.mods.shift)
-    scroll_x_ += direction * wheel_acceleration_x_.step(kWheelCells, uiNow());
+    scroll_x_ += direction * wheel_acceleration_x_.step(kWheelCells, e, uiNow());
   else
-    scroll_row_ += direction * wheel_acceleration_.step(kWheelRows, uiNow());
+    scroll_row_ += direction * wheel_acceleration_.step(kWheelRows, e, uiNow());
   view_detached_ = true;
   return true;
 }

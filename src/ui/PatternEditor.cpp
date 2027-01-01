@@ -2677,7 +2677,7 @@ bool PatternEditor::wheel(const cellui::Wheel & e) {
   if (sideways || e.mods.shift)
     scrollViewTracks(direction);
   else
-    scrollView(direction * wheel_acceleration_.step(kWheelRows, uiNow()));
+    scrollView(direction * wheel_acceleration_.step(kWheelRows, e, uiNow()));
   return true;
 }
 
