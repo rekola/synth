@@ -114,6 +114,19 @@ TEST(terminal_ui_wheel_scrolls_the_view_not_the_cursor_or_focus) {
   CHECK(std::find(rows.begin(), rows.end(), 1) != rows.end());
 }
 
+TEST(terminal_ui_slow_notches_that_waited_are_no_quick_spin) {
+  UIFixture f(repoSong("demo3.xml"), UI::View::ARRANGEMENT);
+  f.otherWindow();  // the pattern editor
+  // Turned 300 ms apart while the interface was busy.
+  for (int i = 4; i > 0; i--) {
+    cellui::Input notch(Key::Button5, 20, 50, false, false, false, false, cellui::Input::Kind::PRESS);
+    notch.withTimestamp(std::chrono::steady_clock::now() - i * std::chrono::milliseconds(300));
+    f.terminal.push(cellui::BackendEvent::makeInput(notch));
+  }
+  f.ui->step();
+  CHECK(!rowsOf(f).empty() && rowsOf(f)[0] == 12);  // three rows each
+}
+
 TEST(terminal_ui_wheel_in_live_view_scrolls_the_outline_and_leaves_the_scene) {
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
   std::string tree_before = f.line(3);

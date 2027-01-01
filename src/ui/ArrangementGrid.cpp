@@ -129,7 +129,7 @@ ArrangementGrid::ArrangementGrid(cellui::Plane & parent) : UIElement(parent) {
     bool sideways = e.dx != 0;
     int direction = sideways ? (e.dx > 0 ? 1 : -1) : (e.dy > 0 ? -1 : 1);
     bool along_bars = sideways || !e.mods.shift;
-    viewport_.wheel(direction, along_bars, along_bars ? wheel_acceleration_.step(kWheelBars, uiNow()) : 1);
+    viewport_.wheel(direction, along_bars, along_bars ? wheel_acceleration_.step(kWheelBars, e, uiNow()) : 1);
     return cellui::Handled::yes;
   }));
 }
