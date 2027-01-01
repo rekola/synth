@@ -32,6 +32,9 @@ done
 
 cp -r songs/. "$out/share/synth/songs/"
 cp LICENSE "$out/LICENSE.txt"
+# The bundled font and its licence, which the build puts beside the program.
+mkdir -p "$out/share/synth/fonts"
+cp "$build/share/synth/fonts/"* "$out/share/synth/fonts/"
 cp THIRD_PARTY_LICENSES.md "$out/"
 
 # A SOFA file for binaural decoding, if this build has the decoder.

@@ -324,7 +324,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(cellui
   GIT_REPOSITORY https://github.com/rekola/cellui
-  GIT_TAG 12497f67ca7c503aab937441e172407af9bd4f83)
+  GIT_TAG 87ce7e044d8115ab2043a4f3dfbf5c7abe985468)
 FetchContent_MakeAvailable(cellui)
 target_link_libraries(synth_engine PUBLIC cellui)
 
@@ -418,6 +418,7 @@ if(SYNTH_BUILD_INTERACTIVE)
       src/ui/DegreeGraphDialog.cpp
       src/ui/DegreeGraphPanel.cpp
       src/ui/DegreeGraphView.cpp
+      src/ui/BundledFonts.cpp
       src/ui/ClipProperties.cpp
       src/ui/EffectsRack.cpp
       src/ui/RackLayout.cpp
@@ -474,6 +475,18 @@ if(SYNTH_BUILD_INTERACTIVE)
 
   if(SYNTH_BUILD_TERMINAL_UI)
     target_compile_definitions(synth PRIVATE SYNTH_TERMINAL_UI)
+    # The bundled font (src/ui/BundledFonts.cpp): beside the program in a build tree and in the Windows installer, as
+    # share/synth/fonts, and in the same place under the prefix once installed.
+    set(SYNTH_NOTO_MUSIC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-music)
+    add_custom_command(TARGET synth POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:synth>/share/synth/fonts
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SYNTH_NOTO_MUSIC_DIR}/NotoMusic-Regular.ttf ${SYNTH_NOTO_MUSIC_DIR}/OFL.txt
+              $<TARGET_FILE_DIR:synth>/share/synth/fonts
+      VERBATIM)
+    install(FILES ${SYNTH_NOTO_MUSIC_DIR}/NotoMusic-Regular.ttf ${SYNTH_NOTO_MUSIC_DIR}/OFL.txt
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/synth/fonts)
+    file(RELATIVE_PATH SYNTH_FONTS_FROM_BINDIR ${CMAKE_INSTALL_FULL_BINDIR} ${CMAKE_INSTALL_FULL_DATADIR}/synth/fonts)
+    target_compile_definitions(synth_ui PRIVATE SYNTH_FONTS_FROM_BINDIR="${SYNTH_FONTS_FROM_BINDIR}")
     if(SYNTH_ENABLE_GTK)
       target_compile_definitions(synth PRIVATE SYNTH_GTK_UI)
     endif()

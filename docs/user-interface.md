@@ -5,6 +5,16 @@ Everything the program does is a named command (`kill-region`, `launch-scene`,
 [command palette](#command-palette), most are in the menus, and a keymap binds
 keys to them.
 
+## The note symbols and fonts
+
+Note names use musical symbols (♭ ♮ ♯, 𝄪 𝄫 and the other accidentals from U+1D12A to U+1D133) that few fonts have.
+The window UIs (`--ui window`, `--ui vulkan`, and the Windows window) draw them with Noto Music, which comes with
+synth, whatever fonts the machine has. The arrows ↑ and ↓ come from the ordinary font.
+
+A terminal draws its text with its own font, which synth cannot change: where a symbol shows as a box, install a font
+that has it (Noto Music, as `fonts-noto-core` on Ubuntu, for one) or set the terminal to fall back to one. On Windows,
+text inside synth's drawn pictures does not use the shipped font yet.
+
 ## Rendering quality and refresh cadence
 
 The View menu has separate Rendering Quality and Cadence Divisor controls.

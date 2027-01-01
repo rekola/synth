@@ -79,6 +79,7 @@ jobs:
         run: |
           mkdir -p dist
           cp build/synth.exe dist/
+          cp -r build/share dist/
           ldd build/synth.exe | awk '/\/ucrt64\// { print $3 }' | xargs -I{} cp {} dist/
 
       - uses: actions/upload-artifact@v4
