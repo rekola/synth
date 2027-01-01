@@ -150,12 +150,14 @@ if(SYNTH_BUILD_INTERACTIVE)
 endif()
 # The terminal UI, driven on Cell UI's test terminal (no tty or window, so it runs on every platform).
 if(SYNTH_BUILD_INTERACTIVE AND SYNTH_BUILD_TERMINAL_UI)
-  target_sources(synth_tests PRIVATE InteractiveUITests.cpp InteractiveUIViewTests.cpp ScopeGraphicsTests.cpp RackTests.cpp RackLayoutTests.cpp ChordEntryTests.cpp ThemeTests.cpp MenuCommandTests.cpp MenuBarSemanticsTests.cpp)
+  target_sources(synth_tests PRIVATE InteractiveUITests.cpp InteractiveUIViewTests.cpp ScopeGraphicsTests.cpp RackTests.cpp RackLayoutTests.cpp ChordEntryTests.cpp ThemeTests.cpp MenuCommandTests.cpp MenuBarSemanticsTests.cpp
+    BundledFontTests.cpp)
   target_link_libraries(synth_tests cellui_testing)
 endif()
 target_compile_definitions(synth_tests PRIVATE
 	TESTS_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
 	TESTS_SONGS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../songs"
+	TESTS_FONT_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../third_party/noto-music/NotoMusic-Regular.ttf"
 	TESTS_SCRATCH_DIR="${CMAKE_CURRENT_BINARY_DIR}"
 	SYNTH_MARCH="${SYNTH_MARCH}")
 

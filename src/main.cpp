@@ -15,6 +15,7 @@
 #include "launchpad/LaunchpadManager.h"
 #ifdef SYNTH_TERMINAL_UI
 #include "ui/InteractiveUI.h"
+#include "ui/BundledFonts.h"
 #endif
 #include "ui/HeadlessUI.h"
 #include "util/ShutdownSignal.h"
@@ -470,6 +471,8 @@ int main(int argc, char *argv[]) {
   return 1;
 #else
   // The display is cellui's to open: the window or the terminal, as --ui asks, and `auto` picks.
+  // Before the display is opened: the window toolkit reads the installed fonts once.
+  if (!bundled_fonts::add()) fmt::print(stderr, "The bundled music font was not found; some note names may not draw\n");
   cellui::ApplicationOptions app_options;
   app_options.ui = ui_kind;
   app_options.title = "synth";
