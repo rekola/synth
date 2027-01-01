@@ -108,3 +108,33 @@ TEST(heatmap_slot_publishes_only_analysis_resolution_pixels_and_text_commands) {
   CHECK(image.width == 576 && image.height == 192 && image.isHdr());
   CHECK(image.optional_feature == OptionalFeature::PREVIEWS);
 }
+
+TEST(heatmap_cell_slot_publishes_the_same_graphics_as_the_picture_slot) {
+  StyleProvider styles;
+  SurfacePlane terminal(12, 72, styles);
+  SurfacePlane window(12, 72, styles);
+  window.setCellPixelSize(graphics::kReferenceCellHeight, graphics::kReferenceCellWidth);
+  CellSlot cell_slot(terminal, 0, 0, 12, 72);
+  ImageSlot image_slot(window, 0, 0, 12, 72);
+  cell_slot.setAllowed(true);
+  image_slot.setAllowed(true);
+  terminal.flushScene();
+  window.flushScene();
+  HeatmapSlotSink cell_sink({}, cell_slot.writer());
+  HeatmapSlotSink image_sink(image_slot.writer());
+  cell_sink.setLive(true);
+  image_sink.setLive(true);
+  std::array<float, DiracAnalyzer::kGridSize> data{};
+  data[100] = 50;
+  cell_sink.grid(data, {});
+  image_sink.grid(data, {});
+  CHECK(cell_sink.drawn() == 1 && image_sink.drawn() == 1);
+  auto recording = [](SurfacePlane & root) -> std::shared_ptr<const Graphics> {
+    for (const auto & node : root.sceneOwner().describe())
+      if (const auto * graphics = std::get_if<scene::GraphicsContent>(&node.content)) return graphics->recording;
+    return {};
+  };
+  auto cell = recording(terminal), image = recording(window);
+  CHECK(cell && image && *cell == *image);
+  CHECK(cell_sink.lastGridBytes() == image_sink.lastGridBytes());
+}

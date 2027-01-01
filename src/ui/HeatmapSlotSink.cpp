@@ -1,19 +1,20 @@
 #include "HeatmapSlotSink.h"
 
+#include <cellui/Graphics.h>
 #include <cellui/HeatmapChart.h>
 #include <cellui/HeatmapImage.h>
 
 #include <chrono>
 #include <cmath>
 
-HeatmapSlotSink::HeatmapSlotSink(cellui::ImageSlotWriter writer, cellui::CellSlotWriter cells, std::unique_ptr<cellui::Charts> charts)
-  : writer_(std::move(writer)), cells_(std::move(cells)), charts_(std::move(charts)) {}
+HeatmapSlotSink::HeatmapSlotSink(cellui::ImageSlotWriter writer, cellui::CellSlotWriter cells)
+  : writer_(std::move(writer)), cells_(std::move(cells)) {}
 
 bool HeatmapSlotSink::ready() {
   if (!live_.load(std::memory_order_acquire)) return false;
   // The picture slot where it is allowed and has pixels, else the cell slot.
   const bool pictures = writer_.accepting();
-  const bool cells = !pictures && charts_ && cells_.accepting();
+  const bool cells = !pictures && cells_.accepting();
   if (!pictures && !cells) return false;
   const auto snapshot = pictures ? writer_.snapshot() : cells_.snapshot();
   if (!snapshot->style) return false;
@@ -109,7 +110,7 @@ void HeatmapSlotSink::flush() {
   // Size/style changes and the first paint after resume never wait for the rate limit.
   if (has_drawn_ && snapshot->generation == drawn_generation_ && !refresh_.due(now)) return;
   if (!(on_cells_ ? cells_.wanted() : writer_.wanted())) return;  // the last picture waits for its frame
-  if (!(on_cells_ ? drawCells(*snapshot) : draw(*snapshot))) return;  // refused: still to draw
+  if (!draw(*snapshot)) return;  // refused: still to draw
   refresh_.completed(now);
   dirty_ = false;
   has_drawn_ = true;
@@ -118,6 +119,8 @@ void HeatmapSlotSink::flush() {
 
 bool HeatmapSlotSink::draw(const cellui::WriterSnapshot & snapshot) {
   const cellui::SlotGeometry & geometry = snapshot.geometry;
+  const int w = geometry.cell_width > 0 ? geometry.cell_width : cellui::graphics::kReferenceCellWidth;
+  const int h = geometry.cell_height > 0 ? geometry.cell_height : cellui::graphics::kReferenceCellHeight;
   const std::vector<cellui::HeatmapChart::Label> labels = {
       {0.5f, 1.0f, "+90", 0.5f, 1.0f},
       {0.5f, 0.0f, "-90", 0.5f, 0.0f},
@@ -126,34 +129,13 @@ bool HeatmapSlotSink::draw(const cellui::WriterSnapshot & snapshot) {
   };
   const auto start = std::chrono::steady_clock::now();
   auto recording = cellui::heatmap_image::record(brightness_, saturation_, DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins, {}, labels,
-                                                      static_cast<unsigned>(geometry.width), static_cast<unsigned>(geometry.height), *snapshot.style,
-                                                      static_cast<float>(geometry.cell_height) * 0.6f);
+                                                      static_cast<unsigned>(snapshot.size.cols) * static_cast<unsigned>(w), static_cast<unsigned>(snapshot.size.rows) * static_cast<unsigned>(h), *snapshot.style,
+                                                      static_cast<float>(h) * 0.6f);
   const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
   const uint64_t bytes = brightness_.size() * 4 * sizeof(float);
-  if (!writer_.publish(std::move(recording))) return false;
+  if (!(on_cells_ ? cells_.publish(std::move(recording)) : writer_.publish(std::move(recording)))) return false;
   record_us_.store(static_cast<uint64_t>(micros), std::memory_order_relaxed);
   bytes_.store(bytes, std::memory_order_relaxed);
-  drawn_.fetch_add(1, std::memory_order_relaxed);
-  return true;
-}
-
-bool HeatmapSlotSink::drawCells(const cellui::WriterSnapshot & snapshot) {
-  bool fresh = false;
-  cellui::SurfacePlane & plane = canvas_.begin(snapshot, fresh);
-  if (fresh) {
-    auto chart = charts_->heatmap(plane, DiracAnalyzer::kAzimuthBins, DiracAnalyzer::kElevationBins);
-    chart->setLabels({
-        {0.5f, 1.0f, "+90", 0.5f, 1.0f},
-        {0.5f, 0.0f, "-90", 0.5f, 0.0f},
-        {0.0f, 0.5f, "-180", 0.0f, 0.5f},
-        {1.0f, 0.5f, "+180", 1.0f, 0.5f},
-    });
-    heatmap_ = chart.get();
-    canvas_.attach(std::move(chart));
-  }
-  heatmap_->setGrid(brightness_, saturation_);
-  heatmap_->commit();
-  if (!canvas_.publish(cells_)) return false;
   drawn_.fetch_add(1, std::memory_order_relaxed);
   return true;
 }
