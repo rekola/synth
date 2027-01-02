@@ -46,6 +46,7 @@ jobs:
             libutf8proc-dev \
             libsoundtouch-dev \
             libcairo2-dev \
+            libfreetype-dev libharfbuzz-dev libfribidi-dev libfontconfig-dev \
             libgtk-4-dev \
             xvfb \
             xdotool \

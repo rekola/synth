@@ -286,3 +286,7 @@ at a summary level rather than full license text.
 | utf8proc (through cellui; fetched and static on Windows) | MIT, with the Unicode data license |
 | SoundTouch | LGPL-2.1+ |
 | Cairo (libcairo, through canvas, Linux) | LGPL-2.1 / MPL-1.1 |
+| FreeType (through cellui and canvas, Linux) | FreeType License or GPL-2.0 |
+| HarfBuzz (through cellui, Linux) | MIT ("Old MIT") |
+| FriBidi (through cellui, Linux) | LGPL-2.1+ |
+| Fontconfig (through cellui, Linux) | MIT-style |
