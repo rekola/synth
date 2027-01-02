@@ -275,7 +275,7 @@ std::string lastLine(const F & f) {
 // Live View's layout: no scope row, the clip grid's cursor its own (never
 // moving the pattern editor's track, nor following it, and never on the
 // header row), each track's column marking the clip that track is at, and
-// the outline panel's button bar and details popup.
+// the outline panel's button bar and details dialog.
 // With motion on, the cursor of a widget that loses focus fades out instead
 // of vanishing at once.
 TEST(terminal_ui_focus_change_fades_the_cursor) {
@@ -428,9 +428,9 @@ TEST(terminal_ui_command_palette_wheel_scrolls_the_list_and_keeps_it_open) {
   CHECK(f.text() != before);
 }
 
-// The outline's info popup is modal for the pointer too: the wheel and a press
+// The outline's details dialog is modal for the pointer too: the wheel and a press
 // are swallowed, and a click's release closes it.
-TEST(terminal_ui_outline_info_popup_swallows_the_wheel_and_closes_on_a_click) {
+TEST(terminal_ui_outline_details_dialog_swallows_the_wheel_and_closes_on_a_click) {
   UIFixture f(repoSong("demo3.xml"), UI::View::LIVE);
   for (int i = 0; i < 4 && f.terminal.info().focus != "outline-view"; i++) f.otherWindow();
   f.press(Key::Down);
@@ -596,7 +596,7 @@ TEST(terminal_ui_live_view_layout_and_the_clip_grid_cursor) {
   f.ctrl('g');
   CHECK(f.text().find("Play note keys to preview") == std::string::npos);
 
-  // Escape closes the popup right away, yet still works as the Alt prefix:
+  // Escape closes the dialog right away, yet still works as the Alt prefix:
   // the next key makes it M-x.
   f.type("?");
   f.press(Key::Escape);

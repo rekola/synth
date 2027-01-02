@@ -1774,7 +1774,7 @@ InteractiveUI::viewChanged() {
   // An inline editor left open on a widget that's no longer shown would
   // keep swallowing keys.
   if (getView() != View::LIVE) clip_grid_->cancelReaderEdit();
-  if (getView() != View::LIVE || !isOutlineVisible()) outline_view_->closeInfoPopup();
+  if (getView() != View::LIVE || !isOutlineVisible()) outline_view_->closeInfoDialog();
   outline_view_->setShown(getView() == View::LIVE && isOutlineVisible());
   // Live View edits clips one scene at a time; Arrangement view edits
   // the arrangement and placed clips.
@@ -1808,7 +1808,7 @@ bool InteractiveUI::offerModalKey(const cellui::KeyDown & e) {
   return true;
 }
 
-// A key's release reaches the outline's popup (it stops a held preview note).
+// A key's release reaches the outline's details dialog (it stops a held preview note).
 bool InteractiveUI::offerModalKeyUp(const cellui::KeyUp & e) {
   if (!anyModalOpen()) return false;
   outline_view_->keyUp(e);
