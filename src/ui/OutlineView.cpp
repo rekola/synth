@@ -129,7 +129,7 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
   // The button bar depends on which row the cursor is
   // on (a different kind may show completely different actions, or none), so
   // it is drawn again whenever the cursor, the row's details (the target-track
-  // picker committing a choice, the popup opening or closing) or the view
+  // picker committing a choice, the details dialog opening or closing) or the view
   // changed.
   if (render_all || cursor_changed || details_dirty_) {
     swapPlane(overlay_, false);  // not owned: it must not take the tree's pointer events
@@ -141,7 +141,7 @@ OutlineView::render(const StyleProvider & styles, bool refresh, bool focused) {
       renderButtonBar(styles);
       swapPlane(bar_, false);
     }
-    renderInfoPopup(styles);
+    renderInfoDialog(styles);
     need_refresh = true;
   }
 
@@ -302,7 +302,7 @@ OutlineView::renderHeading(const StyleProvider & styles) {
   putText(0, 1, std::max(0, cols - 1), "Outline", cellui::TextStyle{cellui::TextFont::PROPORTIONAL, cellui::TextOverflow::CLIP, cellui::TextFace{600}});
 }
 
-// The details popup's text for `row`, as Markdown: a heading, an optional
+// The details dialog's text for `row`, as Markdown: a heading, an optional
 // hint and the description. Empty when the row has none.
 string
 OutlineView::infoMarkdown(const outline_row_s & row) const {
@@ -434,25 +434,25 @@ OutlineView::renderButtonBar(const StyleProvider & styles) {
 }
 
 void
-OutlineView::closeInfoPopup() {
+OutlineView::closeInfoDialog() {
   info_open_ = false;
-  info_popup_.close();
+  info_dialog_.close();
 }
 
 void
-OutlineView::renderInfoPopup(const StyleProvider & styles) {
+OutlineView::renderInfoDialog(const StyleProvider & styles) {
   string text;
   if (info_open_ && cursorRow()) {
     text = infoMarkdown((*cursorRow()));
   }
   if (text.empty()) {
-    info_popup_.close();
+    info_dialog_.close();
     return;
   }
 
-  // A modal box centered on the screen, made from the plane that holds the widget so the panel's edge does not clip it.
-  info_popup_.show(overlayParent(), "Details", text, std::min(kInfoPopupWidth, screen_cols_), screen_rows_);
-  info_popup_.center(screen_rows_, screen_cols_);
+  // Centered on the screen, made from the plane that holds the widget so the panel's edge does not clip it.
+  info_dialog_.show(overlayParent(), "Details", text, std::min(kInfoDialogWidth, screen_cols_), screen_rows_);
+  info_dialog_.center(screen_rows_, screen_cols_);
 }
 
 // The instrument's own name (a SoundFont's preset name, without the
@@ -1041,7 +1041,7 @@ bool OutlineView::mouseDown(int row, int col) {
 }
 
 bool OutlineView::mouseUp(int row, int col) {
-  // The Info popup closes on a click's release.
+  // The details dialog closes on a click's release.
   if (info_open_) {
     runDetailsAction(DetailsAction::TOGGLE_INFO);
     return true;
@@ -1055,7 +1055,7 @@ bool OutlineView::wheel(const cellui::Wheel & e) {
 }
 
 bool OutlineView::keyUp(const cellui::KeyUp & e) {
-  // A held preview-note key's release stops it, even with a popup open.
+  // A held preview-note key's release stops it, even with the details dialog open.
   auto & chord_player = getController().chordPlayer();
   if (cellui::isShiftKey(e.key)) return chord_player.lower();
   const int note_key = e.base_key > 0 ? e.base_key : e.key;
@@ -1125,7 +1125,7 @@ bool OutlineView::commandKeyApplies(const cellui::KeyDown & e) const {
 }
 
 bool OutlineView::keyDown(const cellui::KeyDown & e) {
-  // The Info popup is modal: it closes on its own keys and swallows
+  // The details dialog is modal: it closes on its own keys and swallows
   // everything else.
   if (info_open_) {
     if (e.repeat) return true;

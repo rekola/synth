@@ -92,9 +92,9 @@ struct DetailsLine {
 // any) a bar of that row's action buttons - Delete plus note-key preview for a Track/pool
 // Instruments row (Song::removeTrack()/removeInstrument()), Add to Song
 // plus preview for a Library row, nothing for a plain section heading.
-// The rest of the row's details (its description, hints) open in a popup
-// beside the panel ('?', closed by '?', Ctrl-g or Escape), following the
-// cursor while open.
+// The rest of the row's details (its description, hints) open in a modal
+// dialog in the middle of the screen ('?', closed by '?', Ctrl-g, Escape or a
+// click).
 //
 // Both a Song > Instruments (pool) row and a Library > Instruments row
 // are more than just a label: any note-producing keystroke previews the
@@ -158,7 +158,7 @@ class OutlineView : public UIElement {
     connections_.push_back(on<cellui::Wheel>([this](const cellui::Wheel & e, cellui::EventContext &) { return wheel(e) ? cellui::Handled::yes : cellui::Handled::no; }));
   }
 
-  // The events, for the modal popup the app routes them to.
+  // The events, for the modal details dialog the app routes them to.
   bool keyDown(const cellui::KeyDown & e);
   bool keyUp(const cellui::KeyUp & e);
   bool mouseDown(int row, int col);
@@ -166,14 +166,14 @@ class OutlineView : public UIElement {
   bool wheel(const cellui::Wheel & e);
 
   bool render(const StyleProvider & styles, bool refresh, bool focused);
-  // Closes the details popup - for when this panel stops being shown
-  // (the popup is a separate plane that would otherwise stay up).
-  void closeInfoPopup();
-  // The screen the details popup is centered on.
+  // Closes the details dialog - for when this panel stops being shown
+  // (the dialog is a separate plane that would otherwise stay up).
+  void closeInfoDialog();
+  // The screen the details dialog is centered on.
   void setScreenSize(int rows, int cols) { screen_rows_ = rows; screen_cols_ = cols; }
-  // Escape closes the details popup.
+  // Escape closes the details dialog.
   bool wantsBareEscape() const override { return info_open_; }
-  // The Info popup takes all input while it is open.
+  // The details dialog takes all input while it is open.
   bool isModal() const { return info_open_; }
   // Whether the view is still moving toward where it was scrolled to (on a
   // display that scrolls smoothly), so another frame is due.
@@ -197,13 +197,13 @@ class OutlineView : public UIElement {
   // content depends on that row's own kind, not on any per-row diff worth
   // tracking.
   void renderButtonBar(const StyleProvider & styles);
-  void renderInfoPopup(const StyleProvider & styles);
+  void renderInfoDialog(const StyleProvider & styles);
 
  private:
   // Makes all_ the song's rows and the library's, and hands them to the tree.
   void buildRows();
   // The Details panel's own content for `row`, line by line - the single
-  // source both renderButtonBar()/the details popup (drawing) and handleClick() (hit-
+  // source both renderButtonBar()/the details dialog (drawing) and handleClick() (hit-
   // testing a click against whichever line it lands on) build from, so
   // the two can never show/dispatch different things for the same row.
   // Only the clickable button lines - the descriptive text is Markdown,
@@ -319,7 +319,7 @@ class OutlineView : public UIElement {
   // the bar's last row are dropped. A row with details text gets an extra
   // "[?] Info" button.
   std::vector<ButtonPlacement> placeButtons(const outline_row_s & row) const;
-  // The details popup's Markdown for `row` - empty if it has none.
+  // The details dialog's Markdown for `row` - empty if it has none.
   std::string infoMarkdown(const outline_row_s & row) const;
 
   static constexpr int kButtonBarRows = 3;
@@ -327,7 +327,7 @@ class OutlineView : public UIElement {
   static constexpr double kBarCornerRadius = 7.0, kBarBorderWidth = 1.0; // pixels at 96 dpi
   // The one heading that starts closed: the library's instruments are hundreds.
   static constexpr const char * kCollapsedByDefault = "/Library/Instruments";
-  static constexpr int kInfoPopupWidth = 40;
+  static constexpr int kInfoDialogWidth = 40;
   static constexpr int kMenuIndent = 4; // columns from the panel's edge to a menu opened from the keyboard
   // How many rows the scrollable tree gets, between the heading above and
   // the button bar below. Never negative.
@@ -381,7 +381,7 @@ class OutlineView : public UIElement {
   // (applyTargetPickerSelection()). Checked/cleared in render() the same
   // as cursor_changed.
   bool details_dirty_ = false;
-  cellui::InfoDialog info_popup_;
+  cellui::InfoDialog info_dialog_;
   int screen_rows_ = 24, screen_cols_ = 80;
   // A press on a row that can be dragged, until it moves enough or is released.
   struct DragCandidate {
